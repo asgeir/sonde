@@ -14,6 +14,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   should do for such applications. [tools.md](docs/guide/tools.md#applications-with-worker-threads)
   says what Sonde sees of worker threads today.
 
+### Documentation
+
+- [docs/field-tests/stream-player.md](docs/field-tests/stream-player.md): a field test of
+  Sonde on the stream-player example, with eight agent runs fixing planted bugs on worker
+  threads: what they reached for and couldn't get, and what Sonde should change.
+
 ## 1.8.0 (2026-12-05)
 
 Testers can record a bug in a QA build: the application offers "Record a bug", and what

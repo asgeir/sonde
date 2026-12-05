@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted: the application is built; the field test is to come |
-| **Implemented in** | "Add the stream-player example" (2026-12-05) |
+| **Status** | Done: the application is built and the field test run ([the report](../field-tests/stream-player.md)) |
+| **Implemented in** | "Add the stream-player example" (2026-12-05); "Report the stream-player field test" (2026-12-05) |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
 | **Related** | [0015](0015-threaded-transport.md) (WorkerThread mode), [0016](0016-main-thread-stack-samples.md) (stack samples), [0009](0009-signal-watches.md) (signal watches), [0021](0021-signal-traces.md) (signal traces), [the Wireshark field test](../field-tests/wireshark.md) |
@@ -322,6 +322,19 @@ From "Add the stream-player example" (2026-12-05):
   (descriptions, inserting stages, the wrap, key-frame recovery, closing a
   session whose decoders can't keep up) and the smoke test's
   `tests/smoke/streamplayer.py`, which drives it through Sonde.
+
+From the field test ("Report the stream-player field test", 2026-12-05):
+
+- **Run as planned,** with one change: a first backlog bug was replaced before
+  any fixer saw it, because its symptom repeated the drift bug's.
+- **Isolation:** the bug authors and each finished run were archived before
+  the next run that could have reached them, because the desktop app lists a
+  session's linked sessions to the sessions it starts.
+- **The report:** [docs/field-tests/stream-player.md](../field-tests/stream-player.md).
+  Every bug was found from the source; the gaps met were in blocking (a call
+  into a deadlock waits without limit), shape, state and flow (the pipeline's
+  objects are out of reach), threads without Qt, and driving. Its list of
+  what Sonde should change starts the worker-thread design.
 
 ## Decisions
 

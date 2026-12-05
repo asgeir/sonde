@@ -1107,5 +1107,6 @@ properties that read it safely, such as counters kept in atomics, and log
 what the worker does. The
 [stream-player example](../../examples/stream-player/README.md), a media
 pipeline on several kinds of worker thread, does both. Design
-[0057](../design/0057-a-pipeline-with-worker-threads.md) uses it to find
-out what Sonde should do for such applications.
+[0057](../design/0057-a-pipeline-with-worker-threads.md) used it in
+[a field test](../field-tests/stream-player.md) of what agents need from
+Sonde in such applications.
