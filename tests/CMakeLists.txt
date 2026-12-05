@@ -114,6 +114,15 @@ if(TARGET notebook-core)
     target_link_libraries(sonde_notebook_tests PRIVATE notebook-core)
 endif()
 
+# The stream-player example's pipeline (examples/stream-player/, design 0057).
+if(TARGET stream-player-core)
+    sonde_add_test(sonde_stream_player_tests
+        stream-player/main.cpp
+        stream-player/test_pipeline.cpp
+    )
+    target_link_libraries(sonde_stream_player_tests PRIVATE stream-player-core)
+endif()
+
 if(TARGET SondeWidgets AND TARGET SondeQuick)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Qml)
     sonde_add_test(sonde_gui_tests

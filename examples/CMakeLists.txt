@@ -22,6 +22,7 @@ if(TARGET SondeQuick)
     find_package(Qt6 6.8 QUIET COMPONENTS Qml)
     if(Qt6Qml_FOUND)
         add_subdirectory(quick)
+        add_subdirectory(stream-player) # a pipeline on worker threads (design 0057)
     endif()
     if(TARGET SondeWidgets)
         add_subdirectory(pump-monitor) # uses ui_open, so it needs both

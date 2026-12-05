@@ -15,6 +15,7 @@ shows, how to run it and where to read more.
 | [repro-scripts](repro-scripts/) | A bug report as a script that checks itself, run by `sonde run`, and `git bisect run` finding the commit that broke it; no agent | [The commit that broke Place order](../docs/examples/commit-that-broke.md) |
 | [ticket-triage](ticket-triage/) | An agent that reproduces, cuts down and tries to fix bug tickets on its own, in a disposable container | [ticket-triage.md](../docs/guide/ticket-triage.md) |
 | [notebook](notebook/) | An MCP interface in a release build, done safely: its own narrow tools, off by default, asking before a client gets in | [README](notebook/README.md), [release.md](../docs/guide/release.md) |
+| [stream-player](stream-player/) | A media pipeline on worker threads: decoders, queues, an audio device without Qt, a thread pool, and stages inserted while it runs | [README](stream-player/README.md), [design 0057](../docs/design/0057-a-pipeline-with-worker-threads.md) |
 | [docker](docker/) | A development container with a Sonde application in it, and an agent outside connecting to it | [containers.md](../docs/guide/containers.md) |
 
 acme-orders, pump-monitor, repro-scripts' history and ticket-triage's

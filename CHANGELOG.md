@@ -3,6 +3,17 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **A media pipeline on worker threads,** `examples/stream-player` (design
+  [0057](docs/design/0057-a-pipeline-with-worker-threads.md)): network sessions, decoders,
+  an audio queue, an audio device on a thread without Qt, a thread pool, and stages that can
+  be inserted while it runs, all simulated. It is the subject of a field test of what Sonde
+  should do for such applications. [tools.md](docs/guide/tools.md#applications-with-worker-threads)
+  says what Sonde sees of worker threads today.
+
 ## 1.8.0 (2026-12-05)
 
 Testers can record a bug in a QA build: the application offers "Record a bug", and what

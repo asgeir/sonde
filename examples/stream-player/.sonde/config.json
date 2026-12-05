@@ -1,0 +1,6 @@
+{
+  "build": ["cmake", "--build", "../../build", "--target", "stream-player"],
+  "run": ["../../build/examples/stream-player/stream-player"],
+  "local": "stream-player-mcp",
+  "http": 8799
+}

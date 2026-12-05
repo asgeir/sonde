@@ -17,6 +17,7 @@ from smoke.common import DEMO, LOCAL, PORT, program
 from smoke.project import (check_bridge_commands, check_start_failures, run_example_configs, run_instances, run_launcher,
                            run_old_names, run_templates)
 from smoke.scripts import run_repro_example
+from smoke.streamplayer import run_stream_player
 from smoke.transports import run_answer_early, run_bridge, run_docker_relay, run_http, run_reconnect
 
 
@@ -48,6 +49,7 @@ def main():
     run_old_names()
     run_example_configs()
     run_repro_example()
+    run_stream_player(env)
     return report()
 
 

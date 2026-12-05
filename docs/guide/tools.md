@@ -1088,3 +1088,24 @@ samples nothing; `SONDE_STACK_SAMPLES_SIGNAL` names another. To turn samples
 off, set `SONDE_STACK_SAMPLES=off`, or call
 `server.setStackSampling(Sonde::StackSampling::Off)` in the application.
 `app_status` says whether samples are on, and why not if they're off.
+
+## Applications with worker threads
+
+Sonde reads and drives the application from its main thread. Work done on
+other threads is seen only in part:
+
+- **Log messages** from any thread arrive as events (`event_read`,
+  `event_wait`).
+- **Signals:** `signal_watch` refuses an object that lives in another thread,
+  and `signal_trace_start` leaves such objects out and says how many it left
+  out. A main-thread object's signal emitted from a worker is recorded.
+- **Freezes:** `stalls` events and stack samples are about the main thread
+  only. A stuck worker shows only through what it stops doing.
+
+To let an agent see a worker's state today, give a main-thread object
+properties that read it safely, such as counters kept in atomics, and log
+what the worker does. The
+[stream-player example](../../examples/stream-player/README.md), a media
+pipeline on several kinds of worker thread, does both. Design
+[0057](../design/0057-a-pipeline-with-worker-threads.md) uses it to find
+out what Sonde should do for such applications.

@@ -1,0 +1,88 @@
+"""The stream-player example (examples/stream-player/, design 0057), driven through Sonde as an
+agent would: two sessions play, a stage goes into a running pipeline, and closing a session
+stops the threads it started."""
+
+import os
+import subprocess
+import time
+
+from mcptest import EXE, HttpClient, check, initialize, wait_for_port
+from smoke.common import BUILD, PORT, program
+
+PLAYER = "examples/stream-player/stream-player"
+
+
+def properties(client, name):
+    """object_inspect's properties of name, as {property: text of its value}."""
+    _, text = client.call("object_inspect", object=name)
+    values = {}
+    for line in text.splitlines():
+        if ":" in line and "=" in line and "(" not in line.split("=")[0]:
+            key = line.split(":")[0].strip()
+            values[key] = line.split("=", 1)[1].split("(read-only)")[0].strip().strip('"')
+    return values
+
+
+def number(client, name, prop):
+    """The value of name's property prop, as a number."""
+    return float(properties(client, name).get(prop, "nan"))
+
+
+def wait_until(predicate, timeout=30):
+    """Whether predicate() becomes true within timeout seconds: a deadline for something that
+    takes a second or two, not a measurement."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def run_stream_player(env):
+    """Starts stream-player with two sessions and checks it through Sonde's tools."""
+    print("the stream-player example")
+    built = os.path.join(BUILD, PLAYER) + EXE
+    if not os.path.isfile(built) and not (os.name == "nt" and os.path.isfile(os.path.join(BUILD, "stream-player" + EXE))):
+        print("  skipped: not built (it needs Qt Quick)")
+        return
+    port = PORT + 11
+    player_env = dict(env, SONDE_HTTP=str(port))
+    player_env.pop("SONDE_LOCAL", None)
+    player = subprocess.Popen([program(PLAYER), "--sessions", "2", "--loss", "0", "--jitter", "0"],
+                              env=player_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        wait_for_port(port, player)
+        client = HttpClient(port)
+        client.request("initialize", initialize("smoke")["params"])
+        client.notify("notifications/initialized")
+
+        for name in ("session1", "session2"):
+            check(wait_until(lambda: number(client, name, "framesShown") >= 30
+                             and number(client, name, "audioPlayedMs") >= 1000),
+                  f"stream-player: {name} shows frames and plays audio")
+        # The network thread, and five for each session: two decoders, the audio queue, the
+        # audio device and the video buffer.
+        check(wait_until(lambda: number(client, "supervisor", "threadsRunning") == 11),
+              f"stream-player: 11 threads run ({properties(client, 'supervisor').get('threadsRunning')})")
+
+        _, said = client.call("object_invoke", object="session1", method="insertStage",
+                              args=["video", 2, "overlay inserted"])
+        check(said.endswith('-> ""'), f"stream-player: a stage goes into a running pipeline: {said}")
+        check("overlay inserted" in properties(client, "session1").get("videoPipeline", ""),
+              "stream-player: the pipeline's description has the inserted stage")
+
+        _, said = client.call("object_invoke", object="supervisor", method="closeSession", args=[2])
+        check(said.endswith("-> true"), f"stream-player: session 2 closes: {said}")
+        check(number(client, "supervisor", "threadsRunning") == 6,
+              "stream-player: closing session 2 stopped its five threads")
+        frames = number(client, "session1", "framesShown")
+        check(wait_until(lambda: number(client, "session1", "framesShown") >= frames + 10),
+              "stream-player: session 1 plays on")
+    finally:
+        player.terminate()
+        try:
+            player.wait(10)
+        except subprocess.TimeoutExpired:
+            player.kill()
+            check(False, "stream-player: it quits when asked")

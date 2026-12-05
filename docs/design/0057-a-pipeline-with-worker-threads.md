@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted: nothing built yet |
+| **Status** | Accepted: the application is built; the field test is to come |
+| **Implemented in** | "Add the stream-player example" (2026-12-05) |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
 | **Related** | [0015](0015-threaded-transport.md) (WorkerThread mode), [0016](0016-main-thread-stack-samples.md) (stack samples), [0009](0009-signal-watches.md) (signal watches), [0021](0021-signal-traces.md) (signal traces), [the Wireshark field test](../field-tests/wireshark.md) |
@@ -279,6 +280,48 @@ of very different speeds.
 - **Real audio through Qt Multimedia.** More realistic, but it brings a
   dependency, needs sound hardware on CI runners, and adds nothing the
   simulated device doesn't: the point is a callback thread without Qt.
+
+## Implementation notes
+
+From "Add the stream-player example" (2026-12-05):
+
+- **Each stream stays in order on the network.** A session delivers
+  reassembled packets, so jitter delays packets but never lets one overtake
+  the one before it; loss still leaves gaps. Items get out of order inside
+  the pipeline instead: the `scale` stage's thread pool finishes frames in
+  any order, and the video buffer puts them back.
+- **Sequence numbers start where the seed puts them,** as RTP's start at
+  random, so a session may cross the wrap at 65536 at any time.
+  `--first-sequence` puts it a second away, for tests.
+- **A stage "on the previous stage's thread" keeps its object on the main
+  thread.** It is called directly by the stage before it, on whichever
+  thread that runs; inserting a stage before it changes that thread, and an
+  object can't be moved off a thread from another one. So `object_inspect`
+  would say the object lives on the main thread while its work runs on a
+  decoder's. Real code does this too.
+- **The audio device starts each buffer when it is due.** At first the
+  queue handed buffers on just ahead of time and the device played whatever
+  it had: its 10 ms ticks and the queue's 5 ms timer then left it without a
+  buffer a few times a second. Now the queue hands buffers on 40 ms ahead,
+  and the device waits until each is due, as a sound card with a buffer
+  does.
+- **No text is drawn on worker threads.** Drawing text on a `QImage` off
+  the GUI thread isn't safe on every platform, so the decoder draws its
+  numbers as seven-segment digits from rectangles, and `overlay` draws its
+  text once, when it is made on the GUI thread.
+- **Closing a session stops in order.** The sender stops on its own thread
+  first, so nothing is delivered while the pipelines stop; then each stage,
+  from the network to the sinks, and each event-loop stage moves itself back
+  to the main thread before its thread ends, so that it can be deleted
+  there.
+- **Guides:** a section in [tools.md](../guide/tools.md#applications-with-worker-threads)
+  says what Sonde sees of worker threads today, and how an application can
+  show a worker's state meanwhile. The changelog's entry links to it, as
+  [0054](0054-every-feature-in-a-guide.md) asks.
+- **Tests:** [tests/stream-player/test_pipeline.cpp](../../tests/stream-player/test_pipeline.cpp)
+  (descriptions, inserting stages, the wrap, key-frame recovery, closing a
+  session whose decoders can't keep up) and the smoke test's
+  `tests/smoke/streamplayer.py`, which drives it through Sonde.
 
 ## Decisions
 
