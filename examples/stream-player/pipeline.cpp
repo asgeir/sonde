@@ -9,6 +9,7 @@
 #include <QtCore/QRegularExpression>
 
 #include <algorithm>
+#include <array>
 
 namespace Player {
 
@@ -47,10 +48,12 @@ constexpr std::array<StageInfo, 12> Known = { {
 /// @brief What the description may say about @p name, or nullptr if it is no stage.
 const StageInfo *info(const QString &name)
 {
-    const auto *const found = std::find_if(Known.begin(), Known.end(), [&name](const StageInfo &i) {
-        return name == QLatin1String(i.name);
-    });
-    return found == Known.end() ? nullptr : &*found;
+    // A loop, not std::find_if: the iterator is a pointer in some libraries and not others.
+    for (const StageInfo &i : Known) {
+        if (name == QLatin1String(i.name))
+            return &i;
+    }
+    return nullptr;
 }
 
 /// @brief @p text as a size, such as "640x360".
