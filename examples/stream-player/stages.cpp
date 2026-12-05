@@ -641,12 +641,14 @@ void VideoBuffer::process(const Media &media)
 {
     if (media.pts + context().playoutDelay < context().clock.now() - 50000) {
         drop(); // too late to show
+        qCDebug(lcVideo) << "session" << context().id << "dropped a late frame";
         return;
     }
     m_frames.insert(media.pts, media);
     if (m_frames.size() > MaxBuffered) {
         m_frames.erase(m_frames.begin());
         drop();
+        qCDebug(lcVideo) << "session" << context().id << "buffer full: dropped the oldest frame";
     }
     m_count = static_cast<int>(m_frames.size());
 }
