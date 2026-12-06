@@ -21,7 +21,7 @@ interface SondeResult {
     $message?: string;
     /** The text the tool answered with: for a tool with structured data, that data as JSON. */
     text: string;
-    /** The files its images were saved to (sonde-N.png). */
+    /** The files its images were saved to (sonde-N.png, in .sonde/state/images/ in a project). */
     images: string[];
     /** For a tool that checks or waits: whether the condition was met. */
     met?: boolean;

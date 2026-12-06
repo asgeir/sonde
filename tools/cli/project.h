@@ -6,6 +6,8 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
 
+#include <optional>
+
 namespace Sonde::Cli {
 
 /// @brief The directory a project keeps its files in, at its root.
@@ -24,6 +26,8 @@ struct Project
     QString state() const { return root + QStringLiteral("/.sonde/state"); }
     /// @brief `.sonde/state/endpoint.json`.
     QString endpointFile() const { return state() + QStringLiteral("/endpoint.json"); }
+    /// @brief `.sonde/state/images`, where tools' images are saved (design 0067).
+    QString images() const { return state() + QStringLiteral("/images"); }
 
     /// @brief Creates the state directory, and `.sonde/.gitignore` beside it.
     void makeState() const;
@@ -32,6 +36,10 @@ struct Project
 /// @brief The project of the configuration file @p explicitConfig (`--config`), or else the
 ///        first one here or above. Fails if there is none.
 Project findProject(const QString &explicitConfig);
+
+/// @brief Like findProject(), but std::nullopt where that fails for want of a project here
+///        or above. A @p explicitConfig that isn't a project's still fails.
+std::optional<Project> projectHere(const QString &explicitConfig);
 
 /// @brief The JSON object in the file @p path; fails if it can't be read or isn't one.
 QJsonObject readJsonObject(const QString &path);

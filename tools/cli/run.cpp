@@ -354,6 +354,8 @@ QStringList runCommand(const QJsonObject &config, const QString &root)
 void start(const QJsonObject &config, const Project &project, bool build)
 {
     project.makeState();
+    // The images belong to the run that made them (design 0067).
+    QDir(project.images()).removeRecursively();
     if (build)
         Cli::build(config, project);
     stop(project, true);

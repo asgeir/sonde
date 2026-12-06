@@ -76,8 +76,11 @@ def run_launcher():
             status, out = run("describe", "no_such_tool", tool=True)
             check(status != 0 and "no such tool" in out, "sonde describe names an unknown tool")
             check_tool_commands(work, env, local, port)
+            images = os.path.join(work, ".sonde", "state", "images")
+            check(os.path.isdir(images), "images are saved in .sonde/state/images/")
             status, out = run("restart")
             check(status == 0 and "ready:" in out, f"restart (status {status}): {out.strip()[-500:]}")
+            check(not os.path.exists(images), "sonde restart empties .sonde/state/images/")
             status, out = run("app_info", tool=True)
             check(status == 0 and "sonde-widgets-demo" in out,
                   f"sonde carries on after the restart (status {status}): {out.strip()[:300]}")
@@ -220,11 +223,22 @@ def check_tool_commands(work, env, local, port):
                                 r"\d+x\d+ px\. Image pixels are window coordinates\.\n"))
     with open(os.path.join(work, "shot.png"), "rb") as f:
         check(f.read(8) == b"\x89PNG\r\n\x1a\n", "sonde saves an image where --image says")
-    # Without --image, each capture gets a name no earlier one used: a viewer that caches by
-    # path would otherwise show an old image.
+    # Without --image, in the project's .sonde/state/images/, each capture with a name no
+    # earlier one used: a viewer that caches by path would otherwise show an old image
+    # (design 0067).
     for n in (1, 2):
         expect_sonde(work, env, "window_screenshot", what=f"window_screenshot, saved as sonde-{n}.png",
-                     out=re.compile(r"\[image saved to sonde-%d\.png at [\d:.]+\]\n[\s\S]*" % n))
+                     out=re.compile(r"\[image saved to \.sonde/state/images/sonde-%d\.png at [\d:.]+\]\n[\s\S]*" % n))
+    check(not any(f.startswith("sonde-") for f in os.listdir(work)),
+          "no image is left in the working directory")
+    # The options may follow the command; a word call doesn't expect is refused.
+    expect_sonde(work, env, "call", "window_screenshot", "{}", "--image", "after.png",
+                 what="--image after the JSON",
+                 out=re.compile(r"\[image saved to after\.png at [\d:.]+\]\n[\s\S]*"))
+    expect_sonde(work, env, "window_screenshot", "--image-dir", "shots", what="--image-dir",
+                 out=re.compile(r"\[image saved to shots/sonde-1\.png at [\d:.]+\]\n[\s\S]*"))
+    expect_sonde(work, env, "call", "window_list", "{}", "extra", status=3,
+                 err="sonde: usage: sonde call TOOL ['JSON arguments'] [--json]\n")
 
 
 def run_templates():

@@ -77,6 +77,18 @@ Project findProject(const QString &explicitConfig)
     }
 }
 
+std::optional<Project> projectHere(const QString &explicitConfig)
+{
+    if (!explicitConfig.isEmpty())
+        return findProject(explicitConfig);
+    QDir here = QDir::current();
+    do {
+        if (QFileInfo(here.filePath(QStringLiteral(".sonde/config.json"))).isFile())
+            return Project{ here.absolutePath() };
+    } while (here.cdUp());
+    return std::nullopt;
+}
+
 QJsonObject readJsonObject(const QString &path)
 {
     QFile f(path);

@@ -179,8 +179,8 @@ client when it connects.
 
 - `build/sonde restart` prints `ready:`.
 - `build/sonde app_info` names the application.
-- `build/sonde window_screenshot` saves `sonde-1.png` in the working
-  directory; open it. Add `sonde-*.png` to the project's `.gitignore`.
+- `build/sonde window_screenshot` saves `.sonde/state/images/sonde-1.png`,
+  and says where; open it.
 - The release build still builds, without Sonde in it.
 
 ## Where to read more

@@ -5,6 +5,18 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Changed
+
+- **Where `sonde` saves images** (design
+  [0067](docs/design/0067-where-sonde-saves-images.md)): in a project, `sonde call` and
+  `sonde run` save a tool's images in `.sonde/state/images/`, which git leaves out, not
+  the working directory; `sonde start` and `restart` empty it. Outside a project they go
+  to the working directory, as before. The new option `--image-dir DIR` puts them
+  elsewhere: `--image-dir .` keeps the old place. The options may now follow the command
+  (`sonde call window_screenshot '{}' --image shot.png`), and `sonde call` refuses a word
+  it doesn't expect, which it used to drop without a word
+  ([using.md](docs/guide/using.md#trying-it-by-hand)).
+
 ### Fixed
 
 - **A screenshot of a clipped object** (design

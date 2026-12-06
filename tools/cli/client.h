@@ -25,6 +25,7 @@ struct Options
     std::optional<QString> url; ///< `--url`, if given.
     std::optional<QString> token; ///< `--token`, if given.
     QString image; ///< `--image`, or empty.
+    QString imageDir; ///< `--image-dir`, or empty (design 0067).
     std::optional<QString> local; ///< `--local`, if given (design 0047).
     std::optional<QString> docker; ///< `--docker`'s CONTAINER, if given (design 0047).
     QString dockerSocket; ///< `--docker`'s SOCKET, or empty.
@@ -38,7 +39,20 @@ struct Options
 /// `--docker CONTAINER` may be followed by the SOCKET: the next word is taken as the SOCKET
 /// unless it is an option, a command, or has an underscore as a tool's name has (then it is
 /// the SOCKET only if a command or a tool's name follows it).
-Options takeOptions(QStringList &args);
+Options takeOptions(QStringList &args, Options options = { });
+
+/// @brief Takes the options anywhere in @p words (the words after a command that calls
+///        tools) into @p options, leaving the other words (design 0067).
+void takeOptionsAnywhere(QStringList &words, Options &options);
+
+/// @brief Takes the options in @p args before the first word that isn't an option or a
+///        flag (`sonde run`'s script) into @p options (design 0067).
+void takeOptionsBeforePositional(QStringList &args, Options &options);
+
+/// @brief Where images from tools go: `--image-dir`, else the project's
+///        `.sonde/state/images/`, else empty for the working directory (design 0067). Creates
+///        the directory.
+QString imageDirectory(const Options &options);
 
 /// @brief An MCP client of the server at a URL, whose session is remembered between runs
 ///        in a per-user directory, so consecutive commands share it (sequence numbers, log
@@ -122,8 +136,9 @@ struct ToolOutput
 };
 
 /// @brief Saves the images of tool result @p result to files (the first to @p image, if
-///        given, else each to sonde-N with the lowest N not taken), and collects its text.
-ToolOutput saveToolOutput(const QJsonObject &result, const QString &image);
+///        given, else each to sonde-N in @p imageDir, or the working directory if it is
+///        empty, with N one more than the highest there), and collects its text.
+ToolOutput saveToolOutput(const QJsonObject &result, const QString &image, const QString &imageDir);
 
 /// @brief Whether tool result @p result says a condition was not met: `"met": false` in its
 ///        structured content (design 0035).

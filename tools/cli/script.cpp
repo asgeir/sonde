@@ -329,7 +329,8 @@ private:
                     self->client().request(QStringLiteral("tools/call"),
                                            { { QStringLiteral("name"), name },
                                              { QStringLiteral("arguments"), args.object() } });
-            const ToolOutput output = saveToolOutput(result, QString());
+            const ToolOutput output =
+                    saveToolOutput(result, QString(), imageDirectory(self->m_options));
             QJsonObject value = result.value(QStringLiteral("structuredContent")).toObject();
             value.insert(QStringLiteral("text"), output.text);
             value.insert(QStringLiteral("images"), QJsonArray::fromStringList(output.images));
@@ -427,8 +428,12 @@ const char *scriptPrelude()
     return kPrelude;
 }
 
-void runScriptCommand(const Options &options, const QStringList &args)
+void runScriptCommand(const Options &before, const QStringList &arguments)
 {
+    // The options may also come between `run` and the script (design 0067).
+    Options options = before;
+    QStringList args = arguments;
+    takeOptionsBeforePositional(args, options);
     // With --bisect, every way of not getting to an answer is "can't test this commit".
     const bool bisect = args.contains(QStringLiteral("--bisect"));
     int status = 0;

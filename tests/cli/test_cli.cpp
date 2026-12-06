@@ -966,6 +966,61 @@ TEST(LocalCalls, WaitGivesUpWithAClearError)
     EXPECT_GE(waited.elapsed(), 1000);
 }
 
+TEST(LocalCalls, OptionsAfterTheCommand)
+{
+    // Design 0067: an option after the JSON used to be dropped without a word.
+    Options options;
+    QStringList words{ QStringLiteral("window_screenshot"), QStringLiteral("{}"),
+                       QStringLiteral("--image"), QStringLiteral("shot.png") };
+    takeOptionsAnywhere(words, options);
+    EXPECT_EQ(options.image, QStringLiteral("shot.png"));
+    EXPECT_EQ(words, (QStringList{ QStringLiteral("window_screenshot"), QStringLiteral("{}") }));
+
+    // A JSON argument after --docker CONTAINER is not its SOCKET.
+    Options docker;
+    words = { QStringLiteral("app_info"), QStringLiteral("--docker"), QStringLiteral("c"),
+              QStringLiteral("{\"a\": 1}") };
+    takeOptionsAnywhere(words, docker);
+    EXPECT_EQ(docker.docker, QStringLiteral("c"));
+    EXPECT_EQ(docker.dockerSocket, QString());
+    EXPECT_EQ(words, (QStringList{ QStringLiteral("app_info"), QStringLiteral("{\"a\": 1}") }));
+
+    // sonde run: before the script's name only; the words after it are the script's.
+    Options run;
+    QStringList args{ QStringLiteral("--bisect"), QStringLiteral("--image-dir"),
+                      QStringLiteral("shots"),    QStringLiteral("repro.js"),
+                      QStringLiteral("--image"),  QStringLiteral("mine") };
+    takeOptionsBeforePositional(args, run);
+    EXPECT_EQ(run.imageDir, QStringLiteral("shots"));
+    EXPECT_EQ(run.image, QString());
+    EXPECT_EQ(args,
+              (QStringList{ QStringLiteral("--bisect"), QStringLiteral("repro.js"),
+                            QStringLiteral("--image"), QStringLiteral("mine") }));
+}
+
+TEST(LocalCalls, ImagesTakeTheNextNumberInTheirDirectory)
+{
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    QFile old(dir.filePath(QStringLiteral("sonde-3.jpg")));
+    ASSERT_TRUE(old.open(QIODevice::WriteOnly));
+    old.close();
+    const QJsonObject result{
+        { QStringLiteral("content"),
+          QJsonArray{ QJsonObject{ { QStringLiteral("type"), QStringLiteral("image") },
+                                   { QStringLiteral("mimeType"), QStringLiteral("image/png") },
+                                   { QStringLiteral("data"), QStringLiteral("AAAA") } } } }
+    };
+    const ToolOutput output = saveToolOutput(result, QString(), dir.path());
+    ASSERT_EQ(output.images.size(), 1);
+    // One more than the highest, of either kind; absolute, as it isn't below the working
+    // directory.
+    const QString expected =
+            QFileInfo(dir.filePath(QStringLiteral("sonde-4.png"))).absoluteFilePath();
+    EXPECT_EQ(output.images.first(), expected);
+    EXPECT_TRUE(QFileInfo::exists(expected));
+}
+
 TEST(LocalCalls, OptionsBeforeTheCommand)
 {
     auto [docker, rest] = takenFrom({ QStringLiteral("--docker"), QStringLiteral("label=a=b"),

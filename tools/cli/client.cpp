@@ -20,6 +20,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QRandomGenerator>
+#include <QtCore/QRegularExpression>
 
 #include <chrono>
 #include <limits>
@@ -51,7 +52,8 @@ bool isCommand(const QString &word)
 ///        unless a command or a tool's name, @p next, follows it.
 bool isDockerSocket(const QString &word, const std::optional<QString> &next)
 {
-    if (word.startsWith(u'-') || isCommand(word))
+    // A JSON argument isn't a socket: options may come after the command (design 0067).
+    if (word.startsWith(u'-') || word.startsWith(u'{') || word.startsWith(u'[') || isCommand(word))
         return false;
     if (!word.contains(u'_'))
         return true;
@@ -98,20 +100,37 @@ std::optional<std::pair<QString, std::optional<QString>>> endpointRecord()
     }
 }
 
-/// @brief A file name for an image no earlier call saved: sonde-N.@p ext with the lowest N
-///        not taken. Reusing a name would let a viewer that caches by path show an old image.
-QString freeImagePath(const QString &ext)
+/// @brief A file name in @p dir (the working directory if empty) for an image no earlier
+///        call saved there: sonde-N.@p ext with N one more than the highest there. Reusing a
+///        name would let a viewer that caches by path show an old image (design 0067).
+QString freeImagePath(const QString &dir, const QString &ext)
 {
-    for (int n = 1;; ++n) {
-        const QString path = QStringLiteral("sonde-%1.%2").arg(n).arg(ext);
-        if (!QFileInfo::exists(path))
-            return path;
+    static const QRegularExpression name(QStringLiteral(R"(^sonde-(\d+)\.(png|jpg)$)"));
+    const QDir directory(dir.isEmpty() ? QStringLiteral(".") : dir);
+    int highest = 0;
+    const QStringList files = directory.entryList({ QStringLiteral("sonde-*") }, QDir::Files);
+    for (const QString &file : files) {
+        if (const auto m = name.match(file); m.hasMatch())
+            highest = qMax(highest, m.captured(1).toInt());
     }
+    const QString file = QStringLiteral("sonde-%1.%2").arg(highest + 1).arg(ext);
+    return dir.isEmpty() ? file : directory.filePath(file);
+}
+
+/// @brief @p path as the reply shows it: relative to the working directory when the file
+///        is below it, absolute otherwise (design 0067).
+QString shownPath(const QString &path)
+{
+    if (QDir::isRelativePath(path) && !path.startsWith(QLatin1StringView("..")))
+        return path;
+    const QString relative = QDir::current().relativeFilePath(QFileInfo(path).absoluteFilePath());
+    return relative.startsWith(QLatin1StringView("..")) ? QFileInfo(path).absoluteFilePath()
+                                                        : relative;
 }
 
 } // namespace
 
-ToolOutput saveToolOutput(const QJsonObject &result, const QString &image)
+ToolOutput saveToolOutput(const QJsonObject &result, const QString &image, const QString &imageDir)
 {
     ToolOutput out;
     QStringList texts;
@@ -128,16 +147,16 @@ ToolOutput saveToolOutput(const QJsonObject &result, const QString &image)
                     ? QStringLiteral("jpg")
                     : QStringLiteral("png");
             const QString path =
-                    !image.isEmpty() && out.images.isEmpty() ? image : freeImagePath(ext);
+                    !image.isEmpty() && out.images.isEmpty() ? image : freeImagePath(imageDir, ext);
             QFile f(path);
             if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
                 fail(QStringLiteral("cannot write %1: %2").arg(path, f.errorString()), 1);
             }
             f.write(QByteArray::fromBase64(
                     block.value(QStringLiteral("data")).toString().toLatin1()));
-            out.images << path;
+            out.images << shownPath(path);
             out.lines << QStringLiteral("[image saved to %1 at %2]")
-                                 .arg(path,
+                                 .arg(shownPath(path),
                                       QTime::currentTime().toString(
                                               QStringLiteral("HH:mm:ss.zzz")));
         }
@@ -157,15 +176,16 @@ bool notMet(const QJsonObject &result)
 namespace {
 
 /// @brief Prints tool result @p result, with images saved to files (the first one to
-///        @p image, if given, else each to a new name), each with the time it was saved,
+///        `--image` in @p options, if given, else each to a new name in imageDirectory()),
+///        each with the time it was saved,
 ///        so an image read later can be told from an older one. With structured content
 ///        (design 0040): its `$message`, then its other fields as indented JSON; or, with
 ///        @p json, the structured content as it is, and the image lines on stderr. Exits
 ///        with 1 if it is an error, and with 4 if it says a condition was not met
 ///        (design 0035).
-void printResult(const QJsonObject &result, const QString &image, bool json)
+void printResult(const QJsonObject &result, const Options &options, bool json)
 {
-    const ToolOutput output = saveToolOutput(result, image);
+    const ToolOutput output = saveToolOutput(result, options.image, imageDirectory(options));
     const QJsonValue structured = result.value(QStringLiteral("structuredContent"));
     if (!structured.isObject()) {
         for (const QString &line : output.lines)
@@ -238,47 +258,102 @@ void describeTools(Client &client, const QStringList &names)
 
 } // namespace
 
-Options takeOptions(QStringList &args)
+namespace {
+
+/// @brief Takes the option at the front of @p args into @p options. False, leaving @p args
+///        as it is, if it doesn't start with one.
+bool takeOneOption(QStringList &args, Options &options)
 {
-    static const QStringList valued{ QStringLiteral("--config"), QStringLiteral("--url"),
-                                     QStringLiteral("--token"),  QStringLiteral("--image"),
-                                     QStringLiteral("--local"),  QStringLiteral("--docker"),
-                                     QStringLiteral("--user"),   QStringLiteral("--wait") };
-    Options options;
-    while (!args.isEmpty()) {
-        const QString option = args.first();
-        if (!valued.contains(option))
-            break;
-        if (args.size() < 2)
-            fail(QStringLiteral("%1 needs a value").arg(option));
-        const QString value = args.at(1);
-        args.remove(0, 2);
-        if (option == QLatin1StringView("--config")) {
-            options.config = value;
-        } else if (option == QLatin1StringView("--url")) {
-            options.url = value;
-        } else if (option == QLatin1StringView("--token")) {
-            options.token = value;
-        } else if (option == QLatin1StringView("--image")) {
-            options.image = value;
-        } else if (option == QLatin1StringView("--local")) {
-            options.local = value;
-        } else if (option == QLatin1StringView("--docker")) {
-            options.docker = value;
-            if (!args.isEmpty()
-                && isDockerSocket(args.first(),
-                                  args.size() > 1 ? std::optional(args.at(1)) : std::nullopt)) {
-                options.dockerSocket = args.takeFirst();
-            }
-        } else if (option == QLatin1StringView("--user")) {
-            options.user = value;
+    static const QStringList valued{ QStringLiteral("--config"),    QStringLiteral("--url"),
+                                     QStringLiteral("--token"),     QStringLiteral("--image"),
+                                     QStringLiteral("--image-dir"), QStringLiteral("--local"),
+                                     QStringLiteral("--docker"),    QStringLiteral("--user"),
+                                     QStringLiteral("--wait") };
+    if (args.isEmpty())
+        return false;
+    const QString option = args.first();
+    if (!valued.contains(option))
+        return false;
+    if (args.size() < 2)
+        fail(QStringLiteral("%1 needs a value").arg(option));
+    const QString value = args.at(1);
+    args.remove(0, 2);
+    if (option == QLatin1StringView("--config")) {
+        options.config = value;
+    } else if (option == QLatin1StringView("--url")) {
+        options.url = value;
+    } else if (option == QLatin1StringView("--token")) {
+        options.token = value;
+    } else if (option == QLatin1StringView("--image")) {
+        options.image = value;
+    } else if (option == QLatin1StringView("--image-dir")) {
+        options.imageDir = value;
+    } else if (option == QLatin1StringView("--local")) {
+        options.local = value;
+    } else if (option == QLatin1StringView("--docker")) {
+        options.docker = value;
+        if (!args.isEmpty()
+            && isDockerSocket(args.first(),
+                              args.size() > 1 ? std::optional(args.at(1)) : std::nullopt)) {
+            options.dockerSocket = args.takeFirst();
+        }
+    } else if (option == QLatin1StringView("--user")) {
+        options.user = value;
+    } else {
+        options.wait = Bridge::holdSeconds(value);
+        if (!options.wait)
+            fail(QStringLiteral("--wait needs a number of seconds (0 to 3600)"));
+    }
+    return true;
+}
+
+} // namespace
+
+Options takeOptions(QStringList &args, Options options)
+{
+    while (takeOneOption(args, options)) { }
+    return options;
+}
+
+void takeOptionsAnywhere(QStringList &words, Options &options)
+{
+    for (qsizetype i = 0; i < words.size();) {
+        QStringList tail = words.mid(i);
+        if (takeOneOption(tail, options)) {
+            words = words.mid(0, i) + tail;
         } else {
-            options.wait = Bridge::holdSeconds(value);
-            if (!options.wait)
-                fail(QStringLiteral("--wait needs a number of seconds (0 to 3600)"));
+            ++i;
         }
     }
-    return options;
+}
+
+void takeOptionsBeforePositional(QStringList &args, Options &options)
+{
+    for (qsizetype i = 0; i < args.size();) {
+        QStringList tail = args.mid(i);
+        if (takeOneOption(tail, options)) {
+            args = args.mid(0, i) + tail;
+        } else if (args.at(i).startsWith(QLatin1StringView("--"))) {
+            ++i; // a flag of the command's own, such as run's --bisect
+        } else {
+            return;
+        }
+    }
+}
+
+QString imageDirectory(const Options &options)
+{
+    QString dir = options.imageDir;
+    if (dir.isEmpty()) {
+        const auto project = projectHere(options.config);
+        if (!project)
+            return { };
+        project->makeState();
+        dir = project->images();
+    }
+    if (!QDir().mkpath(dir))
+        fail(QStringLiteral("cannot make the directory %1").arg(nativePath(dir)), 1);
+    return dir;
 }
 
 Client clientFrom(const Options &options)
@@ -513,9 +588,13 @@ QJsonObject Client::request(const QString &method, const QJsonObject &params)
 
 void toolsCommand(const Options &options, const QString &command, const QStringList &rest)
 {
-    Client client = clientFrom(options);
+    // The options may come after the command too (design 0067).
+    Options merged = options;
+    QStringList words = rest;
+    takeOptionsAnywhere(words, merged);
+    Client client = clientFrom(merged);
     if (command == QLatin1StringView("session")) {
-        if (rest != QStringList{ QStringLiteral("--reset") })
+        if (words != QStringList{ QStringLiteral("--reset") })
             fail(QStringLiteral("usage: sonde session --reset"));
         if (!client.remembersSession())
             return; // over a socket, each command is a session of its own: nothing to forget
@@ -537,12 +616,13 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
         return;
     }
     if (command == QLatin1StringView("describe")) {
-        describeTools(client, rest);
+        describeTools(client, words);
         return;
     }
-    QStringList words = rest;
     const bool json = words.removeAll(QStringLiteral("--json")) > 0;
-    if (words.isEmpty())
+    // A word too many was dropped without a word, such as an option after the JSON that
+    // isn't one (design 0067).
+    if (words.isEmpty() || words.size() > 2)
         fail(QStringLiteral("usage: sonde call TOOL ['JSON arguments'] [--json]"));
     QJsonValue arguments = QJsonObject();
     if (words.size() > 1) {
@@ -554,7 +634,7 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
     }
     const QJsonObject params{ { QStringLiteral("name"), words.first() },
                               { QStringLiteral("arguments"), arguments } };
-    printResult(client.request(QStringLiteral("tools/call"), params), options.image, json);
+    printResult(client.request(QStringLiteral("tools/call"), params), merged, json);
 }
 
 } // namespace Sonde::Cli

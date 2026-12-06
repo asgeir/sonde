@@ -176,9 +176,11 @@ void addToolCommands(QList<CommandDoc> &list)
           { },
           { },
           QStringLiteral("A tool's name has an underscore, so `sonde window_screenshot` is "
-                         "`sonde call window_screenshot`. Images in the reply are saved as files "
-                         "(--image, or sonde-N.png with the lowest N not taken), and the line "
-                         "that says where gives the time it was saved.") });
+                         "`sonde call window_screenshot`. Images in the reply are saved as files: "
+                         "--image, or sonde-N.png in .sonde/state/images/ (--image-dir), with N "
+                         "one more than the highest there; sonde start empties it. The line "
+                         "that says where gives the time it was saved. The options may also "
+                         "follow the command.") });
     add({ QStringLiteral("session"),
           tools,
           { { QStringLiteral("session --reset"),
@@ -424,7 +426,12 @@ const QList<GlobalOptionDoc> &globalOptions()
           QStringLiteral("bearer token, if the server requires one (default: $SONDE_TOKEN)"),
           Completion::None },
         { QStringLiteral("--image"), QStringLiteral("PATH"),
-          QStringLiteral("where `call` saves an image (default: sonde-<n>.png)"),
+          QStringLiteral("where `call` saves the first image (default: sonde-<n>.png in "
+                         "--image-dir)"),
+          Completion::Path },
+        { QStringLiteral("--image-dir"), QStringLiteral("DIR"),
+          QStringLiteral("where `call` and `run` save images (default: the project's "
+                         ".sonde/state/images/, or the working directory outside a project)"),
           Completion::Path },
     };
     return list;
@@ -438,7 +445,7 @@ const QList<TopicDoc> &topics()
     .sonde/config.json   how to build and run the application (in git)
     .sonde/local.json    this machine's settings: its keys replace config.json's, and
                          its "env" adds to it (not in git)
-    .sonde/state/        pid, logs and endpoint.json (not in git)
+    .sonde/state/        pid, logs, endpoint.json and images/ (not in git)
     .sonde/qml/          the project's QML templates (in git)
 sonde writes .sonde/.gitignore, which leaves out local.json and state/.)") },
         { QStringLiteral("CONFIGURATION"),
@@ -528,7 +535,7 @@ const QList<std::pair<QString, QString>> &examples()
           QStringLiteral("Build the application, replace the running copy, and wait until it "
                          "is ready.") },
         { QStringLiteral("sonde window_screenshot '{\"window\": \"mainWindow\"}'"),
-          QStringLiteral("Call a tool; the screenshot is saved as sonde-1.png.") },
+          QStringLiteral("Call a tool; the screenshot is saved in .sonde/state/images/.") },
         { QStringLiteral("sonde describe object_inspect"),
           QStringLiteral("Read a tool's description and arguments.") },
         { QStringLiteral("sonde --docker auto --wait 30 app_info"),

@@ -359,9 +359,16 @@ build/sonde input_click '{"object": "QPushButton[text=OK]"}'
 
 [The walkthrough](../examples/invisible-overlay.md) uses it throughout.
 
-- **Images** from a tool are saved as `sonde-N.png` (or `.jpg`), with the
-  lowest N not taken in the current directory; `--image PATH` names the
-  file. The reply says where it went.
+- **Images** from a tool are saved as `sonde-N.png` (or `.jpg`), with N one
+  more than the highest already there. In a project (a directory with
+  `.sonde/`) they go to `.sonde/state/images/`, which git leaves out, and
+  `sonde start` and `restart` empty it; outside a project, as in the example
+  above, to the working directory. `--image-dir DIR` puts them in `DIR`, and
+  `--image PATH` names the first image's file. The reply says where each one
+  went ([0067](../design/0067-where-sonde-saves-images.md)).
+- **Options** such as `--image` and `--url` may come before the command or
+  after it: `sonde call window_screenshot '{}' --image shot.png`. A word
+  `sonde call` doesn't expect is an error.
 - **The session** is kept between calls, one per server URL, in
   `$XDG_RUNTIME_DIR` (or `~/.cache/sonde`), so calls share it as an
   agent's would. `sonde session --reset` forgets it and starts a new one.
