@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "sonde-tour": { "command": "../../build/sonde", "args": ["bridge"] }
+  }
+}

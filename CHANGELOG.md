@@ -20,6 +20,21 @@ documents in [docs/design/](docs/design/README.md) say why.
   of a given object (with an event loop, or a port), for up to 60 s. It answers first, so the
   agent can act while the thread hangs. The `stalls` events it causes, and `app_status`, say
   `"cause": "app_freeze"` ([tools.md](docs/guide/tools.md#a-stall-on-purpose-app_freeze)).
+- **QML in a `QQuickWidget`** (design
+  [0065](docs/design/0065-qml-in-a-qquickwidget.md)) works as QML in a window of its own:
+  its items are below the widget in the object tree, input, hover and focus reach them
+  through the widget, and `object_at`, screenshots and `layout_overflow` place them in the
+  widget's window. Before, input to them failed, saying a hidden window wasn't visible. An
+  application installs both integrations
+  ([using.md](docs/guide/using.md#step-2-create-the-server-in-your-code)); a new hook,
+  `GuiIntegration::embeddedWindow()`, lets a toolkit of your own do the same
+  ([extending.md](docs/guide/extending.md#teaching-the-tools-a-toolkit-of-your-own)).
+- **The tour** (design [0064](docs/design/0064-a-guided-tour.md)): start your agent in
+  `examples/tour` and ask it for the tour. It follows `TOUR.md` there, in an application
+  built for it, and shows each part of Sonde working, in eleven short chapters that you
+  choose from; it follows them only when asked. `tour.js` makes every chapter's calls in
+  the smoke test, and a unit test checks that every tool is in a chapter
+  ([using.md](docs/guide/using.md#the-tour)).
 
 ### Changed
 

@@ -27,5 +27,9 @@ if(TARGET SondeQuick)
     if(TARGET SondeWidgets)
         add_subdirectory(pump-monitor) # uses ui_open, so it needs both
         add_subdirectory(parts-bin) # the same
+        find_package(Qt6 6.8 QUIET COMPONENTS QuickWidgets)
+        if(Qt6QuickWidgets_FOUND)
+            add_subdirectory(tour) # the guided tour (design 0064)
+        endif()
     endif()
 endif()

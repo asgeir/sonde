@@ -52,9 +52,10 @@ are errors, in the compiler, clang-tidy and Doxygen alike.
 - **The chaos test runs only in its disposable Docker container**
   (`tests/chaos/run.py`), never on the host.
 - **Don't fix the planted bugs** in `examples/acme-orders`,
-  `examples/pump-monitor`, `examples/repro-scripts/history/` and the
-  ticket-triage application, and leave parts-bin's low-stock rule in its
-  widgets: the walkthroughs and tests need them.
+  `examples/pump-monitor`, `examples/repro-scripts/history/`, the
+  ticket-triage application and the tour (behind "Plant the bug"), and leave
+  parts-bin's low-stock rule in its widgets: the walkthroughs and tests need
+  them.
 - **Use Sonde on Sonde.** Check a change in a running example with
   `build/sonde` or the MCP tools, not only with unit tests; reproduce an
   example's CI failure through Sonde; prefer tests that drive the examples

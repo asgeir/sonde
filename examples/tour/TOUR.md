@@ -1,0 +1,314 @@
+# The Sonde tour: instructions for the agent
+
+The user asked you for a tour of Sonde, a demonstration, or what Sonde can do. These are
+your instructions for giving it, in this application, which was built for it. If they
+asked for something else, such as to change this application or try one tool, do that
+instead, and leave this file aside.
+
+## How to give the tour
+
+- **Start the application** with `../../build/sonde start` in this folder. It builds the
+  application if it needs to, starts it, and waits until Sonde listens. If `build/sonde`
+  isn't there, Sonde isn't built yet: say so, and give the user the commands in
+  [README.md](README.md).
+- **Call the tools** through MCP if this session has them (`.mcp.json` connects them
+  through `sonde bridge`), or else through `sonde`:
+  `../../build/sonde object_tree '{"root": "tourWindow", "depth": 3}'`. `sonde describe
+  TOOL` gives a tool's arguments.
+- **Offer the chapters once,** at the start, as a short list with their numbers, and let
+  the user choose. Take a chapter by name or by number, or a tool or feature that isn't
+  one: show that, and stop.
+- **Keep each chapter short:** say in a sentence what it shows, make its calls, and point
+  out in the answers what the chapter says to. Say it in your own words, about what you
+  got; the answers differ from one platform, window size and version of Sonde to another,
+  so don't promise exact output.
+- **After each chapter,** ask once whether to go on, and to which. If the user says stop,
+  or enough, or turns to something else, stop, and don't offer the tour again in this
+  session.
+- **Skip what the user says they know.** Don't explain it anyway.
+- **The user's turns** are offers, not requests. Where a chapter has one, say that they
+  can try it, and hand them the window with `app_handover` if they want to. If they don't,
+  go on.
+- **When the tour ends,** stop the application with `../../build/sonde stop`, unless the
+  user wants to keep using it.
+
+## The chapters
+
+1. What is on screen
+2. Driving it
+3. Tables
+4. What changed
+5. Layout
+6. The log and events
+7. QML in the window
+8. Over time
+9. Freezes and threads
+10. Repro scripts
+11. Now you try: a bug to find
+
+### 1. What is on screen
+
+**Shows:** how an agent sees the application, without its source: the windows, the
+object tree, an object's properties, and screenshots.
+
+**Calls:**
+- `window_list {}` and `app_info {}`
+- `object_tree {"root": "tourWindow", "depth": 3}`
+- `object_tree {"root": "levelView", "depth": 3}`
+- `object_inspect {"object": "addButton"}`
+- `window_screenshot {}`, then `window_screenshot {"object": "levelPanel"}`
+
+**Point out:**
+- Each line of the tree is an object: its id (`@0x...`), class, `#objectName` and what it
+  shows. The id and the `#name` both name it in other calls.
+- The window is Qt Widgets, and `levelView` is a `QQuickWidget`: its QML items are in the
+  tree below it, like the widgets.
+- `object_inspect` gives the button's properties, and the signals and slots that the
+  other chapters use.
+- The screenshot is rendered by the application, at the size of the window's
+  coordinates, so a point in the picture is a point the input tools take.
+
+**Guide:** [Which tool answers my question?](../../docs/guide/tools.md#which-tool-answers-my-question)
+
+### 2. Driving it
+
+**Shows:** input as a user's: clicks, typing and shortcuts, where each one went, and
+waiting for the result rather than sleeping.
+
+**Calls:**
+- `input_click {"object": "nameEdit"}`, `input_text {"text": "Tamarind"}`, then
+  `input_click {"object": "addButton"}`
+- `state_wait {"object": "nameEdit", "property": "text", "equals": "", "timeoutMs": 2000}`
+- `input_text {"object": "nameEdit", "text": "Yuzu"}`, then `input_keys {"keys": "Ctrl+N"}`
+- `action_list {}`
+- `input_move {"object": "processButton"}`, and `input_scroll {"object": "itemsTable", "deltaY": -3}`
+
+**Point out:**
+- The click's answer says which object it reached ("Delivered to"). When a click
+  doesn't do what it should, that line says where it went instead.
+- `state_wait` returns as soon as the field is empty, which is when the item is added.
+- `Ctrl+N` adds an item too: shortcuts go through Qt as a user's keys do.
+  `action_list` lists every command with its shortcut and menu, closed menus included.
+- Hovering names the object under the pointer, and what reacted to it.
+
+**User's turn:** they can add an item themselves. `app_handover {"to": "show", "message":
+"Add an item of your own, then press Hand to agent."}`, then `event_wait {"sources":
+["handover"], "timeoutMs": 600000}`. Their steps come back as tool calls; show them.
+
+**Guide:** [Driving the application](../../docs/guide/tools.md#driving-the-application)
+
+### 3. Tables
+
+**Shows:** reading the data behind a table, finding a row, and acting on it.
+
+**Calls:**
+- `model_read {"object": "itemsTable", "find": "Tamarind"}`
+- `model_locate {"object": "itemsTable", "row": R, "column": 0, "scroll": true}`, with the
+  row `model_read` gave
+- `input_click` at the point `model_locate` gave, then `input_click {"object":
+  "removeButton"}`
+- `model_read {"object": "itemsTable", "find": "Tamarind"}` again
+
+**Point out:**
+- `model_read` reads the model, not the pixels: every row, also those scrolled out of
+  view, with the headers.
+- `model_locate` says where a cell is on screen, scrolling to it first, and the input
+  tools click it there.
+- After Remove, the row is gone from the model.
+
+**Guide:** [Tables, lists and trees](../../docs/guide/tools.md#tables-lists-and-trees)
+
+### 4. What changed
+
+**Shows:** what an action changed, without knowing where to look first.
+
+**Calls:**
+- `state_snapshot {"root": "detailsPanel"}`, click the first row of the table
+  (`model_locate`, then `input_click`), then `state_diff {"from": "s1"}` (the name the
+  snapshot gave)
+- `signal_watch {"object": "items", "signal": "itemAdded"}`, `input_text {"object":
+  "nameEdit", "text": "Kumquat\n"}`, then `event_wait {"sources": ["signals"],
+  "sinceSequence": N, "timeoutMs": 2000}` with the `lastSequence` the watch gave; then
+  `signal_unwatch {"watch": W}`
+- `signal_trace_start {"object": "tourWindow"}`, `input_click {"object": "addButton"}`,
+  then `signal_trace_stop {"trace": T}`
+
+**Point out:**
+- The diff lists the properties that changed, with their old and new values: the details
+  panel now shows the row clicked.
+- The watched signal's event carries its arguments, the name and the quantity.
+- The trace shows every signal that fired below the window, in order, without naming any
+  first: the click, and what it led to.
+
+**Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
+[What fired?](../../docs/guide/tools.md#what-fired-signal_trace_start)
+
+### 5. Layout
+
+**Shows:** why something has its size, what doesn't fit, and the window at another size.
+
+**Calls:**
+- `layout_explain {"object": "tagsRow"}`
+- `window_resize {"width": 700, "height": 560}`, then `layout_overflow {"object": "tagsRow"}`
+  and `window_screenshot {"object": "detailsPanel"}`
+- `object_at {"x": X, "y": Y}` at a point on a tag, from the screenshot's coordinates
+- `window_resize {"width": 900, "height": 560}`, and `layout_overflow` again
+
+**Point out:**
+- `layout_explain` says what sets the row's size: the form layout, its policy and its
+  hints.
+- Narrow, the last tag is cut off: `layout_overflow` names it, says by how much, and
+  which parent clips it. The tags are placed by hand, not by a layout, which is the
+  cause.
+- `object_at` gives what is at a point and its ancestors.
+- Wide again, nothing overflows.
+
+**Guide:** [Why is it that size?](../../docs/guide/tools.md#why-is-it-that-size) and
+[What sticks out?](../../docs/guide/tools.md#what-sticks-out)
+
+### 6. The log and events
+
+**Shows:** the application's log, as events, and waiting for one.
+
+**Calls:**
+- `event_read {"limit": 1}`, for the `lastSequence`
+- Empty the name field (`input_click {"object": "nameEdit"}`, `input_keys {"keys":
+  "Ctrl+A"}`, `input_keys {"keys": "Delete"}`), then `input_click {"object": "addButton"}`
+- `event_wait {"minLevel": "warning", "sinceSequence": N, "timeoutMs": 2000}`
+- `event_read {"sources": ["log"], "sinceSequence": N}`
+
+**Point out:**
+- The warning was logged with `qCWarning`, and Sonde has it with its category
+  (`tour.items`), level, and the file and line that logged it.
+- `sinceSequence` makes `event_wait` wait for what comes after the action, not what came
+  before.
+
+**Guide:** [The application log and other events](../../docs/guide/tools.md#the-application-log-and-other-events)
+
+### 7. QML in the window
+
+**Shows:** QML state, and a binding that an assignment broke.
+
+**Calls:**
+- `qml_eval {"object": "levelSlider", "expression": "Math.round(value)"}`
+- `qml_binding {"object": "levelDial"}`
+- `object_at` at the dial's middle (from `window_screenshot {"object": "levelDial"}`)
+- `input_drag` along the slider: from its middle, 80 to the right (`x`, `y`, `toX`, `toY`)
+- `input_click {"object": "resetDialButton"}`, then `object_set {"object": "levelSlider",
+  "property": "value", "value": 70}`, and `qml_binding {"object": "levelDial"}` again
+
+**Point out:**
+- `qml_eval` runs JavaScript in the item's own QML context.
+- The dial's `value` is bound to the slider, so dragging the slider turns the dial.
+- `object_at` finds the dial inside the `QQuickWidget`, and its ancestors go on through
+  the widget to the window.
+- "Reset dial" assigns the dial a value, which ends the binding: `qml_binding` no longer
+  lists `value` as bound, and the dial stays where it is when the slider moves. A bug of
+  this kind is hard to see in the source; Sonde shows it in the running application.
+
+**User's turn:** they can drag the slider before and after Reset dial. `app_handover
+{"to": "user", "message": "Drag the slider, press Reset dial, drag again. Then press Hand
+to agent."}` and wait on `handover` events.
+
+**Guide:** [QML state](../../docs/guide/tools.md#qml-state-qml_eval) and
+[Is it still bound?](../../docs/guide/tools.md#is-it-still-bound-qml_binding)
+
+### 8. Over time
+
+**Shows:** values over time: a recording, and a live chart in a window of the agent's
+own.
+
+**Calls:**
+- `ui_template_list {}`
+- `ui_open {"template": "strip-chart", "objects": {"items": "items"}, "params": {"series":
+  ["items.done", "items.count"]}}`
+- `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
+  "items"}, "series": ["items.done"], "durationMs": 3000}`
+- `ui_close {"window": W}`, with the window `ui_open` gave, when the user has seen it
+
+**Point out:**
+- Sonde comes with instruments, windows in QML that an agent opens inside the application
+  and binds to its objects. The chart draws the items done, as the worker thread does
+  them, one every 300 ms.
+- `state_record` returns the same as numbers, with any hitch (a change that came late) or
+  jump.
+
+**Guide:** [Instruments](../../docs/guide/qml-windows.md#instruments-windows-that-come-with-sonde)
+and [Does it change smoothly?](../../docs/guide/tools.md#does-it-change-smoothly-state_record)
+
+### 9. Freezes and threads
+
+**Shows:** what the main thread was doing when the window froze, and objects that live on
+another thread.
+
+**Calls:**
+- `app_stall_arm {}`, add an item (chapter 2), then `input_click {"object":
+  "processButton"}`
+- `event_wait {"sources": ["stalls"], "sinceSequence": N, "timeoutMs": 5000}`
+- `object_inspect {"object": "processor"}`
+- `app_freeze {"ms": 4000}`, then `app_status {}` a second or two later, while it lasts
+
+**Point out:**
+- "Process all" blocks the main thread for about a second. The `stalls` event says for
+  how long, with stack samples of the main thread taken while it was blocked: look for
+  `prepareBatch` and `processAll` in them, the application's own functions. Where the
+  stacks don't name functions (a build without symbols), say so; the duration still
+  shows.
+- `processor` lives on the thread `tour-worker`. Sonde reads it on that thread, and says
+  so.
+- `app_freeze` blocks the main thread on purpose, as a hang would. `app_status` answers
+  while it lasts, because this application runs Sonde's protocol on a thread of its own:
+  blocked, for how long, that it was asked for, and where the main thread is. It is for
+  checking what an application, or an agent's own plan, does about a hang.
+
+**Guide:** [Stack samples](../../docs/guide/tools.md#where-the-main-thread-was-stack-samples),
+[A stall on purpose](../../docs/guide/tools.md#a-stall-on-purpose-app_freeze) and
+[Applications with worker threads](../../docs/guide/tools.md#applications-with-worker-threads)
+
+### 10. Repro scripts
+
+**Shows:** the same calls in a script, which starts the application, checks the result,
+and exits with a status: for a bug report, CI, or `git bisect`.
+
+**Calls:** write a short script in this folder, say `add.js` (remove it afterwards):
+
+```js
+start();
+input_text({ object: "nameEdit", text: "Persimmon\n" });
+check(model_read({ object: "itemsTable", find: "Persimmon" }).rows.length === 1,
+      "the item is added");
+```
+
+and run it: `../../build/sonde run add.js`, then `echo $?`.
+
+**Point out:**
+- Each tool is a function of the same name. `check` fails the script, with exit status
+  4, when what it is given is false.
+- `tour.js` in this folder is a longer one: this whole tour, which the tests run.
+
+**Guide:** [Repro scripts](../../docs/guide/repro-scripts.md)
+
+### 11. Now you try: a bug to find
+
+**Shows:** the agent using what the tour showed, on a bug it doesn't know the cause of.
+
+**Calls:** `object_invoke {"object": "plantBugAction", "method": "trigger"}` plants the bug
+("Plant the bug" in the Tour menu). Then tell the user it is planted, in a sentence that
+doesn't give it away: something about removing items no longer works as it should.
+
+**The user's turn:** they can find the symptom themselves, with `app_handover`; or ask
+you to. Then find the cause with the tools, as you would in any application, and say
+which tool showed what.
+
+**Point out,** once it is found: the planted bug is in `removeItem()` in `main.cpp`. With
+a filter typed, the table's row numbers aren't the model's, and the bug skips the
+mapping. Then `object_invoke` the same action again to remove the bug.
+
+**Guide:** [What a typical agent session looks like](../../docs/guide/tools.md#what-a-typical-agent-session-looks-like)
+
+## Tools the tour leaves out
+
+Every tool is in a chapter, except these:
+
+- `ui_template_save` and `ui_template_delete`: they write to the user's or the project's
+  library of QML windows, which a tour shouldn't change.

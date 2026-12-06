@@ -94,6 +94,12 @@ screenshots, and has to guess the rest. With Sonde, it can ask the app:
 
 [Every feature](docs/guide/features.md), with where it is explained.
 
+## Try the tour
+
+Build Sonde (below), then start your agent in `examples/tour` and ask it for the tour. It
+starts a small application made for it, and shows you each part of Sonde working in it,
+chapter by chapter, as you choose ([how](docs/guide/using.md#the-tour)).
+
 ## See it in action
 
 Each walkthrough is a real session against an example app in this repository,

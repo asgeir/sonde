@@ -94,12 +94,18 @@ ToolResult ServerPrivate::appStatus() const
         }
     }
     const bool responding = unresponsive <= kRespondingMs;
+    // Blocked on purpose by app_freeze (design 0063).
+    const bool frozen = Detail::mainThreadFrozen();
     QString text;
     if (!worker) {
         text = QStringLiteral("ServerThread mode: this answer comes from the main thread, so it "
                               "is responding. (With SONDE_THREADED=1, or a Server created with "
                               "ServerThreading::WorkerThread, app_status can also answer while "
                               "the main thread is blocked.)");
+    } else if (responding && frozen) {
+        // Not late yet, so not "unresponsive"; but not responding either (design 0063).
+        text = QStringLiteral("WorkerThread mode: app_freeze has just begun to block the main "
+                              "thread, on purpose.");
     } else if (responding) {
         text = QStringLiteral("WorkerThread mode: the main thread is responding.");
     } else {
@@ -115,9 +121,7 @@ ToolResult ServerPrivate::appStatus() const
                         .arg(waiting)
                         .arg(static_cast<double>(oldest) / 1000.0, 0, 'f', 1);
     }
-    // Blocked on purpose by app_freeze (design 0063).
-    const bool frozen = Detail::mainThreadFrozen();
-    if (frozen)
+    if (frozen && !(worker && responding))
         text += QStringLiteral(" app_freeze is blocking it on purpose.");
     // Background work on the global thread pool (QtConcurrent::run, say): design 0042.
     // QThreadPool's counts are read under its lock, so any thread may read them.

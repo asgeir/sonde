@@ -185,6 +185,10 @@ client when it connects.
 
 ## Where to read more
 
+*For people reading this page:* to see what Sonde can do, ask your agent for the tour in
+[examples/tour](../../examples/tour/README.md). It is for when a person asks for it; an
+agent adding Sonde to an application doesn't offer it.
+
 On the website, [llms-full.txt](https://asgeir.github.io/sonde/llms-full.txt)
 has all of the user guides in one Markdown file, most needed first, for when
 you can fetch only one page.

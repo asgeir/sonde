@@ -1,0 +1,6 @@
+{
+  "build": ["cmake", "--build", "../../build", "--target", "sonde-tour"],
+  "run": ["../../build/examples/tour/sonde-tour"],
+  "local": "sonde-tour-mcp",
+  "http": 8799
+}

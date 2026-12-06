@@ -2,7 +2,8 @@
 
 Everything Sonde can do, grouped by what it is for, each with a link to
 where it is explained. New in a release? The [changelog](../../CHANGELOG.md)
-says what changed; this page says what there is.
+says what changed; this page says what there is. To see them working, ask your agent
+for [the tour](using.md#the-tour).
 
 - [Seeing the application](#seeing-the-application)
 - [Driving it](#driving-it)
@@ -118,6 +119,8 @@ says what changed; this page says what there is.
 
 ## QML, and windows of the agent's own
 
+- **QML in a `QQuickWidget`,** inside a Qt Widgets window, driven and found like QML
+  in a window of its own ([using.md](using.md#step-2-create-the-server-in-your-code))
 - **Evaluating JavaScript** in a QML object's context (`qml_eval`;
   [QML state](tools.md#qml-state-qml_eval))
 - **Which properties are still bound,** to find a binding an assignment

@@ -163,6 +163,12 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
             gui/testlib/components/Greeting.qml
             gui/testlib/components/values/QColor.qml)
     target_include_directories(sonde_gui_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/quick)
+    # QML in a QQuickWidget (design 0065), where Qt Quick Widgets is installed.
+    find_package(Qt6 6.8 QUIET COMPONENTS QuickWidgets)
+    if(Qt6QuickWidgets_FOUND)
+        target_sources(sonde_gui_tests PRIVATE gui/test_quickwidget.cpp)
+        target_link_libraries(sonde_gui_tests PRIVATE Qt6::QuickWidgets)
+    endif()
     # The docs whose tool tables test_catalogue.cpp compares with tools/list.
     target_compile_definitions(sonde_gui_tests PRIVATE SONDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()

@@ -202,6 +202,11 @@ the order above): it turns on QML debugging for `qml_binding` (see
 [Is it still bound?](tools.md#is-it-still-bound-qml_binding)), and Qt's QML debugging
 only sees engines created after it.
 
+**Both:** an application in Qt Widgets that shows QML in a `QQuickWidget` calls both
+`installWidgetsIntegration()` and `installQuickIntegration()`. The QML in the widget then
+works as QML in a window of its own does: its items are below the widget in the object
+tree, input reaches them through the widget, and `object_at` names them.
+
 **Application without a GUI:** link `Sonde::Core` and choose what to install:
 
 ```cpp
@@ -386,6 +391,20 @@ curl -s -X POST http://127.0.0.1:8765/mcp \
 
 The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) can also
 be used (not yet tested with Sonde): choose the "Streamable HTTP" transport and enter the URL.
+
+## The tour
+
+To see what Sonde can do before adding it to your own application, ask your agent for
+the tour. Build Sonde with its examples, start your agent in `examples/tour`, and say
+"give me the tour". It follows [TOUR.md](../../examples/tour/TOUR.md) there: it starts a
+small application built for it, offers eleven short chapters (what is on screen, driving
+it, tables, what changed, layout, the log, QML, values over time, freezes and threads,
+repro scripts, and a bug to find), and shows each one working in the window, with what to
+look for in the answers. You choose the chapters, and can stop at any point.
+
+An agent follows `TOUR.md` only when you ask for a tour; working in that folder on
+anything else, it leaves the tour alone. [The tour's README](../../examples/tour/README.md)
+says what is in the folder.
 
 ## Sending feedback
 

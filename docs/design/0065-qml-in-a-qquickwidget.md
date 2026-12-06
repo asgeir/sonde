@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Related** | [0064](0064-a-guided-tour.md) (the tour, which found this), [0004](0004-gui-integrations-and-input.md) (GUI integrations and input) |
@@ -136,6 +136,35 @@ All five settled as recommended (2026-12-06).
 4. **Hit-testing descends into the widget's items:** `object_at`, hover, delivery lines
    and `layout_overflow`.
 5. **The release:** 1.11.0, with the tour.
+
+## Implementation notes
+
+- **The scene's window:** `drawnIn()` in
+  [quickintegration.cpp](../../src/quick/quickintegration.cpp) asks
+  `QQuickRenderControl::renderWindowFor()` for every `QQuickWindow`, and `sceneOrigin()`
+  gives the offset. `objectGeometry()`, `globalRect()` and a popup's bounds use it, so an
+  item is placed in the widget's window and input goes there.
+- **Finding a widget's scene:** `sceneOf()` takes the widget's window and position from
+  `Gui::objectGeometry()`, which the Widgets integration answers, and looks for the
+  `QQuickWindow` drawn there. A widget not yet shown has no such window, so it falls back
+  to the widget's own `QQmlEngine` child, matched to the root item's engine.
+- **Hit-testing needed a hook,** which the design didn't foresee: the Widgets integration
+  finds the `QQuickWidget` at a point, but can't move into a scene it doesn't know. So
+  `GuiIntegration` has a new hook, `embeddedWindow(object)`, @since 1.11, which the Quick
+  integration answers for a `QQuickWidget`. `Gui::objectAt()` goes on into the window it
+  returns, at the moved point, at most four levels deep; `hoverAt()` and `objectsAt()` put
+  the inner answers first. The Widgets integration doesn't need to know the class at all.
+- **`object_at`'s ancestors:** a `QQuickWidget`'s root item has no QObject parent, so its
+  "in ..." lines stopped there. A private `Gui::Detail::hitsAt()`
+  ([guiintegration_p.h](../../src/gui/guiintegration_p.h)) gives the object found at each
+  level, outermost first; `object_at` carries on from the widget when an item's parents end.
+- **Focus:** the Widgets integration doesn't answer `focusBelow()` for a plain widget, so
+  the Quick integration answers for a `QQuickWidget` with the scene's `activeFocusItem`.
+  Likewise for `children()`: the root item's children, then the widget's QObject children.
+- **Tests:** [test_quickwidget.cpp](../../tests/gui/test_quickwidget.cpp), built when Qt
+  Quick Widgets is found: the tree, an item's place, a click by spec, typing into a focused
+  `TextInput`, `object_at` and an item's screenshot. The tour (0064) drives its
+  `QQuickWidget` panel in the smoke test.
 
 ## References
 

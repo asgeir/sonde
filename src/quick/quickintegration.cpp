@@ -25,6 +25,7 @@
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickRenderControl>
 #include <QtQuick/QQuickWindow>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
@@ -108,6 +109,54 @@ void positionAt(QObject *view, const QVariant &index, bool table)
                      QGenericArgument(m.parameterTypeName(1).constData(), mode.constData())))
             return;
     }
+}
+
+/// @brief Where @p window's scene is drawn, if a render control draws it inside another
+///        window, as a QQuickWidget's is (design 0065): that window, and the scene's origin
+///        in it. Otherwise a null window.
+std::pair<QWindow *, QPoint> drawnIn(QQuickWindow *window)
+{
+    QPoint offset;
+    QWindow *real = QQuickRenderControl::renderWindowFor(window, &offset);
+    return { real, offset };
+}
+
+/// @brief The global position of @p window's scene origin, where it is drawn.
+QPoint sceneOrigin(QQuickWindow *window)
+{
+    const auto [real, offset] = drawnIn(window);
+    return real ? real->mapToGlobal(offset) : window->mapToGlobal(QPoint(0, 0));
+}
+
+/// @brief The scene of @p widget, a QQuickWidget (design 0065): the hidden QQuickWindow drawn
+///        into the widget's window where the widget is. Matched by place, or, for a widget
+///        that isn't shown, by the QML engine it owns. Null for anything else.
+QQuickWindow *sceneOf(QObject *widget)
+{
+    if (!widget || !widget->inherits("QQuickWidget"))
+        return nullptr;
+    // Sonde::Quick doesn't link Qt Widgets: the Widgets integration says where the widget is.
+    const auto where = Gui::objectGeometry(widget);
+    const auto *engine = widget->findChild<QQmlEngine *>(Qt::FindDirectChildrenOnly);
+    QQuickWindow *byEngine = nullptr;
+    const auto windows = QGuiApplication::allWindows();
+    for (QWindow *w : windows) {
+        auto *qw = qobject_cast<QQuickWindow *>(w);
+        if (!qw)
+            continue;
+        const auto [real, offset] = drawnIn(qw);
+        if (!real)
+            continue;
+        if (where && where->window == real && where->rect.topLeft().toPoint() == offset)
+            return qw;
+        const auto roots = qw->contentItem()->childItems();
+        if (engine && std::any_of(roots.cbegin(), roots.cend(), [engine](const QQuickItem *i) {
+                return qmlEngine(i) == engine;
+            })) {
+            byEngine = qw;
+        }
+    }
+    return byEngine;
 }
 
 /// @brief {"x", "y", "width", "height"}.
@@ -289,7 +338,7 @@ bool looksLikeDecoration(const QQuickItem *item)
 QRectF globalRect(const QQuickItem *item)
 {
     const QRectF scene = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-    return scene.translated(item->window()->mapToGlobal(QPoint(0, 0)));
+    return scene.translated(sceneOrigin(item->window()));
 }
 
 /// @brief Whether @p item is @p root or below it (@p root may be a window or an item).
@@ -332,9 +381,11 @@ QList<OpenPopup> quickPopups(QObject *root)
         p.opener = opener;
         p.rect = globalRect(popupItem);
         if (popupItem->window() == opener->window()) {
-            const QWindow *w = opener->window();
-            p.bounds = QRectF(w->mapToGlobal(QPoint(0, 0)), QSizeF(w->size()));
-            p.boundsName = QStringLiteral("the window");
+            QQuickWindow *w = opener->window();
+            p.bounds = QRectF(sceneOrigin(w), QSizeF(w->size()));
+            // In a QQuickWidget, the scene is the widget (design 0065).
+            p.boundsName = drawnIn(w).first ? QStringLiteral("the QQuickWidget")
+                                            : QStringLiteral("the window");
         } else if (const QScreen *screen = popupItem->window()->screen()) {
             p.bounds = screen->availableGeometry();
             p.boundsName = QStringLiteral("the screen");
@@ -387,12 +438,42 @@ public:
         }
         if (!item->isVisible())
             return failure(QStringLiteral("%1 is hidden").arg(ObjectTree::describeBrief(item)));
-        return ScreenRect{ item->window(),
-                           item->mapRectToScene(QRectF(0, 0, item->width(), item->height())) };
+        const QRectF scene = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+        // A QQuickWidget's scene is drawn in the widget's window (design 0065): there, a
+        // user sees it, and input reaches it through the widget.
+        if (const auto [real, offset] = drawnIn(item->window()); real)
+            return ScreenRect{ real, scene.translated(offset) };
+        return ScreenRect{ item->window(), scene };
+    }
+
+    Expected<ScreenRect> embeddedWindow(QObject *object) override
+    {
+        QQuickWindow *scene = sceneOf(object);
+        if (!scene)
+            return notHandled();
+        return ScreenRect{ scene, QRectF(drawnIn(scene).second, QSizeF(scene->size())) };
+    }
+
+    Expected<FocusStep> focusBelow(QObject *focus) override
+    {
+        // A QQuickWidget holds the window's focus; its scene's focus item has it really.
+        const QQuickWindow *scene = sceneOf(focus);
+        if (!scene || !scene->activeFocusItem())
+            return notHandled();
+        return FocusStep{ scene->activeFocusItem(), QStringLiteral("the scene's focus item") };
     }
 
     Expected<QObjectList> children(QObject *object) override
     {
+        // A QQuickWidget's items, then its own children (design 0065).
+        if (const QQuickWindow *scene = sceneOf(object)) {
+            QObjectList list;
+            const auto roots = scene->contentItem()->childItems();
+            for (QQuickItem *root : roots)
+                list << root;
+            list << object->children();
+            return list;
+        }
         if (const auto *qw = qobject_cast<QQuickWindow *>(object)) {
             QObjectList list{ qw->contentItem() };
             return list;

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Related** | [0039](0039-testing-the-tool-list.md) (testing the tool list) and [its results](../field-tests/tool-list.md), [0035](0035-repro-scripts.md) (repro scripts), [0048](0048-handing-control-between-user-and-agent.md) (taking turns), [0060](0060-every-tool-on-worker-threads.md) (the tool sweep) |
@@ -204,6 +204,42 @@ when asked", above).
 7. **The application is the tool-list test's harness;** its tasks are written when the
    test next runs.
 8. **The release:** 1.11.0, with 0062 and 0063.
+
+## Implementation notes
+
+- **The application** is [main.cpp](../../examples/tour/main.cpp) and
+  [Panel.qml](../../examples/tour/Panel.qml). Its Qt Quick panel in a `QQuickWidget`
+  found that such QML couldn't be driven, which design
+  [0065](0065-qml-in-a-qquickwidget.md) fixed before the tour went on.
+- **Changes from the table above:**
+  - no list to reorder: `input_drag` drags the slider, in the Qt Quick panel, which shows
+    0065 too;
+  - the chart in chapter 8 draws the items model's `done` count, on the main thread: a
+    window of the agent's own can only use main-thread objects, and the worker's object
+    isn't one;
+  - the worker's object has no parent, so a roots provider hands it to Sonde
+    (design 0059);
+  - the application runs Sonde's protocol on a worker thread
+    (`ServerThreading::WorkerThread`), so `app_status` answers while `app_freeze` blocks
+    the main thread, which chapter 9 shows.
+- **Found on the way,** with Sonde: the worker's `QTimer` was a plain member, so
+  `moveToThread()` left it behind and the queue never moved; the log said "Timers cannot
+  be started from another thread", from the worker's thread. And on macOS a
+  `QFormLayout` keeps a field at its size hint, which a plain `QWidget` doesn't have, so
+  the tags overflowed at any width; the form now lets fields grow on every platform.
+- **`app_status` at the start of a freeze** said the main thread was responding, and that
+  `app_freeze` was blocking it: the main thread isn't late yet in the first 250 ms. It now
+  says the freeze has just begun.
+- **[tour.js](../../examples/tour/tour.js)** makes each chapter's calls and checks what
+  the chapter says to point out; the user's turns are left out. The smoke test runs it
+  offscreen (`run_tour()` in [scripts.py](../../tests/smoke/scripts.py)), in about 15 s.
+- **Every tool in a chapter:** `TheTourShowsEveryTool` in
+  [test_catalogue.cpp](../../tests/gui/test_catalogue.cpp) looks for each registered tool
+  in `TOUR.md`'s chapters or its "Tools the tour leaves out" section, and checks that what
+  that section names are tools that no chapter shows. Left out: `ui_template_save` and
+  `ui_template_delete`, which would change the user's template libraries.
+- **Screenshots:** `sonde window_screenshot` and `sonde run` save `sonde-N.png` in the
+  working directory, so the tour's folder has a `.gitignore` for them.
 
 ## References
 

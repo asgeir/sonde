@@ -3,6 +3,7 @@
 ///        tools, and installStandardTools().
 
 #include "focuseventsource_p.h"
+#include "guiintegration_p.h"
 #include "handover_p.h"
 #include "instance_p.h"
 #include "overflowtools_p.h"
@@ -589,7 +590,8 @@ ToolResult objectAt(const QJsonObject &args)
     QWindow *window = *found;
     const QPointF pos(args.value(QStringLiteral("x")).toDouble(),
                       args.value(QStringLiteral("y")).toDouble());
-    QObject *o = Gui::objectAt(window, pos);
+    const QList<QObject *> hits = Gui::Detail::hitsAt(window, pos);
+    QObject *o = hits.isEmpty() ? nullptr : hits.constLast();
     if (!o) {
         return ToolResult::text(QStringLiteral("Nothing found at (%1, %2) in %3")
                                         .arg(pos.x())
@@ -601,8 +603,18 @@ ToolResult objectAt(const QJsonObject &args)
     const auto up = [](const QObject *x) -> const QObject * {
         return x->parent() ? x->parent() : ObjectTree::standInParent(x);
     };
-    for (const QObject *p = up(o); p && lines.size() < 30; p = up(p))
+    // At the top of a scene drawn inside another object, such as a QQuickWidget's root
+    // item, on through that object and its own ancestors (design 0065).
+    qsizetype level = hits.size() - 1;
+    for (const QObject *p = up(o); lines.size() < 30;) {
+        if (!p) {
+            if (--level < 0)
+                break;
+            p = hits.at(level);
+        }
         lines << QStringLiteral("  in ") + describe(p);
+        p = up(p);
+    }
     if (const auto where = Gui::objectGeometry(o)) {
         const QRectF r = where->rect;
         lines.insert(1,

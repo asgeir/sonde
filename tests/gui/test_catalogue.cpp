@@ -215,3 +215,45 @@ TEST_F(GuiTest, DocsListEveryToolAndNoOther)
                 << " lists tools that don't exist: " << listed(documented - registered);
     }
 }
+
+TEST_F(GuiTest, TheTourShowsEveryTool)
+{
+    // Every tool is in a chapter of examples/tour/TOUR.md, or in its list of tools left out,
+    // with a reason (design 0064).
+    const QJsonArray tools = client->request(QStringLiteral("tools/list"))
+                                     .value(QStringLiteral("result"))
+                                     .toObject()
+                                     .value(QStringLiteral("tools"))
+                                     .toArray();
+    QFile f(QStringLiteral(SONDE_SOURCE_DIR "/examples/tour/TOUR.md"));
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString tour = QString::fromUtf8(f.readAll());
+    const auto split = tour.indexOf(QStringLiteral("\n## Tools the tour leaves out"));
+    ASSERT_GT(split, 0) << "TOUR.md has no \"Tools the tour leaves out\" section";
+    const QString chapters = tour.left(split);
+    const QString leftOut = tour.mid(split);
+
+    QSet<QString> registered;
+    QStringList missing;
+    for (const auto &t : tools) {
+        const QString tool = t.toObject().value(QStringLiteral("name")).toString();
+        registered.insert(tool);
+        const QRegularExpression word(QStringLiteral("\\b%1\\b").arg(tool));
+        if (!word.match(chapters).hasMatch() && !word.match(leftOut).hasMatch())
+            missing << tool;
+    }
+    EXPECT_TRUE(missing.isEmpty()) << "TOUR.md neither shows nor leaves out: "
+                                   << missing.join(QStringLiteral(", ")).toStdString();
+
+    // What it leaves out are tools, and none of them is in a chapter after all.
+    static const QRegularExpression named(QStringLiteral("`([a-z]+(?:_[a-z]+)+)`"));
+    for (auto it = named.globalMatch(leftOut); it.hasNext();) {
+        const QString leftOutTool = it.next().captured(1);
+        EXPECT_TRUE(registered.contains(leftOutTool))
+                << "TOUR.md leaves out " << leftOutTool.toStdString() << ", which isn't a tool";
+        EXPECT_FALSE(QRegularExpression(QStringLiteral("\\b%1\\b").arg(leftOutTool))
+                             .match(chapters)
+                             .hasMatch())
+                << "TOUR.md leaves out " << leftOutTool.toStdString() << ", but a chapter shows it";
+    }
+}

@@ -4,6 +4,7 @@
 #include <sonde/guiintegration.h>
 #include <sonde/objecttree.h>
 
+#include "guiintegration_p.h"
 #include "threadcheck_p.h"
 
 #include <QtCore/QAbstractItemModel>
@@ -13,6 +14,8 @@
 #include <QtGui/QWindow>
 
 #include <algorithm>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace Sonde {
@@ -126,11 +129,75 @@ Expected<ScreenRect> objectGeometry(QObject *object)
                            .arg(ObjectTree::describeBrief(object)));
 }
 
+namespace {
+
+/// @brief How many windows drawn inside one another hit-testing goes into: a guard.
+constexpr int kMaxEmbedding = 4;
+
+/// @brief The deepest object at @p pos in @p window, from the integrations, without going
+///        into a window drawn inside it.
+QObject *objectAtHere(QWindow *window, const QPointF &pos)
+{
+    const auto o = ask([window, pos](GuiIntegration &i) { return i.objectAt(window, pos); });
+    return o ? *o : nullptr;
+}
+
+/// @brief The window drawn inside @p object (design 0065), and @p pos moved into it; none if
+///        it has none.
+std::optional<std::pair<QWindow *, QPointF>> intoEmbedded(QObject *object, const QPointF &pos)
+{
+    if (!object)
+        return std::nullopt;
+    const auto e = ask([object](GuiIntegration &i) { return i.embeddedWindow(object); });
+    if (!e || !e->window)
+        return std::nullopt;
+    return std::make_pair(e->window, pos - e->rect.topLeft());
+}
+
+/// @brief @p list for @p pos in @p window, with what a window drawn inside the object there
+///        gives first (it is on top), down to @p depth windows deep.
+template <typename Hook>
+QObjectList withEmbedded(QWindow *window, const QPointF &pos, Hook hook, int depth = 0)
+{
+    const auto here = ask([window, pos, &hook](GuiIntegration &i) { return hook(i, window, pos); });
+    QObjectList list = here ? *here : QObjectList();
+    if (depth >= kMaxEmbedding)
+        return list;
+    if (const auto inner = intoEmbedded(objectAtHere(window, pos), pos))
+        list = withEmbedded(inner->first, inner->second, hook, depth + 1) + list;
+    return list;
+}
+
+} // namespace
+
+QList<QObject *> Detail::hitsAt(QWindow *window, const QPointF &pos)
+{
+    QList<QObject *> hits;
+    QObject *o = objectAtHere(window, pos);
+    if (!o)
+        return hits;
+    hits << o;
+    // Into a scene drawn inside it, such as a QQuickWidget's (design 0065).
+    QPointF at = pos;
+    for (int depth = 0; depth < kMaxEmbedding; ++depth) {
+        const auto inner = intoEmbedded(o, at);
+        if (!inner)
+            break;
+        QObject *deeper = objectAtHere(inner->first, inner->second);
+        if (!deeper || deeper == inner->first)
+            break; // nothing of its own there: the object that draws it is the answer
+        hits << deeper;
+        o = deeper;
+        at = inner->second;
+    }
+    return hits;
+}
+
 QObject *objectAt(QWindow *window, const QPointF &pos)
 {
     SONDE_CHECK_GUI_THREAD();
-    const auto o = ask([window, pos](GuiIntegration &i) { return i.objectAt(window, pos); });
-    return o ? *o : nullptr;
+    const QList<QObject *> hits = Detail::hitsAt(window, pos);
+    return hits.isEmpty() ? nullptr : hits.constLast();
 }
 
 QList<FocusStep> focusChain()
@@ -160,15 +227,17 @@ QList<FocusStep> focusChain()
 QObjectList hoverAt(QWindow *window, const QPointF &pos)
 {
     SONDE_CHECK_GUI_THREAD();
-    const auto list = ask([window, pos](GuiIntegration &i) { return i.hoverAt(window, pos); });
-    return list ? *list : QObjectList();
+    return withEmbedded(window, pos, [](GuiIntegration &i, QWindow *w, const QPointF &p) {
+        return i.hoverAt(w, p);
+    });
 }
 
 QObjectList objectsAt(QWindow *window, const QPointF &pos)
 {
     SONDE_CHECK_GUI_THREAD();
-    const auto list = ask([window, pos](GuiIntegration &i) { return i.objectsAt(window, pos); });
-    return list ? *list : QObjectList();
+    return withEmbedded(window, pos, [](GuiIntegration &i, QWindow *w, const QPointF &p) {
+        return i.objectsAt(w, p);
+    });
 }
 
 Expected<QImage> grabWindow(QWindow *window)

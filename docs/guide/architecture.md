@@ -86,7 +86,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
 | `src/core/signaltrace.cpp` | `signal_trace_start`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
 | `src/core/trace.cpp`, `trace_p.h` | `SONDE_TRACE`: every request and reply, one JSON line each, with the images saved beside it (design 0056) |
-| `src/gui/sonde/guiintegration.h`, `guiintegration.cpp` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test) |
+| `src/gui/sonde/guiintegration.h`, `guiintegration.cpp`, `guiintegration_p.h` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test, also into a window drawn inside an object, design 0065) |
 | `src/gui/sonde/guitools.h`, `windowtools.cpp` | `app_info`, `window_list`, `window_resize`, `window_screenshot`, `object_at`, `layout_explain`, `installStandardTools()` |
 | `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
 | `src/gui/actiontools.cpp` | `action_list`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
@@ -131,7 +131,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/cli/` | The `sonde` command (C++ with QtCore and QtNetwork, linking Sonde::Core for its private code; designs 0028, 0030), built at the top of the build directory as `sonde`. It builds, (re)starts and stops an application for an agent and waits until Sonde listens (`run.cpp`, with the platform code in `process*.cpp`); runs the bridge for this checkout, in its own process, or into a container (`bridgecommand.cpp`); calls tools by hand (`client.cpp`, `stream.cpp`, `describe.cpp`); trusts templates (`trustcommand.cpp`); and runs `migrate`. See [agent-loop.md](agent-loop.md) |
 | `templates/` | Files for users to copy: `sonde-config.json` (for `.sonde/config.json`), VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests Sonde, runs `acme-orders` |
-| `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.sonde/qml/` holds that walkthrough's finished QML port. `repro-scripts` is a repro script for acme-orders' bug, with a throwaway history (`history/*.patch`) to bisect ([commit-that-broke](../examples/commit-that-broke.md)). |
+| `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.sonde/qml/` holds that walkthrough's finished QML port. `repro-scripts` is a repro script for acme-orders' bug, with a throwaway history (`history/*.patch`) to bisect ([commit-that-broke](../examples/commit-that-broke.md)). `tour` is an application with something for every tool, `TOUR.md` for an agent giving a user the tour, and `tour.js`, which the smoke test runs (design 0064); its bug is off until "Plant the bug" turns it on. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
 | `tests/qt-next/run.py` | Builds Qt's `dev` branch from source, then builds and tests Sonde against it; run weekly by `qt-next.yml` (see [developing.md, "Qt's next release, weekly"](developing.md#qts-next-release-weekly)) |
@@ -693,6 +693,20 @@ answer seven more questions. Each one has a "not handled" default:
   integration is asked.
   - Quick: `qmlBindingInspection`, whether `qml_binding` can see QML
     bindings, and why not.
+- **`embeddedWindow(object)`:** the window whose scene an object draws in
+  itself, and where in the object's window (design
+  [0065](../design/0065-qml-in-a-qquickwidget.md)). `Gui::objectAt`,
+  `hoverAt` and `objectsAt` go on into that window at the moved point, at
+  most four levels deep, and put its answers first.
+  - Quick: a `QQuickWidget`'s offscreen `QQuickWindow`. The Quick integration
+    doesn't link Qt Quick Widgets: it knows the widget by
+    `inherits("QQuickWidget")`, and finds its window among the
+    `QQuickWindow`s by `QQuickRenderControl::renderWindowFor()`, which says
+    which real window, and where, each one is drawn into. The same function
+    places every item of such a scene in the real window, so input goes
+    there and through the widget, as a user's does. For the tree, the
+    widget's children are its root item, then its QObject children; and the
+    widget's focus item is the scene's.
 
 A new toolkit integration should implement them where it can.
 

@@ -16,9 +16,11 @@ shows, how to run it and where to read more.
 | [ticket-triage](ticket-triage/) | An agent that reproduces, cuts down and tries to fix bug tickets on its own, in a disposable container | [ticket-triage.md](../docs/guide/ticket-triage.md) |
 | [notebook](notebook/) | An MCP interface in a release build, done safely: its own narrow tools, off by default, asking before a client gets in | [README](notebook/README.md), [release.md](../docs/guide/release.md) |
 | [stream-player](stream-player/) | A media pipeline on worker threads: decoders, queues, an audio device without Qt, a thread pool, and stages inserted while it runs | [README](stream-player/README.md), [design 0057](../docs/design/0057-a-pipeline-with-worker-threads.md) |
+| [tour](tour/) | Every tool, shown by your agent in one window, chapter by chapter, as you choose: ask it for the tour | [README](tour/README.md), [TOUR.md](tour/TOUR.md) |
 | [docker](docker/) | A development container with a Sonde application in it, and an agent outside connecting to it | [containers.md](../docs/guide/containers.md) |
 
 acme-orders, pump-monitor, repro-scripts' history and ticket-triage's
-application have bugs planted on purpose, and parts-bin keeps its low-stock
+application have bugs planted on purpose, as has the tour behind its "Plant the bug"
+switch, and parts-bin keeps its low-stock
 rule in its widgets on purpose. Don't fix them: the walkthroughs, the tests
 and the triage agent need them.

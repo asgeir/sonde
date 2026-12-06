@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from mcptest import EXE, ROOT, check
-from smoke.common import PORT, config_file, expect_sonde, program, sonde
+from smoke.common import BUILD, PORT, config_file, expect_sonde, program, sonde
 
 
 def scripting_built(work, env):
@@ -178,3 +178,32 @@ def run_repro_example():
                            capture_output=True, text=True, timeout=60)
         check(p.returncode != 0 and "is a git repository already" in p.stderr,
               "make-history.sh won't write into a repository")
+
+
+def run_tour():
+    """The tour (design 0064): tour.js makes every chapter's calls against the tour's
+    application, and checks what each chapter of TOUR.md tells the agent to point out."""
+    print("the tour")
+    example = os.path.join(ROOT, "examples", "tour")
+    built = os.path.join(BUILD, "examples", "tour", "sonde-tour") + EXE
+    env = dict(os.environ)
+    for name in ("SONDE_HTTP", "SONDE_LOCAL", "SONDE_URL"):
+        env.pop(name, None)
+    with tempfile.TemporaryDirectory() as work:
+        if not os.path.isfile(built):
+            print("  (sonde-tour not built: no Qt Quick Widgets)")
+            return
+        if not scripting_built(work, env):
+            print("  (sonde run not built)")
+            return
+        os.makedirs(os.path.join(work, ".sonde"))
+        with open(config_file(work), "w") as f:
+            json.dump({"run": [program("examples/tour/sonde-tour")],
+                       "env": {"QT_QPA_PLATFORM": "offscreen"},
+                       "local": f"tour-{os.getpid()}", "http": PORT + 13}, f)
+        shutil.copy(os.path.join(example, "tour.js"), work)
+        status, out, err = sonde(work, env, "run", "tour.js", timeout=180)
+        check(status == 0 and "ready:" in out,
+              f"tour.js: every chapter of the tour holds (status {status}): {out.strip()} {err.strip()}")
+        expect_sonde(work, env, "status", what="tour.js stopped the application it started",
+                     out=lambda t: t.startswith("not running"))

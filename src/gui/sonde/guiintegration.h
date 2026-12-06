@@ -263,6 +263,17 @@ public:
         Q_UNUSED(state);
         return notHandled();
     }
+
+    /// @brief A window drawn inside @p object, such as the scene of a QQuickWidget (design
+    ///        0065): that window, and where it is drawn, in the coordinates of the window
+    ///        that shows @p object. Finding what is at a point (Gui::objectAt(),
+    ///        Gui::hoverAt(), Gui::objectsAt()) goes on into it. Or notHandled().
+    /// @since 1.11
+    virtual Expected<ScreenRect> embeddedWindow(QObject *object)
+    {
+        Q_UNUSED(object);
+        return notHandled();
+    }
 };
 
 /// @brief Window lookup, grabbing and geometry, dispatched to the registered
