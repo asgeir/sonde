@@ -1,11 +1,13 @@
 # Contributing
 
 Thanks for your interest in Sonde. Bug reports, ideas and pull requests are
-welcome.
+welcome. Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Reporting a bug or asking for something
 
-Open an issue, and fill in the form: it asks for what helps most, such as
+A question, or an idea you'd like to talk over first, goes in
+[Discussions](https://github.com/asgeir/sonde/discussions). For a bug or a
+concrete request, open an issue, and fill in the form: it asks for what helps most, such as
 Sonde's and Qt's versions, the platform, and the MCP client. A security
 problem goes through [SECURITY.md](SECURITY.md) instead, not a public issue.
 

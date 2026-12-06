@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: A question, or an idea to talk over
+    url: https://github.com/asgeir/sonde/discussions
+    about: Ask in Discussions; an issue is for a bug or a concrete request.
   - name: Documentation
     url: https://asgeir.github.io/sonde/
     about: The guides and the API reference, for the released version.

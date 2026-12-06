@@ -3,6 +3,15 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Documentation
+
+- A [code of conduct](CODE_OF_CONDUCT.md), the Contributor Covenant 2.1, with reports made
+  privately through GitHub. Questions and ideas go to
+  [Discussions](https://github.com/asgeir/sonde/discussions).
+- The README starts with a real exchange from a walkthrough, and says how Sonde is made.
+
 ## 1.9.0 (2026-12-06)
 
 Sonde reaches into applications that do their work on worker threads. An application

@@ -19,6 +19,21 @@ debugger: look at what is really there, poke at it, and check what happened.
 (A sonde is a probe sent into an environment to measure it. This project was
 called QtMcp until 0.5; see [design 0026](docs/design/0026-renaming-to-sonde.md).)
 
+For example, customers say "Place order" sometimes does nothing. One click
+through Sonde says why ([the walkthrough](docs/examples/invisible-overlay.md);
+real output, trimmed):
+
+```text
+$ sonde input_click '{"object": "placeOrder"}'
+Clicked at (180, 249) in @0x16f675be8 QMainWindow "Acme Orders" on @0xaa3102760 QLabel#toast
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0xaa3102760 QLabel#toast -> @0xaa332b570 QWidget -> @0x16f675be8 QMainWindow#orderWindow
+Note: the press did not reach @0xaa332b690 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+```
+
+A transparent "coupon applied" label was never hidden, only emptied, and
+it catches the clicks meant for the button.
+
 > **Coding agents:** to add Sonde to an application, follow
 > [docs/guide/for-agents.md](docs/guide/for-agents.md), one page in order.
 > All of the user guides in one file:
@@ -248,6 +263,21 @@ Markdown file, most needed first.
   [developing and testing](docs/guide/developing.md) and
   [reviewing changes](docs/guide/reviewing.md), for working on Sonde itself
 
+## How Sonde is made
+
+Sonde is written with an AI coding agent, Claude Code, by one maintainer,
+who decides what it does. Each change that shapes it starts as a numbered
+[design document](docs/design/README.md), decided one point at a time
+before any code is written. The code then passes the same checks a
+contribution would: unit and smoke tests on Linux, macOS and Windows,
+UndefinedBehaviorSanitizer, AddressSanitizer and ThreadSanitizer, fuzzing,
+clang-tidy and Doxygen with warnings as errors, and a
+[chaos test](docs/design/0029-randomised-tests.md). A test that fails now and
+then is treated as a bug to find, never retried or loosened. Whether
+agents really find Sonde useful is measured too: field tests give agents
+real bugs to fix and record what they reached for and what was missing
+([the latest](docs/field-tests/stream-player.md)).
+
 ## Working on Sonde
 
 ```bash
@@ -257,7 +287,7 @@ mise run check                             # + formatting, clang-tidy, Doxygen, 
 ```
 
 [developing.md](docs/guide/developing.md) has the rest, including the
-commands without mise; [CONTRIBUTING.md](CONTRIBUTING.md) the rules, and
+commands without mise; [CONTRIBUTING.md](CONTRIBUTING.md) the rules, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) how we treat each other, and
 [AGENTS.md](AGENTS.md) the short version for coding agents.
 
 ## License
