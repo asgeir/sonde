@@ -41,8 +41,8 @@ public:
     /// @brief @p i.
     Value(long long i) : m_value(static_cast<std::int64_t>(i)) { } // NOLINT(*-explicit-constructor)
     /// @brief @p i.
-    Value(unsigned int i)
-        : m_value(static_cast<std::int64_t>(i)) { } // NOLINT(*-explicit-constructor)
+    // NOLINTNEXTLINE(*-explicit-constructor)
+    Value(unsigned int i) : m_value(static_cast<std::int64_t>(i)) { }
     /// @brief @p d.
     Value(double d) : m_value(d) { } // NOLINT(*-explicit-constructor)
     /// @brief @p f.
