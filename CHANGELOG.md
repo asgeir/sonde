@@ -3,7 +3,14 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.10.0 (2026-12-06)
+
+A stall that lasts is reported while it lasts, with the stack of every thread, so both
+halves of a deadlock show, and an agent waiting on `stalls` hears about a freeze that never
+ends (design [0061](docs/design/0061-stalls-while-they-last-and-every-thread.md)). It also
+fixes a regression of 1.9.1 in the `sonde` command, where a call made while another ran was
+refused, and races that a new sweep of every tool against worker threads found (design
+[0060](docs/design/0060-every-tool-on-worker-threads.md)).
 
 ### Added
 
@@ -33,14 +40,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   while a call hangs, was refused with "A call with this id is still in progress": every
   call `sonde` makes shares the checkout's session, and they all used the same id. Each
   now has its own.
-
 - `qml_binding`, `ui_open` (an object it is given) and the model tools read an object of a
   worker thread from the main thread; they now refuse it, as the state tools do since
   1.9.1 ([tools.md](docs/guide/tools.md#applications-with-worker-threads)). The new tool
   sweep found them.
 - Ending a signal watch or trace no longer touches the watched object: on another thread
   it could be being destroyed at that moment. It is disconnected through the connection
-  itself, which Qt makes safe from any thread.
+  itself, which Qt makes safe from any thread. When the server goes, watchers and trace
+  handlers go with their objects, not while a worker thread may still emit into them.
 
 ### For contributors
 

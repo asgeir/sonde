@@ -137,7 +137,7 @@ spike (red).*
 
 ```cmake
 add_subdirectory(sonde)            # or FetchContent, or an installed Sonde:
-# find_package(Sonde 1.9 REQUIRED COMPONENTS Widgets)
+# find_package(Sonde 1.10 REQUIRED COMPONENTS Widgets)
 target_link_libraries(myapp PRIVATE Sonde::Widgets)   # or Sonde::Quick / Sonde::Gui / Sonde::Core
 ```
 
