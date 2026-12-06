@@ -71,6 +71,7 @@ supersedes it.
 | [0056](0056-a-website-for-people-and-agents.md) | A website for people and agents | Implemented | 2026-12-05 |
 | [0057](0057-a-pipeline-with-worker-threads.md) | A pipeline with worker threads, and a field test on it | Done | 2026-12-05 |
 | [0058](0058-a-call-that-blocks-the-main-thread.md) | A call that blocks the main thread gets an answer | Implemented | 2026-12-05 |
+| [0059](0059-objects-on-worker-threads.md) | Objects on worker threads | Accepted | 2026-12-06 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
