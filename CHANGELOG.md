@@ -3,7 +3,16 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.11.0 (2026-12-06)
+
+Threads that loop on work of their own, without an event loop, can let Sonde in at safe
+points, or publish snapshots for threads that must never wait (design
+[0062](docs/design/0062-threads-without-an-event-loop.md)). `app_freeze` blocks a thread on
+purpose, to check what an application, or an agent's plan, does about a hang (design
+[0063](docs/design/0063-a-stall-on-purpose.md)). QML in a `QQuickWidget` can now be driven
+like QML in a window of its own (design [0065](docs/design/0065-qml-in-a-qquickwidget.md)).
+And there is a tour: start your agent in `examples/tour` and ask it for one (design
+[0064](docs/design/0064-a-guided-tour.md)).
 
 ### Added
 
