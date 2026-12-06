@@ -159,22 +159,28 @@ TEST_F(SessionTest, StagesGoIntoARunningPipeline)
 
     EXPECT_EQ(s->insertStage(QStringLiteral("video"), 2, QStringLiteral("tap")), QString());
     EXPECT_EQ(s->insertStage(QStringLiteral("audio"), 3, QStringLiteral("gain -6")), QString());
+    EXPECT_EQ(s->insertStage(QStringLiteral("audio"), 4, QStringLiteral("tap")), QString());
     EXPECT_EQ(s->videoPipeline(),
               QStringLiteral("video: depacketize ! decode ! tap ! deinterlace ! scale 640x360 ! "
                              "buffer ! render"));
     EXPECT_EQ(s->audioPipeline(),
-              QStringLiteral("audio: depacketize ! decode ! resample 48000 ! gain -6 ! queue ! "
-                             "device"));
+              QStringLiteral("audio: depacketize ! decode ! resample 48000 ! gain -6 ! tap ! "
+                             "queue ! device"));
 
     // What goes in passes through the new stages, and comes out at the end.
     const Stage *tap = s->video()->find(QStringLiteral("tap"));
     const qint64 frames = s->framesShown();
     EXPECT_TRUE(QTest::qWaitFor(
             [&] { return tap->processed() >= 10 && s->framesShown() >= frames + 10; }, Patience));
-    // At 6 dB less, the tone's RMS is about 0.21 / 2.
-    EXPECT_TRUE(QTest::qWaitFor([&] { return s->audioLevel() > 0.05 && s->audioLevel() < 0.15; },
+    // At 6 dB less, the tone's RMS is about 0.21 / 2. Read where it leaves the gain, not at
+    // the device, whose level depends on keeping up in real time (not so under a sanitizer).
+    // The audio pipeline's only tap, so a Tap (no RTTI here, and Tap has no metaobject).
+    const Stage *audioTap = s->audio()->find(QStringLiteral("tap"));
+    ASSERT_NE(audioTap, nullptr);
+    const auto *level = static_cast<const Tap *>(audioTap);
+    EXPECT_TRUE(QTest::qWaitFor([&] { return level->level() > 0.05 && level->level() < 0.15; },
                                 Patience))
-            << s->audioLevel();
+            << level->level();
 
     EXPECT_TRUE(s->insertStage(QStringLiteral("audio"), 2, QStringLiteral("queue"))
                         .contains(QStringLiteral("can't be inserted")));

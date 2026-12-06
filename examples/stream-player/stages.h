@@ -239,8 +239,16 @@ public:
     /// @brief The stage.
     explicit Tap(const SessionContext &context);
 
+    /// @brief The level of the last decoded audio that passed, 0 to 1 (its RMS), or -1 if
+    ///        none has. Read from any thread: what reaches the device depends on its timing,
+    ///        what passes here doesn't.
+    double level() const { return m_levelPermille.load() / 1000.0; }
+
 protected:
     void process(const Media &media) override;
+
+private:
+    std::atomic<int> m_levelPermille{ -1000 }; ///< level() in thousandths.
 };
 
 /// @brief "queue": puts decoded audio in playback order, on a thread of its own, and hands

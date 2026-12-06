@@ -409,6 +409,13 @@ Tap::Tap(const SessionContext &context)
 
 void Tap::process(const Media &media)
 {
+    if (media.kind == Media::Kind::Audio && !media.samples.isEmpty()) {
+        double sumOfSquares = 0;
+        for (const float s : media.samples)
+            sumOfSquares += static_cast<double>(s) * static_cast<double>(s);
+        const double rms = std::sqrt(sumOfSquares / static_cast<double>(media.samples.size()));
+        m_levelPermille = static_cast<int>(rms * 1000);
+    }
     pass(media);
 }
 

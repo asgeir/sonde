@@ -63,7 +63,7 @@ video: depacketize ! decode ! deinterlace ! scale 640x360 ! buffer ! render
 | `deinterlace` | Combines an interlaced frame's two fields | The previous stage's thread |
 | `scale WxH` | Scales frames, each as a task; they may come out of order | A `QThreadPool` of its own |
 | `overlay TEXT` | Draws TEXT on each frame | The previous stage's thread |
-| `tap` | Counts what passes | The previous stage's thread |
+| `tap` | Counts what passes, and the level of the audio | The previous stage's thread |
 | `queue` | Puts audio in playback order and hands it on shortly before it is due | A `QThread` with an event loop |
 | `device` | Plays audio as a sound card's callback would, every 10 ms | A `std::thread`, with no Qt |
 | `buffer` | Holds frames in time order until just before they are due | A `QThread` with an event loop |
