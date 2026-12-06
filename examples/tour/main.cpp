@@ -393,8 +393,8 @@ private:
             tag->setObjectName(QStringLiteral("tag-") + QString(name).replace(u' ', u'-'));
             tag->setAlignment(Qt::AlignCenter);
             tag->setFrameShape(QFrame::StyledPanel);
-            tag->setGeometry(x, 0, 78, 24);
-            x += 84;
+            tag->setGeometry(x, 0, 64, 24);
+            x += 70;
         }
         form->addRow(QStringLiteral("Tags:"), tags);
         column->addWidget(details);

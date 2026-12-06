@@ -149,7 +149,7 @@ waiting for the result rather than sleeping.
 
 **Calls:**
 - `layout_explain {"object": "tagsRow"}`
-- `window_resize {"width": 700, "height": 560}`, then `layout_overflow {"object": "tagsRow"}`
+- `window_resize {"width": 640, "height": 560}`, then `layout_overflow {"object": "tagsRow"}`
   and `window_screenshot {"object": "detailsPanel"}`
 - `object_at {"x": X, "y": Y}` at a point on a tag, from the screenshot's coordinates
 - `window_resize {"width": 900, "height": 560}`, and `layout_overflow` again
