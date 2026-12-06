@@ -34,6 +34,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   should do for such applications. [tools.md](docs/guide/tools.md#applications-with-worker-threads)
   says what Sonde sees of worker threads today.
 
+### Fixed
+
+- `sonde bridge` could use the bridge after destroying it: when it ended for another
+  reason than stdin closing, its stdin reader, which can't be stopped, could still hand
+  it a line. ThreadSanitizer found it. The reader now stops handing lines once the bridge
+  has ended.
+
 ### Documentation
 
 - [docs/field-tests/stream-player.md](docs/field-tests/stream-player.md): a field test of

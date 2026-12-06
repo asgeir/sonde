@@ -44,6 +44,7 @@
 
 #include <functional>
 #include <memory>
+#include <mutex>
 
 #include <cstdio>
 #include <iostream>
@@ -852,27 +853,47 @@ std::optional<int> holdSeconds(const QString &text)
 
 namespace {
 
+/// @brief Where the stdin reader hands its lines: the bridge, until it is gone.
+///
+/// The reader blocks in getline() and can't be joined, so it outlives the bridge. It posts
+/// only while holding @c mutex and @c bridge is set, and runBridge() clears @c bridge under
+/// the same mutex before the bridge is destroyed.
+struct StdinTarget
+{
+    std::mutex mutex; ///< Held while posting, and while clearing bridge.
+    Bridge *bridge = nullptr; ///< Null once the bridge has ended.
+};
+
 /// @brief Runs @p bridge until it is done: reads stdin on a thread of its own.
 int runBridge(Bridge &bridge)
 {
     // Portable blocking stdin reader; lines are handed to the main thread.
-    std::thread reader([&bridge] {
+    auto target = std::make_shared<StdinTarget>();
+    target->bridge = &bridge;
+    std::thread reader([target, b = &bridge] {
+        // Posts @p work to the bridge; false once the bridge has ended.
+        const auto post = [&target](auto work) {
+            const std::scoped_lock lock(target->mutex);
+            if (target->bridge == nullptr)
+                return false;
+            QMetaObject::invokeMethod(target->bridge, std::move(work), Qt::QueuedConnection);
+            return true;
+        };
         std::string line;
         while (std::getline(std::cin, line)) {
-            QMetaObject::invokeMethod(
-                    &bridge,
-                    [&bridge, data = QByteArray::fromStdString(line) + '\n'] {
-                        bridge.onStdinLine(data);
-                    },
-                    Qt::QueuedConnection);
+            if (!post([b, data = QByteArray::fromStdString(line) + '\n'] { b->onStdinLine(data); }))
+                return;
         }
-        QMetaObject::invokeMethod(
-                &bridge, [&bridge] { bridge.onStdinClosed(); }, Qt::QueuedConnection);
+        post([b] { b->onStdinClosed(); });
     });
     reader.detach();
 
     bridge.start();
     const int rc = QCoreApplication::exec();
+    {
+        const std::scoped_lock lock(target->mutex);
+        target->bridge = nullptr;
+    }
     (void)std::fflush(stdout);
     return rc;
 }
