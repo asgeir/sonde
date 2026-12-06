@@ -5,6 +5,7 @@
 ///        Not part of the public API.
 
 #include "httpparser_p.h"
+#include "latecalls_p.h"
 #include "stacksampler_p.h"
 #include "trace_p.h"
 
@@ -254,6 +255,11 @@ public:
     bool expire(const ToolResult &result);
     /// @brief Marks the call cancelled, runs cancel handlers, and finishes it silently.
     void cancel();
+    /// @brief Answers a started call that hasn't finished with @p result, and runs its
+    ///        cancel handlers, while its handler may still be running (design 0058). A
+    ///        later finish() goes to lateLog instead of the client.
+    /// @return Whether it answered.
+    bool answerEarly(const ToolResult &result);
 
 private:
     /// @brief finish() and expire(): finishes unless finished already (or, with
@@ -278,6 +284,13 @@ public:
     std::atomic<bool> cancelled = false; ///< Whether the call was cancelled.
     std::atomic<bool> started = false; ///< Whether its handler started (set under mutex).
     qint64 postedAtMs = 0; ///< When it was posted to the server's thread (ServerPrivate::nowMs()).
+    std::atomic<qint64> startedAtMs = 0; ///< When its handler started (ServerPrivate::nowMs()).
+    /// @brief Whether its handler function has returned; it may finish the call later.
+    std::atomic<bool> handlerReturned = false;
+    bool answeredEarly = false; ///< Whether answerEarly() answered it (under mutex).
+    qint64 answeredAtMs = 0; ///< When answerEarly() answered it (under mutex).
+    /// @brief Where a finish after answerEarly() is noted, for the stalls event.
+    std::shared_ptr<Detail::LateCallLog> lateLog;
     QObject *context = nullptr; ///< Lifetime object for handlers; see ToolCall::context().
     QList<std::function<void()>> cancelHandlers; ///< Callbacks registered with onCancelled().
     QStringList matchNotes; ///< Notes on specs that matched several objects (design 0037).
@@ -447,6 +460,39 @@ public:
     /// @brief In WorkerThread mode, finishes @p call with notRespondingMessage() if its
     ///        handler hasn't started within limits.guiResponseTimeout.
     void armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call) const;
+
+    // --- a call that blocks the main thread (design 0058)
+    /// @brief A resource read the server's thread has started (sessions' thread).
+    struct ReadInFlight
+    {
+        /// @brief 0 waiting, 1 reading, 2 timed out before it started, 3 answered early,
+        ///        4 answered by the reader. Exactly one of them answers.
+        std::shared_ptr<std::atomic<int>> state;
+        QString uri; ///< What it reads.
+        QJsonValue id; ///< The request's id.
+        ReplyFunction reply; ///< Answers the request (sessions' thread).
+        /// @brief When the reader started, and when Sonde answered it early (nowMs()).
+        struct Times
+        {
+            std::atomic<qint64> startedAtMs = 0; ///< Set by the reader.
+            std::atomic<qint64> answeredAtMs = 0; ///< Set by the early answer.
+        };
+        std::shared_ptr<Times> times; ///< Shared with the reader.
+    };
+    QList<ReadInFlight> readsInFlight; ///< Started reads not yet answered (sessions' thread).
+    /// @brief Calls answered early that finished later, for the stalls event.
+    std::shared_ptr<Detail::LateCallLog> lateCalls = std::make_shared<Detail::LateCallLog>();
+    /// @brief On the worker: runs answerBlockedCalls() every kBlockedCheckMs, for as long
+    ///        as the worker runs.
+    void scheduleBlockedCheck();
+    /// @brief On the worker: answers the calls and reads the server's thread has been
+    ///        blocked in for limits.blockedCallTimeout, and forgets the reads that ended.
+    void answerBlockedCalls();
+    /// @brief The early answer's message and fields, for @p what (a tool's name in
+    ///        backticks, or "reading URI"), started @p startedMsAgo ago; @p inside says
+    ///        whether the thread is blocked inside its handler.
+    std::pair<QString, QJsonObject> blockedCallAnswer(const QString &what, qint64 startedMsAgo,
+                                                      bool inside) const;
     /// @brief Registers a tool whose handler runs on the sessions' thread, so it answers
     ///        while the server's thread is blocked. It must not touch GUI objects.
     void addThreadSafeTool(const ToolDefinition &definition, AsyncToolHandler handler);

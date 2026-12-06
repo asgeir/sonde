@@ -80,6 +80,17 @@ std::optional<StallEventSourcePrivate::PendingStall> StallEventSourcePrivate::ta
         p.data.insert(QStringLiteral("samples"), stall.samples);
         p.data.insert(QStringLiteral("modules"), stall.modules);
     }
+    // Calls a server answered while the thread was blocked, and that finished since.
+    QList<Detail::LateCallLog::Entry> late;
+    for (const auto &weak : lateCallLogs) {
+        if (const auto log = weak.lock())
+            late += log->take();
+    }
+    if (!late.isEmpty()) {
+        p.message += QStringLiteral("\nCalls Sonde answered during it, which finished after:")
+                + Detail::LateCallLog::describe(late);
+        p.data.insert(QStringLiteral("calls"), Detail::LateCallLog::toJson(late));
+    }
     return p;
 }
 

@@ -84,6 +84,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     staterecord_p.h
     staterecord.cpp
     stalleventsource_p.h
+    latecalls_p.h
     stalleventsource.cpp
     stackcapture_p.h
     stackcapture.cpp

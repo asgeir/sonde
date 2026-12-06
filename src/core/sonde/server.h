@@ -65,6 +65,12 @@ struct SONDE_CORE_EXPORT ServerLimits
     ///        explanation that the thread seems blocked. 0 waits forever. Raise it
     ///        for applications that do long work on their GUI thread on purpose.
     std::chrono::milliseconds guiResponseTimeout{ 5000 };
+    /// @brief WorkerThread mode only: a tool call or resource read that the server's
+    ///        thread has started, and that hasn't finished when that thread has been
+    ///        blocked for this long, is answered by Sonde: an error saying where the
+    ///        thread is (design 0058). The call goes on; if it finishes, its result is
+    ///        reported in the stalls event that ends the block. 0 waits forever.
+    std::chrono::milliseconds blockedCallTimeout{ 30000 };
     /// @brief How long a client asking to start a session waits for the application's
     ///        approval (see Server::setSessionApproval()) before it is refused. 0 waits
     ///        forever, as for guiResponseTimeout.

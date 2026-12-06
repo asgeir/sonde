@@ -325,6 +325,7 @@ debugging. For a release build, set them deliberately:
 | `maxConcurrentToolCalls` | 16 | Tool calls in progress per session | 2 to 4 |
 | `sessionIdleTimeout` | 30 min | Sessions with no activity | Keep, or lower |
 | `guiResponseTimeout` | 5 s | WorkerThread mode only: time for the main thread to start a call before it fails | Keep |
+| `blockedCallTimeout` | 30 s | WorkerThread mode only: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call | Keep |
 
 ```cpp
 Sonde::ServerLimits automationLimits()

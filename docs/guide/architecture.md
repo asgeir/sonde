@@ -72,6 +72,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/sonde/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set`, `object_invoke` |
 | `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff` (`installStateTools()`) |
 | `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp`, `stalleventsource_p.h` | `StallEventSource`: a 100 ms timer that reports how late it fires, with stack samples of the stall; its private part is where the server starts and stops them |
+| `src/core/latecalls_p.h` | `LateCallLog`: calls Sonde answered while the main thread was blocked that finished afterwards, for the `stalls` event that ends the block (design 0058) |
 | `src/core/stacksampler_p.h`, `stacksampler.cpp` | `StackSampler`: a thread that watches the stall source's tick and samples the stalled thread's stack; arming (design 0016) |
 | `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal and `backtrace()` on Linux; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |
 | `src/core/sessions.cpp` | Letting clients in (design 0033): `initialize`, the application's approval, and ending sessions |
@@ -409,6 +410,17 @@ modes.
   hasn't started: it checks `started` and sets `finished` under the call's
   mutex, so the call either runs or expires, never both. `resources/read`
   does the same with an atomic state (waiting, started, timed out).
+- **A call that blocks the main thread** (design 0058):
+  `scheduleBlockedCheck()` runs `answerBlockedCalls()` on the worker every
+  200 ms. Once `guiUnresponsiveMs()` reaches `blockedCallTimeout`, it
+  answers each started, unfinished call with
+  `ToolCallPrivate::answerEarly()`, which sends the answer and runs the cancel
+  handlers but keeps the call's context, since its handler may still run. A
+  later `finish()` goes to a `Detail::LateCallLog` instead of the client,
+  and the `StallEventSource` empties that log into the event that ends the
+  block. A started read in `readsInFlight` moves from "started" to
+  "answered early" in its atomic state, so exactly one of the reader and the
+  worker answers.
 - **Thread-safe tools:** `addThreadSafeTool()` (internal) registers a tool
   whose handler runs on the sessions' thread, directly from dispatch. It must
   only read thread-safe state: `app_status` (the heartbeat, the waiting

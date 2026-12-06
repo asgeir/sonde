@@ -4,6 +4,7 @@
 // Event buffer, event tools and event resources.
 
 #include "server_p.h"
+#include "stalleventsource_p.h"
 #include "threadcheck_p.h"
 
 #include <sonde/schema.h>
@@ -456,6 +457,7 @@ void Server::addEventSource(EventSource *source)
             Qt::DirectConnection);
     if (auto *stalls = qobject_cast<StallEventSource *>(source)) {
         d->stallSources.append(stalls);
+        StallEventSourcePrivate::get(stalls)->lateCallLogs.emplace_back(d->lateCalls);
         d->updateStackSampling();
     }
     const QString name = source->name();

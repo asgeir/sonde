@@ -7,6 +7,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **A call that blocks the main thread gets an answer** (design
+  [0058](docs/design/0058-a-call-that-blocks-the-main-thread.md)): in WorkerThread mode,
+  when the main thread has been blocked for 30 s while a call it started is in flight,
+  such as `object_invoke` of a method that deadlocks, Sonde answers the call itself, with
+  where the main thread is. Until now such a call waited until the main thread came back,
+  which might be never. `ServerLimits::blockedCallTimeout` sets the time; if the call
+  finishes later, the `stalls` event that ends the block says how
+  ([reference.md](docs/guide/reference.md#if-the-main-thread-blocks-workerthread-mode)).
+
 - **A media pipeline on worker threads,** `examples/stream-player` (design
   [0057](docs/design/0057-a-pipeline-with-worker-threads.md)): network sessions, decoders,
   an audio queue, an audio device on a thread without Qt, a thread pool, and stages that can

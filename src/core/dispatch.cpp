@@ -292,18 +292,34 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
     }
     // Other readers belong to the server's thread, like tool handlers: read there,
     // answer here (both inline in ServerThread mode, so it is answered at once).
-    // 0: waiting; 1: started on the server's thread; 2: timed out. Exactly one of
-    // the reader and the timeout gets to answer.
+    // The states are ReadInFlight's: exactly one of the reader, the start timeout and
+    // the early answer (design 0058) gets to answer.
     const auto state = std::make_shared<std::atomic<int>>(0);
-    homeLink->run([this, id, params, reply, state, io = ioLink] {
+    const auto times = std::make_shared<ReadInFlight::Times>();
+    const QString uri = params.value(QStringLiteral("uri")).toString();
+    if (ioThread)
+        readsInFlight.append({ state, uri, id, reply, times });
+    homeLink->run([this, id, params, reply, state, times, uri, io = ioLink, late = lateCalls] {
+        const qint64 began = nowMs();
+        times->startedAtMs = began; // before the state, which the early answer reads first
         int waiting = 0;
         if (!state->compare_exchange_strong(waiting, 1))
             return;
         const QJsonObject response = handleResourcesRead(id, params);
-        io->run([reply, response] { reply(response); });
+        int reading = 1;
+        if (state->compare_exchange_strong(reading, 4)) {
+            io->run([reply, response] { reply(response); });
+            return;
+        }
+        // Answered early while it read: noted for the stalls event instead.
+        const QString error = response.value(QStringLiteral("error"))
+                                      .toObject()
+                                      .value(QStringLiteral("message"))
+                                      .toString();
+        late->add({ QStringLiteral("reading ") + uri, times->answeredAtMs - began, nowMs() - began,
+                    error.isEmpty() ? QStringLiteral("read") : QStringLiteral("error: ") + error });
     });
     if (ioThread && limits.guiResponseTimeout > std::chrono::milliseconds::zero()) {
-        const QString uri = params.value(QStringLiteral("uri")).toString();
         QTimer::singleShot(limits.guiResponseTimeout, ioObject(), [this, id, uri, reply, state] {
             int waiting = 0;
             if (state->compare_exchange_strong(waiting, 2)) {
@@ -463,6 +479,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->progressToken =
             params.value(QStringLiteral("_meta")).toObject().value(QStringLiteral("progressToken"));
     call->reply = reply;
+    call->lateLog = lateCalls;
     session->activeCalls.insert(call->requestKey, call);
     if (const auto h = c->threadSafeHandlers.constFind(toolName);
         h != c->threadSafeHandlers.cend()) {
@@ -494,6 +511,7 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
         if (call->finished || call->cancelled)
             return; // cancelled, or timed out (expire()), while it waited
         call->started = true;
+        call->startedAtMs = nowMs();
         call->context = new QObject; // on the server's thread, where handlers use it
     }
     if (heldTools.contains(call->toolName)) {
@@ -511,6 +529,7 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
             c->matchNotes << note;
     });
     handler(ToolCall(call));
+    call->handlerReturned = true; // it may still finish later, asynchronously
 }
 
 /// @brief Sonde's own tools, in the order agents see them: as a typical session goes, from

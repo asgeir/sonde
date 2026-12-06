@@ -21,6 +21,8 @@ namespace Sonde {
 
 /// @brief Interval of the heartbeat on the server's thread (WorkerThread mode).
 constexpr qint64 kHeartbeatMs = 100;
+/// @brief How often the worker looks for calls the server's thread is blocked in (0058).
+constexpr int kBlockedCheckMs = 200;
 /// @brief app_status calls the main thread responding while its heartbeat is at most this late
 ///        (the default threshold of the stalls source too).
 constexpr qint64 kRespondingMs = 250;
@@ -70,6 +72,7 @@ void ServerPrivate::ensureIoThread()
     // application's thread.
     QThreadPool::globalInstance();
     ioThread->start();
+    ioLink->run([this] { scheduleBlockedCheck(); });
 }
 
 ToolResult ServerPrivate::appStatus() const
@@ -275,6 +278,80 @@ void ServerPrivate::armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call
                                        QLatin1Char('`') + c->toolName + QLatin1Char('`'))));
                            }
                        });
+}
+
+// --- A call that blocks the main thread (design 0058) ------------------------------------
+
+void ServerPrivate::scheduleBlockedCheck()
+{
+    QTimer::singleShot(kBlockedCheckMs, ioObject(), [this] {
+        answerBlockedCalls();
+        scheduleBlockedCheck();
+    });
+}
+
+std::pair<QString, QJsonObject>
+ServerPrivate::blockedCallAnswer(const QString &what, qint64 startedMsAgo, bool inside) const
+{
+    const qint64 blocked = guiUnresponsiveMs();
+    const auto seconds = [](qint64 ms) {
+        return QString::number(static_cast<double>(ms) / 1000.0, 'f', 1);
+    };
+    QString text = inside
+            ? QStringLiteral("%1 started %2 s ago, and the main thread has been blocked inside "
+                             "it for %3 s: it may never finish.")
+                      .arg(what, seconds(startedMsAgo), seconds(blocked))
+            : QStringLiteral("%1 started %2 s ago and hasn't finished, and the main thread has "
+                             "been blocked for %3 s.")
+                      .arg(what, seconds(startedMsAgo), seconds(blocked));
+    text += QStringLiteral(" If it does finish, what it does still happens, and the stalls "
+                           "event that ends the block says how it ended.");
+    const qint64 startLimit = limits.guiResponseTimeout.count();
+    text += startLimit > 0
+            ? QStringLiteral(" Until then, calls that need the main thread fail after %1 s; "
+                             "app_status, event_read and event_wait still answer.")
+                      .arg(seconds(startLimit))
+            : QStringLiteral(" Until then, calls that need the main thread wait for it; "
+                             "app_status, event_read and event_wait still answer.");
+    QJsonObject fields{ { QStringLiteral("blockedMs"), blocked },
+                        { QStringLiteral("startedMsAgo"), startedMsAgo },
+                        { QStringLiteral("blockedInside"), inside } };
+    describeStackSampling(text, fields);
+    return { text, fields };
+}
+
+void ServerPrivate::answerBlockedCalls()
+{
+    readsInFlight.removeIf([](const ReadInFlight &r) { return *r.state >= 2; });
+    const qint64 limit = limits.blockedCallTimeout.count();
+    if (limit <= 0 || guiUnresponsiveMs() < limit)
+        return;
+    const qint64 now = nowMs();
+    // Collected first: answering a call removes it from its session's list.
+    std::vector<std::shared_ptr<ToolCallPrivate>> blocked;
+    for (const SessionPtr &s : std::as_const(sessions)) {
+        for (const auto &weak : std::as_const(s->activeCalls)) {
+            const auto c = weak.lock();
+            // A call whose handler runs on this thread has no startedAtMs: it isn't blocked.
+            if (c && c->started && !c->finished && c->startedAtMs > 0)
+                blocked.push_back(c);
+        }
+    }
+    for (const auto &c : blocked) {
+        const auto [text, fields] =
+                blockedCallAnswer(QLatin1Char('`') + c->toolName + QLatin1Char('`'),
+                                  now - c->startedAtMs, !c->handlerReturned);
+        c->answerEarly(ToolResult::structured(fields).setMessage(text).setError());
+    }
+    for (const ReadInFlight &r : std::as_const(readsInFlight)) {
+        r.times->answeredAtMs = now; // before the state: the reader reads it after
+        int reading = 1;
+        if (r.state->compare_exchange_strong(reading, 3)) {
+            const auto [text, fields] = blockedCallAnswer(QStringLiteral("reading ") + r.uri,
+                                                          now - r.times->startedAtMs, true);
+            r.reply(JsonRpc::error(r.id, JsonRpc::InternalError, text));
+        }
+    }
 }
 
 void ServerPrivate::addThreadSafeTool(const ToolDefinition &definition, AsyncToolHandler handler)

@@ -65,8 +65,18 @@ thread called "sonde-io":
 - A tool call made during a block waits. If your thread doesn't start it
   within 5 s (`ServerLimits::guiResponseTimeout`), the call fails with an
   error that says the main thread seems blocked, and the handler never runs.
-  A call that started in time may take as long as it needs. Resource reads
-  work the same way.
+  Resource reads work the same way.
+- A call that started in time may take as long as it needs, while your
+  thread keeps responding. If your thread stops responding while the call
+  is in flight, such as a method `object_invoke` called that deadlocks,
+  Sonde answers the call itself after 30 s
+  (`ServerLimits::blockedCallTimeout`): an error that says the call started,
+  how long the main thread has been blocked, and where it is now (its stack
+  samples). The call goes on. If it finishes after all, what it does still
+  happens, its result is not sent, and the `stalls` event that ends the
+  block says how it ended (design
+  [0058](../design/0058-a-call-that-blocks-the-main-thread.md)). Resource
+  reads work the same way.
 - The `app_status` tool answers on the worker thread, even during a block:
   whether the main thread is responding, how long it has been blocked, how
   many calls are waiting for it, where the main thread is now
@@ -229,6 +239,7 @@ What Sonde does to protect you:
   | `maxConcurrentToolCalls` | 16 per session |
   | `sessionIdleTimeout` | 30 min |
   | `guiResponseTimeout` | 5 s (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
+  | `blockedCallTimeout` | 30 s (WorkerThread mode: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call; 0 waits forever) |
 
   The times are `std::chrono::milliseconds`: `limits.requestTimeout = 10s;`
   with `using namespace std::chrono_literals;`.
@@ -287,6 +298,15 @@ been blocked, and read the `stalls` events once it recovers to see how long
 the block lasted. If the application does long work on its GUI thread on
 purpose, raise `ServerLimits::guiResponseTimeout`, or set it to 0 to wait
 forever.
+
+### A tool says it "started 30.0 s ago, and the main thread has been blocked inside it"
+
+The call started, then your GUI thread stopped responding inside it, in a
+deadlock, an endless loop or a long synchronous wait. The answer says where
+the thread is now. The call may still finish: if it does, the `stalls`
+event that ends the block says how. If the application does more than 30 s
+of work on its GUI thread in one call on purpose, raise
+`ServerLimits::blockedCallTimeout`, or set it to 0 to wait.
 
 ### Clicks or keys seem to do nothing
 

@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | |
+| **Status** | Implemented |
+| **Implemented in** | "Answer a call that blocks the main thread" (2026-12-05) |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
 | **Related** | [0015](0015-threaded-transport.md) (WorkerThread mode), [0016](0016-main-thread-stack-samples.md) (stack samples), [0057](0057-a-pipeline-with-worker-threads.md) and [its field test](../field-tests/stream-player.md) |
@@ -132,6 +132,35 @@ In `tests/core`, in WorkerThread mode, with the limit set low:
 - **A late call:** a second call made during the block still fails at
   `guiResponseTimeout`.
 - **0 waits forever.**
+
+## Implementation notes
+
+From "Answer a call that blocks the main thread" (2026-12-05):
+
+- **The worker looks every 200 ms** (`scheduleBlockedCheck()`, a
+  self-rescheduling single-shot timer on the worker's context, as the start
+  timeout's are), so an answer comes up to 200 ms after the limit.
+- **"Inside it" or not:** a call notes when its handler function returns
+  (`handlerReturned`). Until then the main thread is blocked inside the
+  call, and the answer says so; after it, the call was waiting
+  asynchronously while something else blocked the thread, and the answer
+  says the thread has been blocked while the call was in flight.
+- **The call's context outlives the answer.** `answerEarly()` sends the
+  answer and runs the cancel handlers, but keeps the context the handler may
+  still be using; the late `finish()` deletes it.
+- **Calls whose handlers run on the worker** (`app_status`, `event_read`,
+  `event_wait`) never get a start time on the main thread, so they are never
+  answered early.
+- **A resource read's state** gained two values, answered early and
+  answered by the reader, so exactly one of the reader, the start timeout
+  and the early answer replies.
+- **Late calls are kept** in a `LateCallLog` (at most 16) that each stalls
+  source added to the server empties into its next event. An application
+  with no stalls source never reports them.
+- **Tests** ([test_threading.cpp](../../tests/core/test_threading.cpp)): a
+  blocking handler waits on a semaphore that the client releases only after
+  it has Sonde's answer, so the tests don't depend on how long anything
+  takes.
 
 ## Decisions as proposed
 

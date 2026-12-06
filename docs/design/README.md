@@ -70,7 +70,7 @@ supersedes it.
 | [0055](0055-recording-a-bug-in-a-qa-build.md) | Recording a bug in a QA build | Implemented | 2026-12-05 |
 | [0056](0056-a-website-for-people-and-agents.md) | A website for people and agents | Implemented | 2026-12-05 |
 | [0057](0057-a-pipeline-with-worker-threads.md) | A pipeline with worker threads, and a field test on it | Done | 2026-12-05 |
-| [0058](0058-a-call-that-blocks-the-main-thread.md) | A call that blocks the main thread gets an answer | Accepted | 2026-12-05 |
+| [0058](0058-a-call-that-blocks-the-main-thread.md) | A call that blocks the main thread gets an answer | Implemented | 2026-12-05 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

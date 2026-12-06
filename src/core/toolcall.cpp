@@ -28,6 +28,63 @@ bool ToolCallPrivate::expire(const ToolResult &result)
     return complete(result, true);
 }
 
+namespace {
+
+/// @brief The first line of @p result's text, or "error: " and it, for the stalls event.
+QString outcomeOf(const ToolResult &result)
+{
+    QString text;
+    for (const auto &block : result.content()) {
+        const QJsonObject o = block.toObject();
+        if (o.value(QStringLiteral("type")).toString() == QLatin1String("text")) {
+            text = o.value(QStringLiteral("text")).toString();
+            break;
+        }
+    }
+    text = text.section(QLatin1Char('\n'), 0, 0).trimmed();
+    constexpr qsizetype kMaxOutcome = 200;
+    if (text.size() > kMaxOutcome)
+        text = text.left(kMaxOutcome) + QStringLiteral("...");
+    return result.isError() ? QStringLiteral("error: ") + text : text;
+}
+
+} // namespace
+
+bool ToolCallPrivate::answerEarly(const ToolResult &result)
+{
+    ReplyFunction deliver;
+    QList<std::function<void()>> handlers;
+    {
+        const std::scoped_lock lock(mutex);
+        if (finished || !started)
+            return false;
+        finished = true;
+        answeredEarly = true;
+        answeredAtMs = ServerPrivate::nowMs();
+        deliver = std::exchange(reply, nullptr);
+        handlers = std::exchange(cancelHandlers, { });
+        matchNotes.clear();
+        // The context stays: the handler may still use it. A late finish deletes it.
+    }
+    const QJsonObject response = JsonRpc::result(requestId, result.toJson());
+    if (link) {
+        link->run([weak = session, key = requestKey, deliver = std::move(deliver), response] {
+            if (const auto s = weak.lock())
+                s->activeCalls.remove(key);
+            if (deliver)
+                deliver(response);
+        });
+    }
+    // A handler that can stop on cancel does, once the server's thread runs again.
+    if (!handlers.isEmpty() && guiLink) {
+        guiLink->run([handlers] {
+            for (const auto &h : handlers)
+                h();
+        });
+    }
+    return true;
+}
+
 bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
 {
     ReplyFunction deliver;
@@ -36,6 +93,19 @@ bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
     QStringList notes;
     {
         const std::scoped_lock lock(mutex);
+        if (answeredEarly && !onlyIfNotStarted && context != nullptr) {
+            // Finished after Sonde answered it: noted for the stalls event, not sent.
+            ctx = std::exchange(context, nullptr);
+            const qint64 begun = startedAtMs;
+            const qint64 now = ServerPrivate::nowMs();
+            if (lateLog) {
+                lateLog->add({ toolName, answeredAtMs - begun, now - begun, outcomeOf(result) });
+            }
+        }
+        if (ctx) {
+            ctx->deleteLater();
+            return true;
+        }
         if (finished || (onlyIfNotStarted && started))
             return false;
         finished = true;

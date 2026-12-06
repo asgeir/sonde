@@ -6,6 +6,7 @@
 
 #include <sonde/stalleventsource.h>
 
+#include "latecalls_p.h"
 #include "stacksampler_p.h"
 
 #include <QtCore/QElapsedTimer>
@@ -13,6 +14,7 @@
 #include <QtCore/QTimer>
 
 #include <memory>
+#include <vector>
 #include <optional>
 
 namespace Sonde {
@@ -56,6 +58,9 @@ public:
     /// @brief Samples the stack during stalls while the server says so; shared with the
     ///        server's app_status and app_stall_arm, which may run on another thread.
     std::shared_ptr<Detail::StackSampler> sampler;
+    /// @brief The logs of calls that servers answered during a stall and that finished
+    ///        after (design 0058): the event that ends the stall reports them.
+    std::vector<std::weak_ptr<Detail::LateCallLog>> lateCallLogs;
 };
 
 } // namespace Sonde

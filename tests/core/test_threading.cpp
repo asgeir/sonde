@@ -48,6 +48,12 @@ public:
                                    { QStringLiteral("params"), params } };
         m_socket.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
         m_socket.waitForBytesWritten(1000);
+        return wait(id, timeoutMs);
+    }
+
+    /// @brief Waits up to @p timeoutMs for the response to request @p id, without sending.
+    QJsonObject wait(int id, int timeoutMs = 3000)
+    {
         QElapsedTimer t;
         t.start();
         while (t.elapsed() < timeoutMs) {
@@ -648,4 +654,197 @@ TEST(Threading, ManyThreadsRecordingWhileClientsReadKeepsEveryEvent)
     const QList<qint64> seen = sequences();
     EXPECT_EQ(seen.size(), kTotal);
     EXPECT_TRUE(std::is_sorted(seen.cbegin(), seen.cend()));
+}
+
+// --- design 0058: a call that blocks the main thread gets an answer ----------------------
+
+namespace {
+
+/// @brief A WorkerThread server with short limits, a stalls source whose events are kept,
+///        and a tool and a resource that block the main thread until released.
+struct BlockingServer
+{
+    /// @brief Sets it up, with @p blockedMs as limits.blockedCallTimeout, and listens.
+    explicit BlockingServer(int blockedMs = 300)
+    {
+        ServerLimits l;
+        l.guiResponseTimeout = std::chrono::milliseconds(300);
+        l.blockedCallTimeout = std::chrono::milliseconds(blockedMs);
+        s.setLimits(l);
+        auto *stalls = new StallEventSource(std::chrono::milliseconds(100));
+        s.addEventSource(stalls);
+        QObject::connect(stalls, &EventSource::eventOccurred, &s,
+                         [this](const Event &e) { events.append(e); });
+        ToolDefinition stuck;
+        stuck.name = QStringLiteral("stuck");
+        s.addTool(stuck, [this](const QJsonObject &) {
+            release.acquire(); // blocks the main thread until the test releases it
+            return ToolResult::text(QStringLiteral("finished late"));
+        });
+        ToolDefinition echo;
+        echo.name = QStringLiteral("echo");
+        s.addTool(echo,
+                  [](const QJsonObject &) { return ToolResult::text(QStringLiteral("ran")); });
+        ToolDefinition slow;
+        slow.name = QStringLiteral("slow");
+        s.addAsyncTool(slow, [](const ToolCall &call) {
+            // Returns at once and finishes later, while the main thread keeps responding.
+            QTimer::singleShot(600, call.context(), [call] {
+                call.finish(ToolResult::text(QStringLiteral("slow but fine")));
+            });
+        });
+        ResourceDefinition res;
+        res.uri = QStringLiteral("test://stuck");
+        res.name = QStringLiteral("stuck");
+        s.addResource(res, [this](const QString &) {
+            release.acquire();
+            return ResourceContents::fromText(QStringLiteral("read late"));
+        });
+        name = uniqueName(QStringLiteral("blockedcall"));
+        // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer)
+        listening = s.listenLocal(name);
+    }
+
+    /// @brief The stalls events that report calls answered early, so far.
+    QList<Event> lateCallEvents() const
+    {
+        QList<Event> found;
+        for (const Event &e : events) {
+            if (e.data.contains(QStringLiteral("calls")))
+                found << e;
+        }
+        return found;
+    }
+
+    Server s{ ServerThreading::WorkerThread }; ///< The server.
+    QSemaphore release; ///< Released by the test to let the blocking handlers return.
+    QList<Event> events; ///< The stalls events (main thread).
+    QString name; ///< Its socket name.
+    bool listening = false; ///< Whether listenLocal() worked.
+};
+
+/// @brief Runs @p body on a thread with an initialized ThreadClient while the main thread
+///        runs its event loop, until the body is done.
+void withClient(const QString &name, const std::function<void(ThreadClient &)> &body)
+{
+    std::atomic<bool> done = false;
+    std::thread client([&] {
+        ThreadClient c(name);
+        c.request(1, QStringLiteral("initialize"), initializeParams());
+        body(c);
+        done = true;
+    });
+    while (!done)
+        spin(20);
+    client.join();
+}
+
+} // namespace
+
+TEST(Threading, ACallThatBlocksTheMainThreadIsAnsweredWhileItBlocks)
+{
+    BlockingServer b;
+    ASSERT_TRUE(b.listening);
+    QJsonObject answer;
+    QJsonObject during;
+    withClient(b.name, [&](ThreadClient &c) {
+        answer = c.request(2, QStringLiteral("tools/call"),
+                           { { QStringLiteral("name"), QStringLiteral("stuck") } }, 10000);
+        // Still blocked: a call that needs the main thread fails at the start limit.
+        during = c.request(3, QStringLiteral("tools/call"),
+                           { { QStringLiteral("name"), QStringLiteral("echo") } }, 10000);
+        b.release.release(); // only now can the handler return
+    });
+    const QJsonObject r = answer.value(QStringLiteral("result")).toObject();
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(answer).toJson().toStdString();
+    const QString text = resultText(r);
+    EXPECT_TRUE(text.contains(QStringLiteral("`stuck` started"))
+                && text.contains(QStringLiteral("the main thread has been blocked inside it")))
+            << text.toStdString();
+    const QJsonObject fields = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_TRUE(fields.value(QStringLiteral("blockedInside")).toBool());
+    EXPECT_GE(fields.value(QStringLiteral("blockedMs")).toInteger(), 300);
+    EXPECT_TRUE(resultText(during.value(QStringLiteral("result")).toObject())
+                        .contains(QStringLiteral("`echo` could not run")))
+            << QJsonDocument(during).toJson().toStdString();
+}
+
+TEST(Threading, ACallAnsweredEarlyThatFinishesIsReportedInTheStallsEvent)
+{
+    BlockingServer b;
+    ASSERT_TRUE(b.listening);
+    withClient(b.name, [&](ThreadClient &c) {
+        c.request(2, QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("stuck") } }, 10000);
+        b.release.release();
+    });
+    ASSERT_TRUE(waitUntil([&] { return !b.lateCallEvents().isEmpty(); }));
+    const Event e = b.lateCallEvents().constFirst();
+    const QJsonArray calls = e.data.value(QStringLiteral("calls")).toArray();
+    ASSERT_EQ(calls.size(), 1);
+    const QJsonObject call = calls.at(0).toObject();
+    EXPECT_EQ(call.value(QStringLiteral("call")).toString(), QStringLiteral("stuck"));
+    EXPECT_EQ(call.value(QStringLiteral("outcome")).toString(), QStringLiteral("finished late"));
+    EXPECT_GE(call.value(QStringLiteral("tookMs")).toInteger(),
+              call.value(QStringLiteral("answeredAfterMs")).toInteger());
+    EXPECT_TRUE(e.message.contains(QStringLiteral("stuck, answered after")))
+            << e.message.toStdString();
+}
+
+TEST(Threading, AResourceReadThatBlocksTheMainThreadIsAnsweredWhileItBlocks)
+{
+    BlockingServer b;
+    ASSERT_TRUE(b.listening);
+    QJsonObject answer;
+    withClient(b.name, [&](ThreadClient &c) {
+        answer = c.request(2, QStringLiteral("resources/read"),
+                           { { QStringLiteral("uri"), QStringLiteral("test://stuck") } }, 10000);
+        b.release.release();
+    });
+    EXPECT_TRUE(answer.value(QStringLiteral("error"))
+                        .toObject()
+                        .value(QStringLiteral("message"))
+                        .toString()
+                        .contains(QStringLiteral("reading test://stuck started")))
+            << QJsonDocument(answer).toJson().toStdString();
+    ASSERT_TRUE(waitUntil([&] { return !b.lateCallEvents().isEmpty(); }));
+    const QJsonObject call = b.lateCallEvents()
+                                     .constFirst()
+                                     .data.value(QStringLiteral("calls"))
+                                     .toArray()
+                                     .at(0)
+                                     .toObject();
+    EXPECT_EQ(call.value(QStringLiteral("call")).toString(),
+              QStringLiteral("reading test://stuck"));
+    EXPECT_EQ(call.value(QStringLiteral("outcome")).toString(), QStringLiteral("read"));
+}
+
+TEST(Threading, ACallThatFinishesLaterWhileTheMainThreadRespondsIsNotAnsweredEarly)
+{
+    const BlockingServer b(100); // the limit is far shorter than the call
+    ASSERT_TRUE(b.listening);
+    LocalClient c(b.name);
+    c.initialize();
+    EXPECT_EQ(c.callToolText(QStringLiteral("slow")), QStringLiteral("slow but fine"));
+}
+
+TEST(Threading, ABlockedCallTimeoutOfZeroWaitsForTheCall)
+{
+    BlockingServer b(0);
+    ASSERT_TRUE(b.listening);
+    QJsonObject first;
+    QJsonObject answer;
+    withClient(b.name, [&](ThreadClient &c) {
+        // Not answered while the handler blocks: well past where a limit would answer.
+        first = c.request(2, QStringLiteral("tools/call"),
+                          { { QStringLiteral("name"), QStringLiteral("stuck") } }, 1000);
+        b.release.release();
+        // Its own answer arrives once the handler returns.
+        answer = c.wait(2, 5000);
+    });
+    EXPECT_TRUE(first.isEmpty()) << QJsonDocument(first).toJson().toStdString();
+    EXPECT_EQ(resultText(answer.value(QStringLiteral("result")).toObject()),
+              QStringLiteral("finished late"))
+            << QJsonDocument(answer).toJson().toStdString();
 }

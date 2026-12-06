@@ -91,7 +91,9 @@ screen is doing.
 - **Freezes and hangs:** the `stalls` events say how long the main thread
   was blocked, and their [stack samples](#where-the-main-thread-was-stack-samples)
   where; `app_status` says it during the freeze (in [WorkerThread mode](reference.md#if-the-main-thread-blocks-workerthread-mode)). Before
-  an action you expect to freeze, `app_stall_arm` samples it closely.
+  an action you expect to freeze, `app_stall_arm` samples it closely. A
+  call that freezes the main thread for good, such as `object_invoke` of a
+  method that deadlocks, is answered after 30 s with where the thread is.
 - **Checking a fix:** repeat the steps that showed the bug, and look.
 - **Anything you would otherwise describe with screenshots.**
 
