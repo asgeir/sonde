@@ -19,9 +19,16 @@ def properties(client, name):
     _, text = client.call("object_inspect", object=name)
     values = {}
     for line in text.splitlines():
-        if ":" in line and "=" in line and "(" not in line.split("=")[0]:
+        head = line.split("=")[0]
+        if "=" not in line:
+            continue
+        if head.rstrip().endswith("(dynamic)"):  # a stand-in's value: "  name (dynamic) = v"
+            key = head.rstrip()[: -len("(dynamic)")].strip()
+        elif ":" in line and "(" not in head:
             key = line.split(":")[0].strip()
-            values[key] = line.split("=", 1)[1].split("(read-only)")[0].strip().strip('"')
+        else:
+            continue
+        values[key] = line.split("=", 1)[1].split("(read-only)")[0].strip().strip('"')
     return values
 
 
@@ -118,6 +125,17 @@ def run_stream_player(env):
                   if t.get("name") == "Thread (pooled)" and "frames" in t and not t.get("idle")]
         check(pooled, "stream-player: the event shows the pool thread waiting: "
               + ongoing.get("message", "")[-600:])
+
+        # Threads without an event loop (design 0062): the device's snapshot, with its real
+        # tick period, and a decoder loop read and written on its own thread.
+        device = properties(client, "s1-audio-device")
+        check(float(device.get("tickMs", "nan")) > 0 and "updatedMsAgo" in device,
+              f"stream-player: the audio device's snapshot shows its tick: {device}")
+        loop = properties(client, "s1-video-decode.loop")
+        check(float(loop.get("decoded", "nan")) > 0,
+              f"stream-player: the video decoder's loop is read on its thread: {loop}")
+        _, said = client.call("object_set", object="s1-video-decode.loop", property="extraCostUs", value=1000)
+        check(said.endswith("extraCostUs = 1000"), f"stream-player: the decoder's loop is written on its thread: {said}")
 
         run_sweep(client, log_path)
         check(player.poll() is None, "stream-player: still running after the sweep")

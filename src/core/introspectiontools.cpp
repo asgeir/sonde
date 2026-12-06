@@ -6,6 +6,7 @@
 #include "server_p.h"
 
 #include "standin_p.h"
+#include "threadport_p.h"
 
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
@@ -73,19 +74,99 @@ void runOnObjectThread(const ToolCall &call, const Server &server, QObject *o,
         call.finish(work());
         return;
     }
-    // Posted to the object: if it is deleted first, the work never runs, and the limit answers.
-    QMetaObject::invokeMethod(
-            o, [call, work = std::move(work)] { call.finish(work()); }, Qt::QueuedConnection);
+    const auto port = Detail::portForThread(o->thread());
+    if (port) {
+        // A thread without an event loop that pumps a port (design 0062): queued there, and
+        // run at its next pump(). The object may be deleted on its thread before that.
+        // The request is owned by the queue, or freed on return; the analyzer loses track of
+        // a std::function inside another (libc++'s __f_).
+        // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
+        port->post({ [guard = QPointer<QObject>(o), call, work = std::move(work)] {
+                        if (guard)
+                            call.finish(work());
+                    },
+                     [call] { call.fail(QStringLiteral("The thread has ended")); } });
+        // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+    } else {
+        // Posted to the object: if it is deleted first, the work never runs, and the limit
+        // answers.
+        QMetaObject::invokeMethod(
+                o, [call, work = std::move(work)] { call.finish(work()); }, Qt::QueuedConnection);
+    }
     const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
     if (limit <= std::chrono::milliseconds::zero())
         return;
-    QTimer::singleShot(limit, call.context(), [call, who = describeBrief(o), thread, limit] {
-        call.finish(ToolResult::error(
-                QStringLiteral("%1 lives on %2, which didn't run the request within %3 s: it may "
-                               "have no event loop (a QThread whose run() doesn't call exec()), "
-                               "or be busy. If it runs the request later, it still happens.")
-                        .arg(who, threadPhrase(thread))
-                        .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1)));
+    QTimer::singleShot(limit, call.context(),
+                       [call, who = describeBrief(o), thread, limit, pumped = port != nullptr] {
+                           const QString seconds = QString::number(
+                                   static_cast<double>(limit.count()) / 1000.0, 'f', 1);
+                           call.finish(ToolResult::error(
+                                   pumped ? QStringLiteral("%1 lives on %2, which didn't pump its "
+                                                           "port within %3 s: it may be busy, or "
+                                                           "waiting with no wake set. If it pumps "
+                                                           "later, the request still runs.")
+                                                    .arg(who, threadPhrase(thread), seconds)
+                                          : QStringLiteral("%1 lives on %2, which didn't run the "
+                                                           "request within %3 s: it may have no "
+                                                           "event loop (a QThread whose run() "
+                                                           "doesn't call exec()), or be busy. If "
+                                                           "it runs the request later, it still "
+                                                           "happens.")
+                                                    .arg(who, threadPhrase(thread), seconds)));
+                       });
+}
+
+/// @brief Reads, or with @p name writes @p value then reads, the object of @p port at
+///        @p index on the port's thread (design 0062); then refreshes stand-in @p o and runs
+///        @p then, here. If the thread doesn't pump within @p server's guiResponseTimeout,
+///        the call fails.
+void onPortObject(const ToolCall &call, const Server &server, QObject *o,
+                  const std::shared_ptr<Detail::PortState> &port, std::size_t index,
+                  const QString &name, const std::optional<Value> &value,
+                  std::function<void(bool written)> then)
+{
+    QObject *context = call.context();
+    // As in runOnObjectThread(): owned by the queue or freed on return.
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
+    const bool posted = port->post(
+            { [port, index, name = name.toStdString(), value, context,
+               standIn = QPointer<QObject>(o), then = std::move(then)] {
+                 bool written = false;
+                 if (value) {
+                     std::function<bool(const std::string &, const Value &)> write;
+                     {
+                         const std::scoped_lock lock(port->mutex);
+                         if (index < port->objects.size())
+                             write = port->objects.at(index).write;
+                     }
+                     written = write && write(name, *value);
+                 }
+                 port->readObject(index);
+                 // Back here, unless the call has ended (its context goes with it).
+                 QMetaObject::invokeMethod(
+                         context,
+                         [standIn, written, then] {
+                             if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
+                                 s->reread();
+                             if (standIn)
+                                 then(written);
+                         },
+                         Qt::QueuedConnection);
+             },
+              [call] { call.fail(QStringLiteral("The thread has ended")); } });
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+    if (!posted) {
+        call.fail(QStringLiteral("The thread has ended"));
+        return;
+    }
+    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
+    if (limit <= std::chrono::milliseconds::zero())
+        return;
+    QTimer::singleShot(limit, context, [call, who = describeBrief(o), name = port->name, limit] {
+        call.fail(QStringLiteral("%1 is shown by thread %2, which didn't pump its port within "
+                                 "%3 s: it may be busy, or waiting with no wake set.")
+                          .arg(who, QString::fromStdString(name))
+                          .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1));
     });
 }
 
@@ -395,8 +476,31 @@ QStringList inspectBody(QObject *o, const QJsonObject &args, QStringList out)
     return out;
 }
 
+/// @brief What object_inspect says about @p o, an object of this thread.
+ToolResult inspectHere(QObject *o, const QJsonObject &args)
+{
+    QStringList chain;
+    if (ObjectTree::isStandIn(o)) {
+        chain = ObjectTree::standInClasses(o); // what it stands for, and its bases (0052)
+    } else {
+        for (const QMetaObject *mo = o->metaObject(); mo; mo = mo->superClass())
+            chain << QString::fromLatin1(mo->className());
+    }
+
+    QStringList out{ describe(o),
+                     QStringLiteral("inherits: ") + chain.join(QStringLiteral(" > ")) };
+    if (const QObject *p = o->parent()) {
+        out << QStringLiteral("parent: ") + describe(p);
+    } else if (const QObject *owner = ObjectTree::standInParent(o)) {
+        out << QStringLiteral("stands below: ") + describe(owner);
+    }
+    out << QStringLiteral("children: %1").arg(children(o).size());
+    out << inspectLines(o);
+    return ToolResult::text(inspectBody(o, args, out).join(QLatin1Char('\n')));
+}
+
 /// @brief The object_inspect tool. An object of another thread is read on its thread
-///        (design 0059).
+///        (design 0059); one a thread's port shows, through the port (design 0062).
 void objectInspect(const ToolCall &call, const Server &server)
 {
     const QJsonObject args = call.arguments();
@@ -423,24 +527,13 @@ void objectInspect(const ToolCall &call, const Server &server)
         return;
     }
 
-    QStringList chain;
-    if (ObjectTree::isStandIn(o)) {
-        chain = ObjectTree::standInClasses(o); // what it stands for, and its bases (0052)
-    } else {
-        for (const QMetaObject *mo = o->metaObject(); mo; mo = mo->superClass())
-            chain << QString::fromLatin1(mo->className());
+    if (const auto portObject = Detail::portObjectOf(o)) {
+        // Shown by a thread's port (design 0062): read there first, then described here.
+        onPortObject(call, server, o, portObject->first, portObject->second, { }, std::nullopt,
+                     [call, o, args](bool) { call.finish(inspectHere(o, args)); });
+        return;
     }
-
-    QStringList out{ describe(o),
-                     QStringLiteral("inherits: ") + chain.join(QStringLiteral(" > ")) };
-    if (const QObject *p = o->parent()) {
-        out << QStringLiteral("parent: ") + describe(p);
-    } else if (const QObject *owner = ObjectTree::standInParent(o)) {
-        out << QStringLiteral("stands below: ") + describe(owner);
-    }
-    out << QStringLiteral("children: %1").arg(children(o).size());
-    out << inspectLines(o);
-    call.finish(ToolResult::text(inspectBody(o, args, out).join(QLatin1Char('\n'))));
+    call.finish(inspectHere(o, args));
 }
 
 /// @brief Registers object_inspect.
@@ -484,6 +577,29 @@ void objectSetProperty(const ToolCall &call, const Server &server)
     const QByteArray name = args.value(QStringLiteral("property")).toString().toLatin1();
     const QJsonValue value = args.value(QStringLiteral("value"));
     Detail::applicationMayHaveRun(); // a setter may change what Sonde has learnt (0052)
+    if (const auto portObject = Detail::portObjectOf(o)) {
+        // Shown by a thread's port (design 0062): written there, then read back.
+        const auto v = Detail::fromVariant(value.toVariant());
+        if (!v) {
+            call.fail(QStringLiteral("%1 takes a bool, a number, a string or null")
+                              .arg(QString::fromLatin1(name)));
+            return;
+        }
+        onPortObject(
+                call, server, o, portObject->first, portObject->second, QString::fromLatin1(name),
+                v, [call, o, name](bool written) {
+                    if (!written) {
+                        call.fail(QStringLiteral("%1 couldn't set '%2'")
+                                          .arg(describeBrief(o), QString::fromLatin1(name)));
+                        return;
+                    }
+                    call.finish(ToolResult::text(
+                            QStringLiteral("%1.%2 = %3")
+                                    .arg(describe(o), QString::fromLatin1(name),
+                                         jsonText(variantToJson(o->property(name.constData()))))));
+                });
+        return;
+    }
     const int idx = o->metaObject()->indexOfProperty(name.constData());
     QVariant converted = value.toVariant(); // a dynamic property takes it as it comes
     if (idx >= 0) {
@@ -690,6 +806,7 @@ void installIntrospectionTools(Server &server)
             "path of those, each part searched below the previous one; a part starting with '^' "
             "is the nearest ancestor that fits it, and [property] means it has that property: "
             "'#label/^[coordinate]'. Visible objects match first."));
+    Detail::installThreadPortTree(); // threads without an event loop (design 0062)
     installObjectTree(server);
     installObjectInspect(server);
     installObjectSetProperty(server);

@@ -1186,6 +1186,11 @@ live on other threads are seen when the application names them (design
   `signal_trace_start` leaves such objects out, and says how many.
 - **Log messages** from any thread arrive as events (`event_read`,
   `event_wait`).
+- **Threads without an event loop:** a thread that pumps a
+  `Sonde::ThreadPort` is reached through it, and one that publishes a
+  `Sonde::Snapshot` shows its values with their age
+  ([extending.md](extending.md#threads-without-an-event-loop)). Without
+  either, it shows only through its stack in a long stall.
 - **Freezes:** `stalls` events are about the main thread. A stall that
   lasts 2 s is reported while it lasts, with every other thread's stack, so
   a worker the main thread waits on, or that waits on it, shows

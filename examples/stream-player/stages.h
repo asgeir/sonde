@@ -139,8 +139,12 @@ protected:
 
 private:
     friend class DecoderLoop;
-    /// @brief The next packet, or none once stopped. Blocks until there is one.
-    std::optional<Media> take();
+    /// @brief The next packet, or none once stopped or poked. Blocks until there is one;
+    ///        @p poked says it returned for poke().
+    std::optional<Media> take(bool *poked);
+    /// @brief Makes take() return, so that the decoder thread pumps its port (design 0062).
+    ///        From any thread.
+    void poke();
     /// @brief Decodes @p packet and passes on the result. On the decoder thread.
     void decode(const Media &packet);
     /// @brief Decoded audio for @p packet.
@@ -153,8 +157,11 @@ private:
     QWaitCondition m_wake; ///< A packet arrived, or stop.
     QQueue<Media> m_queue; ///< Waiting packets.
     bool m_stopping = false; ///< stop() was called.
+    bool m_poked = false; ///< poke() was called.
     std::unique_ptr<DecoderLoop> m_thread; ///< The decoder thread.
     // Decoder thread only:
+    qint64 m_decoded = 0; ///< Packets decoded.
+    qint64 m_extraCostUs = 0; ///< Extra work per packet: a slower decoder, set through Sonde.
     int m_expected = -1; ///< The sequence number expected next, or -1 before the first.
     bool m_waitingForKey = true; ///< Video: frames are dropped until a key frame.
     qint64 m_lastKeyRequest = -1000000; ///< When a key frame was last asked for.

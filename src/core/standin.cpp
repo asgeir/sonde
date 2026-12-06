@@ -130,6 +130,17 @@ void forgetStandInsNotIn(const QObject *owner, const QObjectList &children)
         registry().erase(it);
 }
 
+void forgetStandIn(const QObject *owner, quintptr key)
+{
+    const auto it = registry().find(owner);
+    if (it == registry().end())
+        return;
+    if (StandIn *s = it->take(key))
+        s->deleteLater();
+    if (it->isEmpty())
+        registry().erase(it);
+}
+
 } // namespace Detail
 
 namespace ObjectTree {

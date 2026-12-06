@@ -74,7 +74,7 @@ supersedes it.
 | [0059](0059-objects-on-worker-threads.md) | Objects on worker threads | Implemented | 2026-12-06 |
 | [0060](0060-every-tool-on-worker-threads.md) | Every tool against worker threads, and chaos with them | Implemented | 2026-12-06 |
 | [0061](0061-stalls-while-they-last-and-every-thread.md) | Stalls while they last, and every thread's stack | Implemented | 2026-12-06 |
-| [0062](0062-threads-without-an-event-loop.md) | Threads without an event loop | Accepted | |
+| [0062](0062-threads-without-an-event-loop.md) | Threads without an event loop | Implemented | 2026-12-06 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

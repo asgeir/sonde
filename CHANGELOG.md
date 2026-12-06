@@ -3,6 +3,19 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **Threads without an event loop** (design
+  [0062](docs/design/0062-threads-without-an-event-loop.md)), in `<sonde/threadport.h>`, a
+  header with no Qt types. A thread that loops on work of its own makes a
+  `Sonde::ThreadPort` and calls `pump()` between pieces of work: `object_inspect`,
+  `object_set`, `object_invoke` and `signal_watch` then reach its objects, and its QObjects,
+  on that thread. A thread that must never wait publishes a `Sonde::Snapshot`, which Sonde
+  shows with its age. stream-player's decoders and audio device use them
+  ([extending.md](docs/guide/extending.md#threads-without-an-event-loop)).
+
 ## 1.10.0 (2026-12-06)
 
 A stall that lasts is reported while it lasts, with the stack of every thread, so both

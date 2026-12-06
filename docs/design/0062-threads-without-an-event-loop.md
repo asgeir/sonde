@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Reach threads without an event loop: thread ports and snapshots" (2026-12-06) |
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Updates** | [0059](0059-objects-on-worker-threads.md) (objects on worker threads) |
@@ -171,6 +172,34 @@ argument changes: the existing tools reach the new objects.
   without Qt, in a library that doesn't include Qt, couldn't use it.
 - **A C API first.** It would serve more callers, but this design doesn't need it, and the C
   layer belongs with Sonde for applications that aren't Qt.
+
+## Implementation notes
+
+From "Reach threads without an event loop: thread ports and snapshots" (2026-12-06):
+
+- **Where they appear:** at the top of the tree, as roots, not below the application
+  object. Their stand-ins stand below an object of Sonde's that isn't in the tree: owned by
+  the application object, each walk below it forgot them, since they come from a roots
+  provider and not a children provider (design 0052's cleanup), and a port's object was
+  deleted while a call to it was on its way.
+- **A port's objects show the values of the last pump.** A walk of the tree reads them from
+  a cache and queues a read for the next pump; `object_inspect` and `object_set` wait for a
+  read (or a write and a read) on the thread before they answer.
+- **`Sonde::Value` is a class,** not a bare `std::variant`: in C++17, a variant made from
+  an `int` is ambiguous between the integer, the `double` and the `bool`.
+- **stream-player's core library links `Sonde::Core` now.** It needed nothing of Sonde
+  before; the decoders' ports and the device's snapshot need its header, not a server.
+  The decoder loop's object is called `<thread>.loop`, apart from the thread's own name,
+  which a bare spec would otherwise also match. Its `extraCostUs` slows the decoder, a way
+  to drive the pipeline (0057's question 8). The private field test's drift patch no
+  longer applies to the device's run loop.
+- **Found by using it:** the ambiguous name above; and the smoke test's helper didn't read
+  a stand-in's `(dynamic)` values.
+- **Tests:** [test_threadports.cpp](../../tests/core/test_threadports.cpp) (a pumped
+  thread read and written on its thread, woken while it waits; one that doesn't pump; a
+  port that ends with a request waiting; a QObject on a pumped `QThread`; a snapshot and
+  its age; `publish()` while a reader holds the lock), and the smoke test, which reads and
+  writes a decoder loop and reads the device's snapshot, in the tool sweep too.
 
 ## Decisions as proposed
 

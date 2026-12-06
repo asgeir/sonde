@@ -3,6 +3,8 @@
 
 #include "stages.h"
 
+#include <sonde/threadport.h>
+
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QMutexLocker>
 #include <QtGui/QColor>
@@ -125,12 +127,36 @@ public:
     DecoderLoop(Decoder *decoder, const QString &name) : m_decoder(decoder) { setObjectName(name); }
 
 protected:
-    /// @brief Decodes packets until the decoder stops.
+    /// @brief Decodes packets until the decoder stops, pumping a port for Sonde between
+    ///        them (design 0062): this thread has no event loop.
     void run() override
     {
         ThreadCount::enter();
-        while (const std::optional<Media> packet = m_decoder->take())
+        Sonde::ThreadPort port(objectName().toStdString());
+        port.setWake([decoder = m_decoder] { decoder->poke(); });
+        port.addObject({ "DecoderLoop", objectName().toStdString() + ".loop",
+                         [decoder = m_decoder] {
+                             return Sonde::Values{ { "decoded", decoder->m_decoded },
+                                                   { "waitingForKey", decoder->m_waitingForKey },
+                                                   { "extraCostUs", decoder->m_extraCostUs } };
+                         },
+                         [decoder = m_decoder](const std::string &name, const Sonde::Value &v) {
+                             const auto *us = std::get_if<std::int64_t>(&v.variant());
+                             if (name != "extraCostUs" || !us || *us < 0 || *us > 1000000)
+                                 return false;
+                             decoder->m_extraCostUs = *us;
+                             return true;
+                         } });
+        for (;;) {
+            port.pump(); // between packets, where the decoder's state is whole
+            bool poked = false;
+            const std::optional<Media> packet = m_decoder->take(&poked);
+            if (poked)
+                continue;
+            if (!packet)
+                break;
             m_decoder->decode(*packet);
+        }
         ThreadCount::leave();
     }
 
@@ -183,19 +209,32 @@ void Decoder::process(const Media &media)
     m_wake.wakeOne();
 }
 
-std::optional<Media> Decoder::take()
+std::optional<Media> Decoder::take(bool *poked)
 {
     const QMutexLocker lock(&m_mutex);
-    while (m_queue.isEmpty() && !m_stopping)
+    while (m_queue.isEmpty() && !m_stopping && !m_poked)
         m_wake.wait(&m_mutex);
     if (m_stopping)
         return std::nullopt;
+    if (m_poked) {
+        m_poked = false;
+        *poked = true;
+        return std::nullopt;
+    }
     return m_queue.dequeue();
+}
+
+void Decoder::poke()
+{
+    const QMutexLocker lock(&m_mutex);
+    m_poked = true;
+    m_wake.wakeOne();
 }
 
 void Decoder::decode(const Media &packet)
 {
-    work(static_cast<qint64>(context().decodeCost) * (packet.key ? 4 : 1));
+    work(static_cast<qint64>(context().decodeCost) * (packet.key ? 4 : 1) + m_extraCostUs);
+    ++m_decoded;
     if (packet.isAudio()) {
         pass(decodeAudio(packet));
         return;
@@ -540,12 +579,24 @@ void AudioDevice::run()
 {
     nameThisThread(m_threadName);
     ThreadCount::enter();
+    // Like a sound card's callback, this thread must never wait for anyone: it hands Sonde
+    // its state in a snapshot each tick (design 0062), with how long a tick really took.
+    Sonde::Snapshot state(m_threadName.toStdString(), "AudioDevice");
     constexpr auto Tick = std::chrono::milliseconds(10);
     auto next = std::chrono::steady_clock::now();
+    auto previous = next;
     while (!m_stopping.load()) {
         next += Tick;
         std::this_thread::sleep_until(next);
         tick(std::chrono::duration_cast<std::chrono::microseconds>(Tick).count());
+        const auto now = std::chrono::steady_clock::now();
+        state.publish(
+                { { "tickMs", std::chrono::duration<double, std::milli>(now - previous).count() },
+                  { "playedMs", static_cast<long long>(playedMs()) },
+                  { "underruns", static_cast<long long>(underruns()) },
+                  { "lateMs", lateMs() },
+                  { "level", level() } });
+        previous = now;
     }
     delete m_current;
     m_current = nullptr;

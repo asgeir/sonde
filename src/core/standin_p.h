@@ -22,6 +22,8 @@ public:
 
     /// @brief Takes @p facts, and reads the properties again.
     void refresh(const StandInFacts &facts);
+    /// @brief Reads the properties again, with the facts it has.
+    void reread() { readProperties(); }
 
     /// @brief What it shows.
     const StandInFacts &facts() const { return m_facts; }
@@ -60,5 +62,8 @@ const StandIn *asStandIn(const QObject *object);
 /// @brief Deletes the stand-ins below @p owner that aren't in @p children: what the children
 ///        providers no longer give.
 void forgetStandInsNotIn(const QObject *owner, const QObjectList &children);
+
+/// @brief Deletes the stand-in for @p key below @p owner, if there is one.
+void forgetStandIn(const QObject *owner, quintptr key);
 
 } // namespace Sonde::Detail

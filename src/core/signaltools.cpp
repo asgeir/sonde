@@ -5,6 +5,7 @@
 #include "objectspec_p.h"
 #include "server_p.h"
 #include "signalcapture_p.h"
+#include "threadport_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/introspectiontools.h>
@@ -426,26 +427,30 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
     // Another thread's: connected there, where its signals are emitted, then answered here.
     const auto race = std::make_shared<ConnectRace>();
     QObject *home = watch.watchers.constFirst();
-    QMetaObject::invokeMethod(
-            o,
-            [o, race, watches, watch, home, call, &server] {
-                {
-                    const std::scoped_lock lock(race->mutex);
-                    if (race->gaveUp)
-                        return;
-                    for (SignalWatcher *w : watch.watchers)
-                        w->connectTo(o);
-                    endWithTheObject(o, watches, watch.id, watch.watchers, watch.brief);
-                    race->connected = true;
-                }
-                QMetaObject::invokeMethod(
-                        home,
-                        [call, &server, watches, watch] {
-                            finishWatch(call, server, watches, watch);
-                        },
-                        Qt::QueuedConnection);
-            },
-            Qt::QueuedConnection);
+    auto connectThere = [guard = QPointer<QObject>(o), race, watches, watch, home, call, &server] {
+        QObject *sender = guard.data(); // on its own thread: it can't go meanwhile
+        if (!sender)
+            return;
+        {
+            const std::scoped_lock lock(race->mutex);
+            if (race->gaveUp)
+                return;
+            for (SignalWatcher *w : watch.watchers)
+                w->connectTo(sender);
+            endWithTheObject(sender, watches, watch.id, watch.watchers, watch.brief);
+            race->connected = true;
+        }
+        QMetaObject::invokeMethod(
+                home,
+                [call, &server, watches, watch] { finishWatch(call, server, watches, watch); },
+                Qt::QueuedConnection);
+    };
+    if (const auto port = Detail::portForThread(o->thread())) {
+        // A thread without an event loop that pumps a port (design 0062).
+        port->post({ std::move(connectThere), { } });
+    } else {
+        QMetaObject::invokeMethod(o, std::move(connectThere), Qt::QueuedConnection);
+    }
     const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
     if (limit <= std::chrono::milliseconds::zero())
         return;

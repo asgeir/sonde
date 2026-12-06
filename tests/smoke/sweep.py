@@ -9,6 +9,8 @@ from mcptest import check
 
 WORKER = "s1.audio.3.queue"  # the audio queue, on a thread of its own with an event loop
 MAIN = "openButton"  # a Qt Quick button in the player's window
+PORTED = "s1-audio-decode.loop"  # a decoder loop's state, through its thread's port (0062)
+SNAPSHOT = "s1-audio-device"  # the audio device's snapshot (0062)
 
 # For each tool, the calls to make, in order. "<worker>" and "<main>" are the two objects;
 # "<snapshot>" and "<trace>" are what an earlier call in the sweep answered.
@@ -16,7 +18,8 @@ CALLS = {
     "window_list": [{}],
     "window_screenshot": [{}, {"object": "<worker>"}, {"object": "<main>"}],
     "object_tree": [{"depth": 3}, {"root": "<worker>"}, {"root": "<main>"}],
-    "object_inspect": [{"object": "<worker>"}, {"object": "<main>"}],
+    "object_inspect": [{"object": "<worker>"}, {"object": "<main>"}, {"object": "<ported>"},
+                       {"object": "<snapshot>"}],
     "object_at": [{"x": 20, "y": 20}],
     "input_move": [{"object": "<worker>"}, {"object": "<main>"}],
     "input_click": [{"object": "<worker>"}, {"object": "<main>"}],
@@ -35,8 +38,11 @@ CALLS = {
     "object_invoke": [{"object": "<worker>", "method": "keyFrameNeeded"},
                       {"object": "<main>", "method": "forceActiveFocus"}],
     "object_set": [{"object": "<worker>", "property": "sweep", "value": 1},
-                   {"object": "<main>", "property": "sweep", "value": 1}],
-    "state_snapshot": [{}, {"root": "<worker>"}, {"root": "<main>"}],
+                   {"object": "<main>", "property": "sweep", "value": 1},
+                   {"object": "<ported>", "property": "extraCostUs", "value": 0},
+                   {"object": "<snapshot>", "property": "tickMs", "value": 1}],
+    "state_snapshot": [{}, {"root": "<worker>"}, {"root": "<main>"}, {"root": "<ported>"},
+                       {"root": "<snapshot>"}],
     "state_diff": [{"from": "<snapshot>"}],
     "state_record": [{"objects": {"q": "<worker>"}, "series": ["q.queued"], "durationMs": 200},
                      {"objects": {"b": "<main>"}, "series": ["b.width"], "durationMs": 200}],
@@ -78,6 +84,10 @@ def fill(value, found):
         return WORKER
     if value == "<main>":
         return MAIN
+    if value == "<ported>":
+        return PORTED
+    if value == "<snapshot>":
+        return SNAPSHOT
     if isinstance(value, str) and value.startswith("<") and value.endswith(">"):
         return found.get(value[1:-1], "")
     return value

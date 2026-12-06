@@ -247,12 +247,82 @@ Sonde::ObjectTree::addRootsProvider("myapp.pipeline", [pipeline] {
   Sonde reads the name and class from the main thread, to show the object
   and to match specs.
 - **Sonde reads, writes and calls such an object on its own thread,**
-  through that thread's event loop. A thread that runs no event loop can't
-  be read: there, give a main-thread object properties that read the state
-  safely, such as counters kept in atomics.
+  through that thread's event loop. For a thread with no event loop, see
+  the next section.
 
 The [stream-player example](../../examples/stream-player/README.md) hands
 Sonde its network sessions and its pipelines' stages this way.
+
+## Threads without an event loop
+
+Some threads never run an event loop: a `QThread` whose `run()` loops on
+work of its own, or a plain `std::thread`. Sonde can't post a request to
+them, so `<sonde/threadport.h>` offers two ways in (design
+[0062](../design/0062-threads-without-an-event-loop.md)). The header has
+no Qt types, so code that doesn't use Qt can call it; link `Sonde::Core`.
+
+**A thread that can stop for a moment between pieces of work** makes a
+`Sonde::ThreadPort` and calls `pump()` where its state is whole. Sonde's
+requests run there, on that thread:
+
+```cpp
+#include <sonde/threadport.h>
+
+void DecoderLoop::run()
+{
+    Sonde::ThreadPort port("s1-video-decode");     // made on this thread; goes with it
+    port.setWake([this] { m_queue.poke(); });      // so a waiting thread pumps soon
+    port.addObject({ "DecoderLoop", "s1-video-decode.loop",
+                     [this] { return Sonde::Values{ { "decoded", m_decoded } }; },
+                     [this](const std::string &name, const Sonde::Value &v) {
+                         return setFromSonde(name, v); // optional: object_set
+                     } });
+    for (;;) {
+        port.pump();                                 // between packets: the state is whole
+        bool poked = false;
+        const auto packet = m_queue.take(&poked);    // waits; returns early when poked
+        if (poked)
+            continue;                                // to pump
+        if (!packet)
+            break;                                   // stopped
+        decode(*packet);
+    }
+}
+```
+
+- **`pump()`** runs what has come in since the last one, then returns. With
+  nothing waiting, it is one atomic load.
+- **`setWake()`:** a thread that waits for work doesn't pump while it waits.
+  Sonde calls the function you give, from another thread, after queuing a
+  request; make the thread wake, pump, and wait again.
+- **Its objects** appear in the tree under a `Sonde::Thread` named after the
+  port. `object_inspect` and `object_set` read and write them inside
+  `pump()`; between pumps the tree shows the values of the last one.
+- **A QObject that lives on that thread** is reached through the port too:
+  `object_inspect`, `object_set`, `object_invoke` and `signal_watch` queue
+  their work to it.
+- **If the thread doesn't pump** within `guiResponseTimeout` (5 s), the call
+  fails and says so; if the thread ends first, it fails with "The thread
+  has ended".
+
+**A thread that must never wait,** such as an audio callback, publishes a
+`Sonde::Snapshot` instead:
+
+```cpp
+Sonde::Snapshot state("s1-audio-device", "AudioDevice");
+// in its loop:
+state.publish({ { "tickMs", tickMs }, { "underruns", underruns } });
+```
+
+`publish()` never waits: if Sonde is reading the last values at that
+moment, these are dropped, and the next ones get through. Sonde shows the
+values, read-only, with `updatedMsAgo`; one that keeps growing means the
+thread stopped publishing. In a real-time thread, publish numbers: a
+string allocates.
+
+A `Sonde::Value` holds nothing, a `bool`, an integer, a `double` or a
+string. The stream-player example's decoders pump a port, and its audio
+device publishes a snapshot with its real tick period.
 
 ## Using Sonde's helpers, and toolkits of your own
 

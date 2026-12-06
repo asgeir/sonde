@@ -96,6 +96,9 @@ says what changed; this page says what there is.
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples))
 - **Sampling an expected freeze closely** (`app_stall_arm`;
   [stack samples](tools.md#where-the-main-thread-was-stack-samples))
+- **Threads without an event loop:** a `ThreadPort` the thread pumps, and a
+  `Snapshot` it publishes
+  ([extending.md](extending.md#threads-without-an-event-loop))
 - **A stall that lasts, reported while it lasts,** with every thread's stack,
   so both halves of a deadlock show
   ([every thread](tools.md#a-stall-that-lasts-and-every-thread))

@@ -1,5 +1,6 @@
 # The player's own code, in a library of its own so that its tests can use it
-# (tests/stream-player/). It needs nothing of Sonde: only main.cpp starts a server.
+# (tests/stream-player/). Only main.cpp starts a server; the threads without an event loop
+# use Sonde::Core's ThreadPort and Snapshot (design 0062), which need no server.
 qt_add_library(stream-player-core STATIC
     media.h media.cpp
     stages.h stages.cpp
@@ -15,7 +16,7 @@ qt_add_qml_module(stream-player-core
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/StreamPlayer
 )
 target_include_directories(stream-player-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(stream-player-core PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick)
+target_link_libraries(stream-player-core PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick Sonde::Core)
 
 qt_add_executable(stream-player main.cpp)
 target_link_libraries(stream-player PRIVATE stream-player-core stream-player-coreplugin Sonde::Quick)
