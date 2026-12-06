@@ -199,6 +199,22 @@ struct Watches
     QMap<int, QList<SignalWatcher *>> retired; ///< Ended, until their object goes; by id.
     int nextId = 1; ///< Id of the next watch.
 
+    /// @brief Lets every watcher go as the signals source is destroyed: disconnected, and no
+    ///        longer the source's child, so it isn't deleted while another thread may be
+    ///        emitting into it. Each goes when its object does (the watch's destroyed
+    ///        handler), or with the process.
+    void letGo()
+    {
+        for (const auto *map : { &active, &retired }) {
+            for (const QList<SignalWatcher *> &watchers : *map) {
+                for (SignalWatcher *w : watchers) {
+                    w->disconnectSender();
+                    w->setParent(nullptr);
+                }
+            }
+        }
+    }
+
     /// @brief Ends watch @p id; @p senderGone if its object was destroyed.
     /// @return What it watched, or an empty string if there is no such watch.
     ///
@@ -315,10 +331,14 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
     // the work; the context object makes it go away with the watcher.
     QObject::connect(
             o, &QObject::destroyed, watchers.constFirst(),
-            [weak = std::weak_ptr<Watches>(watches), id, what = describeBrief(o)] {
+            [weak = std::weak_ptr<Watches>(watches), id, what = describeBrief(o), watchers] {
                 const auto ws = weak.lock();
-                if (!ws)
+                if (!ws) {
+                    // The source went first, and let them go (Watches::letGo()).
+                    for (SignalWatcher *w : watchers)
+                        w->deleteLater();
                     return;
+                }
                 // An ended watch's watchers were kept until now (Watches::remove()).
                 for (SignalWatcher *w : ws->retired.take(id))
                     w->deleteLater();
@@ -386,6 +406,11 @@ void installSignalTools(Server &server)
     server.addEventSource(events);
     const auto watches = std::make_shared<Watches>();
     watches->events = events;
+    // Before the source deletes its children (destroyed() comes first in ~QObject).
+    QObject::connect(events, &QObject::destroyed, [weak = std::weak_ptr<Watches>(watches)] {
+        if (const auto ws = weak.lock())
+            ws->letGo();
+    });
 
     ToolDefinition watch;
     watch.name = QStringLiteral("signal_watch");

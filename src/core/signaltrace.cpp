@@ -283,7 +283,13 @@ public:
                 [this] { end(QStringLiteral("after %1 ms").arg(m_options.durationMs)); });
     }
     Q_DISABLE_COPY_MOVE(Trace)
-    ~Trace() override = default;
+    /// @brief Retires the handlers of a trace that didn't end (the source is going): they
+    ///        are its children, and another thread may be emitting into one.
+    ~Trace() override
+    {
+        for (TraceHandler *handler : std::as_const(m_handlers))
+            handler->retire();
+    }
 
     /// @brief Connects the subtree and starts the timer.
     void start()
