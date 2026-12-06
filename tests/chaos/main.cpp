@@ -53,6 +53,7 @@
 #include <cstdio>
 #include <deque>
 #include <functional>
+#include <iterator>
 #include <utility>
 #include <atomic>
 #include <memory>
@@ -398,20 +399,26 @@ public:
         disconnectNow();
         m_ended = true;
         QNetworkReply *reply = m_network.sendCustomRequest(baseRequest(), "DELETE");
-        // The flag is shared, not a member: the reply can outlive this client.
-        connect(reply, &QNetworkReply::finished, reply, [reply, closed = m_closed] {
-            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200)
-                *closed = true;
-            reply->deleteLater();
-        });
+        // The flags are shared, not members: the reply can outlive this client, if the run
+        // gives up waiting for it.
+        connect(reply, &QNetworkReply::finished, reply,
+                [reply, closed = m_closed, answered = m_deleteAnswered] {
+                    if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200)
+                        *closed = true;
+                    *answered = true;
+                    reply->deleteLater();
+                });
     }
 
     /// @brief Whether endSession() was called.
     bool ended() const { return m_ended; }
     /// @brief Whether the server answered the DELETE with 200. Until then the session may
-    ///        still be open: a DELETE still in flight goes when this client and its network
-    ///        manager go.
+    ///        still be open.
     bool closed() const { return *m_closed; }
+    /// @brief Whether the DELETE is still in flight. Until it finishes this client must stay:
+    ///        destroying the network manager under a reply that Qt's HTTP thread is still
+    ///        answering is a data race inside Qt Network.
+    bool ending() const { return m_ended && !*m_deleteAnswered; }
 
     /// @brief Opens the SSE notification stream, or closes it if open.
     void toggleStream()
@@ -515,6 +522,7 @@ private:
     bool m_dropped = false; ///< Whether disconnectNow() was called.
     bool m_ended = false; ///< Whether endSession() was called.
     std::shared_ptr<bool> m_closed = std::make_shared<bool>(false); ///< See closed().
+    std::shared_ptr<bool> m_deleteAnswered = std::make_shared<bool>(false); ///< See ending().
 };
 
 /// @brief QML for agent windows the driver opens.
@@ -1294,6 +1302,24 @@ private:
         m_abandoned.clear();
     }
 
+    /// @brief Whether @p client is an HTTP client whose DELETE is still in flight.
+    static bool isEnding(const Client *client)
+    {
+        const auto *http = dynamic_cast<const HttpClient *>(client);
+        return http && http->ending();
+    }
+
+    /// @brief Retires and destroys the clients in m_ending whose DELETE has finished.
+    void retireEnded()
+    {
+        const auto done = std::stable_partition(
+                m_ending.begin(), m_ending.end(),
+                [](const std::unique_ptr<Client> &c) { return isEnding(c.get()); });
+        for (auto it = done; it != m_ending.end(); ++it)
+            retire(it->get());
+        m_ending.erase(done, m_ending.end());
+    }
+
     /// @brief A connected client (connecting one if none is).
     Client *someClient()
     {
@@ -1301,9 +1327,14 @@ private:
         const auto gone = std::stable_partition(
                 m_clients.begin(), m_clients.end(),
                 [](const std::unique_ptr<Client> &c) { return c->connected(); });
-        for (auto it = gone; it != m_clients.end(); ++it)
-            retire(it->get());
+        for (auto it = gone; it != m_clients.end(); ++it) {
+            if (isEnding(it->get()))
+                m_ending.push_back(std::move(*it));
+            else
+                retire(it->get());
+        }
         m_clients.erase(gone, m_clients.end());
+        retireEnded();
         if (m_clients.empty())
             connectClient();
         return m_clients
@@ -1458,26 +1489,25 @@ private:
             if (w->property("sondeCreatedWindow").toBool() && w->isVisible())
                 m_verdict.fail(QStringLiteral("an agent window is still open after ui_close all"));
         }
-        QList<HttpClient *> ending;
         for (const auto &client : m_clients) {
-            if (auto *http = dynamic_cast<HttpClient *>(client.get()); http && http->connected()) {
+            if (auto *http = dynamic_cast<HttpClient *>(client.get()); http && http->connected())
                 http->endSession();
-                ending.append(http);
-            } else {
+            else
                 client->disconnectNow();
-            }
         }
-        // The DELETEs answered before the clients (and their connections) go; any that
-        // isn't is sent again below, with the abandoned sessions.
+        // Every DELETE finishes before its client (and its network manager) goes; a session
+        // whose DELETE failed is ended again below, with the abandoned sessions.
+        std::move(m_clients.begin(), m_clients.end(), std::back_inserter(m_ending));
+        m_clients.clear();
         settle(
                 [&] {
-                    return std::all_of(ending.cbegin(), ending.cend(),
-                                       [](const HttpClient *h) { return h->closed(); });
+                    return std::none_of(m_ending.cbegin(), m_ending.cend(),
+                                        [](const auto &ended) { return isEnding(ended.get()); });
                 },
                 5000);
-        for (const auto &client : m_clients)
+        for (const auto &client : m_ending)
             retire(client.get());
-        m_clients.clear();
+        m_ending.clear();
         endAbandonedSessions();
         if (!settle([&] { return m_server->sessionCount() == 0; }, 5000))
             m_verdict.fail(QStringLiteral("%1 sessions left after every client disconnected")
@@ -1535,6 +1565,8 @@ private:
     std::unique_ptr<Sonde::Server> m_server; ///< The server under test.
     std::unique_ptr<World> m_world; ///< The application.
     std::vector<std::unique_ptr<Client>> m_clients; ///< Connected clients.
+    /// @brief HTTP clients that ended their sessions, kept until their DELETE finishes.
+    std::vector<std::unique_ptr<Client>> m_ending;
     QJsonArray m_tools; ///< The server's tools.
     QString m_name; ///< The local socket name.
     int m_calls = 0; ///< Tool calls sent.
