@@ -44,6 +44,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   about 0.2 s after the session opened, as it can on a busy machine: the packets were
   stamped from the network's start but played by the session's clock, so they all came
   late and were dropped. They are now stamped on the session's clock.
+- In WorkerThread mode, `signal_unwatch` could answer before the watch had ended, so an
+  emission just after it was still recorded. The watch is now disconnected before the
+  answer.
 
 ### Documentation
 

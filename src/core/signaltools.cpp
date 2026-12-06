@@ -206,21 +206,23 @@ struct Watches
     /// @brief Ends watch @p id; @p senderGone if its object was destroyed.
     /// @return What it watched, or an empty string if there is no such watch.
     ///
-    /// A watcher of an object of another thread is disconnected but kept until the source
-    /// goes: that thread may be inside it right now, and disconnecting doesn't wait for it.
-    /// Once the object is destroyed, nothing can be.
+    /// Each watcher is disconnected at once, so that no emission after the unwatch is
+    /// recorded: deleteLater() would disconnect only when it runs, which may be after the
+    /// answer has reached the client. A watcher of an object of another thread is then kept
+    /// until the source goes: that thread may be inside it right now, and disconnecting
+    /// doesn't wait for it. Once the object is destroyed, nothing can be.
     QString remove(int id, bool senderGone = false)
     {
         const QList<SignalWatcher *> watchers = active.take(id);
         const QPointer<QObject> sender = senders.take(id);
+        const bool senderAlive = !senderGone && sender;
         QStringList what;
         for (SignalWatcher *w : watchers) {
             what << w->what();
-            if (w->watchesOtherThread() && !senderGone && sender) {
+            if (senderAlive)
                 w->disconnectSender(sender);
-            } else {
-                w->deleteLater(); // also disconnects
-            }
+            if (!senderAlive || !w->watchesOtherThread())
+                w->deleteLater();
         }
         return what.join(QStringLiteral(", "));
     }
