@@ -225,7 +225,7 @@ TEST_F(StackSamplesTest, ArmingSamplesAStallBelowTheThreshold)
     EXPECT_TRUE(armed.startsWith(QStringLiteral("Armed"))) << armed.toStdString();
     // A stall of 150 to 250 ms, below the source's 300 ms threshold: reported, and sampled,
     // only because armed. (How many samples fit depends on how soon a busy machine runs the
-    // sampler thread; ManySamplesWhileTheThreadAllocates checks the pace, with room to spare.)
+    // sampler thread; ManySamplesWhileTheThreadAllocates compares the pace.)
     const Event e = blockAndReport(250);
     ASSERT_FALSE(e.message.isEmpty()) << "a stall below the threshold wasn't reported";
     EXPECT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
@@ -261,14 +261,22 @@ TEST_F(StackSamplesTest, AnArmingCoversEveryStallUntilItRunsOut)
 
 TEST_F(StackSamplesTest, ManySamplesWhileTheThreadAllocates)
 {
-    // Close sampling of a busy, allocating thread: the pace an arming asks for (every 10 ms,
-    // so about 140 samples in this stall; 20 leave room for a busy machine), and for the
-    // sanitizer builds above all, where a sample taken at the wrong moment would deadlock or
-    // be reported.
+    // Close sampling of a busy, allocating thread: for the sanitizer builds above all, where
+    // a sample taken at the wrong moment would deadlock or be reported; and the pace an
+    // arming asks for. Each sample is taken an interval after the previous one was captured
+    // and named, so how many fit in a stall depends on how long a capture takes on this
+    // machine (about 70 ms each on a busy CI runner). So the pace is compared, not counted:
+    // in stalls of the same length, sampling every 10 ms gives at least twice as many as
+    // every 300 ms, for any capture time up to about 250 ms.
     ASSERT_TRUE(server.listenLocal(name));
-    const Event e = blockAndReport(1500, 5000, [this] { armNow(20ms, 10ms, 100); });
-    ASSERT_FALSE(e.message.isEmpty());
-    EXPECT_GE(e.data.value(QStringLiteral("samples")).toArray().size(), 20);
+    const Event close = blockAndReport(1500, 5000, [this] { armNow(20ms, 10ms, 1000); });
+    const Event wide = blockAndReport(1500, 5000, [this] { armNow(20ms, 300ms, 1000); });
+    ASSERT_FALSE(close.message.isEmpty());
+    ASSERT_FALSE(wide.message.isEmpty());
+    const qsizetype closeSamples = close.data.value(QStringLiteral("samples")).toArray().size();
+    const qsizetype wideSamples = wide.data.value(QStringLiteral("samples")).toArray().size();
+    EXPECT_GE(wideSamples, 1);
+    EXPECT_GE(closeSamples, 2 * wideSamples) << closeSamples << " against " << wideSamples;
 }
 
 TEST(StackSamplesFormat, IdenticalSamplesAreFolded)
