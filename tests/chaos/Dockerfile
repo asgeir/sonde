@@ -3,7 +3,9 @@
 #
 #   SANITIZER=none     a plain build (every CI run)
 #   SANITIZER=address  AddressSanitizer and UndefinedBehaviorSanitizer (nightly)
-#   SANITIZER=thread   ThreadSanitizer (weekly)
+#
+# ThreadSanitizer runs in the TSan workflow's image, against a Qt built with it
+# (tests/tsan/run.py, design 0060).
 
 FROM debian:trixie
 
@@ -22,7 +24,6 @@ ARG SANITIZER=none
 COPY --chown=chaos:chaos . /home/chaos/sonde
 RUN case "$SANITIZER" in \
         address) flags="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined" ;; \
-        thread) flags="-fsanitize=thread" ;; \
         *) flags="" ;; \
     esac \
     && cmake -S sonde -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -35,6 +36,5 @@ RUN case "$SANITIZER" in \
 # The marker sonde_chaos_tests checks: without it, it refuses to run.
 ENV LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen SONDE_CHAOS_CONTAINER=1 SONDE_CHAOS_OUT=/out \
     ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1 \
-    TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=/home/chaos/sonde/tests/chaos/tsan.supp \
     QT_NO_GLIB=1
 ENTRYPOINT ["sh", "/home/chaos/run-in-container.sh"]

@@ -1,13 +1,15 @@
 """The stream-player example (examples/stream-player/, design 0057), driven through Sonde as an
 agent would: two sessions play, a stage goes into a running pipeline, and closing a session
-stops the threads it started."""
+stops the threads it started. Then every tool is called against it (design 0060)."""
 
 import os
 import subprocess
+import tempfile
 import time
 
 from mcptest import EXE, HttpClient, check, initialize, wait_for_port
 from smoke.common import BUILD, PORT, program
+from smoke.sweep import run_sweep
 
 PLAYER = "examples/stream-player/stream-player"
 
@@ -47,10 +49,14 @@ def run_stream_player(env):
         print("  skipped: not built (it needs Qt Quick)")
         return
     port = PORT + 11
-    player_env = dict(env, SONDE_HTTP=str(port))
+    work = tempfile.TemporaryDirectory()
+    log_path = os.path.join(work.name, "player.log")
+    log = open(log_path, "wb")
+    # The sweep saves a template: into a library of its own, not the checkout's.
+    player_env = dict(env, SONDE_HTTP=str(port), SONDE_QML_LIBRARY=os.path.join(work.name, "qml"))
     player_env.pop("SONDE_LOCAL", None)
     player = subprocess.Popen([program(PLAYER), "--sessions", "2", "--loss", "0", "--jitter", "0"],
-                              env=player_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                              env=player_env, stdout=log, stderr=subprocess.STDOUT)
     try:
         wait_for_port(port, player)
         client = HttpClient(port)
@@ -84,6 +90,9 @@ def run_stream_player(env):
         frames = number(client, "session1", "framesShown")
         check(wait_until(lambda: number(client, "session1", "framesShown") >= frames + 10),
               "stream-player: session 1 plays on")
+
+        run_sweep(client, log_path)
+        check(player.poll() is None, "stream-player: still running after the sweep")
     finally:
         player.terminate()
         try:
@@ -91,3 +100,5 @@ def run_stream_player(env):
         except subprocess.TimeoutExpired:
             player.kill()
             check(False, "stream-player: it quits when asked")
+        log.close()
+        work.cleanup()

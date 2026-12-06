@@ -55,12 +55,20 @@ are errors, in the compiler, clang-tidy and Doxygen alike.
   `examples/pump-monitor`, `examples/repro-scripts/history/` and the
   ticket-triage application, and leave parts-bin's low-stock rule in its
   widgets: the walkthroughs and tests need them.
+- **Use Sonde on Sonde.** Check a change in a running example with
+  `build/sonde` or the MCP tools, not only with unit tests; reproduce an
+  example's CI failure through Sonde; prefer tests that drive the examples
+  through it. When Sonde is awkward, missing something or wrong along the
+  way, say so and propose a fix, rather than working around it: we should
+  hit its rough edges before its users do.
 - **Walkthroughs show real output.** When a tool's output changes, run the
   walkthrough again; don't edit its output by hand.
 - **The tool list has a token budget**, checked by
   `tests/gui/test_catalogue.cpp`, which also checks that the tool tables in
   `README.md` and `docs/guide/tools.md` name every tool. A new tool, or a
-  longer description, may need words cut elsewhere.
+  longer description, may need words cut elsewhere. A new tool also needs an
+  entry in `tests/smoke/sweep.py`, which calls every tool against an
+  application with worker threads.
 - **Say what changed:** the changelog's "Unreleased" section, the guides
   the change touches, and a design document's "Implementation notes" when
   you implement one. A new feature is explained in the guide it belongs in,

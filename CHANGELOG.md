@@ -3,6 +3,28 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- `qml_binding`, `ui_open` (an object it is given) and the model tools read an object of a
+  worker thread from the main thread; they now refuse it, as the state tools do since
+  1.9.1 ([tools.md](docs/guide/tools.md#applications-with-worker-threads)). The new tool
+  sweep found them.
+- Ending a signal watch or trace no longer touches the watched object: on another thread
+  it could be being destroyed at that moment. It is disconnected through the connection
+  itself, which Qt makes safe from any thread.
+
+### For contributors
+
+- **Every tool against worker threads** (design
+  [0060](docs/design/0060-every-tool-on-worker-threads.md)): the smoke test calls every
+  tool against the stream-player example, on the whole application, an object of a worker
+  thread and a main-thread object, and fails if a tool has no entry in
+  `tests/smoke/sweep.py`. The chaos test's application has worker threads, one without an
+  event loop. ThreadSanitizer runs on every push, the chaos test included, against the Qt
+  built with it ([developing.md](docs/guide/developing.md#threadsanitizer-on-every-push)).
+
 ## 1.9.1 (2026-12-06)
 
 Fixes from a review of the whole repository: chiefly, the state tools no longer read the

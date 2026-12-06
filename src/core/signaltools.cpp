@@ -113,27 +113,20 @@ public:
     {
         if (const QString thread = threadOf(sender); !thread.isEmpty())
             m_sender += QStringLiteral(" (thread %1)").arg(thread);
-        m_connected = static_cast<bool>(QMetaObject::connect(
-                sender, signal.methodIndex(), this, QObject::staticMetaObject.methodCount(),
-                Qt::DirectConnection, nullptr));
+        m_connection = QMetaObject::connect(sender, signal.methodIndex(), this,
+                                            QObject::staticMetaObject.methodCount(),
+                                            Qt::DirectConnection, nullptr);
     }
     Q_DISABLE_COPY_MOVE(SignalWatcher)
     ~SignalWatcher() override = default;
 
     /// @brief Whether the connection was made.
-    bool isConnected() const { return m_connected; }
-    /// @brief Stops new emissions of @p sender, which is alive, reaching this watcher, and
-    ///        deletes it once @p sender is destroyed.
+    bool isConnected() const { return static_cast<bool>(m_connection); }
+    /// @brief Stops new emissions reaching this watcher, at once and from any thread.
     ///
-    /// Not deleted now: another thread may be emitting into it at this moment (a worker
-    /// thread's object, or a worker emitting a main-thread object's signal), and Qt's
-    /// disconnect doesn't wait for that. Once the sender is destroyed, nothing can be.
-    void retire(QObject *sender)
-    {
-        QMetaObject::disconnect(sender, m_signal.methodIndex(), this,
-                                QObject::staticMetaObject.methodCount());
-        connect(sender, &QObject::destroyed, this, &QObject::deleteLater);
-    }
+    /// Through the connection's handle, so the sender is never touched: on another thread
+    /// it may be being destroyed at this moment. Qt orders the two.
+    void disconnectSender() { QObject::disconnect(m_connection); }
     /// @brief The watched signal's signature, e.g. "clicked(bool)".
     QString signature() const { return QString::fromLatin1(m_signal.methodSignature()); }
     /// @brief What is watched, e.g. "@0x.. QPushButton#ok clicked(bool)".
@@ -194,7 +187,7 @@ private:
     EventSource *m_events; ///< Where emissions go (this object's parent).
     QString m_sender; ///< describeBrief() of the sender, taken when the watch started.
     QString m_senderId; ///< idFor() of the sender.
-    bool m_connected = false; ///< Whether QMetaObject::connect succeeded.
+    QMetaObject::Connection m_connection; ///< To the watched signal; false if it failed.
     bool m_otherThread = false; ///< The sender lives on another thread (design 0059).
 };
 
@@ -203,29 +196,31 @@ struct Watches
 {
     QPointer<EventSource> events; ///< The "signals" source; owns the watchers.
     QMap<int, QList<SignalWatcher *>> active; ///< Watchers by watch id.
-    QMap<int, QPointer<QObject>> senders; ///< The watched object, by watch id.
+    QMap<int, QList<SignalWatcher *>> retired; ///< Ended, until their object goes; by id.
     int nextId = 1; ///< Id of the next watch.
 
     /// @brief Ends watch @p id; @p senderGone if its object was destroyed.
     /// @return What it watched, or an empty string if there is no such watch.
     ///
     /// Each watcher is disconnected at once, so that no emission after the unwatch is
-    /// recorded, and deleted once its object is (SignalWatcher::retire()); with its object
-    /// gone, at once.
+    /// recorded. While its object lives, the watcher is kept, retired: another thread may be
+    /// emitting into it at this moment (a worker thread's object, or a worker emitting a
+    /// main-thread object's signal), and Qt's disconnect doesn't wait for that. The watch's
+    /// destroyed handler deletes it when the object goes; nothing can emit after that.
     QString remove(int id, bool senderGone = false)
     {
         const QList<SignalWatcher *> watchers = active.take(id);
-        const QPointer<QObject> sender = senders.take(id);
-        const bool senderAlive = !senderGone && sender;
         QStringList what;
         for (SignalWatcher *w : watchers) {
             what << w->what();
-            if (senderAlive) {
-                w->retire(sender);
-            } else {
+            if (senderGone) {
                 w->deleteLater();
+            } else {
+                w->disconnectSender();
             }
         }
+        if (!senderGone && !watchers.isEmpty())
+            retired.insert(id, watchers);
         return what.join(QStringLiteral(", "));
     }
 };
@@ -315,7 +310,6 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
                 QStringLiteral("Could not connect to '%1' of %2").arg(name, describe(o)));
     }
     watches->active.insert(id, watchers);
-    watches->senders.insert(id, o);
 
     // The watch ends with the object. Only the first watcher's connection does
     // the work; the context object makes it go away with the watcher.
@@ -323,7 +317,12 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
             o, &QObject::destroyed, watchers.constFirst(),
             [weak = std::weak_ptr<Watches>(watches), id, what = describeBrief(o)] {
                 const auto ws = weak.lock();
-                if (!ws || !ws->active.contains(id))
+                if (!ws)
+                    return;
+                // An ended watch's watchers were kept until now (Watches::remove()).
+                for (SignalWatcher *w : ws->retired.take(id))
+                    w->deleteLater();
+                if (!ws->active.contains(id))
                     return;
                 ws->remove(id, true);
                 if (ws->events) {

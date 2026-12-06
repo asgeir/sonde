@@ -1,7 +1,8 @@
 #!/bin/sh
 # Inside the TSan Qt image (design 0032), with a Sonde checkout at /sonde and the report
-# directory at /out: builds Sonde with ThreadSanitizer in build-tsan/, then runs the unit
-# tests and the smoke test in both threading modes. tests/tsan/run.py starts this.
+# directory at /out: builds Sonde with ThreadSanitizer in build-tsan/, the chaos test included,
+# then runs the unit tests and the smoke test in both threading modes. tests/tsan/run.py starts
+# this, and then the chaos test in a container of its own (design 0060).
 set -u
 cd /sonde
 export HOME=/tmp/home SONDE_BUILD_DIR=build-tsan SONDE_SMOKE_TIMEOUT=1800
@@ -13,7 +14,7 @@ flags="-fsanitize=thread -O1 -fno-omit-frame-pointer"
 TSAN_OPTIONS=report_bugs=0 cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug \
     -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" \
     -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread \
-    -DSONDE_TEST_TIMEOUT=600 || exit 1
+    -DSONDE_TEST_TIMEOUT=600 -DSONDE_BUILD_CHAOS=ON || exit 1
 TSAN_OPTIONS=report_bugs=0 cmake --build build-tsan || exit 1
 
 # From here every process writes its reports to a file of its own, /out/tsan.<pid>,

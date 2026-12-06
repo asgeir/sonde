@@ -1,7 +1,7 @@
 # The chaos test under the sanitizers (design 0029): AddressSanitizer and
-# UndefinedBehaviorSanitizer nightly, and any variant by hand. ThreadSanitizer is by hand
-# only for now: against Debian's Qt, which isn't built with it, it reports races inside Qt's
-# own threads (see design 0029's implementation notes).
+# UndefinedBehaviorSanitizer nightly, and any variant by hand. ThreadSanitizer runs against
+# the Qt built with it (design 0060): the TSan workflow runs a short chaos test on every push,
+# and the thread variant here a longer one, through tests/tsan/run.py.
 # Every CI run already runs a short plain chaos test (ci.yml); this goes longer and deeper.
 
 name: Chaos
@@ -25,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   chaos:
@@ -50,14 +51,35 @@ jobs:
           fi
 
       - name: Chaos test (${{ steps.pick.outputs.variant }})
+        if: steps.pick.outputs.variant != 'thread'
         run: >
           python tests/chaos/run.py --variant ${{ steps.pick.outputs.variant }}
           --steps ${{ steps.pick.outputs.steps }} --random ${{ steps.pick.outputs.seeds }}
+
+      # ThreadSanitizer: against the Qt built with it, in the TSan workflow's image.
+      - name: Allow ThreadSanitizer to start
+        if: steps.pick.outputs.variant == 'thread'
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - uses: docker/login-action@v4
+        if: steps.pick.outputs.variant == 'thread'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Chaos test (thread)
+        if: steps.pick.outputs.variant == 'thread'
+        run: >
+          python tests/tsan/run.py --image ghcr.io/${{ github.repository_owner }}/sonde-tsan-qt:6.8.5
+          --chaos-steps ${{ steps.pick.outputs.steps }} --chaos-random ${{ steps.pick.outputs.seeds }}
 
       - name: Keep the failure logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: chaos-logs-${{ steps.pick.outputs.variant }}
-          path: build-chaos-out/
+          path: |
+            build-chaos-out/
+            build-tsan-out/
           if-no-files-found: ignore

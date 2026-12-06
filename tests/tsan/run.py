@@ -2,12 +2,16 @@
 """Builds Sonde with ThreadSanitizer and runs its tests, against a Qt built with it too
 (design 0032).
 
-    python3 tests/tsan/run.py [--image IMAGE] [--no-pull]
+    python3 tests/tsan/run.py [--image IMAGE] [--no-pull] [--chaos-steps N] [--chaos-random N]
+                              [--chaos-only]
 
 Runs tests/tsan/run-in-container.sh in the image (default ghcr.io/asgeir/sonde-tsan-qt:6.8.5)
 with this checkout mounted: it builds build-tsan/, then runs the unit tests (each in both
-threading modes) and the smoke test, also with SONDE_THREADED=1. Every process writes its
-ThreadSanitizer reports to build-tsan-out/tsan.<pid>.
+threading modes) and the smoke test, also with SONDE_THREADED=1. Then it runs the chaos test
+(design 0029) on that build, in a second container of the same image, locked down as
+tests/chaos/run.py locks its own: seeds 1, 2 and 3 and --chaos-random more, in both modes
+(design 0060). --chaos-only skips the tests, for a longer chaos run on a build made before.
+Every process writes its ThreadSanitizer reports to build-tsan-out/tsan.<pid>.
 
 Exits with status 1 if a test failed or anything was reported. On GitHub Actions each report
 also becomes an error annotation, naming its first frame in Sonde's code. Needs Docker, on a
@@ -57,10 +61,43 @@ def mmap_bits_ok():
         return True  # not Linux: Docker's own VM decides, and the container says if it fails
 
 
+def run_chaos(args, user, out):
+    """The chaos test on build-tsan/, in a disposable container of the TSan image, locked down
+    as tests/chaos/run.py locks its own (design 0029): no network, no capabilities, a read-only
+    root, the build and the scripts mounted read-only. Only the reports directory is writable."""
+    program = os.path.join(ROOT, "build-tsan/tests/chaos/sonde_chaos_tests")
+    if not os.path.isfile(program):
+        print("run.py: build-tsan/ has no chaos test; it builds with the tests")
+        return 1
+    seeds = ["1", "2", "3"] + ["random"] * args.chaos_random
+    print(f"chaos test: {len(seeds)} seeds x 2 modes, {args.chaos_steps} steps each", flush=True)
+    return subprocess.run([
+        "docker", "run", "--rm", *user,
+        "--network", "none",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--memory", "3g", "--cpus", "2", "--pids-limit", "512",
+        "--read-only", "--tmpfs", "/tmp:exec,size=512m",
+        # At the paths the build was made at, so that what it names is where it was.
+        "-v", f"{os.path.join(ROOT, 'build-tsan')}:/sonde/build-tsan:ro",
+        "-v", f"{os.path.join(ROOT, 'tests')}:/sonde/tests:ro",
+        "-v", f"{out}:/out",
+        "-w", "/tmp",
+        "-e", "QT_QPA_PLATFORM=offscreen", "-e", "LANG=C.UTF-8", "-e", "QT_NO_GLIB=1",
+        "-e", "SONDE_CHAOS_CONTAINER=1", "-e", "SONDE_CHAOS_OUT=/out",
+        "-e", "SONDE_CHAOS_BIN=/sonde/build-tsan/tests/chaos/sonde_chaos_tests",
+        "-e", "TSAN_OPTIONS=log_path=/out/tsan:halt_on_error=0:second_deadlock_stack=1:"
+              "history_size=4:suppressions=/sonde/tests/tsan/tsan.supp",
+        args.image, "sh", "/sonde/tests/chaos/run-in-container.sh", str(args.chaos_steps), "0 1", *seeds,
+    ]).returncode
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--image", default=IMAGE)
     parser.add_argument("--no-pull", action="store_true", help="use the local image as it is")
+    parser.add_argument("--chaos-steps", type=int, default=300, help="steps per chaos seed")
+    parser.add_argument("--chaos-random", type=int, default=3, help="random chaos seeds besides 1, 2, 3")
+    parser.add_argument("--chaos-only", action="store_true", help="only the chaos test, on build-tsan/")
     args = parser.parse_args()
     if not shutil.which("docker"):
         print("run.py: Docker is needed: the TSan build runs in its image (design 0032)")
@@ -76,9 +113,13 @@ def main():
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
     user = [] if os.name == "nt" else ["--user", f"{os.getuid()}:{os.getgid()}"]
-    status = subprocess.run(["docker", "run", "--rm", *user, "-v", f"{ROOT}:/sonde", "-v", f"{out}:/out",
-                             "-e", "GITHUB_ACTIONS", args.image, "sh", "/sonde/tests/tsan/run-in-container.sh"]
-                            ).returncode
+    status = 0
+    if not args.chaos_only:
+        status = subprocess.run(["docker", "run", "--rm", *user, "-v", f"{ROOT}:/sonde", "-v", f"{out}:/out",
+                                 "-e", "GITHUB_ACTIONS", args.image, "sh",
+                                 "/sonde/tests/tsan/run-in-container.sh"]).returncode
+    if run_chaos(args, user, out) != 0:
+        status = 1
 
     logs = sorted(glob.glob(os.path.join(out, "tsan.*")))
     reports = [(os.path.basename(log), *r) for log in logs for r in summarise(log)]

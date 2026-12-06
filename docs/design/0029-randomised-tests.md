@@ -6,7 +6,7 @@
 | **Created** | 2026-12-01 |
 | **Updated** | 2026-12-01 |
 | **Implemented in** | "Add the chaos test, which runs only in a disposable container" (2026-12-01), "Run the chaos test in CI and nightly, and document it" (2026-12-01), "Drive HTTP sessions and event streams in the chaos test" (2026-12-01) |
-| **Updated by** | [0032](0032-threadsanitizer-in-ci.md) (ThreadSanitizer against an instrumented Qt) |
+| **Updated by** | [0032](0032-threadsanitizer-in-ci.md) (ThreadSanitizer against an instrumented Qt), [0060](0060-every-tool-on-worker-threads.md) (worker threads, and ThreadSanitizer against the instrumented Qt) |
 | **Related** | [0006](0006-containers.md) (containers), [0007](0007-limits-hardening-fuzzing.md) (fuzzing), [0015](0015-threaded-transport.md) (the worker thread), [0024](0024-continuous-integration.md) (CI) |
 
 ## Summary

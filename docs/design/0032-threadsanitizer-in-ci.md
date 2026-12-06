@@ -7,6 +7,7 @@
 | **Updated** | 2026-12-02 |
 | **Implemented in** | "Run ThreadSanitizer weekly, against a Qt built with it" (2026-12-01), "Match the Qt Widgets race's suppression anywhere on the stack, as x64 needs" (2026-12-01) |
 | **Updates** | [0024](0024-continuous-integration.md) (sanitizers stay out of CI), [0029](0029-randomised-tests.md) (ThreadSanitizer is by hand only) |
+| **Updated by** | [0060](0060-every-tool-on-worker-threads.md) (on every push, with the chaos test) |
 | **Related** | [0015](0015-threaded-transport.md) (the worker thread), [0006](0006-containers.md) (containers) |
 
 ## Summary

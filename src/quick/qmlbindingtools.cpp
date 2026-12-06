@@ -13,6 +13,7 @@
 #include <QtCore/QMetaProperty>
 #include <QtCore/QPointer>
 #include <QtCore/QProperty>
+#include <QtCore/QThread>
 #include <QtQml/QQmlContext>
 #include <QtQml/qqml.h>
 
@@ -149,6 +150,13 @@ void qmlBinding(const ToolCall &call)
         return;
     }
     QObject *object = *found;
+    if (object->thread() != QThread::currentThread()) {
+        // Its properties and bindings are its thread's to read (design 0059).
+        call.fail(QStringLiteral("%1: qml_binding reads an object from the main thread; "
+                                 "object_inspect reads one of another thread on its thread")
+                          .arg(describe(object)));
+        return;
+    }
     const QString property = args.value(QStringLiteral("property")).toString();
     if (!qmlContext(object)) {
         call.finish(answer(object, property, propertyStates(object, nullptr), nullptr,

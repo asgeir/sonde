@@ -8,6 +8,7 @@
 // transports on a worker thread, as for the other tests.
 
 #include <sonde/guitools.h>
+#include <sonde/objecttree.h>
 #include <sonde/qmltools.h>
 #include <sonde/quickintegration.h>
 #include <sonde/server.h>
@@ -17,12 +18,15 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
+#include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QThread>
+#include <QtCore/QThreadPool>
+#include <QtGui/QAction>
 #include <QtGui/QStandardItemModel>
 #include <QtGui/QWindow>
 #include <QtCore/QEventLoop>
@@ -50,6 +54,7 @@
 #include <deque>
 #include <functional>
 #include <utility>
+#include <atomic>
 #include <memory>
 #include <random>
 #include <vector>
@@ -522,6 +527,31 @@ const QStringList kAgentQml{
                    "true; repeat: true } }"),
 };
 
+/// @brief A thread whose run() loops without an event loop, as a decoder's might (design 0060).
+class NoLoopThread : public QThread
+{
+public:
+    /// @brief Ends run().
+    void finish() { m_stop = true; }
+
+protected:
+    /// @brief Waits for finish(), running no event loop.
+    void run() override
+    {
+        while (!m_stop)
+            QThread::msleep(5);
+    }
+
+private:
+    std::atomic<bool> m_stop = false; ///< Set by finish().
+};
+
+/// @brief The roots provider that hands Sonde the worker objects.
+QString workerRootsKey()
+{
+    return QStringLiteral("chaos-workers");
+}
+
 /// @brief The application the tools look at, and the changes made to it (the mutator).
 class World
 {
@@ -561,6 +591,35 @@ public:
         if (m_quickList)
             m_quickList->setProperty("model", QVariant::fromValue<QObject *>(m_models.at(2)));
         m_quick->show();
+
+        // Worker threads (design 0060): two with an event loop, one without, and objects on
+        // them that Sonde finds through a roots provider, from this thread's list of them.
+        for (int i = 1; i <= 2; ++i) {
+            auto thread = std::make_unique<QThread>();
+            thread->setObjectName(QStringLiteral("chaos-worker-%1").arg(i));
+            thread->start();
+            auto *anchor = new QObject; // something to post work to on that thread
+            anchor->moveToThread(thread.get());
+            m_anchors << anchor;
+            m_loops.push_back(std::move(thread));
+        }
+        m_noLoop.setObjectName(QStringLiteral("chaos-busy"));
+        m_noLoop.start();
+        for (int i = 1; i <= 3; ++i) {
+            // Main-thread objects whose signal a worker emits.
+            auto *action = new QAction(QStringLiteral("Action %1").arg(i), m_main);
+            action->setObjectName(QStringLiteral("chaosAction%1").arg(i));
+            m_main->addAction(action);
+            m_actions << action;
+        }
+        Sonde::ObjectTree::addRootsProvider(workerRootsKey(), [this] {
+            QObjectList out;
+            for (QTimer *w : std::as_const(m_workers))
+                out << w;
+            return out;
+        });
+        for (int i = 0; i < 4; ++i)
+            addWorker();
     }
 
     World(const World &) = delete;
@@ -569,6 +628,17 @@ public:
     /// @brief Closes and destroys everything.
     ~World()
     {
+        // The workers: Sonde stops seeing them, their threads end, then they go from here.
+        QThreadPool::globalInstance()->waitForDone();
+        Sonde::ObjectTree::addRootsProvider(workerRootsKey(), [] { return QObjectList{ }; });
+        for (const auto &thread : m_loops) {
+            thread->quit();
+            thread->wait();
+        }
+        m_noLoop.finish();
+        m_noLoop.wait();
+        qDeleteAll(m_workers);
+        qDeleteAll(m_anchors);
         for (const QPointer<QWidget> &w : std::as_const(m_windows))
             delete w.data();
         m_quick.reset();
@@ -581,7 +651,7 @@ public:
     QString mutate()
     {
         prune();
-        switch (m_random->between(0, 11)) {
+        switch (m_random->between(0, 16)) {
         case 0:
             return addWidget();
         case 1:
@@ -604,6 +674,16 @@ public:
             return removeQuickItem();
         case 10:
             return window();
+        case 11:
+            return addWorker();
+        case 12:
+            return removeWorker();
+        case 13:
+            return moveWorker();
+        case 14:
+            return emitFromPool();
+        case 15:
+            return busyThread();
         default:
             return stall();
         }
@@ -817,6 +897,104 @@ private:
         return QStringLiteral("open window %1").arg(w->windowTitle());
     }
 
+    /// @brief A thread for a worker: this one, a worker thread, or (rarely) the one without
+    ///        an event loop.
+    QThread *workerThread()
+    {
+        const int which = m_random->between(0, 9);
+        if (which == 0)
+            return &m_noLoop;
+        if (which <= 2)
+            return QThread::currentThread();
+        return m_loops.at(static_cast<std::size_t>(which % 2)).get();
+    }
+
+    /// @brief Workers that can still be reached with posted work: not on the thread
+    ///        without an event loop.
+    QList<QTimer *> reachableWorkers() const
+    {
+        QList<QTimer *> out;
+        for (QTimer *w : m_workers) {
+            if (m_where.value(w) != &m_noLoop)
+                out << w;
+        }
+        return out;
+    }
+
+    /// @brief A timer on a worker thread, counting its ticks in a dynamic property there:
+    ///        state its thread changes, which reading it from here would race with.
+    QString addWorker()
+    {
+        auto *w = new QTimer;
+        w->setObjectName(QStringLiteral("chaosWorker%1").arg(m_counter++));
+        w->setInterval(m_random->between(5, 20));
+        QObject::connect(w, &QTimer::timeout, w,
+                         [w] { w->setProperty("ticks", w->property("ticks").toInt() + 1); });
+        QThread *where = workerThread();
+        if (where != QThread::currentThread())
+            w->moveToThread(where);
+        QMetaObject::invokeMethod(w, qOverload<>(&QTimer::start), Qt::QueuedConnection);
+        m_workers << w;
+        m_where.insert(w, where);
+        return QStringLiteral("add worker %1 on %2").arg(w->objectName(), where->objectName());
+    }
+
+    /// @brief Deletes a worker on its own thread, once Sonde no longer finds it.
+    QString removeWorker()
+    {
+        const QList<QTimer *> reachable = reachableWorkers();
+        if (reachable.isEmpty())
+            return QStringLiteral("remove worker: none");
+        QTimer *w = m_random->pick(reachable);
+        const QString name = w->objectName();
+        m_workers.removeOne(w);
+        m_where.remove(w);
+        QMetaObject::invokeMethod(w, [w] { delete w; }, Qt::QueuedConnection);
+        return QStringLiteral("remove worker %1").arg(name);
+    }
+
+    /// @brief Moves a worker to another thread, from its own.
+    QString moveWorker()
+    {
+        const QList<QTimer *> reachable = reachableWorkers();
+        if (reachable.isEmpty())
+            return QStringLiteral("move worker: none");
+        QTimer *w = m_random->pick(reachable);
+        QThread *to = workerThread();
+        QMetaObject::invokeMethod(
+                w,
+                [w, to] {
+                    w->stop();
+                    w->moveToThread(to);
+                    QMetaObject::invokeMethod(w, qOverload<>(&QTimer::start), Qt::QueuedConnection);
+                },
+                Qt::QueuedConnection);
+        m_where.insert(w, to);
+        return QStringLiteral("move worker %1 to %2").arg(w->objectName(), to->objectName());
+    }
+
+    /// @brief Emits a main-thread action's triggered() from a thread of the pool.
+    QString emitFromPool()
+    {
+        QAction *action = m_random->pick(m_actions);
+        QThreadPool::globalInstance()->start([action] {
+            QMetaObject::invokeMethod(action, "triggered", Qt::DirectConnection,
+                                      Q_ARG(bool, false));
+        });
+        return QStringLiteral("emit %1 from the pool").arg(action->objectName());
+    }
+
+    /// @brief Keeps a worker thread busy, away from its event loop, for a moment.
+    QString busyThread()
+    {
+        QObject *anchor = m_random->pick(m_anchors);
+        const int ms = m_random->between(20, 300);
+        QMetaObject::invokeMethod(
+                anchor, [ms] { QThread::msleep(static_cast<unsigned long>(ms)); },
+                Qt::QueuedConnection);
+        return QStringLiteral("busy worker thread %1 ms").arg(ms);
+    }
+
     /// @brief Blocks the main thread for a moment.
     QString stall()
     {
@@ -836,6 +1014,12 @@ private:
     QList<QPointer<QStandardItemModel>> m_models; ///< Models.
     QList<QPointer<QAbstractItemView>> m_views; ///< Widget item views.
     int m_counter = 0; ///< For unique names.
+    std::vector<std::unique_ptr<QThread>> m_loops; ///< Worker threads with an event loop.
+    NoLoopThread m_noLoop; ///< A worker thread without one.
+    QList<QObject *> m_anchors; ///< One on each loop thread, to post work to.
+    QList<QTimer *> m_workers; ///< The worker objects; what the roots provider gives.
+    QHash<QTimer *, QThread *> m_where; ///< The thread each was last sent to.
+    QList<QAction *> m_actions; ///< Main-thread objects whose signal a worker emits.
 };
 
 /// @brief Arguments for a tool, drawn from its schema (design 0029, decision 1).
@@ -925,6 +1109,8 @@ private:
             QStringLiteral("QListView"),        QStringLiteral("QTableView"),
             QStringLiteral("@0xdeadbeef"),      QStringLiteral("QWidget[windowTitle=Chaos]"),
             QStringLiteral("chaosMain/QLabel"), QStringLiteral("nothing-like-it"),
+            QStringLiteral("QTimer"),           QStringLiteral("chaosWorker1"),
+            QStringLiteral("chaosWorker3"),     QStringLiteral("chaosAction1"),
         };
         if (!m_ids->isEmpty() && m_random->chance(0.6))
             return m_random->pick(*m_ids);
@@ -1009,6 +1195,10 @@ public:
     {
         m_clock.start();
         m_server = std::make_unique<Sonde::Server>();
+        // A worker thread without an event loop answers within this (design 0060).
+        Sonde::ServerLimits limits;
+        limits.guiResponseTimeout = std::chrono::milliseconds(1000);
+        m_server->setLimits(limits);
         Sonde::installStandardTools(*m_server);
         Sonde::installQmlTools(*m_server);
         m_name = QStringLiteral("sonde-chaos-%1-%2")

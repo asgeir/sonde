@@ -11,6 +11,7 @@
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QThread>
 #include <QtGui/QWindow>
 
 #include <algorithm>
@@ -137,6 +138,12 @@ QAbstractItemModel *resolveModel(const QString &spec, QObject **view, QString *e
         return nullptr;
     }
     QObject *o = *found;
+    if (o->thread() != QThread::currentThread()) {
+        // A model's data is its thread's to read (design 0059).
+        *error = QStringLiteral("%1: the model tools read a model from the main thread")
+                         .arg(describe(o));
+        return nullptr;
+    }
     QAbstractItemModel *model = Gui::modelFor(o);
     if (!model) {
         *error = QStringLiteral("%1 is not an item model and shows none (for a Qt Quick view, the "

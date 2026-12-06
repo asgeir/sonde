@@ -1,0 +1,120 @@
+"""Every tool against the running stream-player, with ordinary arguments (design 0060): on the
+whole application, on an object of a worker thread, and on a main-thread object. A call
+passes if it is answered, as a result or as a tool error; ThreadSanitizer, in the TSan
+workflow, reports a tool that reads the worker object from the main thread."""
+
+import re
+
+from mcptest import check
+
+WORKER = "s1.audio.3.queue"  # the audio queue, on a thread of its own with an event loop
+MAIN = "openButton"  # a Qt Quick button in the player's window
+
+# For each tool, the calls to make, in order. "<worker>" and "<main>" are the two objects;
+# "<snapshot>" and "<trace>" are what an earlier call in the sweep answered.
+CALLS = {
+    "window_list": [{}],
+    "window_screenshot": [{}, {"object": "<worker>"}, {"object": "<main>"}],
+    "object_tree": [{"depth": 3}, {"root": "<worker>"}, {"root": "<main>"}],
+    "object_inspect": [{"object": "<worker>"}, {"object": "<main>"}],
+    "object_at": [{"x": 20, "y": 20}],
+    "input_move": [{"object": "<worker>"}, {"object": "<main>"}],
+    "input_click": [{"object": "<worker>"}, {"object": "<main>"}],
+    "input_text": [{"object": "<worker>", "text": "x"}, {"object": "insertStage1", "text": "gain -1"}],
+    "input_keys": [{"object": "<worker>", "keys": "Tab"}, {"object": "<main>", "keys": "Tab"}],
+    "input_scroll": [{"object": "<worker>", "deltaY": -120}, {"object": "<main>", "deltaY": -120}],
+    "input_drag": [{"object": "<worker>", "toX": 5, "toY": 5}, {"object": "<main>", "toX": 5, "toY": 5}],
+    "state_wait": [{"object": "<worker>", "property": "queued", "notEquals": -1, "timeoutMs": 200},
+                   {"object": "<main>", "property": "visible", "equals": True, "timeoutMs": 200},
+                   {"exists": "<worker>", "timeoutMs": 200}],
+    "event_read": [{"limit": 5}, {"sources": ["stalls"]}],
+    "event_wait": [{"timeoutMs": 100}],
+    "model_read": [{"object": "<worker>"}, {"object": "<main>"}],
+    "model_locate": [{"object": "<worker>", "row": 0}, {"object": "<main>", "row": 0}],
+    "action_list": [{}],
+    "object_invoke": [{"object": "<worker>", "method": "keyFrameNeeded"},
+                      {"object": "<main>", "method": "forceActiveFocus"}],
+    "object_set": [{"object": "<worker>", "property": "sweep", "value": 1},
+                   {"object": "<main>", "property": "sweep", "value": 1}],
+    "state_snapshot": [{}, {"root": "<worker>"}, {"root": "<main>"}],
+    "state_diff": [{"from": "<snapshot>"}],
+    "state_record": [{"objects": {"q": "<worker>"}, "series": ["q.queued"], "durationMs": 200},
+                     {"objects": {"b": "<main>"}, "series": ["b.width"], "durationMs": 200}],
+    "layout_explain": [{"object": "<worker>"}, {"object": "<main>"}],
+    "layout_overflow": [{"object": "<worker>"}, {"object": "<main>"}],
+    "signal_watch": [{"object": "<worker>", "signal": "output"}, {"object": "<main>", "signal": "clicked"}],
+    "signal_unwatch": [{"all": True}],
+    "signal_trace_start": [{"object": "<main>"}, {"object": "<worker>"}],
+    "signal_trace_stop": [{"trace": "<trace>"}],
+    "app_info": [{}],
+    "app_status": [{}],
+    "app_stall_arm": [{"forMs": 500}],
+    "app_handover": [{"to": "user", "message": "The sweep"}, {"to": "close"}],
+    "window_resize": [{"width": 900, "height": 700}],
+    "qml_eval": [{"object": "<worker>", "expression": "1 + 1"}, {"object": "<main>", "expression": "text"}],
+    "qml_binding": [{"object": "<worker>"}, {"object": "<main>", "property": "text"}],
+    "ui_template_list": [{}],
+    "ui_template_save": [{"name": "sweep", "qml": "import QtQuick\nRectangle { width: 40; height: 40 }"}],
+    "ui_open": [{"template": "sweep"},
+                {"qml": "import QtQuick\nItem { property var q }", "objects": {"q": "<worker>"}}],
+    "ui_close": [{"all": True}],
+    "ui_template_delete": [{"name": "sweep"}],
+}
+
+# Tools left out of the sweep, and why. Empty: every tool is called.
+LEFT_OUT = {}
+
+# Qt's own complaints about an object used from the wrong thread.
+WRONG_THREAD = re.compile(r"(another|different) thread|Timers cannot|QBasicTimer can only")
+
+
+def fill(value, found):
+    """value with its placeholders replaced: the two objects, and what earlier calls gave."""
+    if isinstance(value, dict):
+        return {k: fill(v, found) for k, v in value.items()}
+    if isinstance(value, list):
+        return [fill(v, found) for v in value]
+    if value == "<worker>":
+        return WORKER
+    if value == "<main>":
+        return MAIN
+    if isinstance(value, str) and value.startswith("<") and value.endswith(">"):
+        return found.get(value[1:-1], "")
+    return value
+
+
+def run_sweep(client, log_path):
+    """Calls every tool as CALLS says, and checks each call is answered. log_path is the
+    application's output, checked for Qt's warnings about threads."""
+    listed = [t["name"] for t in client.request("tools/list")["result"]["tools"]]
+    missing = [t for t in listed if t not in CALLS and t not in LEFT_OUT]
+    check(not missing, f"sweep: every tool is in the sweep (missing: {', '.join(missing) or 'none'})")
+    stale = [t for t in CALLS if t not in listed]
+    check(not stale, f"sweep: every tool in the sweep is served (not served: {', '.join(stale) or 'none'})")
+
+    found = {}
+    for tool, calls in CALLS.items():
+        if tool not in listed:
+            continue
+        unanswered = []
+        for args in calls:
+            arguments = fill(args, found)
+            try:
+                body = client.request("tools/call", {"name": tool, "arguments": arguments})
+            except Exception as e:  # a dropped connection, a timeout, a status other than 200
+                unanswered.append(f"{arguments}: {e}")
+                continue
+            if "result" not in body and "error" not in body:
+                unanswered.append(f"{arguments}: {body}")
+                continue
+            structured = body.get("result", {}).get("structuredContent", {})
+            for key in ("snapshot", "trace"):
+                if key in structured:
+                    found[key] = structured[key]
+        check(not unanswered, f"sweep: {tool}, {len(calls)} call(s) answered"
+              + ("" if not unanswered else ": " + "; ".join(unanswered)))
+
+    with open(log_path, encoding="utf-8", errors="replace") as f:
+        complaints = [line.strip() for line in f if WRONG_THREAD.search(line)]
+    check(not complaints, "sweep: no warnings about objects used from another thread"
+          + ("" if not complaints else ": " + " | ".join(complaints[:5])))

@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Call every tool against worker threads, and run chaos with them under TSan" (2026-12-06) |
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Updates** | [0029](0029-randomised-tests.md) (the chaos test), [0032](0032-threadsanitizer-in-ci.md) (ThreadSanitizer in CI) |
@@ -142,6 +143,42 @@ and weekly as now; the sweep and the chaos runs above add a few minutes.
   against a Qt whose own races hide Sonde's.
 - **ThreadSanitizer only weekly and by hand, as now.** It depends on remembering, for a
   check that costs 7 minutes of a plentiful runner.
+
+## Implementation notes
+
+From "Call every tool against worker threads, and run chaos with them under TSan"
+(2026-12-06):
+
+- **The sweep found three tools at once,** before ThreadSanitizer ran: `qml_binding` listed
+  a worker object's properties and their bindings, `ui_open` bound one into a QML window,
+  and the model tools would read a model of another thread. All three now refuse such an
+  object. The answers to the worker-object calls showed it: every other tool refused, or
+  only looked at the object's class.
+- **Ending a watch or trace touches nothing of the object.** The chaos test deletes worker
+  objects on their own threads while calls run, which made the race 0059 left open (an
+  unwatch while the object is destroyed) reachable. Watchers and trace handlers now keep
+  their connections' handles, and `QObject::disconnect(QMetaObject::Connection)`, which Qt
+  makes safe against the sender's destruction, ends them. A retired one is deleted by the
+  `destroyed` handler made while the object was alive. Connecting `destroyed` to the
+  watcher's own `deleteLater()` was tried first: its deferred delete could run before the
+  watch's handler, which then found nothing to end.
+- **The chaos test's worker objects are `QTimer`s,** since the test has no moc: properties,
+  slots and a signal, and a dynamic `ticks` property their timer writes on their own
+  thread. The main-thread objects a worker emits from are `QAction`s, whose `triggered()`
+  a pool task invokes. Its server's `guiResponseTimeout` is 1 s, so calls on the thread
+  without an event loop fail quickly; the client's 20 s limit checks they are answered.
+- **The chaos test under TSan** runs the build the TSan container made, mounted read-only
+  at its own paths in a second container of the image, locked down as
+  `tests/chaos/run.py` locks its own. `tests/chaos/tsan.supp` and the chaos image's
+  `thread` variant are gone; the Chaos workflow's `thread` variant runs
+  `tests/tsan/run.py` with its seeds and steps.
+- **A push to a branch** uses the branch's own Qt image only if it has one
+  (`docker manifest inspect`), else master's.
+- **Tests:** [tests/smoke/sweep.py](../../tests/smoke/sweep.py), run from the
+  stream-player part of the smoke test, with the player's output in a log it checks and
+  its template library in a temporary folder;
+  [tests/chaos/main.cpp](../../tests/chaos/main.cpp)'s worker threads. Both chaos
+  variants passed 12 runs each locally (3 fixed and 3 random seeds, both modes).
 
 ## Decisions as proposed
 

@@ -1,11 +1,13 @@
-# ThreadSanitizer, weekly (design 0032): Sonde built with TSan, in an image of Qt built with
-# it too (tsan-image.yml), so a report is a race and not Qt's locking unseen. Runs the unit
-# tests (each in both threading modes) and the smoke test, also with SONDE_THREADED=1.
+# ThreadSanitizer on every push, and weekly (designs 0032 and 0060): Sonde built with TSan, in
+# an image of Qt built with it too (tsan-image.yml), so a report is a race and not Qt's locking
+# unseen. Runs the unit tests (each in both threading modes), the smoke test, also with
+# SONDE_THREADED=1, and the chaos test in a locked-down container of the same image.
 # Fails on any failed test or any report; the reports are kept as an artifact.
 
 name: TSan
 
 on:
+  push:
   schedule:
     - cron: "41 2 * * 0"   # Sundays
   workflow_dispatch:
@@ -17,6 +19,10 @@ on:
 permissions:
   contents: read
   packages: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   tsan:
@@ -36,20 +42,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build with ThreadSanitizer, unit tests and smoke tests
+      - name: Build with ThreadSanitizer; unit, smoke and chaos tests
         shell: bash
         env:
           TAG: ${{ inputs.tag }}
         run: |
-          # By hand, the tag asked for; otherwise master's image, or a branch's own, named as
-          # tsan-image.yml names it.
+          # By hand, the tag asked for; otherwise a branch's own image, named as
+          # tsan-image.yml names it, if the branch changed the image; else master's.
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sonde-tsan-qt"
           if [ -z "$TAG" ]; then
             TAG=6.8.5
             if [ "$GITHUB_REF" != refs/heads/master ]; then
-              TAG="$TAG-$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9_.\n-' - | cut -c1-80)"
+              own="$TAG-$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9_.\n-' - | cut -c1-80)"
+              if docker manifest inspect "$repo:$own" > /dev/null 2>&1; then
+                TAG="$own"
+              fi
             fi
           fi
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sonde-tsan-qt:$TAG"
+          image="$repo:$TAG"
           python3 tests/tsan/run.py --image "$image"
 
       - name: Keep the reports

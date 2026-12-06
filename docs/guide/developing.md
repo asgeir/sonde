@@ -199,7 +199,7 @@ There are several kinds:
 |------|-------|----------------|------------|
 | Unit tests (GoogleTest) | `tests/core/`, `tests/gui/`, `tests/cli/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
 | The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`) | `ctest --test-dir build` (runs both) |
-| End-to-end smoke test (Python) | `tests/smoke_test.py`, with its parts in `tests/smoke/` (the transports; the `sonde` command on a project) | The demo application, `sonde-bridge` and the `sonde` command (`build/sonde`) as separate processes | `python3 tests/smoke_test.py build` |
+| End-to-end smoke test (Python) | `tests/smoke_test.py`, with its parts in `tests/smoke/` (the transports; the `sonde` command on a project; every tool against the stream-player example, `sweep.py`, whose table needs an entry for each new tool) | The demo application, `sonde-bridge` and the `sonde` command (`build/sonde`) as separate processes | `python3 tests/smoke_test.py build` |
 | Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
 | Chaos test (only in its container) | `tests/chaos/` | Random changes to an application while random tool calls, cancellations and disconnections hit it ([below](#the-chaos-test)) | `python3 tests/chaos/run.py` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
@@ -450,11 +450,11 @@ behaviour often "works" on one machine: an out-of-range `double` to
 `quint64` cast happens to saturate on Apple silicon, for example. That is why a
 passing test is not proof that none is there.
 
-### ThreadSanitizer, weekly
+### ThreadSanitizer on every push
 
 Against a normal Qt, TSan only sees the hand-overs that go through
-`HomeLink`. The [TSan workflow](../../.github/workflows/tsan.yml) runs every
-Sunday, and by hand from the Actions tab, against Qt 6.8's qtbase and
+`HomeLink`. The [TSan workflow](../../.github/workflows/tsan.yml) runs on
+every push, every Sunday, and by hand from the Actions tab, against Qt 6.8's qtbase and
 qtdeclarative built with ThreadSanitizer too, so it sees Qt's own locking and
 event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
 
@@ -464,10 +464,15 @@ event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
   only by hand and when the Dockerfile changes on master. Run by hand from a
   branch, it publishes `6.8.5-<branch>`, which the TSan workflow can be
   pointed at, so a change to the image is tried before it replaces the one in
-  use.
+  use. A push to a branch uses the branch's own image if it has one, and
+  master's otherwise.
 - **The run** builds `build-tsan/` with `-fsanitize=thread`, then runs the
-  unit tests (each in both threading modes) and the smoke test, also with
-  `SONDE_THREADED=1`. Every process, the applications the smoke test starts
+  unit tests (each in both threading modes), the smoke test, also with
+  `SONDE_THREADED=1`, and the [chaos test](#the-chaos-test). The smoke test
+  calls every tool against the stream-player example, on an object of a
+  worker thread among others, so a tool that reads one from the main thread
+  is reported (design [0060](../design/0060-every-tool-on-worker-threads.md)).
+  Every process, the applications the smoke test starts
   included, writes its reports to `build-tsan-out/tsan.<pid>`. Any report
   fails the run; each is an error annotation on the summary page, naming its
   first frame in Sonde, and the files are in the run's `tsan-reports`
@@ -572,7 +577,7 @@ python3 tests/chaos/run.py --steps 1000 --random 10
 mise run chaos
 ```
 
-`run.py` builds the image (`sonde-chaos-none`, `-address` or `-thread`) and
+`run.py` builds the image (`sonde-chaos-none` or `-address`) and
 runs the seeds in one new container, with `--rm`, no network, no
 capabilities, no new privileges, a read-only root filesystem, and limits on
 memory, CPUs and processes. Only `build-chaos-out/` is mounted.
@@ -588,12 +593,17 @@ memory, CPUs and processes. Only `build-chaos-out/` is mounted.
 - **CI runs it on every push** (the `chaos` job), and nightly with
   AddressSanitizer (the Chaos workflow, which can also be run by hand with
   another variant).
-- **ThreadSanitizer is by hand only** for the chaos test (the
-  [weekly TSan run](#threadsanitizer-weekly) covers the designed tests).
-  Debian's Qt isn't built with it, so it
-  reports races inside Qt's own threads; `tests/chaos/tsan.supp` silences the
-  ones seen so far, narrowly. Treat a report whose frames are all Qt's as
-  noise, and one with Sonde frames on top as real.
+- **ThreadSanitizer runs it against the Qt built with it,** in the
+  [TSan workflow](#threadsanitizer-on-every-push), on every push: after the unit and
+  smoke tests, `tests/tsan/run.py` runs seeds 1 to 3 and three random ones, in
+  a second container of the same image, locked down as `run.py` locks its own.
+  For a longer run, run the Chaos workflow's `thread` variant, or
+  `python3 tests/tsan/run.py --chaos-steps 800 --chaos-random 16`
+  (design [0060](../design/0060-every-tool-on-worker-threads.md)).
+- **Worker threads:** the application has objects on two threads with an event
+  loop and one without, found through a roots provider; the changes create,
+  delete and move them, keep their threads busy, and emit a main-thread
+  object's signal from the thread pool.
 
 ## Documentation comments
 
@@ -763,9 +773,9 @@ hooks.
 
 - **More workflows:** [chaos.yml](../../.github/workflows/chaos.yml)
   runs longer chaos tests under AddressSanitizer every night;
-  [tsan.yml](../../.github/workflows/tsan.yml) runs the unit tests and the
-  smoke test under ThreadSanitizer every week, against a Qt built with it
-  ([ThreadSanitizer, weekly](#threadsanitizer-weekly));
+  [tsan.yml](../../.github/workflows/tsan.yml) runs the unit, smoke and chaos
+  tests under ThreadSanitizer on every push and every week, against a Qt
+  built with it ([ThreadSanitizer on every push](#threadsanitizer-on-every-push));
   [qt-next.yml](../../.github/workflows/qt-next.yml) tests against Qt's
   next release every week ([Qt's next release, weekly](#qts-next-release-weekly)); and
   [docs.yml](../../.github/workflows/docs.yml) publishes the documentation

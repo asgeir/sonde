@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the chaos test (design 0029) in a disposable, locked-down container.
 
-    python3 tests/chaos/run.py [--variant none|address|thread] [--steps N]
+    python3 tests/chaos/run.py [--variant none|address] [--steps N]
                                [--modes 0|1|both] [--random N] [SEED ...]
 
 Builds the image from tests/chaos/Dockerfile (sonde-chaos-<variant>), then runs every seed
@@ -25,7 +25,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--variant", choices=["none", "address", "thread"], default="none")
+    # ThreadSanitizer runs against the Qt built with it: tests/tsan/run.py (design 0060).
+    parser.add_argument("--variant", choices=["none", "address"], default="none")
     parser.add_argument("--steps", type=int, default=300)
     parser.add_argument("--modes", choices=["0", "1", "both"], default="both")
     parser.add_argument("--random", type=int, default=3, help="random seeds besides the given ones")

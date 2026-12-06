@@ -22,6 +22,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
+#include <QtCore/QThread>
 #include <QtGui/QImage>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
@@ -602,6 +603,12 @@ private:
                                      .arg(o.slot.name);
                 }
                 return failure(error);
+            }
+            if (found && (*found)->thread() != QThread::currentThread()) {
+                // The window's bindings would read it from the main thread (design 0059).
+                return failure(QStringLiteral("objects.%1: %2: a window can only use objects of "
+                                              "the main thread")
+                                       .arg(o.slot.name, describe(*found)));
             }
             byName->insert(o.slot.name, QVariant::fromValue<QObject *>(found ? *found : nullptr));
             if (found) {

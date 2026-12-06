@@ -202,17 +202,17 @@ public:
     /// Not deleted now: a worker thread may be emitting one of the object's signals into
     /// this handler at this moment, and Qt's disconnect doesn't wait for that. Once the
     /// object is destroyed, nothing can be.
+    ///
+    /// Its signals are disconnected through their handles, so the object is never touched:
+    /// on another thread it may be being destroyed at this moment. The event filter stays,
+    /// and does nothing once the trace is gone. The handler's destroyed connection, made
+    /// when the trace connected the object, deletes it (Trace::connectObject()).
     void retire()
     {
-        QObject *sender = m_sender.data();
-        if (!sender) {
-            deleteLater();
-            return;
-        }
-        QObject::disconnect(sender, nullptr, this, nullptr); // its signals, and destroyed's
-        sender->removeEventFilter(this);
+        for (const QMetaObject::Connection &c : std::as_const(m_signalConnections))
+            QObject::disconnect(c);
+        m_signalConnections.clear();
         setParent(nullptr); // outlives the trace
-        connect(sender, &QObject::destroyed, this, &QObject::deleteLater);
     }
 
 private:
@@ -227,6 +227,7 @@ private:
     QString m_brief; ///< describeBrief() of the sender.
     QString m_id; ///< idFor() of the sender.
     int m_connections = 0; ///< Signals actually connected.
+    QList<QMetaObject::Connection> m_signalConnections; ///< Their handles, for retire().
 };
 
 /// @brief What a trace counted for one signal of one object.
@@ -436,8 +437,15 @@ private:
         auto *handler = new TraceHandler(this, object, depth, list);
         m_connections += handler->connections();
         m_handlers.insert(object, handler);
+        // After the trace ends, the handler is retired, and goes with the object.
         connect(object, &QObject::destroyed, handler,
-                [this, handler, object] { objectDestroyed(handler, object); });
+                [trace = QPointer<Trace>(this), handler, object] {
+                    if (trace && !trace->hasEnded()) {
+                        trace->objectDestroyed(handler, object);
+                    } else {
+                        handler->deleteLater();
+                    }
+                });
         return true;
     }
 
@@ -596,8 +604,10 @@ TraceHandler::TraceHandler(Trace *trace, QObject *sender, int depth, QList<QMeta
     m_meta = SlotMetaObject::get(names);
     const int offset = m_meta->methodOffset();
     for (int i = 0; i < m_signals.size(); ++i) {
-        if (QMetaObject::connect(sender, m_signals.at(i).methodIndex(), this, offset + i,
-                                 Qt::DirectConnection, nullptr)) {
+        if (const QMetaObject::Connection c =
+                    QMetaObject::connect(sender, m_signals.at(i).methodIndex(), this, offset + i,
+                                         Qt::DirectConnection, nullptr)) {
+            m_signalConnections << c;
             ++m_connections;
         }
     }
