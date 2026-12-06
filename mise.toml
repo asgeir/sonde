@@ -16,6 +16,10 @@ uv = "0.13"                       # used by mise to install the pipx: tools
 # The exact version matters: clang-format releases format some code differently,
 # and the pre-commit hook rejects code this version would change.
 "pipx:clang-format" = "23.1.5"
+# Doxygen's own build, from its GitHub release. Not 1.18.0: on Apple silicon it
+# crashes ("Bus error") in most runs, which 1.19.0 should fix
+# (https://github.com/doxygen/doxygen/issues/12326). CI checks with the same version.
+"github:doxygen/doxygen" = "Release_1_17_0"
 
 [tasks.setup]
 description = "Configure the debug build in build/ and install the git hooks"

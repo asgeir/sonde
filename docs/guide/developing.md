@@ -27,7 +27,7 @@ checks every change must pass, and two worked examples. Read
 ## Set up
 
 The quickest way is [mise-en-place](https://mise.jdx.dev). The repository's
-[mise.toml](../../mise.toml) pins CMake, Ninja, Python and the exact
+[mise.toml](../../mise.toml) pins CMake, Ninja, Python, Doxygen and the exact
 clang-format version the code is formatted with:
 
 ```bash
@@ -48,14 +48,14 @@ Without mise, you need:
 | A C++17 compiler | Clang, GCC or MSVC | the build. Coverage needs Clang. |
 | Python 3 | 3.8 or newer | the end-to-end, package and Docker tests, and `tools/check.py` (using Sonde doesn't need it) |
 | clang-tidy and run-clang-tidy | from LLVM | the `clang-tidy` target |
-| Doxygen | 1.9.5 or newer | the `docs` target |
+| Doxygen | 1.17.0, the version in `mise.toml` and CI; not 1.18.0 on Apple silicon (see below) | the `docs` target; other versions may warn about other things |
 | clang-format | exactly the version in `mise.toml` (23.1.5) | formatting; other versions format some code differently |
 | git | | GoogleTest is fetched with git if it is not installed |
 
 On macOS with Homebrew:
 
 ```bash
-brew install qt cmake ninja llvm doxygen
+brew install qt cmake ninja llvm
 ```
 
 Homebrew's `llvm` provides `clang-tidy`. You don't have to change your
@@ -638,11 +638,16 @@ resolve their GitHub-style section links. The reference's front page is
 [docs/api-reference.md](../api-reference.md), which avoids Markdown links
 for that reason.
 
-> **Known problem:** Doxygen 1.18 sometimes crashes with "Bus error" (exit
-> status 138), about one run in six. It is a Doxygen bug, not a documentation
-> problem. The hooks retry up to twice; when you run the `docs` target by
-> hand, run it again. Real problems are `warning:` or `error:` lines that
-> name a file.
+> **Doxygen 1.18.0 on Apple silicon:** it crashes with "Bus error" (exit
+> status 138) in most runs, in its comment scanner. Homebrew's build and
+> Doxygen's own both do; 1.17.0 doesn't. So `mise.toml` and CI use 1.17.0,
+> and CMake warns when it finds 1.18.0 on a Mac with Apple silicon. The bug
+> is [fixed for 1.19.0](https://github.com/doxygen/doxygen/issues/12326),
+> not yet released; move both to it when it is. Homebrew
+> has only 1.18.0: install Doxygen with `mise install`, or from
+> [Doxygen's releases](https://github.com/doxygen/doxygen/releases/tag/Release_1_17_0).
+> If `build/` was configured with another Doxygen, find it again with
+> `cmake -U DOXYGEN_EXECUTABLE -S . -B build`.
 
 Update the guides your change touches, in the same change
 ([CONTRIBUTING.md, "Changing the documentation"](../../CONTRIBUTING.md#changing-the-documentation)).
@@ -767,7 +772,7 @@ hooks.
 | Job | Runs | Where |
 |-----|------|-------|
 | test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1` | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
-| lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.18) | Linux with Qt 6.12 and Clang 23 |
+| lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
 

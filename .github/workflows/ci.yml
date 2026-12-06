@@ -33,7 +33,7 @@ env:
   NINJA_VERSION: "1.13.*"
   CLANG_FORMAT_VERSION: "23.1.5"
   LLVM_VERSION: "23"
-  DOXYGEN_VERSION: "1.18.0"
+  DOXYGEN_VERSION: "1.17.0"
   # The newest Qt; the test matrix also covers the minimum, 6.8.
   QT_LATEST: "6.12.*"
 

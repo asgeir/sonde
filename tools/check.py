@@ -325,9 +325,6 @@ def test():
 
 # --- lint ----------------------------------------------------------------------------
 
-# Doxygen 1.18 on macOS sometimes crashes at random with no output, so the docs
-# target is retried when it fails without a warning or an error.
-
 def findings(output, context=12, most=400):
     """What to show of a failed lint target: every diagnostic ("file:line:col: error: ...")
     with the lines after it, up to the next one, since the tools' progress lines would
@@ -343,23 +340,18 @@ def findings(output, context=12, most=400):
     return shown[:most] + (["(more findings cut)"] if len(shown) > most else [])
 
 
-def cmake_target(name, label, crash_retries=0):
-    """Builds target name. With crash_retries, a failure that printed no warning or error
-    (a crash, not a finding) is retried that many times."""
+def cmake_target(name, label):
+    """Builds target name."""
     start = step(label)
-    for attempt in range(crash_retries + 1):
-        result = subprocess.run(["cmake", "--build", str(build_dir()), "--target", name], cwd=ROOT,
-                                env=program_env(), capture_output=True, text=True)
-        output = result.stdout + result.stderr
-        if result.returncode == 0:
-            return done(start, True, f"(retried {attempt}x after crashes)" if attempt else "")
-        if "unknown target" in output:
-            if os.environ.get("SONDE_REQUIRE_TOOLS"):
-                return done(start, False, f"no '{name}' target: its tool wasn't found when configuring")
-            return done(start, True, f"skipped: no '{name}' target (its tool wasn't found when configuring)")
-        if re.search(r"(warning|error):", output):
-            break  # a real finding: don't retry
-        # Otherwise it crashed without a word: try again, if retries are left.
+    result = subprocess.run(["cmake", "--build", str(build_dir()), "--target", name], cwd=ROOT,
+                            env=program_env(), capture_output=True, text=True)
+    output = result.stdout + result.stderr
+    if result.returncode == 0:
+        return done(start, True)
+    if "unknown target" in output:
+        if os.environ.get("SONDE_REQUIRE_TOOLS"):
+            return done(start, False, f"no '{name}' target: its tool wasn't found when configuring")
+        return done(start, True, f"skipped: no '{name}' target (its tool wasn't found when configuring)")
     show_failure(findings(output))
     return done(start, False)
 
@@ -376,7 +368,7 @@ def coverage():
 
 
 def lint():
-    return (cmake_target("clang-tidy", "clang-tidy") and cmake_target("docs", "Doxygen (warnings are errors)", crash_retries=2)
+    return (cmake_target("clang-tidy", "clang-tidy") and cmake_target("docs", "Doxygen (warnings are errors)")
             and links() and coverage())
 
 

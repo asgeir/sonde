@@ -98,6 +98,11 @@ function(sonde_add_tooling_targets)
     # --- doxygen ---------------------------------------------------------
     find_package(Doxygen QUIET)
     if(DOXYGEN_FOUND)
+        if(APPLE AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64"
+                AND DOXYGEN_VERSION VERSION_EQUAL 1.18.0)
+            message(WARNING "Doxygen 1.18.0 (${DOXYGEN_EXECUTABLE}) crashes in most runs on "
+                "Apple silicon. Use 1.17.0, as mise.toml does: see docs/guide/developing.md.")
+        endif()
         add_custom_target(docs
             COMMAND ${CMAKE_COMMAND} -E env SONDE_DOCS_OUT=${CMAKE_BINARY_DIR}/docs
                 ${DOXYGEN_EXECUTABLE} ${CMAKE_SOURCE_DIR}/Doxyfile

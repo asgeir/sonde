@@ -3,6 +3,19 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### For contributors
+
+- **Doxygen 1.17.0:** `mise.toml` installs it and CI checks with it. Doxygen 1.18.0
+  crashes in most runs on Apple silicon, which stopped pushes at random (fixed for
+  Doxygen 1.19.0, not yet released); CMake now warns
+  when it finds that version there, and the hooks no longer retry Doxygen
+  ([developing.md](docs/guide/developing.md#documentation-comments)).
+- The chaos test keeps an HTTP client that ended its session until its DELETE has
+  finished. Destroying it earlier raced with Qt's HTTP thread, which ThreadSanitizer
+  found.
+
 ## 1.11.0 (2026-12-06)
 
 Threads that loop on work of their own, without an event loop, can let Sonde in at safe
