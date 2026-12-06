@@ -35,8 +35,12 @@ enum class StackSampling {
     /// No stack samples.
     Off = 0,
     /// While the server listens, a thread of Sonde's samples the stack of a thread that a
-    /// StallEventSource watches, while it is blocked: the default.
+    /// StallEventSource watches, while it is blocked, and once a stall has lasted, every
+    /// other thread's stack too (design 0061): the default.
     DuringStalls = 1,
+    /// As DuringStalls, but only the watched thread: nothing is sent to the other threads
+    /// (on Linux, a signal each). Since 1.10.
+    MainThread = 2,
 };
 
 /// @brief Limits that protect the server against clients that misbehave or

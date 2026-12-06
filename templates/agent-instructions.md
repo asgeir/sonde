@@ -83,9 +83,11 @@ breakpoint.
 
 A call that blocks the main thread, such as a method that deadlocks, may not
 return. With `SONDE_THREADED=1`, Sonde answers it after 30 s with where the
-main thread is; without it, it waits until the thread runs again. While one
-call hangs, your client may hold back your other calls, so don't send more
-to find out. The `stalls` event that ends the block says how the call ended.
+main thread is and what every other thread is doing; without it, it waits
+until the thread runs again. A `stalls` event comes after 2 s of it, with
+the same, for `event_wait` on `stalls`. While one call hangs, your client may
+hold back your other calls, so don't send more to find out. The `stalls`
+event that ends the block says how the call ended.
 
 When you need me to act in the application, or to look at it, give me control
 with `app_handover`, and wait for it back with `event_wait` on `handover`.

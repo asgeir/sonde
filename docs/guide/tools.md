@@ -1086,6 +1086,48 @@ sonde input_click '{"object": "exportButton"}'
 sonde event_wait '{"sources": ["stalls"]}'
 ```
 
+### A stall that lasts, and every thread
+
+A stall's event comes when it ends, so one that never ends would give none.
+Once a stall has lasted 2 s, the `stalls` source also reports it while it
+lasts, with the main thread's samples so far and one stack of **every
+other thread** (design
+[0061](../design/0061-stalls-while-they-last-and-every-thread.md)): what the
+other half of a deadlock is waiting on.
+
+```text
+warning stalls: The main thread has been blocked for 2.0 s, and still is; 2 stack sample(s) so far:
+  at 272 ms:
+    QSemaphore::tryAcquire(…)  (QtCore)
+    Player::Supervisor::stallWithPool(…)  (stream-player)
+    ...
+Other threads, at 2.0 s:
+  Thread (pooled) (thread 26547725):
+    QBasicMutex::lockInternal()  (QtCore)
+    Player::Supervisor::stallWithPool(int)::$_0::operator()() const  (stream-player)
+    ...
+  3 thread(s) idle in their event loop: sonde-io, s1-audio-queue, s1-video-buffer
+  2 thread(s) of the system's own: thread 26544187, thread 26544188
+```
+
+- **Threads are named** as the system knows them; a `QThread` gets its
+  `objectName`. A thread idle in its event loop or in a thread pool, or with
+  only the system's own frames, is folded into a line; the event's data has
+  every thread's frames (`data.threads`), and `ongoing: true`.
+- **Reading it while it lasts** needs WorkerThread mode (`SONDE_THREADED=1`),
+  since only then does Sonde answer while the main thread is blocked: wait on
+  it with `event_wait` on `stalls`. `app_status` shows the same threads, and
+  so does the answer to a call that has blocked the main thread for 30 s. In
+  ServerThread mode the event comes once the thread runs again, before the
+  one that ends the stall.
+- **The event that ends it** follows as before, with `reportedAt`: when the
+  stall was reported while it lasted.
+- **Sooner or later:** `app_stall_arm`'s `ongoingAfterMs`, or
+  `StallEventSource::setOngoingAfter()` (0 never).
+- **Limits:** at most 64 threads, 64 frames each, 50 ms each. A thread that
+  doesn't answer in time (on Linux, one that blocks the signal) is listed as
+  not sampled.
+
 **What it costs, and turning it off.** Nothing is sampled while the main
 thread responds, nor while the server isn't listening. On macOS and Windows
 the main thread is suspended for a few microseconds, and can't tell. On
@@ -1097,6 +1139,13 @@ samples nothing; `SONDE_STACK_SAMPLES_SIGNAL` names another. To turn samples
 off, set `SONDE_STACK_SAMPLES=off`, or call
 `server.setStackSampling(Sonde::StackSampling::Off)` in the application.
 `app_status` says whether samples are on, and why not if they're off.
+
+The stacks of the other threads are taken once per stall that lasts 2 s:
+each is suspended for a moment on macOS and Windows, and on Linux gets the
+signal once, with the same effect on its blocking calls, in threads that
+weren't stalled at all. To keep sampling to the main thread, set
+`SONDE_STACK_SAMPLES=main`, or call
+`server.setStackSampling(Sonde::StackSampling::MainThread)`.
 
 ## Applications with worker threads
 
@@ -1129,8 +1178,11 @@ live on other threads are seen when the application names them (design
   `signal_trace_start` leaves such objects out, and says how many.
 - **Log messages** from any thread arrive as events (`event_read`,
   `event_wait`).
-- **Freezes:** `stalls` events and stack samples are about the main thread
-  only. A stuck worker shows only through what it stops doing.
+- **Freezes:** `stalls` events are about the main thread. A stall that
+  lasts 2 s is reported while it lasts, with every other thread's stack, so
+  a worker the main thread waits on, or that waits on it, shows
+  ([A stall that lasts](#a-stall-that-lasts-and-every-thread)). A worker
+  stuck on its own shows only through what it stops doing.
 
 For a thread with no event loop, or a plain `std::thread`, give a
 main-thread object properties that read its state safely, such as counters

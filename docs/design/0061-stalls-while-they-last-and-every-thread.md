@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Report a stall while it lasts, with every thread's stack" (2026-12-06) |
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Updates** | [0016](0016-main-thread-stack-samples.md) (stack samples of the main thread) |
@@ -177,6 +178,41 @@ Additions only, as 1.x allows:
   `thread_info()`): cheap and safe, but a state says "sleeping", not on what.
 - **Every thread off by default.** The deadlock it is for comes before anyone thinks to
   turn it on, as 0016 found for the main thread.
+
+## Implementation notes
+
+From "Report a stall while it lasts, with every thread's stack" (2026-12-06):
+
+- **Order of the two events.** While the sampler takes the other threads and emits the
+  ongoing event, it marks the stall in flight, as it does for a sample being named, so the
+  stalls source holds back the event that ends it until then. A stall that ends while the
+  threads are being sampled isn't reported as ongoing, and its closing event says nothing
+  of it.
+- **Another thread's stack bounds** come from the kernel, never from the thread's own
+  state: `mach_vm_region()` on macOS and `VirtualQuery()` on Windows, on its stack pointer,
+  after suspending it. Asking pthread could take a lock the suspended thread holds. Names
+  are read before suspending (`thread_info()` on macOS, `GetThreadDescription()` on
+  Windows, `/proc/self/task/<id>/comm` on Linux).
+- **On Linux,** the handler answers only a request for its own thread (`gettid()` against
+  the request), so a late signal to a thread an abandoned request was for does nothing.
+- **Folding:** besides threads idle in their event loop or a thread pool, a thread with
+  only C frames (no `::` in any name) is folded as "of the system's own". On macOS the
+  system's work-queue threads were otherwise listed in full.
+- **Armed settings** keep the application's choice of threads, and the default
+  `ongoingAfter` unless the arming gives one.
+- **The tool list's budget:** `ongoingAfterMs` didn't fit, so `app_stall_arm`'s
+  description and two of its arguments' got shorter, and `app_status`'s no longer
+  mentions the thread pool, which its answer still shows.
+- **Using it found a regression in 1.9.1.** Checking `stallWithPool` with two `sonde`
+  calls at once, an `object_invoke` that blocks and an `event_wait` beside it, the second
+  was refused as "A call with this id is still in progress". Every call of `sonde` shares
+  the checkout's session, and all used id 1; 1.9.1 refuses an id in flight. Each call now
+  has a random id.
+- **Tests:** [test_stacksamples.cpp](../../tests/core/test_stacksamples.cpp) (a stall
+  reported while it lasts; a deadlock with a waiting thread, and an idle one folded;
+  `StackSampling::MainThread`), on macOS and in the Linux build; the smoke test's
+  stream-player part, which calls `stallWithPool(3000)` in both threading modes and finds
+  the pool thread waiting in the ongoing event.
 
 ## Decisions as proposed
 

@@ -5,7 +5,26 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **A stall that lasts is reported while it lasts, with every thread's stack** (design
+  [0061](docs/design/0061-stalls-while-they-last-and-every-thread.md)). Once the main thread
+  has been blocked for 2 s, the `stalls` source says so, with its samples so far and one
+  stack of each other thread, named, with idle ones folded: both halves of a deadlock show.
+  `app_status` and the answer to a call that blocked the main thread show the threads too.
+  `StackSampling::MainThread` and `SONDE_STACK_SAMPLES=main` keep sampling to the main
+  thread; `app_stall_arm`'s `ongoingAfterMs` and `StallEventSource::setOngoingAfter()` set
+  when ([tools.md](docs/guide/tools.md#a-stall-that-lasts-and-every-thread)).
+- **The stream-player example's `stallWithPool(ms)`** deadlocks its main thread with a
+  pool thread for a while, to see how Sonde shows it
+  ([tools.md](docs/guide/tools.md#a-stall-that-lasts-and-every-thread)).
+
 ### Fixed
+
+- Since 1.9.1, a `sonde` call made while another was still running, such as `app_status`
+  while a call hangs, was refused with "A call with this id is still in progress": every
+  call `sonde` makes shares the checkout's session, and they all used the same id. Each
+  now has its own.
 
 - `qml_binding`, `ui_open` (an object it is given) and the model tools read an object of a
   worker thread from the main thread; they now refuse it, as the state tools do since

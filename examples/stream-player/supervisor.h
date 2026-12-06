@@ -153,6 +153,10 @@ public:
     /// @brief Closes session @p id.
     /// @return Whether there was one.
     Q_INVOKABLE bool closeSession(int id);
+    /// @brief Deadlocks the main thread with a thread of the global pool for @p ms: holds a
+    ///        lock the pool's task needs while it waits for that task (design 0061). For
+    ///        seeing how Sonde shows a deadlock; then both carry on.
+    Q_INVOKABLE void stallWithPool(int ms);
     /// @brief Sets the first sequence number of the sessions opened next, for testing the
     ///        wrap at 65536; -1 for random.
     void setFirstSequence(int sequence) { m_firstSequence = sequence; }

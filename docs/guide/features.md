@@ -96,6 +96,9 @@ says what changed; this page says what there is.
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples))
 - **Sampling an expected freeze closely** (`app_stall_arm`;
   [stack samples](tools.md#where-the-main-thread-was-stack-samples))
+- **A stall that lasts, reported while it lasts,** with every thread's stack,
+  so both halves of a deadlock show
+  ([every thread](tools.md#a-stall-that-lasts-and-every-thread))
 - **Whether the main thread is responding,** answered during a freeze in
   WorkerThread mode, and how busy the thread pool is (`app_status`;
   [WorkerThread mode](reference.md#if-the-main-thread-blocks-workerthread-mode))

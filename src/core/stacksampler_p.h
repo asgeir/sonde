@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -34,7 +35,15 @@ public:
         std::chrono::milliseconds threshold{ 250 }; ///< Stalled this long: take the first sample.
         std::chrono::milliseconds interval{ 1000 }; ///< Then one every interval.
         int maxSamples = 10; ///< At most this many per stall.
+        /// @brief Stalled this long: report it while it lasts, with every thread's stack
+        ///        (design 0061); 0: never.
+        std::chrono::milliseconds ongoingAfter{ 2000 };
+        bool allThreads = true; ///< Sample the other threads then too.
     };
+    /// @brief The most other threads sampled once per stall (design 0061).
+    static constexpr int kMaxThreads = 64;
+    /// @brief How long each other thread is given.
+    static constexpr std::chrono::milliseconds kThreadTimeout{ 50 };
 
     /// @brief The interval of the watched thread's ticks.
     static constexpr std::chrono::milliseconds kTick{ 100 };
@@ -62,6 +71,10 @@ public:
     {
         QJsonArray samples; ///< Each: "atMs" (into the stall) and "frames".
         QJsonArray modules; ///< The modules the frames are in.
+        /// @brief The other threads, sampled once while it lasted (design 0061): each "id",
+        ///        "name", and "frames" and "idle", or "notSampled".
+        QJsonArray threads;
+        qint64 reportedAtMs = 0; ///< When it was reported while it lasted, into it; 0 if not.
         /// @brief Whether no sample was taken.
         bool isEmpty() const { return samples.isEmpty(); }
     };
@@ -76,11 +89,25 @@ public:
 
     /// @brief Samples the stalls of the next @p duration with @p settings instead of the
     ///        defaults; a stall that began by then keeps them until it ends. Replaces an
-    ///        earlier arming (design 0044).
+    ///        earlier arming (design 0044). allThreads stays the default's; so does
+    ///        ongoingAfter, if it is negative.
     void arm(Settings settings, std::chrono::milliseconds duration);
     /// @brief The threshold in effect for the stall that just ended: lower if it began while
     ///        armed with a lower one (watched thread only, after tick()).
     std::chrono::milliseconds effectiveThreshold() const;
+
+    /// @brief A stall that has lasted ongoingAfter, and still does (design 0061).
+    struct Ongoing
+    {
+        qint64 blockedMs = 0; ///< How long it has lasted.
+        Stall stall; ///< Its samples so far, and the other threads.
+    };
+    /// @brief Called on the sampler thread, once per stall that lasts ongoingAfter, to
+    ///        report it. Set it before start().
+    void setOngoingHandler(std::function<void(const Ongoing &)> handler)
+    {
+        m_onOngoing = std::move(handler);
+    }
 
 private:
     /// @brief The sampler thread.
@@ -93,6 +120,14 @@ private:
     Settings settingsAt(qint64 now, qint64 began) const;
     /// @brief Milliseconds on a steady clock.
     static qint64 nowMs();
+    /// @brief One sample of every other thread, named, with their modules merged into
+    ///        @p modules (sampler thread, while the watched thread is stalled).
+    static QJsonArray sampleOtherThreads(QJsonArray &modules);
+    /// @brief Reports the stall that began at @p began, which has lasted ongoingAfter: takes
+    ///        the other threads, then calls the handler. Called with @p lock held; returns
+    ///        with it held.
+    void reportOngoing(std::unique_lock<std::mutex> &lock, qint64 began, const Settings &settings);
+    std::function<void(const Ongoing &)> m_onOngoing; ///< See setOngoingHandler().
 
     const Settings m_defaults; ///< Without arming.
     std::atomic<bool> m_running{ false }; ///< Between start() and stop().
@@ -113,6 +148,8 @@ private:
         QJsonArray modules; ///< As in Stall.
         qint64 lastSampleMs = 0; ///< When the last was taken.
         int attempts = 0; ///< Samples tried, including any that failed.
+        QJsonArray threads; ///< As in Stall.
+        qint64 reportedAtMs = 0; ///< As in Stall.
     };
     std::map<qint64, Samples> m_stalls; ///< At most the current stall and one ended.
     std::thread m_thread; ///< The sampler thread.

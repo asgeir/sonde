@@ -13,6 +13,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
 #include <QtCore/QList>
+#include <QtCore/QMutex>
 #include <QtCore/QThread>
 
 #include <algorithm>
@@ -406,3 +407,126 @@ TEST_F(StackSamplesTest, AnApplicationHandlerOnTheSignalIsLeftAlone)
     sigaction(sig, &previous, nullptr);
 }
 #endif
+
+// --- Stalls while they last, and every thread (design 0061) ------------------------------
+
+namespace {
+
+/// @brief A thread that waits on @p mutex, which the main thread holds: the other half of a
+///        deadlock, for as long as the main thread is blocked.
+class WaitingThread : public QThread
+{
+public:
+    /// @brief Waits on @p mutex once started.
+    explicit WaitingThread(QMutex *mutex) : m_mutex(mutex) { }
+
+protected:
+    /// @brief Takes the mutex, and lets it go.
+    void run() override { const QMutexLocker locker(m_mutex); }
+
+private:
+    QMutex *m_mutex; ///< Held by the main thread.
+};
+
+/// @brief Blocks the main thread for @p ms, then waits for the stall's event that ends it;
+///        @p events gets every stall event, the ones while it lasted included.
+/// @return Whether the event that ends it came.
+bool blockAndCollect(QList<Event> &events, int ms)
+{
+    spin(250);
+    events.clear();
+    sondeTestBlockTheMainThread(ms);
+    return waitUntil(
+            [&] {
+                return std::any_of(events.cbegin(), events.cend(), [ms](const Event &e) {
+                    return !e.data.value(QStringLiteral("ongoing")).toBool()
+                            && e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
+                });
+            },
+            5000);
+}
+
+/// @brief The event of @p events reported while its stall lasted, or an empty one.
+Event ongoingIn(const QList<Event> &events)
+{
+    const auto it = std::find_if(events.cbegin(), events.cend(), [](const Event &e) {
+        return e.data.value(QStringLiteral("ongoing")).toBool();
+    });
+    return it == events.cend() ? Event() : *it;
+}
+
+/// @brief The thread named @p name in @p event's threads, or an empty object.
+QJsonObject threadNamed(const Event &event, const QString &name)
+{
+    for (const auto &t : event.data.value(QStringLiteral("threads")).toArray()) {
+        if (t.toObject().value(QStringLiteral("name")).toString() == name)
+            return t.toObject();
+    }
+    return { };
+}
+
+} // namespace
+
+TEST_F(StackSamplesTest, AStallThatLastsIsReportedWhileItLasts)
+{
+    stalls->setOngoingAfter(800ms);
+    ASSERT_TRUE(server.listenLocal(name));
+    ASSERT_TRUE(blockAndCollect(events, 1800));
+    const Event ongoing = ongoingIn(events);
+    ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
+    EXPECT_GE(ongoing.data.value(QStringLiteral("blockedMs")).toInt(), 800);
+    EXPECT_TRUE(ongoing.message.contains(QStringLiteral("and still is")))
+            << ongoing.message.toStdString();
+    const auto ended = std::find_if(events.cbegin(), events.cend(), [](const Event &e) {
+        return !e.data.value(QStringLiteral("ongoing")).toBool();
+    });
+    ASSERT_NE(ended, events.cend());
+    EXPECT_GE(ended->data.value(QStringLiteral("reportedAt")).toInt(), 800);
+    EXPECT_GT(ended->data.value(QStringLiteral("blockedMs")).toInt(),
+              ongoing.data.value(QStringLiteral("blockedMs")).toInt());
+}
+
+TEST_F(StackSamplesTest, ADeadlockShowsTheOtherThreadWaiting)
+{
+    stalls->setOngoingAfter(800ms);
+    ASSERT_TRUE(server.listenLocal(name));
+    QMutex mutex;
+    WaitingThread waiter(&mutex);
+    waiter.setObjectName(QStringLiteral("sonde-waiter"));
+    QThread idle;
+    idle.setObjectName(QStringLiteral("sonde-idle"));
+    idle.start();
+    {
+        const QMutexLocker locker(&mutex);
+        waiter.start(); // it waits on the mutex for as long as this block lasts
+        ASSERT_TRUE(blockAndCollect(events, 1800));
+    }
+    waiter.wait();
+    idle.quit();
+    idle.wait();
+    const Event ongoing = ongoingIn(events);
+    ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
+    const QJsonObject waiting = threadNamed(ongoing, QStringLiteral("sonde-waiter"));
+    ASSERT_FALSE(waiting.isEmpty()) << ongoing.message.toStdString();
+    EXPECT_FALSE(waiting.contains(QStringLiteral("notSampled"))) << ongoing.message.toStdString();
+    EXPECT_FALSE(waiting.contains(QStringLiteral("idle")));
+    EXPECT_FALSE(waiting.value(QStringLiteral("frames")).toArray().isEmpty());
+    EXPECT_TRUE(ongoing.message.contains(QStringLiteral("sonde-waiter (thread ")))
+            << ongoing.message.toStdString();
+    const QJsonObject idleThread = threadNamed(ongoing, QStringLiteral("sonde-idle"));
+    ASSERT_FALSE(idleThread.isEmpty()) << ongoing.message.toStdString();
+    EXPECT_EQ(idleThread.value(QStringLiteral("idle")).toString(), QStringLiteral("event loop"))
+            << ongoing.message.toStdString();
+}
+
+TEST_F(StackSamplesTest, MainThreadSamplingLeavesTheOtherThreadsAlone)
+{
+    stalls->setOngoingAfter(800ms);
+    server.setStackSampling(StackSampling::MainThread);
+    ASSERT_TRUE(server.listenLocal(name));
+    ASSERT_TRUE(blockAndCollect(events, 1800));
+    const Event ongoing = ongoingIn(events);
+    ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
+    EXPECT_FALSE(ongoing.data.contains(QStringLiteral("threads")));
+    EXPECT_FALSE(ongoing.data.value(QStringLiteral("samples")).toArray().isEmpty());
+}

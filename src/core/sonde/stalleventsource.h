@@ -43,6 +43,12 @@ public:
     /// @brief The shortest stall reported.
     std::chrono::milliseconds threshold() const;
 
+    /// @brief Sets how long a stall lasts before it is also reported while it lasts, with
+    ///        every thread's stack (design 0061): 2 s by default; 0 never.
+    void setOngoingAfter(std::chrono::milliseconds after);
+    /// @brief How long a stall lasts before it is reported while it lasts.
+    std::chrono::milliseconds ongoingAfter() const;
+
     /// @brief Sets a check for "the application is in the background". Stalls seen
     ///        while it returns true are reported at info level, with a note: the
     ///        system may delay a background application's timers on purpose (macOS

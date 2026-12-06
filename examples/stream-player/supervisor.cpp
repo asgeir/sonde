@@ -5,7 +5,10 @@
 
 #include "stages.h"
 
+#include <QtCore/QMutex>
 #include <QtCore/QRandomGenerator>
+#include <QtCore/QSemaphore>
+#include <QtCore/QThreadPool>
 
 namespace Player {
 
@@ -276,6 +279,27 @@ int Supervisor::openSession()
                          << handle->videoPipeline();
     Q_EMIT sessionsChanged();
     return context.id;
+}
+
+void Supervisor::stallWithPool(int ms)
+{
+    QMutex lock;
+    QSemaphore done;
+    lock.lock();
+    QThreadPool::globalInstance()->start([&lock, &done] {
+        {
+            const QMutexLocker locker(&lock);
+        }
+        done.release();
+    });
+    // The task waits for the lock, and this thread for the task: neither moves until the
+    // wait runs out.
+    if (!done.tryAcquire(1, qBound(0, ms, 60000))) {
+        lock.unlock();
+        done.acquire();
+        return;
+    }
+    lock.unlock();
 }
 
 bool Supervisor::closeSession(int id)

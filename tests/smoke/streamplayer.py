@@ -41,6 +41,21 @@ def wait_until(predicate, timeout=30):
     return False
 
 
+def event_read_last(client):
+    """The sequence number of the newest event."""
+    result, _ = client.call("event_read", limit=1)
+    return result.get("structuredContent", {}).get("lastSequence", 0)
+
+
+def ongoing_stall(client, since):
+    """The stalls event since sequence since that was reported while its stall lasted, or None."""
+    result, _ = client.call("event_read", sources=["stalls"], sinceSequence=since)
+    for event in result.get("structuredContent", {}).get("events", []):
+        if event.get("data", {}).get("ongoing"):
+            return event
+    return None
+
+
 def run_stream_player(env):
     """Starts stream-player with two sessions and checks it through Sonde's tools."""
     print("the stream-player example")
@@ -90,6 +105,19 @@ def run_stream_player(env):
         frames = number(client, "session1", "framesShown")
         check(wait_until(lambda: number(client, "session1", "framesShown") >= frames + 10),
               "stream-player: session 1 plays on")
+
+        # A deadlock between the main thread and a pool thread, for 3 s (design 0061): the
+        # stalls event while it lasts shows the pool thread waiting. In ServerThread mode
+        # the call itself waits for it, and the event is there once it returns.
+        since = event_read_last(client)
+        client.call("object_invoke", object="supervisor", method="stallWithPool", args=[3000])
+        check(wait_until(lambda: ongoing_stall(client, since) is not None, timeout=10),
+              "stream-player: a deadlock of 3 s is reported while it lasts")
+        ongoing = ongoing_stall(client, since) or {}
+        pooled = [t for t in ongoing.get("data", {}).get("threads", [])
+                  if t.get("name") == "Thread (pooled)" and "frames" in t and not t.get("idle")]
+        check(pooled, "stream-player: the event shows the pool thread waiting: "
+              + ongoing.get("message", "")[-600:])
 
         run_sweep(client, log_path)
         check(player.poll() is None, "stream-player: still running after the sweep")

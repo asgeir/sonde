@@ -49,6 +49,23 @@ public:
     static QString capture(RawStack &out, std::chrono::milliseconds timeout);
     /// @brief The signal used on Linux, or 0.
     static int signalNumber();
+
+    /// @brief Another thread of the process, to sample once (design 0061).
+    struct OtherThread
+    {
+        quint64 id = 0; ///< The system's id of the thread.
+        QString name; ///< Its name, as the system has it (QThread sets it from objectName).
+        quintptr handle = 0; ///< macOS: its port; Windows: an open handle. Freed by release().
+    };
+    /// @brief Every thread of the process but the calling one and the target, at most
+    ///        @p limit; release() them when done. Allocates: call it while every thread runs.
+    static QList<OtherThread> otherThreads(int limit);
+    /// @brief Takes one sample of @p thread's stack into @p out, as capture() does the
+    ///        target's. Never call it on that thread.
+    static QString captureOther(const OtherThread &thread, RawStack &out,
+                                std::chrono::milliseconds timeout);
+    /// @brief Frees what otherThreads() opened.
+    static void release(QList<OtherThread> &threads);
 };
 
 /// @brief Names frames, and collects the modules they are in, for the samples of one event.
@@ -89,5 +106,17 @@ SONDE_CORE_EXPORT QJsonArray foldLibraryFrames(const QJsonArray &frames, const Q
 ///        the top @p topFrames frames of each, and the rest summarised (design 0016).
 SONDE_CORE_EXPORT QString formatSamples(const QJsonArray &samples, const QJsonArray &modules,
                                         int topFrames = 20);
+
+/// @brief Whether a thread with these @p frames (named, top first, not yet folded) is idle:
+///        "event loop" when Qt's event dispatcher waits at its top, "thread pool" when a
+///        QThreadPool thread waits for work, "system" when it has only C frames (the
+///        system's own); else an empty string (design 0061).
+SONDE_CORE_EXPORT QString idleIn(const QJsonArray &frames);
+
+/// @brief The other threads of a stall as text (design 0061): each thread that isn't idle
+///        with its top @p topFrames frames; the idle ones and those not sampled by name.
+/// @param threads Each: "id", "name", and "frames" and "idle", or "notSampled".
+SONDE_CORE_EXPORT QString formatThreads(const QJsonArray &threads, const QJsonArray &modules,
+                                        int topFrames = 12);
 
 } // namespace Sonde::Detail

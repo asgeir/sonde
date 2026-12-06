@@ -85,7 +85,10 @@ twice.
 
 - `supervisor` (the `Supervisor`): the open `sessions`, `threadsRunning`
   (the threads the player started), the settings for sessions opened next,
-  and `openSession()` and `closeSession()`.
+  and `openSession()` and `closeSession()`. `stallWithPool(ms)` deadlocks the
+  main thread with a thread of the global pool for `ms`, to see how Sonde
+  shows a deadlock: the `stalls` event while it lasts
+  ([tools.md](../../docs/guide/tools.md#a-stall-that-lasts-and-every-thread)).
 - `session1`, `session2`, ... (`SessionHandle`): the pipelines'
   descriptions, and what they measure, read five times a second: frames
   shown, audio played, how late audio and video are against when they were

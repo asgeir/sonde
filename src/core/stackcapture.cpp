@@ -5,7 +5,9 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QMap>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QStringList>
 
@@ -27,13 +29,17 @@
 #  include <execinfo.h>
 #  include <link.h>
 #  include <semaphore.h>
+#  include <sys/syscall.h>
+#  include <unistd.h>
 #elif defined(Q_OS_MACOS)
 #  include <mach-o/loader.h>
 #  include <mach/mach.h>
+#  include <mach/mach_vm.h>
 #elif defined(Q_OS_WIN)
 #  include <qt_windows.h>
 // After windows.h.
 #  include <dbghelp.h>
+#  include <tlhelp32.h>
 #endif
 
 // Code that runs while the target is suspended, or in the signal handler, must not be
@@ -104,12 +110,24 @@ std::atomic<int> g_state{ Idle }; // NOLINT: shared with the signal handler
 RawStack g_buffer; // NOLINT: written only by the handler, read after Done
 sem_t g_done; // NOLINT: posted by the handler (async-signal-safe)
 pthread_t g_target; // NOLINT: the thread signalled
+pid_t g_targetTid = 0; // NOLINT: its id
 int g_signal = 0; // NOLINT: the signal used, once installed
 std::atomic<bool> g_targetSet{ false }; // NOLINT: a thread is the target
+std::atomic<pid_t> g_requestTid{ 0 }; // NOLINT: the thread the request is for
+
+/// @brief The calling thread's id. Async-signal-safe.
+SONDE_NOT_INSTRUMENTED pid_t currentTid()
+{
+    return static_cast<pid_t>(syscall(SYS_gettid));
+}
 
 /// @brief The signal handler: claims the request, records the stack, and posts.
 SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/, void * /*context*/)
 {
+    // Only the thread the request is for: a signal that came late, to a thread an
+    // abandoned request was for, is ignored (design 0061).
+    if (currentTid() != g_requestTid.load())
+        return;
     int expected = Requested;
     if (!g_state.compare_exchange_strong(expected, Writing))
         return; // not asked for, or the sampler gave up
@@ -178,6 +196,7 @@ QString StackCapture::prepare()
         }
     }
     g_target = pthread_self();
+    g_targetTid = currentTid();
     g_targetSet.store(true);
     return { };
 }
@@ -192,12 +211,16 @@ int StackCapture::signalNumber()
     return g_signal;
 }
 
-QString StackCapture::capture(RawStack &out, std::chrono::milliseconds timeout)
+namespace {
+
+/// @brief Asks thread @p tid for a sample with @p send (which sends it the signal), and waits
+///        for it at most @p timeout. Returns why there is none, or an empty string.
+template <typename Send>
+QString requestSample(pid_t tid, Send send, RawStack &out, std::chrono::milliseconds timeout)
 {
-    if (!g_targetSet.load())
-        return QStringLiteral("no thread to sample");
+    g_requestTid.store(tid);
     g_state.store(Requested);
-    if (const int err = pthread_kill(g_target, g_signal)) {
+    if (const int err = send()) {
         g_state.store(Idle);
         return QStringLiteral("the signal couldn't be sent (%1)").arg(qt_error_string(err));
     }
@@ -224,6 +247,54 @@ QString StackCapture::capture(RawStack &out, std::chrono::milliseconds timeout)
     return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
 }
 
+} // namespace
+
+QString StackCapture::capture(RawStack &out, std::chrono::milliseconds timeout)
+{
+    if (!g_targetSet.load())
+        return QStringLiteral("no thread to sample");
+    return requestSample(
+            g_targetTid, [] { return pthread_kill(g_target, g_signal); }, out, timeout);
+}
+
+QList<StackCapture::OtherThread> StackCapture::otherThreads(int limit)
+{
+    QList<OtherThread> out;
+    const pid_t self = currentTid();
+    const QStringList tids =
+            QDir(QStringLiteral("/proc/self/task")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString &entry : tids) {
+        bool ok = false;
+        const auto tid = static_cast<pid_t>(entry.toInt(&ok));
+        if (!ok || tid == self || (g_targetSet.load() && tid == g_targetTid))
+            continue;
+        if (out.size() >= limit)
+            break;
+        QFile comm(QStringLiteral("/proc/self/task/%1/comm").arg(tid));
+        QString name;
+        if (comm.open(QIODevice::ReadOnly))
+            name = QString::fromUtf8(comm.readAll()).trimmed();
+        out.append({ static_cast<quint64>(tid), name, 0 });
+    }
+    return out;
+}
+
+QString StackCapture::captureOther(const OtherThread &thread, RawStack &out,
+                                   std::chrono::milliseconds timeout)
+{
+    if (g_signal == 0)
+        return QStringLiteral("sampling isn't set up");
+    const auto tid = static_cast<pid_t>(thread.id);
+    return requestSample(
+            tid, [tid] { return syscall(SYS_tgkill, getpid(), tid, g_signal) == 0 ? 0 : errno; },
+            out, timeout);
+}
+
+void StackCapture::release(QList<OtherThread> &threads)
+{
+    threads.clear();
+}
+
 // ---------------------------------------------------------------------------------------
 #elif defined(Q_OS_MACOS)
 // Suspend the target, read its registers, walk the frame pointers within its stack.
@@ -241,11 +312,18 @@ SONDE_NOT_INSTRUMENTED inline quintptr stripPac(quintptr p)
     return p & 0x0000'7fff'ffff'ffffULL;
 }
 
-/// @brief Walks the frame records from @p fp into @p out. Reads only the target's stack.
-SONDE_NOT_INSTRUMENTED void walkFrames(quintptr fp, RawStack &out)
+/// @brief A thread's stack: [low, high).
+struct StackBounds
+{
+    quintptr low = 0; ///< Its lowest address.
+    quintptr high = 0; ///< One past its highest.
+};
+
+/// @brief Walks the frame records from @p fp into @p out. Reads only within @p stack.
+SONDE_NOT_INSTRUMENTED void walkFrames(quintptr fp, StackBounds stack, RawStack &out)
 {
     while (out.count < RawStack::kCapacity) {
-        if (fp < g_stackLow || fp + 2 * sizeof(quintptr) > g_stackHigh || fp % sizeof(quintptr))
+        if (fp < stack.low || fp + 2 * sizeof(quintptr) > stack.high || fp % sizeof(quintptr))
             break;
         const auto *frame = reinterpret_cast<const quintptr *>(fp);
         const quintptr next = stripPac(frame[0]);
@@ -259,10 +337,30 @@ SONDE_NOT_INSTRUMENTED void walkFrames(quintptr fp, RawStack &out)
     }
 }
 
-/// @brief Suspends the target, copies its stack into @p out, and resumes it.
-SONDE_NOT_INSTRUMENTED kern_return_t suspendAndWalk(RawStack &out)
+/// @brief The memory region around @p sp: another thread's stack, found by the kernel, so
+///        nothing of the suspended thread's own state (such as a lock it holds) is needed.
+SONDE_NOT_INSTRUMENTED StackBounds regionAround(quintptr sp)
 {
-    if (thread_suspend(g_port) != KERN_SUCCESS)
+    mach_vm_address_t address = sp;
+    mach_vm_size_t size = 0;
+    vm_region_basic_info_data_64_t info = { };
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+    if (mach_vm_region(mach_task_self(), &address, &size, VM_REGION_BASIC_INFO_64,
+                       reinterpret_cast<vm_region_info_t>(&info), &count, &object)
+                != KERN_SUCCESS
+        || address > sp) {
+        return { };
+    }
+    return { static_cast<quintptr>(address), static_cast<quintptr>(address + size) };
+}
+
+/// @brief Suspends thread @p port, copies its stack into @p out, and resumes it. The stack
+///        is @p known, or (when that is empty) the region around its stack pointer.
+SONDE_NOT_INSTRUMENTED kern_return_t suspendAndWalk(mach_port_t port, StackBounds known,
+                                                    RawStack &out)
+{
+    if (thread_suspend(port) != KERN_SUCCESS)
         return KERN_FAILURE;
     // Between here and thread_resume(): no allocation, no locks, no instrumented code.
     out.count = 0;
@@ -270,35 +368,38 @@ SONDE_NOT_INSTRUMENTED kern_return_t suspendAndWalk(RawStack &out)
 #  if defined(__arm64__)
     arm_thread_state64_t state = { };
     mach_msg_type_number_t n = ARM_THREAD_STATE64_COUNT;
-    const kern_return_t kr = thread_get_state(g_port, ARM_THREAD_STATE64,
+    const kern_return_t kr = thread_get_state(port, ARM_THREAD_STATE64,
                                               reinterpret_cast<thread_state_t>(&state), &n);
     if (kr == KERN_SUCCESS) {
         const quintptr pc = stripPac(arm_thread_state64_get_pc(state));
         const quintptr fp = stripPac(arm_thread_state64_get_fp(state));
         const quintptr lr = stripPac(arm_thread_state64_get_lr(state));
+        const StackBounds stack =
+                known.high != 0 ? known : regionAround(stripPac(arm_thread_state64_get_sp(state)));
         out.pcs[static_cast<std::size_t>(out.count++)] = pc;
         // A leaf function may not have saved its caller yet; the caller is then only in
         // lr. FrameNamer drops it if it is in pc's own function (a stale value).
         quintptr firstReturn = 0;
-        if (fp >= g_stackLow && fp + 2 * sizeof(quintptr) <= g_stackHigh)
+        if (fp >= stack.low && fp + 2 * sizeof(quintptr) <= stack.high)
             firstReturn = stripPac(reinterpret_cast<const quintptr *>(fp)[1]);
         if (lr != 0 && lr != firstReturn) {
             out.linkRegisterIndex = out.count;
             out.pcs[static_cast<std::size_t>(out.count++)] = lr;
         }
-        walkFrames(fp, out);
+        walkFrames(fp, stack, out);
     }
 #  else
     x86_thread_state64_t state = { };
     mach_msg_type_number_t n = x86_THREAD_STATE64_COUNT;
-    const kern_return_t kr = thread_get_state(g_port, x86_THREAD_STATE64,
+    const kern_return_t kr = thread_get_state(port, x86_THREAD_STATE64,
                                               reinterpret_cast<thread_state_t>(&state), &n);
     if (kr == KERN_SUCCESS) {
+        const StackBounds stack = known.high != 0 ? known : regionAround(state.__rsp);
         out.pcs[static_cast<std::size_t>(out.count++)] = state.__rip;
-        walkFrames(state.__rbp, out);
+        walkFrames(state.__rbp, stack, out);
     }
 #  endif
-    thread_resume(g_port);
+    thread_resume(port);
     return kr;
 }
 
@@ -330,9 +431,62 @@ QString StackCapture::capture(RawStack &out, std::chrono::milliseconds /*timeout
 {
     if (!g_targetSet.load())
         return QStringLiteral("no thread to sample");
-    if (suspendAndWalk(out) != KERN_SUCCESS)
+    if (suspendAndWalk(g_port, { g_stackLow, g_stackHigh }, out) != KERN_SUCCESS)
         return QStringLiteral("the thread's registers couldn't be read");
     return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
+}
+
+QList<StackCapture::OtherThread> StackCapture::otherThreads(int limit)
+{
+    QList<OtherThread> out;
+    thread_act_array_t list = nullptr;
+    mach_msg_type_number_t count = 0;
+    if (task_threads(mach_task_self(), &list, &count) != KERN_SUCCESS)
+        return out;
+    const mach_port_t self = mach_thread_self();
+    for (mach_msg_type_number_t i = 0; i < count; ++i) {
+        const mach_port_t port = list[i];
+        const bool skip =
+                port == self || (g_targetSet.load() && port == g_port) || out.size() >= limit;
+        thread_identifier_info_data_t id = { };
+        mach_msg_type_number_t idCount = THREAD_IDENTIFIER_INFO_COUNT;
+        thread_extended_info_data_t ext = { };
+        mach_msg_type_number_t extCount = THREAD_EXTENDED_INFO_COUNT;
+        if (skip
+            || thread_info(port, THREAD_IDENTIFIER_INFO, reinterpret_cast<thread_info_t>(&id),
+                           &idCount)
+                    != KERN_SUCCESS) {
+            mach_port_deallocate(mach_task_self(), port);
+            continue;
+        }
+        QString name;
+        if (thread_info(port, THREAD_EXTENDED_INFO, reinterpret_cast<thread_info_t>(&ext),
+                        &extCount)
+            == KERN_SUCCESS) {
+            name = QString::fromUtf8(
+                    ext.pth_name,
+                    static_cast<qsizetype>(strnlen(ext.pth_name, sizeof ext.pth_name)));
+        }
+        out.append({ id.thread_id, name, static_cast<quintptr>(port) }); // the port is kept
+    }
+    mach_port_deallocate(mach_task_self(), self);
+    vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(list), count * sizeof(*list));
+    return out;
+}
+
+QString StackCapture::captureOther(const OtherThread &thread, RawStack &out,
+                                   std::chrono::milliseconds /*timeout*/)
+{
+    if (suspendAndWalk(static_cast<mach_port_t>(thread.handle), { }, out) != KERN_SUCCESS)
+        return QStringLiteral("the thread's registers couldn't be read");
+    return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
+}
+
+void StackCapture::release(QList<OtherThread> &threads)
+{
+    for (const OtherThread &t : std::as_const(threads))
+        mach_port_deallocate(mach_task_self(), static_cast<mach_port_t>(t.handle));
+    threads.clear();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -381,27 +535,37 @@ int StackCapture::signalNumber()
     return 0;
 }
 
-QString StackCapture::capture(RawStack &out, std::chrono::milliseconds /*timeout*/)
-{
+namespace {
+
 #  if defined(_M_X64)
-    if (!g_targetSet.load())
-        return QStringLiteral("no thread to sample");
-    if (SuspendThread(g_thread) == static_cast<DWORD>(-1))
+/// @brief Suspends @p thread, unwinds its stack into @p out, and resumes it. The stack is
+///        [@p low, @p high), or (when @p high is 0) the memory region around its stack
+///        pointer, which the kernel gives without anything of the thread's own state.
+QString suspendAndUnwind(HANDLE thread, ULONG_PTR low, ULONG_PTR high, RawStack &out)
+{
+    if (SuspendThread(thread) == static_cast<DWORD>(-1))
         return QStringLiteral("the thread couldn't be suspended");
     // Between here and ResumeThread(): no allocation, no locks.
     CONTEXT ctx = { };
     ctx.ContextFlags = CONTEXT_FULL;
     // GetThreadContext also waits until the suspension has taken effect.
-    const bool ok = GetThreadContext(g_thread, &ctx) != 0;
+    const bool ok = GetThreadContext(thread, &ctx) != 0;
+    if (ok && high == 0) {
+        MEMORY_BASIC_INFORMATION region = { };
+        if (VirtualQuery(reinterpret_cast<LPCVOID>(ctx.Rsp), &region, sizeof region) != 0) {
+            low = reinterpret_cast<ULONG_PTR>(region.BaseAddress);
+            high = low + region.RegionSize;
+        }
+    }
     out.count = 0;
     out.linkRegisterIndex = -1;
-    while (ok && out.count < RawStack::kCapacity && ctx.Rip != 0) {
+    while (ok && high != 0 && out.count < RawStack::kCapacity && ctx.Rip != 0) {
         out.pcs[static_cast<std::size_t>(out.count++)] = ctx.Rip;
         DWORD64 imageBase = 0;
         PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
         if (fn == nullptr) {
             // A leaf function: its return address is on top of the stack.
-            if (ctx.Rsp < g_stackLow || ctx.Rsp + sizeof(DWORD64) > g_stackHigh)
+            if (ctx.Rsp < low || ctx.Rsp + sizeof(DWORD64) > high)
                 break;
             ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
             ctx.Rsp += sizeof(DWORD64);
@@ -411,17 +575,87 @@ QString StackCapture::capture(RawStack &out, std::chrono::milliseconds /*timeout
             RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fn, &ctx, &handlerData,
                              &establisher, nullptr);
         }
-        if (ctx.Rsp < g_stackLow || ctx.Rsp > g_stackHigh)
+        if (ctx.Rsp < low || ctx.Rsp > high)
             break;
     }
-    ResumeThread(g_thread);
+    ResumeThread(thread);
     if (!ok)
         return QStringLiteral("the thread's registers couldn't be read");
     return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
+}
+#  endif
+
+} // namespace
+
+QString StackCapture::capture(RawStack &out, std::chrono::milliseconds /*timeout*/)
+{
+#  if defined(_M_X64)
+    if (!g_targetSet.load())
+        return QStringLiteral("no thread to sample");
+    return suspendAndUnwind(g_thread, g_stackLow, g_stackHigh, out);
 #  else
     Q_UNUSED(out);
     return QStringLiteral("stack samples are only taken on x64 Windows");
 #  endif
+}
+
+QList<StackCapture::OtherThread> StackCapture::otherThreads(int limit)
+{
+    QList<OtherThread> out;
+#  if defined(_M_X64)
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return out;
+    const DWORD process = GetCurrentProcessId();
+    const DWORD self = GetCurrentThreadId();
+    const DWORD target = g_targetSet.load() ? GetThreadId(g_thread) : 0;
+    THREADENTRY32 entry = { };
+    entry.dwSize = sizeof entry;
+    for (BOOL more = Thread32First(snapshot, &entry); more && out.size() < limit;
+         more = Thread32Next(snapshot, &entry)) {
+        if (entry.th32OwnerProcessID != process || entry.th32ThreadID == self
+            || entry.th32ThreadID == target) {
+            continue;
+        }
+        HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT
+                                           | THREAD_QUERY_LIMITED_INFORMATION,
+                                   FALSE, entry.th32ThreadID);
+        if (thread == nullptr)
+            continue;
+        QString name;
+        PWSTR description = nullptr;
+        if (SUCCEEDED(GetThreadDescription(thread, &description)) && description != nullptr) {
+            name = QString::fromWCharArray(description);
+            LocalFree(description);
+        }
+        out.append({ entry.th32ThreadID, name, reinterpret_cast<quintptr>(thread) });
+    }
+    CloseHandle(snapshot);
+#  else
+    Q_UNUSED(limit);
+#  endif
+    return out;
+}
+
+QString StackCapture::captureOther(const OtherThread &thread, RawStack &out,
+                                   std::chrono::milliseconds /*timeout*/)
+{
+#  if defined(_M_X64)
+    return suspendAndUnwind(reinterpret_cast<HANDLE>(thread.handle), 0, 0, out);
+#  else
+    Q_UNUSED(thread);
+    Q_UNUSED(out);
+    return QStringLiteral("stack samples are only taken on x64 Windows");
+#  endif
+}
+
+void StackCapture::release(QList<OtherThread> &threads)
+{
+    for (const OtherThread &t : std::as_const(threads)) {
+        if (t.handle != 0)
+            CloseHandle(reinterpret_cast<HANDLE>(t.handle));
+    }
+    threads.clear();
 }
 
 // ---------------------------------------------------------------------------------------
@@ -442,6 +676,21 @@ int StackCapture::signalNumber()
 QString StackCapture::capture(RawStack &, std::chrono::milliseconds)
 {
     return QStringLiteral("stack samples aren't supported on this platform");
+}
+
+QList<StackCapture::OtherThread> StackCapture::otherThreads(int)
+{
+    return { };
+}
+
+QString StackCapture::captureOther(const OtherThread &, RawStack &, std::chrono::milliseconds)
+{
+    return QStringLiteral("stack samples aren't supported on this platform");
+}
+
+void StackCapture::release(QList<OtherThread> &threads)
+{
+    threads.clear();
 }
 
 #endif
@@ -1030,6 +1279,103 @@ QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules
     }
     flush();
     return out;
+}
+
+namespace {
+
+/// @brief Whether frame @p name may sit above a thread's idle wait: C (no "::"), or Qt's own
+///        waiting.
+bool waitingFrame(const QString &name)
+{
+    return !name.contains(QLatin1String("::")) || name.startsWith(QLatin1String("QEventDispatcher"))
+            || name.startsWith(QLatin1String("QWaitCondition"))
+            || name.startsWith(QLatin1String("QtLinuxFutex"))
+            || name.startsWith(QLatin1String("QDeadlineTimer"));
+}
+
+/// @brief "name (thread id)" for a thread of formatThreads().
+QString threadLabel(const QJsonObject &thread)
+{
+    const QString name = thread.value(QStringLiteral("name")).toString();
+    const qint64 id = thread.value(QStringLiteral("id")).toInteger();
+    return name.isEmpty() ? QStringLiteral("thread %1").arg(id)
+                          : QStringLiteral("%1 (thread %2)").arg(name).arg(id);
+}
+
+} // namespace
+
+QString idleIn(const QJsonArray &frames)
+{
+    for (qsizetype i = 0; i < frames.size(); ++i) {
+        const QString name = frames.at(i).toObject().value(QStringLiteral("name")).toString();
+        const bool loop = name.startsWith(QLatin1String("QEventDispatcher"))
+                && name.contains(QLatin1String("processEvents"));
+        const bool pool = name.startsWith(QLatin1String("QThreadPoolThread::run"));
+        if (!loop && !pool)
+            continue;
+        for (qsizetype j = 0; j < i; ++j) {
+            if (!waitingFrame(frames.at(j).toObject().value(QStringLiteral("name")).toString()))
+                return { };
+        }
+        return loop ? QStringLiteral("event loop") : QStringLiteral("thread pool");
+    }
+    // Only C frames, none of C++: a thread of the system's own (a macOS work queue, say),
+    // not the application's.
+    const bool allC =
+            !frames.isEmpty() && std::none_of(frames.begin(), frames.end(), [](const auto &f) {
+                return f.toObject()
+                        .value(QStringLiteral("name"))
+                        .toString()
+                        .contains(QLatin1String("::"));
+            });
+    return allC ? QStringLiteral("system") : QString();
+}
+
+QString formatThreads(const QJsonArray &threads, const QJsonArray &modules, int topFrames)
+{
+    QStringList lines;
+    QMap<QString, QStringList> idle; // by what they are idle in
+    QStringList notSampled;
+    for (const auto &v : threads) {
+        const QJsonObject thread = v.toObject();
+        if (thread.contains(QStringLiteral("notSampled"))) {
+            notSampled << QStringLiteral("%1 (%2)").arg(
+                    threadLabel(thread), thread.value(QStringLiteral("notSampled")).toString());
+            continue;
+        }
+        if (const QString in = thread.value(QStringLiteral("idle")).toString(); !in.isEmpty()) {
+            const QString name = thread.value(QStringLiteral("name")).toString();
+            auto list = idle.find(in);
+            if (list == idle.end())
+                list = idle.insert(in, { });
+            list->append(name.isEmpty() ? threadLabel(thread) : name);
+            continue;
+        }
+        lines << QStringLiteral("  %1:").arg(threadLabel(thread));
+        const QJsonArray frames = thread.value(QStringLiteral("frames")).toArray();
+        const qsizetype shown = qMin<qsizetype>(frames.size(), topFrames);
+        for (qsizetype i = 0; i < shown; ++i)
+            lines << QStringLiteral("    ") + frameLine(frames.at(i).toObject(), modules);
+        if (frames.size() > shown) {
+            lines << QStringLiteral("    ... %1 more frame(s), down to %2")
+                             .arg(frames.size() - shown)
+                             .arg(frameLine(frames.last().toObject(), modules));
+        }
+    }
+    for (auto it = idle.cbegin(); it != idle.cend(); ++it) {
+        QString where = QStringLiteral("of the system's own");
+        if (it.key() == QLatin1String("event loop")) {
+            where = QStringLiteral("idle in their event loop");
+        } else if (it.key() == QLatin1String("thread pool")) {
+            where = QStringLiteral("idle in a thread pool");
+        }
+        lines << QStringLiteral("  %1 thread(s) %2: %3")
+                         .arg(it.value().size())
+                         .arg(where, it.value().join(QStringLiteral(", ")));
+    }
+    if (!notSampled.isEmpty())
+        lines << QStringLiteral("  not sampled: ") + notSampled.join(QStringLiteral(", "));
+    return lines.join(QLatin1Char('\n'));
 }
 
 QString formatSamples(const QJsonArray &samples, const QJsonArray &modules, int topFrames)

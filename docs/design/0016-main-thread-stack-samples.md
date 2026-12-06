@@ -6,7 +6,7 @@
 | **Created** | 2026-11-29 |
 | **Updated** | 2026-12-04 |
 | **Updates** | [0015](0015-threaded-transport.md) (takes over its phase 6) |
-| **Updated by** | [0044](0044-an-arming-that-lasts.md) (an arming covers every stall until it runs out) |
+| **Updated by** | [0044](0044-an-arming-that-lasts.md) (an arming covers every stall until it runs out), [0061](0061-stalls-while-they-last-and-every-thread.md) (every thread, and stalls while they last) |
 | **Related** | [0013](0013-models-state-and-layout.md) (the `stalls` source), [0023](0023-qml-template-library.md) (finding the project directory), [0027](0027-tool-names-and-token-cost.md) (tool names), [0031](0031-public-api-for-1-0.md) (the 1.x API rules) |
 
 ## Summary

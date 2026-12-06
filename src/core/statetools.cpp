@@ -604,8 +604,7 @@ void installAppStatus(Server &server)
     def.title = QStringLiteral("Is the application responding?");
     def.description = QStringLiteral(
             "Whether the main thread is responding; if not, how long it has been blocked, how "
-            "many tool calls wait for it, and the last few blocks that ended; and how busy the "
-            "global thread pool is. With "
+            "many tool calls wait for it, and the last few blocks that ended. With "
             "SONDE_THREADED=1 it answers even while the main thread is blocked: use it when "
             "other tools time out with \"has not responded\".");
     def.inputSchema = Schema::object({ });
@@ -627,8 +626,7 @@ void installStallArm(Server &server)
     def.name = QStringLiteral("app_stall_arm");
     def.title = QStringLiteral("Sample stalls closely");
     def.description = QStringLiteral(
-            "Before an action expected to freeze the main thread: sample its stack often, and "
-            "from shorter stalls, for a few seconds.");
+            "Before an action that may freeze the UI: sample stalls often, for a while.");
     def.inputSchema = Schema::object({
             { QStringLiteral("thresholdMs"),
               Schema::property(JsonType::Integer, QStringLiteral("From this long.")) },
@@ -636,11 +634,15 @@ void installStallArm(Server &server)
               Schema::property(JsonType::Integer, QStringLiteral("Between samples.")) },
             { QStringLiteral("maxSamples"),
               Schema::property(JsonType::Integer,
-                               QStringLiteral("Default %1, at most %2.")
+                               QStringLiteral("Default %1; max %2.")
                                        .arg(kDefaultMaxSamples)
                                        .arg(kMaxSamples)) },
             { QStringLiteral("forMs"),
-              Schema::property(JsonType::Integer, QStringLiteral("How long. Default 10000.")) },
+              Schema::property(JsonType::Integer, QStringLiteral("Default 10000.")) },
+            { QStringLiteral("ongoingAfterMs"),
+              Schema::property(JsonType::Integer,
+                               QStringLiteral("Report it from this, while it lasts. "
+                                              "Default 2000.")) },
     });
     ServerPrivate *d = ServerPrivate::get(&server);
     d->addThreadSafeTool(def, [d](const ToolCall &call) {
@@ -658,6 +660,10 @@ void installStallArm(Server &server)
                 10, args.value(QStringLiteral("intervalMs")).toInt(kDefaultIntervalMs), kMaxForMs));
         settings.maxSamples = qBound(
                 1, args.value(QStringLiteral("maxSamples")).toInt(kDefaultMaxSamples), kMaxSamples);
+        settings.ongoingAfter = args.contains(QStringLiteral("ongoingAfterMs"))
+                ? std::chrono::milliseconds(qBound(
+                          0, args.value(QStringLiteral("ongoingAfterMs")).toInt(), kMaxForMs))
+                : std::chrono::milliseconds(-1); // the default
         const int forMs =
                 qBound(1, args.value(QStringLiteral("forMs")).toInt(kDefaultForMs), kMaxForMs);
         for (const auto &sampler : samplers)

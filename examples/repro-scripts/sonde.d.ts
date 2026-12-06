@@ -450,20 +450,22 @@ declare function app_info(args?: AppInfoArgs): SondeResult;
 
 interface AppStatusArgs {
 }
-/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended; and how busy the global thread pool is. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
+/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
 declare function app_status(args?: AppStatusArgs): SondeResult;
 
 interface AppStallArmArgs {
-    /** How long. Default 10000. */
+    /** Default 10000. */
     forMs?: number;
     /** Between samples. */
     intervalMs?: number;
-    /** Default 50, at most 100. */
+    /** Default 50; max 100. */
     maxSamples?: number;
+    /** Report it from this, while it lasts. Default 2000. */
+    ongoingAfterMs?: number;
     /** From this long. */
     thresholdMs?: number;
 }
-/** Before an action expected to freeze the main thread: sample its stack often, and from shorter stalls, for a few seconds. */
+/** Before an action that may freeze the UI: sample stalls often, for a while. */
 declare function app_stall_arm(args?: AppStallArmArgs): SondeResult;
 
 interface AppHandoverArgs {

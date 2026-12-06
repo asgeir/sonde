@@ -19,8 +19,10 @@
 #include <QtCore/QTime>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QRandomGenerator>
 
 #include <chrono>
+#include <limits>
 #include <utility>
 
 namespace Sonde::Cli {
@@ -54,6 +56,14 @@ bool isDockerSocket(const QString &word, const std::optional<QString> &next)
     if (!word.contains(u'_'))
         return true;
     return next && !next->startsWith(u'-') && (isCommand(*next) || next->contains(u'_'));
+}
+
+/// @brief An id for a request: unique among the requests in flight on the session, which
+///        every `sonde` of a checkout shares, so a call made while another runs (app_status
+///        while a call hangs) isn't taken for it and refused.
+int requestId()
+{
+    return QRandomGenerator::global()->bounded(1, std::numeric_limits<int>::max());
 }
 
 /// @brief A JSON-RPC request.
@@ -418,7 +428,7 @@ QByteArray Client::newSession()
           QJsonObject{ { QStringLiteral("name"), QStringLiteral("sonde") },
                        { QStringLiteral("version"), QStringLiteral(SONDE_VERSION_STRING) } } }
     };
-    const Answer init = post(rpc(0, QStringLiteral("initialize"), params));
+    const Answer init = post(rpc(requestId(), QStringLiteral("initialize"), params));
     if (init.status != 200 || init.session.isEmpty()) {
         fail(QStringLiteral("initialize failed (HTTP %1): %2")
                      .arg(init.status)
@@ -455,7 +465,7 @@ void Client::checkExecutable(const QByteArray &session)
 {
     const QJsonObject params{ { QStringLiteral("name"), QStringLiteral("app_info") },
                               { QStringLiteral("arguments"), QJsonObject() } };
-    const Answer answer = post(rpc(0, QStringLiteral("tools/call"), params), session);
+    const Answer answer = post(rpc(requestId(), QStringLiteral("tools/call"), params), session);
     const QString found = answer.body.value_or(QJsonValue())
                                   .toObject()
                                   .value(QStringLiteral("result"))
@@ -482,7 +492,7 @@ QJsonObject Client::request(const QString &method, const QJsonObject &params)
         session = f.readAll().trimmed();
     if (session.isEmpty())
         session = newSession();
-    const QJsonObject message = rpc(1, method, params);
+    const QJsonObject message = rpc(requestId(), method, params);
     Answer answer = post(message, session);
     if (answer.status == 404) { // the server restarted, or the session expired
         session = newSession();

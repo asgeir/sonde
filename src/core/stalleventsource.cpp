@@ -6,6 +6,8 @@
 #include "stackcapture_p.h"
 #include "stalleventsource_p.h"
 
+#include <QtCore/QDateTime>
+
 namespace Sonde {
 
 namespace {
@@ -15,17 +17,54 @@ constexpr std::chrono::milliseconds kTick = Detail::StackSampler::kTick;
 
 } // namespace
 
-QString StallEventSourcePrivate::startSampling()
+QString StallEventSourcePrivate::startSampling(bool all)
 {
-    if (sampler && sampler->isRunning())
-        return { };
+    if (sampler && sampler->isRunning()) {
+        if (all == allThreads)
+            return { };
+        stopSampling(); // started with the other setting
+    }
+    allThreads = all;
     Detail::StackSampler::Settings settings;
     settings.threshold = threshold;
+    settings.ongoingAfter = ongoingAfter;
+    settings.allThreads = allThreads;
     auto s = std::make_shared<Detail::StackSampler>(settings);
+    // On the sampler thread: emitEvent() may be called from any thread, and the server
+    // records the event at once, while this source's thread is still blocked.
+    s->setOngoingHandler([source = q](const Detail::StackSampler::Ongoing &o) {
+        const auto [message, data] = ongoingEvent(o);
+        source->emitEvent(LogLevel::Warning, message, QString(), data);
+    });
     if (const QString why = s->start(); !why.isEmpty())
         return why;
     sampler = std::move(s);
     return { };
+}
+
+std::pair<QString, QJsonObject>
+StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o)
+{
+    const Detail::StackSampler::Stall &stall = o.stall;
+    QString message = QStringLiteral("The main thread has been blocked for %1 s, and still is")
+                              .arg(static_cast<double>(o.blockedMs) / 1000.0, 0, 'f', 1);
+    const QDateTime began = QDateTime::currentDateTime().addMSecs(-(o.blockedMs + kTick.count()));
+    QJsonObject data{ { QStringLiteral("ongoing"), true },
+                      { QStringLiteral("blockedMs"), o.blockedMs },
+                      { QStringLiteral("beganAt"), began.toString(Qt::ISODateWithMs) },
+                      { QStringLiteral("modules"), stall.modules } };
+    if (!stall.isEmpty()) {
+        message += QStringLiteral("; %1 stack sample(s) so far:\n").arg(stall.samples.size())
+                + Detail::formatSamples(stall.samples, stall.modules);
+        data.insert(QStringLiteral("samples"), stall.samples);
+    }
+    if (!stall.threads.isEmpty()) {
+        message += QStringLiteral("\nOther threads, at %1 s:\n")
+                           .arg(static_cast<double>(o.blockedMs) / 1000.0, 0, 'f', 1)
+                + Detail::formatThreads(stall.threads, stall.modules);
+        data.insert(QStringLiteral("threads"), stall.threads);
+    }
+    return { message, data };
 }
 
 void StallEventSourcePrivate::stopSampling()
@@ -79,6 +118,12 @@ std::optional<StallEventSourcePrivate::PendingStall> StallEventSourcePrivate::ta
         return std::nullopt; // its sample is still being named: on a later tick
     PendingStall p = pending.takeFirst();
     const Detail::StackSampler::Stall stall = p.stall.value_or(Detail::StackSampler::Stall());
+    if (stall.reportedAtMs > 0) {
+        // Reported while it lasted (design 0061): that event has the other threads.
+        p.message += QStringLiteral(" (reported while it lasted, at %1 s)")
+                             .arg(static_cast<double>(stall.reportedAtMs) / 1000.0, 0, 'f', 1);
+        p.data.insert(QStringLiteral("reportedAt"), stall.reportedAtMs);
+    }
     if (!stall.isEmpty()) {
         p.message += QStringLiteral("; %1 stack sample(s):\n").arg(stall.samples.size())
                 + Detail::formatSamples(stall.samples, stall.modules);
@@ -106,6 +151,7 @@ StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject 
                   parent),
       d(new StallEventSourcePrivate)
 {
+    d->q = this;
     d->threshold = qMax(std::chrono::milliseconds(1), threshold);
     d->timer.setTimerType(Qt::PreciseTimer);
     connect(&d->timer, &QTimer::timeout, this, [this] {
@@ -135,6 +181,21 @@ StallEventSource::~StallEventSource()
 std::chrono::milliseconds StallEventSource::threshold() const
 {
     return d->threshold;
+}
+
+void StallEventSource::setOngoingAfter(std::chrono::milliseconds after)
+{
+    d->ongoingAfter = qMax(std::chrono::milliseconds::zero(), after);
+    if (d->sampler && d->sampler->isRunning()) {
+        // The sampler's defaults are fixed when it starts.
+        d->stopSampling();
+        d->startSampling(d->allThreads);
+    }
+}
+
+std::chrono::milliseconds StallEventSource::ongoingAfter() const
+{
+    return d->ongoingAfter;
 }
 
 void StallEventSource::setBackgroundCheck(std::function<bool()> inBackground)

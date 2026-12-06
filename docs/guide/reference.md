@@ -18,7 +18,7 @@ optional.
 | `SONDE_TOKEN` | `listenFromEnvironment()` | Require `Authorization: Bearer <token>` on HTTP requests ([Security](#security)) |
 | `SONDE_THREADED` | every `Server` created without a threading argument | `1`: start in WorkerThread mode, as `Server(ServerThreading::WorkerThread)` does ([Step 3](using.md#step-3-switch-it-on)) |
 | `SONDE_NON_NATIVE_DIALOGS` | `installStandardTools()` | `1`: use Qt's own file and colour dialogs, which the tools can reach ([Native dialogs](tools.md#native-dialogs)) |
-| `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](tools.md#where-the-main-thread-was-stack-samples)) |
+| `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](tools.md#where-the-main-thread-was-stack-samples)); `main`: only the main thread's, none of the other threads ([every thread](tools.md#a-stall-that-lasts-and-every-thread)) |
 | `SONDE_STACK_SAMPLES_SIGNAL` | `Server` (Linux) | The signal to sample the main thread with, instead of `SIGRTMIN + 3` |
 | `SONDE_TRACE` | `Server` | A file to write every request the server receives and every reply it sends to, one JSON line each (`ms`, `kind`, `session`, `message`), with images from replies saved in a folder beside it (`session.jsonl` → `session-images/`). For walkthroughs and demonstrations; it holds whatever the tools read, so debug builds only (design [0056](../design/0056-a-website-for-people-and-agents.md)) |
 | `SONDE_QML_DEBUG` | `Sonde::Quick` | `0`, `off`, `false` or `no`: don't start the QML debug service `qml_binding` uses ([qml_binding](tools.md#is-it-still-bound-qml_binding)) |

@@ -5,6 +5,9 @@
 
 #include "stackcapture_p.h"
 
+#include <limits>
+#include <vector>
+
 namespace Sonde::Detail {
 
 namespace {
@@ -118,6 +121,11 @@ void StackSampler::arm(Settings settings, std::chrono::milliseconds duration)
         const std::scoped_lock lock(m_mutex);
         m_armed = true;
         m_armedSettings = settings;
+        // The application's choice of threads holds while armed; so does when to report a
+        // stall while it lasts, unless the arming gives its own (design 0061).
+        m_armedSettings.allThreads = m_defaults.allThreads;
+        if (settings.ongoingAfter < std::chrono::milliseconds::zero())
+            m_armedSettings.ongoingAfter = m_defaults.ongoingAfter;
         m_armedUntilMs = nowMs() + duration.count();
     }
     m_wake.notify_all();
@@ -135,6 +143,8 @@ std::optional<StackSampler::Stall> StackSampler::takeStall(qint64 began)
     if (it != m_stalls.end()) {
         stall.samples = it->second.samples;
         stall.modules = it->second.modules;
+        stall.threads = it->second.threads;
+        stall.reportedAtMs = it->second.reportedAtMs;
     }
     // Older stalls are over too.
     m_stalls.erase(m_stalls.begin(), m_stalls.upper_bound(began));
@@ -150,8 +160,84 @@ StackSampler::Stall StackSampler::currentStall() const
     if (it != m_stalls.end()) {
         stall.samples = it->second.samples;
         stall.modules = it->second.modules;
+        stall.threads = it->second.threads;
+        stall.reportedAtMs = it->second.reportedAtMs;
     }
     return stall;
+}
+
+QJsonArray StackSampler::sampleOtherThreads(QJsonArray &modules)
+{
+    QList<StackCapture::OtherThread> threads = StackCapture::otherThreads(kMaxThreads);
+    // Taken first, one thread at a time, then named: naming allocates and may take the
+    // loader's locks, which a thread just sampled may hold.
+    std::vector<std::pair<RawStack, QString>> raw(static_cast<std::size_t>(threads.size()));
+    for (qsizetype i = 0; i < threads.size(); ++i) {
+        auto &[stack, why] = raw.at(static_cast<std::size_t>(i));
+        why = StackCapture::captureOther(threads.at(i), stack, kThreadTimeout);
+    }
+    FrameNamer namer;
+    QJsonArray out;
+    for (qsizetype i = 0; i < threads.size(); ++i) {
+        const auto &[stack, why] = raw.at(static_cast<std::size_t>(i));
+        QJsonObject thread{ { QStringLiteral("id"), static_cast<qint64>(threads.at(i).id) },
+                            { QStringLiteral("name"), threads.at(i).name } };
+        if (!why.isEmpty()) {
+            thread.insert(QStringLiteral("notSampled"), why);
+            out.append(thread);
+            continue;
+        }
+        QJsonArray frames = namer.frames(stack);
+        mergeModules(modules, namer.modules(), frames);
+        if (const QString idle = idleIn(frames); !idle.isEmpty())
+            thread.insert(QStringLiteral("idle"), idle);
+        thread.insert(QStringLiteral("frames"), foldLibraryFrames(frames, modules));
+        out.append(thread);
+    }
+    StackCapture::release(threads);
+    return out;
+}
+
+void StackSampler::reportOngoing(std::unique_lock<std::mutex> &lock, qint64 began,
+                                 const Settings &settings)
+{
+    // While this runs, the stall's ending waits for it (takeStall()), so the event that ends
+    // it comes after this one.
+    m_inFlight = began;
+    m_stalls[began].reportedAtMs = -1; // being reported: not again
+    lock.unlock();
+    QJsonArray modules;
+    const QJsonArray threads = settings.allThreads ? sampleOtherThreads(modules) : QJsonArray();
+    const qint64 now = nowMs();
+    lock.lock();
+    Samples &stall = m_stalls[began];
+    // The threads' modules join the stall's, and their frames are renumbered to match.
+    QJsonArray renumbered;
+    for (const auto &v : threads) {
+        QJsonObject thread = v.toObject();
+        if (thread.contains(QStringLiteral("frames"))) {
+            QJsonArray frames = thread.value(QStringLiteral("frames")).toArray();
+            mergeModules(stall.modules, modules, frames);
+            thread.insert(QStringLiteral("frames"), frames);
+        }
+        renumbered.append(thread);
+    }
+    stall.threads = std::move(renumbered);
+    stall.reportedAtMs = qMax<qint64>(1, now - began - kTick.count());
+    Ongoing ongoing;
+    ongoing.blockedMs = stall.reportedAtMs;
+    ongoing.stall.samples = stall.samples;
+    ongoing.stall.modules = stall.modules;
+    ongoing.stall.threads = stall.threads;
+    ongoing.stall.reportedAtMs = stall.reportedAtMs;
+    const bool stillStalled = m_lastTickMs.load() == began;
+    lock.unlock();
+    if (stillStalled && m_onOngoing)
+        m_onOngoing(ongoing);
+    lock.lock();
+    if (!stillStalled)
+        m_stalls[began].reportedAtMs = 0; // it ended first: its event says nothing of this
+    m_inFlight = 0;
 }
 
 void StackSampler::run()
@@ -164,6 +250,15 @@ void StackSampler::run()
         const auto it = m_stalls.find(began);
         // Attempts, not samples: a capture that failed is not retried at once.
         const int taken = it == m_stalls.end() ? 0 : it->second.attempts;
+        // A stall that lasts is reported while it lasts, once (design 0061).
+        const bool reported = it != m_stalls.end() && it->second.reportedAtMs != 0;
+        const qint64 ongoingDue = settings.ongoingAfter.count() > 0 && m_onOngoing && !reported
+                ? began + kTick.count() + settings.ongoingAfter.count()
+                : std::numeric_limits<qint64>::max();
+        if (now >= ongoingDue && taken > 0) {
+            reportOngoing(lock, began, settings);
+            continue;
+        }
         qint64 due = 0;
         if (taken == 0) {
             due = began + kTick.count() + settings.threshold.count();
@@ -172,6 +267,7 @@ void StackSampler::run()
         } else {
             due = now + kTick.count(); // the cap is reached: wait for the stall to end
         }
+        due = std::min(due, ongoingDue);
         if (now < due) {
             // Woken early by stop() or arm(); a tick only moves "began", checked next time.
             m_wake.wait_for(lock, std::chrono::milliseconds(due - now));

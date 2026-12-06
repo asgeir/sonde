@@ -162,6 +162,12 @@ bool samplesOffByEnvironment()
             || value == QLatin1String("false") || value == QLatin1String("no");
 }
 
+/// @brief Whether SONDE_STACK_SAMPLES keeps samples to the main thread (design 0061).
+bool mainThreadOnlyByEnvironment()
+{
+    return qEnvironmentVariable("SONDE_STACK_SAMPLES").trimmed().toLower() == QLatin1String("main");
+}
+
 } // namespace
 
 void ServerPrivate::updateStackSampling()
@@ -192,7 +198,9 @@ void ServerPrivate::updateStackSampling()
             failure = QStringLiteral("the stalls source lives on another thread than the server");
             continue;
         }
-        if (const QString err = sp->startSampling(); !err.isEmpty()) {
+        const bool allThreads =
+                stackSampling == StackSampling::DuringStalls && !mainThreadOnlyByEnvironment();
+        if (const QString err = sp->startSampling(allThreads); !err.isEmpty()) {
             if (failure.isEmpty()) {
                 failure = err;
                 qWarning("Sonde: stack samples during stalls are off: %s", qPrintable(err));
@@ -235,9 +243,16 @@ void ServerPrivate::describeStackSampling(QString &text, QJsonObject &fields) co
         text += QStringLiteral("\nWhere the main thread is now, %1 stack sample(s):\n")
                         .arg(stall.samples.size())
                 + Detail::formatSamples(stall.samples, stall.modules);
-        fields.insert(QStringLiteral("currentStall"),
-                      QJsonObject{ { QStringLiteral("samples"), stall.samples },
-                                   { QStringLiteral("modules"), stall.modules } });
+        QJsonObject current{ { QStringLiteral("samples"), stall.samples },
+                             { QStringLiteral("modules"), stall.modules } };
+        if (!stall.threads.isEmpty()) {
+            // Taken once, when the stall was reported while it lasted (design 0061).
+            text += QStringLiteral("\nOther threads, at %1 s:\n")
+                            .arg(static_cast<double>(stall.reportedAtMs) / 1000.0, 0, 'f', 1)
+                    + Detail::formatThreads(stall.threads, stall.modules);
+            current.insert(QStringLiteral("threads"), stall.threads);
+        }
+        fields.insert(QStringLiteral("currentStall"), current);
         break;
     }
 }

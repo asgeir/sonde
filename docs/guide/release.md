@@ -48,7 +48,7 @@ you want to reach everything:
 | `signal_watch`, `signal_trace_start` | Read the arguments of any signal: text being edited, data being loaded, values passing between objects |
 | `installQuickIntegration()` | Turns on Qt's QML debugging (the engine debug service), connected to Sonde |
 | `event_read` with `LogEventSource` | Read every `qDebug()`/`qWarning()` line, which often includes file paths, user names, SQL and server responses |
-| `StallEventSource` | Its events carry samples of the main thread's stack while the server listens: the names of your functions and libraries, and where they are loaded. If you want stall events in a release build, call `setStackSampling(Sonde::StackSampling::Off)` |
+| `StallEventSource` | Its events carry samples of the main thread's stack while the server listens, and of every other thread's once a stall lasts: the names of your functions and libraries, and where they are loaded. If you want stall events in a release build, call `setStackSampling(Sonde::StackSampling::Off)` |
 
 A debugger has no access control either, and you would not ship one attached
 to your application. The standard tools are the same. Release builds get a

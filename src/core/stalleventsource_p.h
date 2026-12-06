@@ -26,9 +26,10 @@ public:
     /// @brief The private part of @p source.
     static StallEventSourcePrivate *get(StallEventSource *source) { return source->d.get(); }
 
-    /// @brief Starts sampling this source's thread during stalls; call it on that thread.
-    ///        Returns why it can't, or an empty string.
-    QString startSampling();
+    /// @brief Starts sampling this source's thread during stalls, and the other threads once
+    ///        per long stall if @p allThreads; call it on that thread. Returns why it can't,
+    ///        or an empty string. Restarts a sampler started with other settings.
+    QString startSampling(bool allThreads);
     /// @brief Stops sampling; the stalls waiting for their samples get what was taken.
     void stopSampling();
 
@@ -42,6 +43,9 @@ public:
         /// @brief Its samples, once taken from the sampler (or none to take).
         std::optional<Detail::StackSampler::Stall> stall;
     };
+    /// @brief The event for a stall that has lasted, and still does (design 0061): its
+    ///        message and data. Called on the sampler thread.
+    static std::pair<QString, QJsonObject> ongoingEvent(const Detail::StackSampler::Ongoing &o);
     /// @brief A stall that ended @p late (at this tick), to report with the samples the
     ///        sampler took of it (none without a sampler).
     PendingStall stallOf(std::chrono::milliseconds late) const;
@@ -51,7 +55,10 @@ public:
     /// @brief Stalls to report, in order: the first may wait for a sample still being named.
     QList<PendingStall> pending;
 
+    StallEventSource *q = nullptr; ///< The source.
     std::chrono::milliseconds threshold{ 1 }; ///< Smallest stall reported.
+    std::chrono::milliseconds ongoingAfter{ 2000 }; ///< Report a stall while it lasts after this.
+    bool allThreads = true; ///< The sampler samples the other threads too.
     QTimer timer; ///< The 100 ms tick.
     QElapsedTimer since; ///< Time since the previous tick.
     std::function<bool()> inBackground; ///< Optional: whether the application is in the background.
