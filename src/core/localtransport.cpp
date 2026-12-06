@@ -90,11 +90,15 @@ struct LocalTransport::Connection
     QString sessionId; ///< The session this connection carries.
     QByteArray buffer; ///< Received bytes after the last complete line.
 
-    /// @brief Writes @p json as one line, if the socket is still connected.
+    /// @brief Writes @p json as one line, if the socket is still connected. Flushed at once,
+    ///        without waiting: the thread may block next, as after app_freeze's answer
+    ///        (design 0063).
     void write(const QJsonDocument &json) const
     {
-        if (socket && socket->state() == QLocalSocket::ConnectedState)
+        if (socket && socket->state() == QLocalSocket::ConnectedState) {
             socket->write(json.toJson(QJsonDocument::Compact) + '\n');
+            socket->flush();
+        }
     }
 };
 

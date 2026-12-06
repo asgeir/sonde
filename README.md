@@ -196,7 +196,7 @@ an application can leave out what it doesn't use (see
 
 | Group | Tools |
 |-------|-------|
-| `app` | `app_info`, `app_status`, `app_stall_arm`, `app_handover` |
+| `app` | `app_info`, `app_status`, `app_stall_arm`, `app_freeze`, `app_handover` |
 | `window` | `window_list`, `window_resize`, `window_screenshot` |
 | `object` | `object_tree`, `object_at`, `object_inspect`, `object_set`, `object_invoke` |
 | `layout` | `layout_explain`, `layout_overflow` |

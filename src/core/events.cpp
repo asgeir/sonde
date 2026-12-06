@@ -407,11 +407,9 @@ void ServerPrivate::registerEventTools()
     const QJsonObject filterProps = filterProperties(names);
 
     QJsonObject readProps = filterProps;
-    readProps.insert(
-            QStringLiteral("sinceSequence"),
-            Schema::property(
-                    JsonType::Integer,
-                    QStringLiteral("Only events after this sequence number, oldest first.")));
+    readProps.insert(QStringLiteral("sinceSequence"),
+                     Schema::property(JsonType::Integer,
+                                      QStringLiteral("Only events after this one, oldest first.")));
     ToolDefinition read;
     read.name = QStringLiteral("event_read");
     read.title = QStringLiteral("Read events");
@@ -424,9 +422,9 @@ void ServerPrivate::registerEventTools()
                       [this](const ToolCall &call) { call.finish(eventsRead(call.arguments())); });
 
     QJsonObject waitProps = filterProps;
-    waitProps.insert(QStringLiteral("sinceSequence"),
-                     Schema::property(JsonType::Integer,
-                                      QStringLiteral("Only events after this sequence number.")));
+    waitProps.insert(
+            QStringLiteral("sinceSequence"),
+            Schema::property(JsonType::Integer, QStringLiteral("Only events after this one.")));
     waitProps.insert(QStringLiteral("timeoutMs"),
                      Schema::property(JsonType::Integer, QStringLiteral("Longest wait.")));
     ToolDefinition wait;

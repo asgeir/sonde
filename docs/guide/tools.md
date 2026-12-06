@@ -30,8 +30,8 @@ for people, with examples. The `ui_*` tools have a page of their own,
 Tool names are `<group>_<verb>`. The client sends every tool's description and
 schema to the model in each session, so each group costs tokens whether the
 agent uses it or not. Instead of `installStandardTools()`, an application can
-call only the install functions it wants. About 5,700 tokens in all
-(measured for 1.4, with `app_handover`'s added for 1.5), and about 600 more
+call only the install functions it wants. About 5,800 tokens in all
+(measured for 1.4, with `app_handover`'s added for 1.5 and `app_freeze`'s for 1.11), and about 600 more
 for the server's instructions:
 
 | Group | Tools | Install function | About (tokens) |
@@ -44,7 +44,7 @@ for the server's instructions:
 | `signal` | 4 | `installSignalTools()` | 450 |
 | `model` | 2 | `installModelTools()` | 350 |
 | `window` | 3 | `installWindowTools()` | 350 |
-| `app` | 4 | `installWindowTools()`, `installStateTools()` | 420 |
+| `app` | 5 | `installWindowTools()`, `installStateTools()` | 510 |
 | `layout` | 2 | `installWindowTools()` | 250 |
 | `qml` | 2 | `installQmlEvalTool()`, `installQmlBindingTool()` (Sonde::Quick) | 250 |
 | `action` | 1 | `installActionTools()` | 150 |
@@ -150,6 +150,7 @@ property, and take the screenshot again.
 | Is this property still bound, or did an assignment break its binding? | `qml_binding`; `event_read` with `contains: "qt.qml.binding.removal"` for where it broke |
 | I need the user to do something in the application, or to look | `app_handover {"to": "user", "message": ...}`, then `event_wait` on `handover` |
 | Where was the main thread stuck? | The stack samples in the `stalls` event; `app_stall_arm` before an action you expect to freeze |
+| What happens when the window hangs, or one thread falls behind? | `app_freeze`, then act while it lasts |
 | How can I watch something live? | An [instrument](qml-windows.md#instruments-windows-that-come-with-sonde) (`strip-chart`, `timeline`, `inspector`, `model-table`), or `ui_open` with a window of your own |
 | Is there a debugging window for this already? | `ui_template_list`, then `ui_open {"template": ...}` |
 
@@ -173,6 +174,7 @@ Every tool, in one line each:
 | `model_locate` | Where a cell or header section is on screen, scrolling it into view, for the mouse tools |
 | `app_status` | Whether the main thread is responding; in WorkerThread mode, also how long it has been blocked, which calls wait for it, and where it is now; the last few stalls; whether stack samples are on; how busy the global thread pool is (`threadPool`: the threads at work, where `QtConcurrent::run` sends work, and the most there may be) |
 | `app_stall_arm` | Before an action you expect to freeze the main thread: sample its stack often, and from short stalls, for the next few seconds |
+| `app_freeze` | Block the main thread, or an object's thread, for a given time, as a hang would; it answers first ([A stall on purpose](#a-stall-on-purpose-app_freeze)) |
 | `app_handover` | Take turns with the user: a panel in the window shows who has control and your message, and the user hands control back with its button ([Taking turns with the user](#taking-turns-with-the-user)) |
 | `state_wait` | Wait until a property has a value, or an object appears or goes |
 | `state_snapshot` | Record every object's properties |
@@ -1150,6 +1152,55 @@ signal once, with the same effect on its blocking calls, in threads that
 weren't stalled at all. To keep sampling to the main thread, set
 `SONDE_STACK_SAMPLES=main`, or call
 `server.setStackSampling(Sonde::StackSampling::MainThread)`.
+
+### A stall on purpose: `app_freeze`
+
+To see what the application does while its window hangs, `app_freeze` blocks
+the main thread for a given time (design
+[0063](../design/0063-a-stall-on-purpose.md)). It answers first, then blocks,
+so the agent can act during the freeze: click, type, or watch what piles up.
+From stream-player, in the default threading mode:
+
+```text
+$ sonde app_freeze '{"ms": 2500}'
+Freezing the main thread for 2500 ms, from now. Calls that need it wait for it; in ServerThread mode, nothing answers meanwhile. The stalls event that follows says cause app_freeze.
+```
+
+The messages of the `stalls` events that follow:
+
+```text
+app_freeze: The main thread has been blocked for 2.0 s, and still is; 2 stack sample(s) so far:
+  ...
+app_freeze: The main thread was blocked for about 2416 ms (reported while it lasted, at 2.0 s); 2 stack sample(s):
+  at 857 ms:
+    __semwait_signal  (libsystem_kernel.dylib)
+    nanosleep  (libsystem_c.dylib)
+    std::__1::this_thread::sleep_for(…)  (libc++.1.dylib)
+    ...
+```
+
+- **`ms`** is from 1 to 60,000. The thread waits, as on a lock; it doesn't use
+  a CPU. There is no way to end it early.
+- **The `stalls` events it causes** start with "app_freeze:" and have
+  `"cause": "app_freeze"` in their data; so does `app_status` while it lasts.
+  The stack samples show Sonde's own frames, which the cause explains.
+- **With `object`,** it freezes that object's thread instead: a thread with
+  an event loop, from when the loop takes the request, or a thread that pumps
+  a [port](extending.md#threads-without-an-event-loop), from its next
+  `pump()`. Sonde watches only the main thread for stalls, so look for the
+  effect instead: a queue that fills, a count that stops. From stream-player,
+  freezing one decoder:
+
+  ```text
+  $ sonde app_freeze '{"ms": 1500, "object": "s1-video-decode.loop"}'
+  Freezing thread s1-video-decode for 1500 ms, from its next pump() of its port.
+  ```
+
+  A thread that only publishes a snapshot can't be frozen: Sonde runs nothing
+  there.
+- **A real deadlock** needs the application's own code: `app_freeze` blocks
+  one thread, and nothing else waits on it. stream-player's
+  `stallWithPool(ms)` makes one with a pool thread.
 
 ## Applications with worker threads
 

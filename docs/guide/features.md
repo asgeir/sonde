@@ -96,6 +96,8 @@ says what changed; this page says what there is.
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples))
 - **Sampling an expected freeze closely** (`app_stall_arm`;
   [stack samples](tools.md#where-the-main-thread-was-stack-samples))
+- **A stall on purpose:** the main thread, or a worker's, blocked for a given
+  time (`app_freeze`; [tools.md](tools.md#a-stall-on-purpose-app_freeze))
 - **Threads without an event loop:** a `ThreadPort` the thread pumps, and a
   `Snapshot` it publishes
   ([extending.md](extending.md#threads-without-an-event-loop))

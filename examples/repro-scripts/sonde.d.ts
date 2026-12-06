@@ -248,7 +248,7 @@ interface EventReadArgs {
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
     /** Regular expression on the message or category. */
     regex?: string;
-    /** Only events after this sequence number, oldest first. */
+    /** Only events after this one, oldest first. */
     sinceSequence?: number;
     /** Only these sources. */
     sources?: ("stalls" | "focus" | "log" | "signals" | "handover")[];
@@ -265,7 +265,7 @@ interface EventWaitArgs {
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
     /** Regular expression on the message or category. */
     regex?: string;
-    /** Only events after this sequence number. */
+    /** Only events after this one. */
     sinceSequence?: number;
     /** Only these sources. */
     sources?: ("stalls" | "focus" | "log" | "signals" | "handover")[];
@@ -450,7 +450,7 @@ declare function app_info(args?: AppInfoArgs): SondeResult;
 
 interface AppStatusArgs {
 }
-/** Whether the main thread is responding; if not, how long it has been blocked, how many tool calls wait for it, and the last few blocks that ended. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
+/** Whether the main thread is responding; if not, for how long and how many calls wait for it; the last few blocks. With SONDE_THREADED=1 it answers even while the main thread is blocked: use it when other tools time out with "has not responded". */
 declare function app_status(args?: AppStatusArgs): SondeResult;
 
 interface AppStallArmArgs {
@@ -460,13 +460,22 @@ interface AppStallArmArgs {
     intervalMs?: number;
     /** Default 50; max 100. */
     maxSamples?: number;
-    /** Report it from this, while it lasts. Default 2000. */
+    /** While it lasts, from this. Default 2000. */
     ongoingAfterMs?: number;
     /** From this long. */
     thresholdMs?: number;
 }
 /** Before an action that may freeze the UI: sample stalls often, for a while. */
 declare function app_stall_arm(args?: AppStallArmArgs): SondeResult;
+
+interface AppFreezeArgs {
+    /** 1 to 60000. */
+    ms: number;
+    /** Its thread instead. */
+    object?: string;
+}
+/** Block the main thread, or an object's, for ms, as a hang would; answers first. */
+declare function app_freeze(args: AppFreezeArgs): SondeResult;
 
 interface AppHandoverArgs {
     /** Shown. */

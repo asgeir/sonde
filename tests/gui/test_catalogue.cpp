@@ -19,7 +19,7 @@ namespace {
 /// @brief The whole tool list, compact, at most this many bytes (about 5,500 tokens).
 ///        Brought down from 29,500 when the tool-list test showed that short
 ///        descriptions work as well (design 0039, docs/field-tests/tool-list.md).
-constexpr qsizetype kMaxListBytes = 23100; // 22,800 before app_handover (design 0048)
+constexpr qsizetype kMaxListBytes = 23400; // 23,100 before app_freeze (design 0063)
 /// @brief No one tool larger than this.
 constexpr qsizetype kMaxToolBytes = 1700;
 /// @brief The server's instructions, at most this many bytes (about 600 tokens): every
@@ -126,16 +126,17 @@ TEST_F(GuiTest, ToolsAreListedAsATypicalSessionGoes)
     // Design 0041. A new tool of Sonde's must be placed here too: one it doesn't rank is
     // taken for an application's and listed first, which this test catches.
     const QStringList expected{
-        "window_list",   "window_screenshot", "object_tree",        "object_inspect",
-        "object_at",     "input_click",       "input_text",         "input_keys",
-        "input_scroll",  "input_drag",        "input_move",         "state_wait",
-        "event_read",    "event_wait",        "model_read",         "model_locate",
-        "action_list",   "object_invoke",     "object_set",         "state_snapshot",
-        "state_diff",    "state_record",      "layout_explain",     "layout_overflow",
-        "signal_watch",  "signal_unwatch",    "signal_trace_start", "signal_trace_stop",
-        "app_info",      "app_status",        "app_stall_arm",      "app_handover",
-        "window_resize", "qml_eval",          "qml_binding",        "ui_template_list",
-        "ui_open",       "ui_close",          "ui_template_save",   "ui_template_delete",
+        "window_list",        "window_screenshot", "object_tree",        "object_inspect",
+        "object_at",          "input_click",       "input_text",         "input_keys",
+        "input_scroll",       "input_drag",        "input_move",         "state_wait",
+        "event_read",         "event_wait",        "model_read",         "model_locate",
+        "action_list",        "object_invoke",     "object_set",         "state_snapshot",
+        "state_diff",         "state_record",      "layout_explain",     "layout_overflow",
+        "signal_watch",       "signal_unwatch",    "signal_trace_start", "signal_trace_stop",
+        "app_info",           "app_status",        "app_stall_arm",      "app_freeze",
+        "app_handover",       "window_resize",     "qml_eval",           "qml_binding",
+        "ui_template_list",   "ui_open",           "ui_close",           "ui_template_save",
+        "ui_template_delete",
     };
     EXPECT_EQ(listedNames(*client), expected);
 

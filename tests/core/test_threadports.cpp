@@ -11,6 +11,7 @@
 #include "threadport_p.h"
 #include "workerobject.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
@@ -333,4 +334,51 @@ TEST_F(ThreadPortTest, AQObjectOnAPumpedQThreadIsReachedThroughThePort)
                                  [] { return QObjectList{ }; });
     loop.stop = true;
     loop.wait();
+}
+
+TEST_F(ThreadPortTest, APumpedThreadIsFrozenAtItsNextPump)
+{
+    // app_freeze (design 0063) through the port: what comes after waits for the freeze.
+    ServerLimits limits;
+    limits.guiResponseTimeout = 5000ms;
+    server.setLimits(limits);
+    const PumpedThread thread(false);
+    constexpr int kMs = 600;
+    const QString said =
+            resultText(call(QStringLiteral("app_freeze"),
+                            { { QStringLiteral("ms"), kMs },
+                              { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
+    EXPECT_TRUE(said.startsWith(QStringLiteral("Freezing thread pumper for 600 ms, from its next "
+                                               "pump()")))
+            << said.toStdString();
+    QElapsedTimer timer;
+    timer.start();
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 0")))
+            << inspected.toStdString();
+    EXPECT_GE(timer.elapsed() * 2, kMs) << timer.elapsed();
+}
+
+TEST_F(ThreadPortTest, ASnapshotsThreadCantBeFrozen)
+{
+    std::atomic<bool> stop{ false };
+    std::atomic<bool> published{ false };
+    std::thread device([&] {
+        Snapshot state("cold-device", "Device");
+        state.publish({ { "tick", 1 } });
+        published = true;
+        while (!stop)
+            std::this_thread::sleep_for(2ms);
+    });
+    ASSERT_TRUE(waitUntil([&] { return published.load(); }));
+    const QJsonObject r = call(QStringLiteral("app_freeze"),
+                               { { QStringLiteral("ms"), 100 },
+                                 { QStringLiteral("object"), QStringLiteral("cold-device") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("is a snapshot")))
+            << resultText(r).toStdString();
+    stop = true;
+    device.join();
 }

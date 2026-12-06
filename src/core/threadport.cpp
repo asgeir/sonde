@@ -314,6 +314,25 @@ portObjectOf(const QObject *object)
     return std::nullopt;
 }
 
+std::shared_ptr<PortState> portOfStandIn(const QObject *object, bool *isSnapshot)
+{
+    *isSnapshot = false;
+    if (const auto portObject = portObjectOf(object))
+        return portObject->first;
+    const auto key = ObjectTree::standInKey(object);
+    if (!key || ObjectTree::standInParent(object) != threadsOwner())
+        return nullptr;
+    for (const auto &port : livePorts()) {
+        if (keyOf(port.get()) == *key)
+            return port;
+    }
+    for (const auto &snapshot : liveSnapshots()) {
+        if (keyOf(snapshot.get()) == *key)
+            *isSnapshot = true;
+    }
+    return nullptr;
+}
+
 std::shared_ptr<SnapshotState> snapshotNamed(const std::string &name)
 {
     for (const auto &snapshot : liveSnapshots()) {

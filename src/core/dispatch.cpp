@@ -586,6 +586,7 @@ static const QStringList &sondeToolOrder()
         QStringLiteral("app_info"),
         QStringLiteral("app_status"),
         QStringLiteral("app_stall_arm"),
+        QStringLiteral("app_freeze"),
         QStringLiteral("app_handover"),
         QStringLiteral("window_resize"),
         // QML

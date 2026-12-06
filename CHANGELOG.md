@@ -15,6 +15,19 @@ documents in [docs/design/](docs/design/README.md) say why.
   on that thread. A thread that must never wait publishes a `Sonde::Snapshot`, which Sonde
   shows with its age. stream-player's decoders and audio device use them
   ([extending.md](docs/guide/extending.md#threads-without-an-event-loop)).
+- **`app_freeze`: a stall on purpose** (design
+  [0063](docs/design/0063-a-stall-on-purpose.md)). It blocks the main thread, or the thread
+  of a given object (with an event loop, or a port), for up to 60 s. It answers first, so the
+  agent can act while the thread hangs. The `stalls` events it causes, and `app_status`, say
+  `"cause": "app_freeze"` ([tools.md](docs/guide/tools.md#a-stall-on-purpose-app_freeze)).
+
+### Changed
+
+- **The local and HTTP transports flush each answer as they write it,** rather than when
+  the event loop next runs: in ServerThread mode an answer is out before the main thread
+  blocks again, as after `app_freeze`'s.
+- **Shorter descriptions** of `app_status`, and of `sinceSequence` and `ongoingAfterMs`, to
+  keep the tool list within its budget, now 23,400 bytes.
 
 ## 1.10.0 (2026-12-06)
 

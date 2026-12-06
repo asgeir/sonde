@@ -434,6 +434,7 @@ void HttpTransport::handleGet(QTcpSocket *socket, const Request &req)
         if (sock) {
             sock->write("event: message\ndata: "
                         + QJsonDocument(message).toJson(QJsonDocument::Compact) + "\n\n");
+            sock->flush(); // as in writeResponse()
         }
     };
 }
@@ -469,6 +470,9 @@ void HttpTransport::writeResponse(QTcpSocket *socket, int status, const QByteArr
     out += "\r\n";
     out += body;
     socket->write(out);
+    // At once, without waiting: the thread may block next, as after app_freeze's answer
+    // (design 0063).
+    socket->flush();
     if (!request.keepAlive)
         socket->disconnectFromHost();
 }

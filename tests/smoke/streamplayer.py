@@ -137,6 +137,34 @@ def run_stream_player(env):
         _, said = client.call("object_set", object="s1-video-decode.loop", property="extraCostUs", value=1000)
         check(said.endswith("extraCostUs = 1000"), f"stream-player: the decoder's loop is written on its thread: {said}")
 
+        # A stall on purpose (design 0063): a decoder's thread, then the main thread.
+        _, said = client.call("app_freeze", ms=1500, object="s1-video-decode.loop")
+        check(said.startswith("Freezing thread s1-video-decode for 1500 ms"), f"stream-player: app_freeze on a decoder: {said}")
+        start = time.time()
+        properties(client, "s1-audio-decode.loop")
+        other = time.time() - start
+        properties(client, "s1-video-decode.loop")
+        frozen = time.time() - start
+        check(frozen * 2 >= 1.5 and other * 3 < frozen,
+              f"stream-player: the frozen decoder's loop waits for the freeze ({frozen:.2f} s), "
+              f"the other answers ({other:.2f} s)")
+        since = event_read_last(client)
+        _, said = client.call("app_freeze", ms=1500)
+        check(said.startswith("Freezing the main thread for 1500 ms"), f"stream-player: app_freeze: {said}")
+
+        def frozen_stall():
+            result, _ = client.call("event_read", sources=["stalls"], sinceSequence=since)
+            for event in result.get("structuredContent", {}).get("events", []):
+                if not event.get("data", {}).get("ongoing"):
+                    return event
+            return None
+        check(wait_until(lambda: frozen_stall() is not None, timeout=10),
+              "stream-player: the freeze ends in a stalls event")
+        stall = frozen_stall() or {}
+        check(stall.get("data", {}).get("cause") == "app_freeze"
+              and stall.get("message", "").startswith("app_freeze:"),
+              f"stream-player: the stalls event says app_freeze caused it: {stall.get('message', '')[:200]}")
+
         run_sweep(client, log_path)
         check(player.poll() is None, "stream-player: still running after the sweep")
     finally:

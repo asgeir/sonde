@@ -13,6 +13,7 @@
 #include <QtCore/QList>
 #include <QtCore/QTimer>
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 #include <optional>
@@ -47,8 +48,9 @@ public:
     ///        message and data. Called on the sampler thread.
     static std::pair<QString, QJsonObject> ongoingEvent(const Detail::StackSampler::Ongoing &o);
     /// @brief A stall that ended @p late (at this tick), to report with the samples the
-    ///        sampler took of it (none without a sampler).
-    PendingStall stallOf(std::chrono::milliseconds late) const;
+    ///        sampler took of it (none without a sampler). @p frozen: app_freeze caused it
+    ///        (design 0063).
+    PendingStall stallOf(std::chrono::milliseconds late, bool frozen) const;
     /// @brief The first stall to report, with its samples in its message and data; nothing
     ///        while a sample of it is still being named.
     std::optional<PendingStall> takeReady();
@@ -61,6 +63,7 @@ public:
     bool allThreads = true; ///< The sampler samples the other threads too.
     QTimer timer; ///< The 100 ms tick.
     QElapsedTimer since; ///< Time since the previous tick.
+    std::uint64_t freezesSeen = 0; ///< mainThreadFreezes() at the previous tick.
     std::function<bool()> inBackground; ///< Optional: whether the application is in the background.
     /// @brief Samples the stack during stalls while the server says so; shared with the
     ///        server's app_status and app_stall_arm, which may run on another thread.

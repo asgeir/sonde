@@ -3,6 +3,7 @@
 
 #include <sonde/stalleventsource.h>
 
+#include "freeze_p.h"
 #include "stackcapture_p.h"
 #include "stalleventsource_p.h"
 
@@ -58,6 +59,11 @@ StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o)
                 + Detail::formatSamples(stall.samples, stall.modules);
         data.insert(QStringLiteral("samples"), stall.samples);
     }
+    if (Detail::mainThreadFrozen()) {
+        // Blocked on purpose (design 0063): Sonde's own frames are on top.
+        message = Detail::freezeCause() + QStringLiteral(": ") + message;
+        data.insert(QStringLiteral("cause"), Detail::freezeCause());
+    }
     if (!stall.threads.isEmpty()) {
         message += QStringLiteral("\nOther threads, at %1 s:\n")
                            .arg(static_cast<double>(o.blockedMs) / 1000.0, 0, 'f', 1)
@@ -81,7 +87,7 @@ void StallEventSourcePrivate::stopSampling()
 }
 
 StallEventSourcePrivate::PendingStall
-StallEventSourcePrivate::stallOf(std::chrono::milliseconds late) const
+StallEventSourcePrivate::stallOf(std::chrono::milliseconds late, bool frozen) const
 {
     PendingStall p;
     p.background = inBackground && inBackground();
@@ -98,6 +104,10 @@ StallEventSourcePrivate::stallOf(std::chrono::milliseconds late) const
     p.data = QJsonObject{ { QStringLiteral("blockedMs"), static_cast<qint64>(late.count()) },
                           { QStringLiteral("beganAt"), began.toString(Qt::ISODateWithMs) },
                           { QStringLiteral("background"), p.background } };
+    if (frozen) {
+        p.message = Detail::freezeCause() + QStringLiteral(": ") + p.message;
+        p.data.insert(QStringLiteral("cause"), Detail::freezeCause());
+    }
     if (sampler) {
         p.began = sampler->endedStallBegan();
     } else {
@@ -161,14 +171,19 @@ StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject 
             sampler->tick();
         // While armed, shorter stalls than the threshold count too (app_stall_arm).
         const auto reportAbove = sampler ? sampler->effectiveThreshold() : d->threshold;
+        // app_freeze blocked the main thread since the previous tick (design 0063).
+        const std::uint64_t freezes = Detail::mainThreadFreezes();
+        const bool frozen = freezes != d->freezesSeen;
+        d->freezesSeen = freezes;
         if (late > reportAbove)
-            d->pending.append(d->stallOf(late));
+            d->pending.append(d->stallOf(late, frozen));
         // In the order the stalls ended; the application never waits for the sampler.
         while (const auto p = d->takeReady()) {
             emitEvent(p->background ? LogLevel::Info : LogLevel::Warning, p->message, QString(),
                       p->data);
         }
     });
+    d->freezesSeen = Detail::mainThreadFreezes();
     d->timer.start(kTick);
     d->since.start();
 }

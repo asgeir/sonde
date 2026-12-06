@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Freeze a thread on purpose: app_freeze" (2026-12-06) |
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Related** | [0057](0057-a-pipeline-with-worker-threads.md) and [its field test](../field-tests/stream-player.md), [0058](0058-a-call-that-blocks-the-main-thread.md) (a call that blocks the main thread), [0061](0061-stalls-while-they-last-and-every-thread.md) (stalls while they last), [0062](0062-threads-without-an-event-loop.md) (thread ports) |
@@ -132,6 +133,38 @@ app_freeze {"ms": 500, "object": "s1-video-decode.loop"}   # that object's threa
   in. Every tool already lets an agent disrupt the application it drives (`qml_eval` can
   loop, `object_invoke` can quit it), and the field test's agents needed this one in an
   application whose author hadn't thought of it.
+
+## Implementation notes
+
+- **The tool** is `freezeThread()` in [statetools.cpp](../../src/core/statetools.cpp),
+  registered by `installStateTools()`. The wait is `Detail::freezeFor()` in
+  [freeze.cpp](../../src/core/freeze.cpp): `std::this_thread::sleep_until()` with a
+  deadline, which both libstdc++ and libc++ resume after the `EINTR` of a Linux stack
+  sample, rather than a condition variable, since nothing ends it early.
+- **The answer first, in ServerThread mode:** the answer was written to the socket's
+  buffer at once, but Qt sends a socket's buffer from the event loop, which the freeze
+  then blocks. The local and HTTP transports now `flush()` each message as they write it,
+  which doesn't wait. In WorkerThread mode the sessions' thread writes it anyway.
+- **The mark:** `freezeFor()` on the main thread counts its freezes and sets a flag while
+  it lasts. The stalls source's tick notes whether the count changed since the previous
+  tick (the stall that ends), and the event while it lasts reads the flag on the sampler's
+  thread; `app_status` reads the flag.
+- **Which thread:** a stand-in of a port, or of one of its objects, freezes the port's
+  thread (`Detail::portOfStandIn()`); a snapshot's is refused. Any other object of another
+  thread freezes it through its port if it has one, else through its event loop. An object
+  of the main thread, and no object, freeze the main thread.
+- **The budget:** the tool came to 362 bytes, not the 250 estimated, after trimming its
+  title and argument texts. To stay within 23,400 bytes, `app_status`'s description and
+  the `sinceSequence` and `ongoingAfterMs` arguments' were shortened, without dropping what
+  they say.
+- **Tests:** `tests/core/test_freeze.cpp` (the answer, measured by a client on a thread
+  of its own, comes before the freeze; the events' cause, and none on a stall of the
+  application's own; an event-loop thread; bad arguments) and two in
+  `test_threadports.cpp` (a pumped thread; a snapshot's refused). The smoke test freezes a
+  stream-player decoder, whose loop then answers only after the freeze while the other
+  decoder's answers at once, and the main thread, whose `stalls` event has the cause; the
+  sweep calls it on the main thread, a worker object and a port's object. The repro-scripts
+  example's `sonde.d.ts` was written again.
 
 ## Decisions as proposed
 

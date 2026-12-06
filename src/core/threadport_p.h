@@ -81,6 +81,10 @@ std::shared_ptr<PortState> portForThread(const QThread *thread);
 std::optional<std::pair<std::shared_ptr<PortState>, std::size_t>>
 portObjectOf(const QObject *object);
 
+/// @brief For a stand-in of a port, or of one of its objects: the port. For a snapshot's:
+///        nullptr, with @p isSnapshot set. Otherwise nullptr. Main thread.
+std::shared_ptr<PortState> portOfStandIn(const QObject *object, bool *isSnapshot);
+
 /// @brief The live snapshot called @p name, or none: for tests, which hold its lock as a
 ///        reader does.
 SONDE_CORE_EXPORT std::shared_ptr<SnapshotState> snapshotNamed(const std::string &name);

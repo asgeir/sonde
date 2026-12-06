@@ -55,6 +55,7 @@ CALLS = {
     "app_info": [{}],
     "app_status": [{}],
     "app_stall_arm": [{"forMs": 500}],
+    "app_freeze": [{"ms": 100}, {"ms": 100, "object": "<worker>"}, {"ms": 100, "object": "<ported>"}],
     "app_handover": [{"to": "user", "message": "The sweep"}, {"to": "close"}],
     "window_resize": [{"width": 900, "height": 700}],
     "qml_eval": [{"object": "<worker>", "expression": "1 + 1"}, {"object": "<main>", "expression": "text"}],

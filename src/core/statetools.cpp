@@ -1,14 +1,17 @@
 /// @file statetools.cpp
 /// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application state.
 
+#include "freeze_p.h"
 #include "objectspec_p.h"
 #include "server_p.h"
 #include "staterecord_p.h"
+#include "threadport_p.h"
 
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
 #include <sonde/schema.h>
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QMap>
@@ -603,10 +606,10 @@ void installAppStatus(Server &server)
     def.name = QStringLiteral("app_status");
     def.title = QStringLiteral("Is the application responding?");
     def.description = QStringLiteral(
-            "Whether the main thread is responding; if not, how long it has been blocked, how "
-            "many tool calls wait for it, and the last few blocks that ended. With "
-            "SONDE_THREADED=1 it answers even while the main thread is blocked: use it when "
-            "other tools time out with \"has not responded\".");
+            "Whether the main thread is responding; if not, for how long and how many calls "
+            "wait for it; the last few blocks. With SONDE_THREADED=1 it answers even while the "
+            "main thread is blocked: use it when other tools time out with \"has not "
+            "responded\".");
     def.inputSchema = Schema::object({ });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     ServerPrivate *d = ServerPrivate::get(&server);
@@ -641,8 +644,7 @@ void installStallArm(Server &server)
               Schema::property(JsonType::Integer, QStringLiteral("Default 10000.")) },
             { QStringLiteral("ongoingAfterMs"),
               Schema::property(JsonType::Integer,
-                               QStringLiteral("Report it from this, while it lasts. "
-                                              "Default 2000.")) },
+                               QStringLiteral("While it lasts, from this. Default 2000.")) },
     });
     ServerPrivate *d = ServerPrivate::get(&server);
     d->addThreadSafeTool(def, [d](const ToolCall &call) {
@@ -677,6 +679,103 @@ void installStallArm(Server &server)
                         .arg(settings.interval.count())
                         .arg(settings.maxSamples)));
     });
+}
+
+/// @brief The app_freeze tool (design 0063): answers, then blocks the main thread, or
+///        @p call's object's thread, for the time asked.
+void freezeThread(const ToolCall &call, Server &server)
+{
+    static constexpr int kMaxMs = 60000;
+    const QJsonObject args = call.arguments();
+    const QJsonValue msValue = args.value(QStringLiteral("ms"));
+    const int ms = msValue.toInt(-1);
+    if (!msValue.isDouble() || ms < 1 || ms > kMaxMs) {
+        call.fail(QStringLiteral("ms must be a whole number from 1 to %1.").arg(kMaxMs));
+        return;
+    }
+    const auto duration = std::chrono::milliseconds(ms);
+    std::shared_ptr<Detail::PortState> port;
+    QObject *target = nullptr; // an object of a thread with an event loop
+    QString thread;
+    if (args.contains(QStringLiteral("object"))) {
+        const auto found = find(args.value(QStringLiteral("object")).toString());
+        if (!found) {
+            call.fail(found.error().message);
+            return;
+        }
+        QObject *o = *found;
+        bool isSnapshot = false;
+        port = Detail::portOfStandIn(o, &isSnapshot);
+        if (isSnapshot) {
+            call.fail(QStringLiteral("%1 is a snapshot that its thread publishes: Sonde can't run "
+                                     "anything on that thread.")
+                              .arg(describeBrief(o)));
+            return;
+        }
+        if (port) {
+            thread = QString::fromStdString(port->name);
+        } else if (thread = threadOf(o); !thread.isEmpty()) {
+            port = Detail::portForThread(o->thread());
+            target = port ? nullptr : o;
+        }
+    }
+    const QString time = QStringLiteral("%1 ms").arg(ms);
+    if (port) {
+        // At its next pump() (design 0062): the thread chooses where it may stop.
+        if (!port->post({ [duration] { Detail::freezeFor(duration); }, { } })) {
+            call.fail(QStringLiteral("Thread %1 has ended.").arg(thread));
+            return;
+        }
+        call.finish(ToolResult::text(
+                QStringLiteral("Freezing thread %1 for %2, from its next pump() of its port.")
+                        .arg(thread, time)));
+        return;
+    }
+    if (target) {
+        // Posted to the object: if it goes first, nothing happens.
+        QMetaObject::invokeMethod(
+                target, [duration] { Detail::freezeFor(duration); }, Qt::QueuedConnection);
+        call.finish(ToolResult::text(
+                QStringLiteral("Freezing thread %1 for %2, once its event loop takes the request: "
+                               "at once, unless it is busy. Watch what depends on it; stalls "
+                               "events are about the main thread only.")
+                        .arg(thread, time)));
+        return;
+    }
+    const bool worker = ServerPrivate::get(&server)->ioThread != nullptr;
+    call.finish(ToolResult::text(
+            QStringLiteral("Freezing the main thread for %1, from now. Calls that need it wait "
+                           "for it; %2 The stalls event that follows says cause %3.")
+                    .arg(time,
+                         worker ? QStringLiteral("app_status and event_wait answer meanwhile.")
+                                : QStringLiteral("in ServerThread mode, nothing answers "
+                                                 "meanwhile."),
+                         Detail::freezeCause())));
+    // After the answer: the transports have written it to the socket by now (on this thread),
+    // or the sessions' thread writes it (WorkerThread mode).
+    QMetaObject::invokeMethod(
+            QCoreApplication::instance(), [duration] { Detail::freezeFor(duration); },
+            Qt::QueuedConnection);
+}
+
+/// @brief Registers app_freeze (design 0063).
+void installFreeze(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("app_freeze");
+    def.title = QStringLiteral("Freeze a thread");
+    def.description = QStringLiteral(
+            "Block the main thread, or an object's, for ms, as a hang would; answers first.");
+    def.inputSchema = Schema::object(
+            {
+                    { QStringLiteral("ms"),
+                      Schema::property(JsonType::Integer, QStringLiteral("1 to 60000.")) },
+                    { QStringLiteral("object"),
+                      Schema::property(JsonType::String, QStringLiteral("Its thread instead.")) },
+            },
+            { QStringLiteral("ms") });
+    def.annotations = QJsonObject{ { QStringLiteral("destructiveHint"), false } };
+    server.addAsyncTool(def, [&server](const ToolCall &call) { freezeThread(call, server); });
 }
 
 /// @brief Registers state_wait.
@@ -782,6 +881,7 @@ void installStateTools(Server &server)
     installSnapshots(server);
     installAppStatus(server);
     installStallArm(server);
+    installFreeze(server);
 }
 
 } // namespace Sonde

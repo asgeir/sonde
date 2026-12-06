@@ -2,6 +2,7 @@
 /// @brief Server, and ServerPrivate's threads, sessions and notifications. Dispatch is in
 ///        dispatch.cpp, tool calls in toolcall.cpp.
 
+#include "freeze_p.h"
 #include "instance_p.h"
 #include "server_p.h"
 #include "stackcapture_p.h"
@@ -114,6 +115,10 @@ ToolResult ServerPrivate::appStatus() const
                         .arg(waiting)
                         .arg(static_cast<double>(oldest) / 1000.0, 0, 'f', 1);
     }
+    // Blocked on purpose by app_freeze (design 0063).
+    const bool frozen = Detail::mainThreadFrozen();
+    if (frozen)
+        text += QStringLiteral(" app_freeze is blocking it on purpose.");
     // Background work on the global thread pool (QtConcurrent::run, say): design 0042.
     // QThreadPool's counts are read under its lock, so any thread may read them.
     const QThreadPool *pool = QThreadPool::globalInstance();
@@ -146,6 +151,8 @@ ToolResult ServerPrivate::appStatus() const
                         { QStringLiteral("threadPool"),
                           QJsonObject{ { QStringLiteral("active"), poolActive },
                                        { QStringLiteral("max"), poolMax } } } };
+    if (frozen)
+        fields.insert(QStringLiteral("cause"), Detail::freezeCause());
     describeStackSampling(text, fields);
     return ToolResult::structured(fields).setMessage(text);
 }
