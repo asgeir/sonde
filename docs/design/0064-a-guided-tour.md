@@ -238,6 +238,11 @@ when asked", above).
   in `TOUR.md`'s chapters or its "Tools the tour leaves out" section, and checks that what
   that section names are tools that no chapter shows. Left out: `ui_template_save` and
   `ui_template_delete`, which would change the user's template libraries.
+- **Stack samples on Linux** name only exported functions, so chapter 9's
+  `prepareBatch` is an address there. The chapter has the agent run `sonde symbolize`,
+  which names it with file and line (checked in the Linux image); a repro script can't run
+  commands, so `tour.js` doesn't check it. 0016's phase 2 (symbol files) would name them
+  in the event itself.
 - **Screenshots:** `sonde window_screenshot` and `sonde run` save `sonde-N.png` in the
   working directory, so the tour's folder has a `.gitignore` for them.
 

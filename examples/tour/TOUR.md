@@ -245,15 +245,20 @@ another thread.
 - `app_stall_arm {}`, add an item (chapter 2), then `input_click {"object":
   "processButton"}`
 - `event_wait {"sources": ["stalls"], "sinceSequence": N, "timeoutMs": 5000}`
+- If the application's own frames in it are addresses (`sonde-tour+0x433f8`), as on
+  Linux: `../../build/sonde symbolize` in this folder, a command, not a tool
 - `object_inspect {"object": "processor"}`
 - `app_freeze {"ms": 4000}`, then `app_status {}` a second or two later, while it lasts
 
 **Point out:**
 - "Process all" blocks the main thread for about a second. The `stalls` event says for
   how long, with stack samples of the main thread taken while it was blocked: look for
-  `prepareBatch` and `processAll` in them, the application's own functions. Where the
-  stacks don't name functions (a build without symbols), say so; the duration still
-  shows.
+  `prepareBatch` and `processAll` in them, the application's own functions. macOS names
+  them in the event. Linux names only exported functions there, so the application's
+  frames are addresses until `sonde symbolize` names them, with file and line, from the
+  executable's debug information; it checks first that the executable is the one that
+  ran. If it can't name them either (a build without debug information), say so; the
+  duration still shows.
 - `processor` lives on the thread `tour-worker`. Sonde reads it on that thread, and says
   so.
 - `app_freeze` blocks the main thread on purpose, as a hang would. `app_status` answers
