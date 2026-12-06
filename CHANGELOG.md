@@ -3,7 +3,13 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.11.1 (2026-12-06)
+
+Fixes from the tour's run on Windows: `object_at` no longer answers a point outside the
+window as if it were on it, and a screenshot of a partly clipped object shows the part that
+can be seen. `sonde` keeps its screenshots in the project's `.sonde/state/images/` instead
+of the working directory, and reads its options after the command too. For contributors,
+Doxygen 1.17.0, as 1.18.0 crashes on Apple silicon.
 
 ### Changed
 
