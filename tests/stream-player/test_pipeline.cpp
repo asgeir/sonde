@@ -122,6 +122,17 @@ TEST_F(SessionTest, ASessionPlaysAudioAndVideo)
     EXPECT_EQ(s->packetsLost(), 0);
 }
 
+TEST_F(SessionTest, ASessionWhoseNetworkStartsLateStillPlays)
+{
+    // The network thread is busy for longer than the playout delay and the lateness the
+    // stages allow, so the session's network starts that long after the session opened.
+    QObject *service = supervisor.workerObjects().constFirst();
+    QMetaObject::invokeMethod(service, [] { QThread::msleep(300); }, Qt::QueuedConnection);
+    const int id = supervisor.openSession();
+    ASSERT_NE(id, 0);
+    EXPECT_TRUE(plays(id, 10, 500));
+}
+
 TEST_F(SessionTest, ClosingASessionStopsEveryThreadItStarted)
 {
     const int before = ThreadCount::running();

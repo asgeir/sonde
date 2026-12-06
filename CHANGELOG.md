@@ -40,6 +40,10 @@ documents in [docs/design/](docs/design/README.md) say why.
   reason than stdin closing, its stdin reader, which can't be stopped, could still hand
   it a line. ThreadSanitizer found it. The reader now stops handing lines once the bridge
   has ended.
+- The stream-player example played nothing, for ever, when its network started more than
+  about 0.2 s after the session opened, as it can on a busy machine: the packets were
+  stamped from the network's start but played by the session's clock, so they all came
+  late and were dropped. They are now stamped on the session's clock.
 
 ### Documentation
 

@@ -91,6 +91,7 @@ private:
     bool m_stopped = false; ///< stop() was called.
     quint16 m_audioSequence = 0; ///< The next audio packet's.
     quint16 m_videoSequence = 0; ///< The next video packet's.
+    qint64 m_startUs = 0; ///< When start() ran, on the session clock: the first capture.
     qint64 m_samples = 0; ///< Audio samples sent.
     quint32 m_frames = 0; ///< Frames sent.
     bool m_keyRequested = false; ///< The next frame is a key frame.

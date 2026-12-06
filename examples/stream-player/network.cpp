@@ -36,6 +36,9 @@ NetworkSession::NetworkSession(const SessionContext &context, const SessionSetti
 void NetworkSession::start()
 {
     qCInfo(lcNet) << "session" << id() << "started";
+    // Capture starts now, which may be a while after the session opened and its clock
+    // started: the stages play each packet a playout delay after its capture.
+    m_startUs = m_context.clock.now();
     m_audioTimer.start();
     m_videoTimer.start();
 }
@@ -75,7 +78,7 @@ void NetworkSession::sendAudio()
     packet.kind = Media::Kind::AudioPacket;
     packet.sequence = m_audioSequence++;
     // The capture time of the packet's first sample.
-    packet.pts = m_samples * 1000000 / AudioRate;
+    packet.pts = m_startUs + m_samples * 1000000 / AudioRate;
     packet.payload = packetize(encode(body), m_context.key);
     m_samples += count;
     deliver(packet, m_lastAudioDelivery);
@@ -92,7 +95,7 @@ void NetworkSession::sendVideo()
     Media packet;
     packet.kind = Media::Kind::VideoPacket;
     packet.sequence = m_videoSequence++;
-    packet.pts = static_cast<qint64>(m_frames) * 1000000 / 30;
+    packet.pts = m_startUs + static_cast<qint64>(m_frames) * 1000000 / 30;
     packet.key = key;
     packet.payload = packetize(encode(body), m_context.key);
     ++m_frames;
