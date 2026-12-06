@@ -1126,7 +1126,11 @@ Other threads, at 2.0 s:
   `StallEventSource::setOngoingAfter()` (0 never).
 - **Limits:** at most 64 threads, 64 frames each, 50 ms each. A thread that
   doesn't answer in time (on Linux, one that blocks the signal) is listed as
-  not sampled.
+  not sampled. So, under ThreadSanitizer on Linux, is a thread waiting on a
+  lock: TSan holds the signal back until the thread wakes.
+- **Folding needs names:** a thread is folded as idle when its event
+  dispatcher's frame is named. On Windows that takes Qt's PDBs; without them
+  an idle thread is listed in full.
 
 **What it costs, and turning it off.** Nothing is sampled while the main
 thread responds, nor while the server isn't listening. On macOS and Windows

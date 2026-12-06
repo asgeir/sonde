@@ -1319,14 +1319,13 @@ QString idleIn(const QJsonArray &frames)
         }
         return loop ? QStringLiteral("event loop") : QStringLiteral("thread pool");
     }
-    // Only C frames, none of C++: a thread of the system's own (a macOS work queue, say),
-    // not the application's.
+    // Only C frames, every one named, none of C++: a thread of the system's own (a macOS
+    // work queue, say), not the application's. An unnamed frame (Qt's on Windows without its
+    // PDBs) could be anything.
     const bool allC =
-            !frames.isEmpty() && std::none_of(frames.begin(), frames.end(), [](const auto &f) {
-                return f.toObject()
-                        .value(QStringLiteral("name"))
-                        .toString()
-                        .contains(QLatin1String("::"));
+            !frames.isEmpty() && std::all_of(frames.begin(), frames.end(), [](const auto &f) {
+                const QString name = f.toObject().value(QStringLiteral("name")).toString();
+                return !name.isEmpty() && !name.contains(QLatin1String("::"));
             });
     return allC ? QStringLiteral("system") : QString();
 }

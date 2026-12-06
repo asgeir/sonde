@@ -455,6 +455,47 @@ Event ongoingIn(const QList<Event> &events)
     return it == events.cend() ? Event() : *it;
 }
 
+/// @brief Whether this test runs under ThreadSanitizer, which delivers a signal to a thread
+///        blocked in one of its interceptors (a lock's wait) only once the thread wakes.
+[[maybe_unused]] constexpr bool kUnderThreadSanitizer =
+#if defined(__SANITIZE_THREAD__)
+        true;
+#elif defined(__has_feature)
+#  if __has_feature(thread_sanitizer)
+        true;
+#  else
+        false;
+#  endif
+#else
+        false;
+#endif
+
+/// @brief Whether @p event names any frame in Qt's own modules, of any thread. Linux and
+///        macOS always do (Qt's functions are exported); Windows only with Qt's PDBs.
+[[maybe_unused]] bool namesQtFrames(const Event &event)
+{
+    const QJsonArray modules = event.data.value(QStringLiteral("modules")).toArray();
+    QList<QJsonArray> stacks;
+    for (const auto &sample : event.data.value(QStringLiteral("samples")).toArray())
+        stacks << sample.toObject().value(QStringLiteral("frames")).toArray();
+    for (const auto &thread : event.data.value(QStringLiteral("threads")).toArray())
+        stacks << thread.toObject().value(QStringLiteral("frames")).toArray();
+    for (const QJsonArray &frames : std::as_const(stacks)) {
+        for (const auto &f : frames) {
+            const QJsonObject frame = f.toObject();
+            const QString module = modules.at(frame.value(QStringLiteral("module")).toInt(-1))
+                                           .toObject()
+                                           .value(QStringLiteral("name"))
+                                           .toString();
+            if (module.contains(QLatin1String("Qt"))
+                && !frame.value(QStringLiteral("name")).toString().isEmpty()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 /// @brief The thread named @p name in @p event's threads, or an empty object.
 QJsonObject threadNamed(const Event &event, const QString &name)
 {
@@ -508,14 +549,34 @@ TEST_F(StackSamplesTest, ADeadlockShowsTheOtherThreadWaiting)
     ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
     const QJsonObject waiting = threadNamed(ongoing, QStringLiteral("sonde-waiter"));
     ASSERT_FALSE(waiting.isEmpty()) << ongoing.message.toStdString();
-    EXPECT_FALSE(waiting.contains(QStringLiteral("notSampled"))) << ongoing.message.toStdString();
-    EXPECT_FALSE(waiting.contains(QStringLiteral("idle")));
-    EXPECT_FALSE(waiting.value(QStringLiteral("frames")).toArray().isEmpty());
-    EXPECT_TRUE(ongoing.message.contains(QStringLiteral("sonde-waiter (thread ")))
-            << ongoing.message.toStdString();
+#if defined(Q_OS_LINUX)
+    if (kUnderThreadSanitizer) {
+        // The signal waits until the thread wakes: it is listed, as not sampled, and why.
+        EXPECT_TRUE(waiting.value(QStringLiteral("notSampled"))
+                            .toString()
+                            .contains(QStringLiteral("didn't take the signal")))
+                << ongoing.message.toStdString();
+    } else
+#endif
+    {
+        EXPECT_FALSE(waiting.contains(QStringLiteral("notSampled")))
+                << ongoing.message.toStdString();
+        EXPECT_FALSE(waiting.contains(QStringLiteral("idle")));
+        EXPECT_FALSE(waiting.value(QStringLiteral("frames")).toArray().isEmpty());
+        EXPECT_TRUE(ongoing.message.contains(QStringLiteral("sonde-waiter (thread ")))
+                << ongoing.message.toStdString();
+    }
+    // Folded as idle where Qt's frames are named: always on Linux and macOS, on Windows only
+    // with Qt's PDBs. Else listed in full, not folded as something else.
     const QJsonObject idleThread = threadNamed(ongoing, QStringLiteral("sonde-idle"));
     ASSERT_FALSE(idleThread.isEmpty()) << ongoing.message.toStdString();
-    EXPECT_EQ(idleThread.value(QStringLiteral("idle")).toString(), QStringLiteral("event loop"))
+#if defined(Q_OS_WIN)
+    const bool qtNamed = namesQtFrames(ongoing);
+#else
+    const bool qtNamed = true;
+#endif
+    EXPECT_EQ(idleThread.value(QStringLiteral("idle")).toString(),
+              qtNamed ? QStringLiteral("event loop") : QString())
             << ongoing.message.toStdString();
 }
 
