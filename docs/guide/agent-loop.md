@@ -106,7 +106,7 @@ Copy [templates/sonde-config.json](../../templates/sonde-config.json) to
 | `http` | Port; sets `SONDE_HTTP` (localhost only). `"{instance}"` is a port chosen by the instance key, from 28600 to 29599, or the next free one; `"{instance:9000-9099}"` picks from another range. |
 | `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. Not needed for an `.app` bundle: `sonde` runs the binary inside it. |
 | `bridge` | A `sonde-bridge` program for `sonde bridge` to run. Optional: by default, `sonde bridge` runs the same bridge in its own process. |
-| `readyTimeout` | Seconds to wait for the listeners (default 30). |
+| `readyTimeout` | Seconds to wait for the listeners, 0 to 86400 (default 30). |
 
 Add `.sonde/state/` and `.sonde/local.json` to your `.gitignore`. The
 directory holds the process id, the logs and `endpoint.json`. The file is

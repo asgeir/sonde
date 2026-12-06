@@ -197,6 +197,23 @@ public:
     const QString &id() const { return m_id; }
     /// @brief The traced signal behind slot @p slot.
     const QMetaMethod &signalAt(int slot) const { return m_signals.at(slot); }
+    /// @brief Stops hearing the traced object at once, and goes when it does.
+    ///
+    /// Not deleted now: a worker thread may be emitting one of the object's signals into
+    /// this handler at this moment, and Qt's disconnect doesn't wait for that. Once the
+    /// object is destroyed, nothing can be.
+    void retire()
+    {
+        QObject *sender = m_sender.data();
+        if (!sender) {
+            deleteLater();
+            return;
+        }
+        QObject::disconnect(sender, nullptr, this, nullptr); // its signals, and destroyed's
+        sender->removeEventFilter(this);
+        setParent(nullptr); // outlives the trace
+        connect(sender, &QObject::destroyed, this, &QObject::deleteLater);
+    }
 
 private:
     /// @brief One emission of signal @p slot, whose arguments are argv[1..n].
@@ -366,7 +383,7 @@ public:
         m_hasEnded = true;
         m_timer.stop();
         for (TraceHandler *handler : std::as_const(m_handlers))
-            handler->deleteLater(); // disconnects, and removes the event filter
+            handler->retire();
         m_handlers.clear();
         const TraceSummary summary = makeSummary(reason);
         m_events->emitEvent(LogLevel::Info, summary.text, QStringLiteral("trace_end"),

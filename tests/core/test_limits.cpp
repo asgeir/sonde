@@ -4,6 +4,7 @@
 
 #include "testsupport.h"
 
+#include <QtCore/QJsonDocument>
 #include <QtCore/QRegularExpression>
 
 #include <gtest/gtest.h>
@@ -130,6 +131,50 @@ TEST_F(LimitsTest, RequestSizeLimit)
     ASSERT_TRUE(c.isConnected());
     c.sendRaw(QByteArray(1500, 'x')); // no newline: a line longer than the limit
     EXPECT_TRUE(waitUntil([&] { return !c.isConnected(); }));
+}
+
+TEST_F(LimitsTest, AWholeLineOverTheLimitClosesTheLocalConnection)
+{
+    // With its newline, so it can arrive complete in one read: still over the limit.
+    LocalClient c(name);
+    ASSERT_TRUE(c.isConnected());
+    c.sendRaw(QByteArray(1500, 'x') + '\n');
+    EXPECT_TRUE(waitUntil([&] { return !c.isConnected(); }));
+}
+
+TEST_F(LimitsTest, AnIdStillInProgressIsRefused)
+{
+    LocalClient c(name);
+    c.initialize();
+    const QByteArray call =
+            R"({"jsonrpc":"2.0","id":77,"method":"tools/call","params":{"name":"hold"}})"
+            "\n";
+    c.sendRaw(call);
+    ASSERT_TRUE(waitUntil([&] { return held.size() == 1; }));
+    c.sendRaw(call);
+    const QJsonObject refused = c.waitForResponse(77);
+    EXPECT_TRUE(refused.value(QStringLiteral("error"))
+                        .toObject()
+                        .value(QStringLiteral("message"))
+                        .toString()
+                        .contains(QStringLiteral("still in progress")))
+            << QJsonDocument(refused).toJson().toStdString();
+    EXPECT_EQ(held.size(), 1);
+    // The first call is still the one in progress: it answers, and its id is free again.
+    held.first().finish(ToolResult::text(QStringLiteral("done")));
+    EXPECT_EQ(resultText(c.waitForResponse(77).value(QStringLiteral("result")).toObject()),
+              QStringLiteral("done"));
+}
+
+TEST_F(LimitsTest, HttpCantEndALocalSession)
+{
+    LocalClient c(name);
+    c.initialize();
+    ASSERT_TRUE(waitUntil([&] { return server.sessions().size() == 1; }));
+    const QByteArray id = server.sessions().constFirst().id.toLatin1();
+    EXPECT_EQ(http(port, "DELETE", "/mcp", { { "Mcp-Session-Id", id } }).status, 404);
+    EXPECT_EQ(server.sessionCount(), 1);
+    EXPECT_TRUE(c.isConnected());
 }
 
 TEST_F(LimitsTest, ConcurrentToolCallLimit)

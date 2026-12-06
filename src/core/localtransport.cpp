@@ -139,6 +139,12 @@ void LocalTransport::onReadyRead(const std::shared_ptr<Connection> &conn)
     conn->buffer += conn->socket->readAll();
     qsizetype start = 0;
     for (qsizetype nl = 0; (nl = conn->buffer.indexOf('\n', start)) >= 0; start = nl + 1) {
+        if (nl - start > d->limits.maxRequestBytes) {
+            // Whole or not, a line over the limit closes the connection.
+            qWarning("Sonde: dropping oversized message on local socket");
+            conn->socket->abort();
+            return;
+        }
         const QByteArray line = conn->buffer.mid(start, nl - start).trimmed();
         if (!line.isEmpty())
             handleLine(conn, line);
@@ -183,22 +189,39 @@ void LocalTransport::handleBatch(const std::shared_ptr<Connection> &conn, const 
         QJsonArray responses; ///< Responses so far, in completion order.
         qsizetype remaining = 0; ///< Requests not yet answered.
     };
+    if (batch.isEmpty()) {
+        conn->write(QJsonDocument(JsonRpc::error(QJsonValue::Null, JsonRpc::InvalidRequest,
+                                                 QStringLiteral("Empty batch"))));
+        return;
+    }
     const auto pending = std::make_shared<Pending>();
-    pending->remaining = std::count_if(batch.begin(), batch.end(), [](const auto &v) {
-        return JsonRpc::expectsResponse(v.toObject());
-    });
+    // One more than the requests, taken off after the loop: an answer given at once must
+    // not send the batch before the rest has been read.
+    pending->remaining = 1 + std::count_if(batch.begin(), batch.end(), [](const auto &v) {
+                             return v.isObject() && JsonRpc::expectsResponse(v.toObject());
+                         });
+    const auto answered = [conn, pending] {
+        if (--pending->remaining == 0 && !pending->responses.isEmpty())
+            conn->write(QJsonDocument(pending->responses));
+    };
     for (const auto &v : batch) {
+        if (!v.isObject()) {
+            pending->responses.append(
+                    JsonRpc::error(QJsonValue::Null, JsonRpc::InvalidRequest,
+                                   QStringLiteral("Batch entries must be objects")));
+            continue;
+        }
         const QJsonObject m = v.toObject();
         if (!JsonRpc::expectsResponse(m)) {
             d->handleMessage(session, m, nullptr);
             continue;
         }
-        d->handleMessage(session, m, [conn, pending](const QJsonObject &r) {
+        d->handleMessage(session, m, [pending, answered](const QJsonObject &r) {
             pending->responses.append(r);
-            if (--pending->remaining == 0)
-                conn->write(QJsonDocument(pending->responses));
+            answered();
         });
     }
+    answered();
 }
 
 } // namespace Sonde

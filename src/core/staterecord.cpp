@@ -5,6 +5,8 @@
 
 #include "staterecord_p.h"
 
+#include "objectspec_p.h"
+
 #include <sonde/objecttree.h>
 #include <sonde/schema.h>
 #include <sonde/server.h>
@@ -267,6 +269,13 @@ std::shared_ptr<Recording> parseRecording(const QJsonObject &args, QString *erro
         const auto found = find(it.value().toString());
         if (!found) {
             *error = QStringLiteral("objects.%1: %2").arg(it.key(), found.error().message);
+            return nullptr;
+        }
+        if (const QString thread = threadOf(*found); !thread.isEmpty()) {
+            // Read from here, it would race with its own thread (design 0059).
+            *error = QStringLiteral("objects.%1: %2 lives on another thread (%3), so "
+                                    "state_record can't read its properties")
+                             .arg(it.key(), describeBrief(*found), thread);
             return nullptr;
         }
         rec->objects.insert(it.key(), *found);

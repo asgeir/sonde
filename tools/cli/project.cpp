@@ -12,6 +12,7 @@
 #include <QtCore/QJsonDocument>
 
 #include <algorithm>
+#include <cmath>
 
 namespace Sonde::Cli {
 
@@ -19,6 +20,8 @@ namespace {
 
 /// @brief The configuration file of a project set up before Sonde 0.5.
 constexpr QLatin1StringView kOldConfigName{ ".qtmcp-run.json" };
+/// @brief The longest readyTimeout: a day.
+constexpr int kMaxReadyTimeoutSeconds = 86400;
 
 /// @brief What `.sonde/.gitignore` holds.
 constexpr QLatin1StringView kGitignore{
@@ -112,6 +115,19 @@ QString configError(const QJsonObject &config, const QString &path)
     if (!config.contains(QStringLiteral("local")) && !config.contains(QStringLiteral("http"))) {
         return QStringLiteral("%1: set \"local\" (a socket name) and/or \"http\" (a port)")
                 .arg(path);
+    }
+    // sonde start converts it to milliseconds as an integer: a day at most always fits.
+    if (const QJsonValue ready = config.value(QStringLiteral("readyTimeout"));
+        !ready.isUndefined()) {
+        bool ok = ready.isDouble();
+        double seconds = ready.toDouble();
+        if (ready.isString())
+            seconds = ready.toString().trimmed().toDouble(&ok);
+        if (!ok || !std::isfinite(seconds) || seconds < 0 || seconds > kMaxReadyTimeoutSeconds) {
+            return QStringLiteral("%1: \"readyTimeout\" must be a number of seconds from 0 to %2")
+                    .arg(path)
+                    .arg(kMaxReadyTimeoutSeconds);
+        }
     }
     return { };
 }

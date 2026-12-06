@@ -1115,6 +1115,9 @@ live on other threads are seen when the application names them (design
   loop, and say which thread that is. If the thread runs no event loop (a
   `QThread` whose `run()` doesn't call `exec()`), or is busy for more than
   5 s, the call fails and says so.
+- **What changed:** `state_snapshot` and `state_diff` list such an object
+  without its properties. `state_wait` and `state_record` refuse it: they
+  read from the main thread. Watch one of its signals instead.
 - **Signals:** `signal_watch` records an emission of an object of another
   thread on the thread that emits it, even while the main thread is blocked.
   `signal_trace_start` leaves such objects out, and says how many.

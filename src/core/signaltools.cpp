@@ -122,14 +122,17 @@ public:
 
     /// @brief Whether the connection was made.
     bool isConnected() const { return m_connected; }
-    /// @brief Whether the sender lives on another thread, which may be emitting into this
-    ///        watcher at any moment.
-    bool watchesOtherThread() const { return m_otherThread; }
-    /// @brief Stops new emissions reaching this watcher. Safe from this object's thread.
-    void disconnectSender(QObject *sender)
+    /// @brief Stops new emissions of @p sender, which is alive, reaching this watcher, and
+    ///        deletes it once @p sender is destroyed.
+    ///
+    /// Not deleted now: another thread may be emitting into it at this moment (a worker
+    /// thread's object, or a worker emitting a main-thread object's signal), and Qt's
+    /// disconnect doesn't wait for that. Once the sender is destroyed, nothing can be.
+    void retire(QObject *sender)
     {
         QMetaObject::disconnect(sender, m_signal.methodIndex(), this,
                                 QObject::staticMetaObject.methodCount());
+        connect(sender, &QObject::destroyed, this, &QObject::deleteLater);
     }
     /// @brief The watched signal's signature, e.g. "clicked(bool)".
     QString signature() const { return QString::fromLatin1(m_signal.methodSignature()); }
@@ -207,10 +210,8 @@ struct Watches
     /// @return What it watched, or an empty string if there is no such watch.
     ///
     /// Each watcher is disconnected at once, so that no emission after the unwatch is
-    /// recorded: deleteLater() would disconnect only when it runs, which may be after the
-    /// answer has reached the client. A watcher of an object of another thread is then kept
-    /// until the source goes: that thread may be inside it right now, and disconnecting
-    /// doesn't wait for it. Once the object is destroyed, nothing can be.
+    /// recorded, and deleted once its object is (SignalWatcher::retire()); with its object
+    /// gone, at once.
     QString remove(int id, bool senderGone = false)
     {
         const QList<SignalWatcher *> watchers = active.take(id);
@@ -219,10 +220,11 @@ struct Watches
         QStringList what;
         for (SignalWatcher *w : watchers) {
             what << w->what();
-            if (senderAlive)
-                w->disconnectSender(sender);
-            if (!senderAlive || !w->watchesOtherThread())
+            if (senderAlive) {
+                w->retire(sender);
+            } else {
                 w->deleteLater();
+            }
         }
         return what.join(QStringLiteral(", "));
     }

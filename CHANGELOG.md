@@ -5,6 +5,33 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Fixed
+
+From a review of the whole repository:
+
+- `state_snapshot` and `state_diff` read the properties of worker objects a roots provider
+  hands Sonde from the main thread, racing with their threads; `state_wait` and
+  `state_record` did for one they named, and `action_list` and the bug recorder read
+  their children. They now list such an object without its properties, or refuse it
+  ([tools.md](docs/guide/tools.md#applications-with-worker-threads)).
+- Ending a signal watch or a signal trace could free it while a worker thread was emitting
+  into it. It is now disconnected at once and freed when its object is destroyed.
+- On the local socket, a message over `maxRequestBytes` that arrived whole in one read was
+  accepted; it now closes the connection, as the limit says.
+- While the main thread was blocked in ServerThread mode, events from other threads
+  waiting to be sent as notifications grew without limit; they are now kept to the event
+  buffer's size.
+- An empty batch on the local socket got no answer, and an entry that isn't an object was
+  dropped; both are now answered with an error, as over HTTP.
+- A tool call with the id of one still in progress is refused, instead of taking its
+  place.
+- An HTTP `DELETE` could end a session of the local socket.
+- `qml_eval` could say an expression that finished just as its time ran out was
+  interrupted.
+- `sonde start` took any number as `readyTimeout`, and an infinite or huge one was
+  undefined behaviour; it must now be from 0 to 86400 seconds
+  ([agent-loop.md](docs/guide/agent-loop.md)).
+
 ### Documentation
 
 - A [code of conduct](CODE_OF_CONDUCT.md), the Contributor Covenant 2.1, with reports made

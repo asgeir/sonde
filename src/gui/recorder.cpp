@@ -23,6 +23,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
+#include <QtCore/QThread>
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
 #include <QtGui/QActionEvent>
@@ -618,6 +619,8 @@ private:
         QObjectList queue = ObjectTree::roots();
         for (qsizetype i = 0; i < queue.size() && i < 20000; ++i) {
             QObject *o = queue.at(i);
+            if (o->thread() != QThread::currentThread())
+                continue; // its thread's to read (design 0059); never clicked through Sonde
             const QVariant visible = o->property("visible");
             if (visible.isValid() && !visible.toBool())
                 continue;
@@ -639,7 +642,8 @@ private:
             if (auto *action = qobject_cast<QAction *>(o))
                 listenTo(action);
             queue.append(ObjectTree::children(o));
-            queue.append(o->children()); // actions are plain children, not in the tree
+            if (o->thread() == QThread::currentThread()) // else its thread's (design 0059)
+                queue.append(o->children()); // actions are plain children, not in the tree
         }
     }
 

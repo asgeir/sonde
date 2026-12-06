@@ -304,7 +304,7 @@ double readyTimeout(const QJsonObject &config)
         seconds = value.toString().trimmed().toDouble(&ok);
     if (!ok)
         fail(QStringLiteral("\"readyTimeout\": %1 is not a number").arg(pyRepr(value)));
-    return seconds;
+    return seconds; // configError() checked its range
 }
 
 } // namespace

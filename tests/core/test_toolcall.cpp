@@ -364,3 +364,20 @@ TEST(Catalog, CallCancelledBeforeItStartsNeverRuns)
     EXPECT_FALSE(ran);
     EXPECT_EQ(call->context, nullptr);
 }
+
+TEST(EventBuffer, NotificationsWaitingForAFlushAreKeptToTheBuffersSize)
+{
+    // No flush is set, as when the thread that flushes is blocked: what waits for it stays
+    // within the buffer's capacity, newest kept.
+    EventBuffer buffer;
+    buffer.setCapacity(10);
+    for (int i = 0; i < 25; ++i) {
+        Event e;
+        e.message = QString::number(i);
+        buffer.record(e);
+    }
+    const EventBuffer::Pending pending = buffer.takePending();
+    ASSERT_EQ(pending.events.size(), 10);
+    EXPECT_EQ(pending.events.constFirst().message, QStringLiteral("15"));
+    EXPECT_EQ(pending.events.constLast().message, QStringLiteral("24"));
+}

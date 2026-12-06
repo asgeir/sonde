@@ -107,6 +107,16 @@ TEST(Cli, ConfigValidation)
     EXPECT_EQ(configError(object(R"({"run": ["a"]})"), path),
               QStringLiteral(
                       "p/config.json: set \"local\" (a socket name) and/or \"http\" (a port)"));
+    EXPECT_EQ(configError(object(R"({"run": ["a"], "local": "x", "readyTimeout": "2.5"})"), path),
+              QString());
+    for (const char *bad : { R"("inf")", R"("nan")", "1e300", "-1", R"("soon")" }) {
+        EXPECT_EQ(configError(object(QByteArray(R"({"run": ["a"], "local": "x", "readyTimeout": )")
+                                     + bad + "}"),
+                              path),
+                  QStringLiteral("p/config.json: \"readyTimeout\" must be a number of seconds "
+                                 "from 0 to 86400"))
+                << bad;
+    }
 }
 
 TEST(Cli, ReadJsonObjectFailsOnAnythingElse)

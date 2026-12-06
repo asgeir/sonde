@@ -8,6 +8,7 @@
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QSet>
+#include <QtCore/QThread>
 #include <QtGui/QAction>
 #include <QtGui/QKeySequence>
 #include <QtGui/QWindow>
@@ -74,7 +75,10 @@ QObjectList allObjects()
             continue;
         seen.insert(o);
         out << o;
-        queue << children(o) << o->children();
+        queue << children(o);
+        // An object of another thread's children are its thread's (design 0059).
+        if (o->thread() == QThread::currentThread())
+            queue << o->children();
     }
     return out;
 }

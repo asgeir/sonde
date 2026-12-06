@@ -64,10 +64,12 @@ public:
     }
     Q_DISABLE_COPY_MOVE(Watchdog)
 
-    /// @brief Whether the time ran out (valid once the evaluation returned).
-    bool fired()
+    /// @brief Notes that the evaluation returned. @return Whether the time ran out before:
+    ///        from now on, the watchdog doesn't interrupt it.
+    bool finish()
     {
         const std::scoped_lock lock(m_mutex);
+        m_finished = true;
         return m_fired;
     }
 
@@ -140,7 +142,7 @@ Evaluation evaluate(QQmlEngine *engine, QQmlContext *context, QObject *scope, co
     {
         Watchdog watchdog(engine, timeout);
         e.value = expression.evaluate(&e.undefined);
-        e.interrupted = watchdog.fired();
+        e.interrupted = watchdog.finish();
     }
     if (expression.hasError()) {
         e.error = expression.error().toString();

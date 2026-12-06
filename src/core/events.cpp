@@ -138,6 +138,10 @@ void EventBuffer::record(const Event &incoming)
         e.sequence = m_nextSequence++;
         m_events.push_back(e);
         m_pending.events.append(e);
+        // While the flush can't run (its thread is blocked), the notifications waiting for
+        // it are kept to the buffer's size too: the oldest go, as from the buffer.
+        if (m_pending.events.size() > m_capacity)
+            m_pending.events.removeFirst();
         trimLocked();
         for (auto it = m_waiters.begin(); it != m_waiters.end();) {
             if ((*it)->filter.matches(e)) {

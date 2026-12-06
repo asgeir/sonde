@@ -449,6 +449,20 @@ TEST_F(ServerTest, LegacyBatch)
     EXPECT_EQ(c.batches().constFirst().size(), 2);
 }
 
+TEST_F(ServerTest, BadBatchesAreAnswered)
+{
+    LocalClient c(name);
+    c.initialize();
+    c.sendRaw("[]\n");
+    const QJsonObject empty = c.waitForResponse(-1); // id null
+    EXPECT_EQ(empty.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
+              -32600);
+    c.sendRaw(R"([1,{"jsonrpc":"2.0","id":100,"method":"ping"}])"
+              "\n");
+    ASSERT_TRUE(waitUntil([&] { return !c.batches().isEmpty(); }));
+    EXPECT_EQ(c.batches().constFirst().size(), 2); // the bad entry's error and the ping
+}
+
 TEST_F(ServerTest, SessionCountAndSignals)
 {
     int ended = 0;

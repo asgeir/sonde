@@ -163,6 +163,36 @@ TEST_F(WorkerObjectsTest, AWatchRecordsEmissionsOnTheEmittingThread)
                          .isEmpty());
 }
 
+TEST_F(WorkerObjectsTest, ASnapshotShowsAWorkerObjectWithoutReadingIt)
+{
+    const QString t = text(QStringLiteral("state_snapshot"), { });
+    EXPECT_FALSE(t.isEmpty());
+    EXPECT_EQ(counter.lastThread.load(), nullptr) << t.toStdString();
+}
+
+TEST_F(WorkerObjectsTest, StateWaitAndStateRecordRefuseAWorkerObject)
+{
+    const QJsonObject wait =
+            client->callTool(QStringLiteral("state_wait"),
+                             { { QStringLiteral("object"), QStringLiteral("counter") },
+                               { QStringLiteral("property"), QStringLiteral("count") },
+                               { QStringLiteral("equals"), 1 },
+                               { QStringLiteral("timeoutMs"), 100 } });
+    EXPECT_TRUE(resultText(wait).contains(QStringLiteral("lives on thread counter-thread")))
+            << resultText(wait).toStdString();
+    const QJsonObject record = client->callTool(
+            QStringLiteral("state_record"),
+            { { QStringLiteral("objects"),
+                QJsonObject{ { QStringLiteral("c"), QStringLiteral("counter") } } },
+              { QStringLiteral("series"), QJsonArray{ QStringLiteral("c.count") } },
+              { QStringLiteral("durationMs"), 100 } });
+    EXPECT_TRUE(record.value(QStringLiteral("isError")).toBool())
+            << resultText(record).toStdString();
+    EXPECT_TRUE(resultText(record).contains(QStringLiteral("lives on another thread")))
+            << resultText(record).toStdString();
+    EXPECT_EQ(counter.lastThread.load(), nullptr);
+}
+
 TEST(WorkerObjects, AnObjectOnAThreadWithoutAnEventLoopFailsClearly)
 {
     NoLoopThread thread;

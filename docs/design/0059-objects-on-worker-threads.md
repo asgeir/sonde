@@ -152,11 +152,18 @@ From "Reach objects on worker threads" (2026-12-06):
 - **`object_set` describes a main-thread object after the write,** as
   before, so a text it set shows; an object of another thread is
   described as it was found.
-- **An ended watch of another thread's object is disconnected, not
-  deleted.** That thread may be inside the watcher at the moment, and Qt's
-  disconnect doesn't wait for it. The watcher goes with the signals source,
-  or when the object is destroyed. An unwatch at the very moment the object
-  is destroyed on its own thread is not guarded against.
+- **An ended watch is disconnected, not deleted.** Another thread may be
+  inside the watcher at the moment, and Qt's disconnect doesn't wait for
+  it. The watcher goes when the object is destroyed, or with the signals
+  source. An unwatch at the very moment the object is destroyed on its own
+  thread is not guarded against. A full-repository review ("Fix the
+  review's findings", 2026-12-06) extended this to every watch, and to a
+  trace's handlers: a worker thread can emit a main-thread object's signal
+  too.
+- **The state tools keep off such objects** (from the same review):
+  `state_snapshot` and `state_diff` list one without its properties, and
+  `state_wait` and `state_record` refuse one. So do the walks of
+  `action_list` and the bug recorder.
 - **The failing test was the refusal itself:** `SignalTest`'s test that
   another thread's object is refused became test_workerobjects.cpp's test
   that its emission is recorded.

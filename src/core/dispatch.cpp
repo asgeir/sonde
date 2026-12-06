@@ -447,6 +447,15 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
         return;
     }
 
+    // JSON-RPC ids are unique among the requests in flight: a second call with the same one
+    // would take over the first one's place, and its cancelling.
+    if (const auto running = session->activeCalls.value(requestKey(id)).lock();
+        running && !running->finished) {
+        reply(JsonRpc::error(id, JsonRpc::InvalidRequest,
+                             QStringLiteral("A call with this id is still in progress")));
+        return;
+    }
+
     const QJsonValue rawArgs = params.value(QStringLiteral("arguments"));
     if (!rawArgs.isUndefined() && !rawArgs.isNull() && !rawArgs.isObject()) {
         reply(JsonRpc::error(id, JsonRpc::InvalidParams,

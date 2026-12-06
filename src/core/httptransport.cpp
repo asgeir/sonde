@@ -214,7 +214,8 @@ void HttpTransport::handleRequest(QTcpSocket *socket, const Request &req)
         handleGet(socket, req);
     } else if (req.method == "DELETE") {
         const QString id = QString::fromLatin1(req.header("mcp-session-id"));
-        if (!d->sessions.contains(id)) {
+        const SessionPtr session = d->sessions.value(id);
+        if (!session || session->transport != QLatin1StringView("http")) {
             writeResponse(socket, 404, "Session not found", "text/plain", { }, req);
             return;
         }

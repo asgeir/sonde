@@ -1,6 +1,7 @@
 /// @file statetools.cpp
 /// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application state.
 
+#include "objectspec_p.h"
 #include "server_p.h"
 #include "staterecord_p.h"
 
@@ -146,6 +147,16 @@ bool check(const Condition &c, QString *state, QJsonValue *value, QString *error
         *state = QStringLiteral("%1 not found yet").arg(c.spec);
         return false;
     }
+    if (const QString thread = threadOf(o); !thread.isEmpty()) {
+        // Read from here, it would race with its own thread (design 0059).
+        *error = QStringLiteral("%1 lives on %2, so state_wait can't read its properties; "
+                                "watch a signal of it with signal_watch and event_wait instead")
+                         .arg(describeBrief(o),
+                              thread == QStringLiteral("an unnamed thread")
+                                      ? thread
+                                      : QStringLiteral("thread ") + thread);
+        return false;
+    }
     if (o->metaObject()->indexOfProperty(c.property.constData()) < 0
         && !o->dynamicPropertyNames().contains(c.property)) {
         *error = QStringLiteral("%1 has no property '%2'")
@@ -243,10 +254,13 @@ bool changesWithTime(const QMetaProperty &p)
 }
 
 /// @brief The readable properties of @p o, as compact JSON text, leaving out those that
-/// change with time alone.
+/// change with time alone. None for an object of another thread, whose properties are its
+/// thread's to read (design 0059).
 QMap<QString, QString> propertyValues(const QObject *o)
 {
     QMap<QString, QString> values;
+    if (!threadOf(o).isEmpty())
+        return values;
     const QMetaObject *mo = o->metaObject();
     for (int i = 0; i < mo->propertyCount(); ++i) {
         const QMetaProperty p = mo->property(i);
