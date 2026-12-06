@@ -218,6 +218,15 @@ TEST(WorkerObjects, AnObjectOnAThreadWithoutAnEventLoopFailsClearly)
     EXPECT_TRUE(resultText(r).contains(
             QStringLiteral("lives on thread busy-loop, which didn't run the request within 0.3 s")))
             << resultText(r).toStdString();
+    // A watch is connected on the object's thread too, where its signals are emitted.
+    const QJsonObject watch =
+            client.callTool(QStringLiteral("signal_watch"),
+                            { { QStringLiteral("object"), QStringLiteral("stuck") },
+                              { QStringLiteral("signal"), QStringLiteral("counted") } });
+    EXPECT_TRUE(watch.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(watch).contains(
+            QStringLiteral("lives on thread busy-loop, which didn't run the request within 0.3 s")))
+            << resultText(watch).toStdString();
 
     ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
     thread.finish();

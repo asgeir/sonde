@@ -21,6 +21,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- `signal_watch` on an object of a worker thread connected from the main thread while that
+  thread could be emitting: its first emission could reach the watcher before the watcher
+  was fully visible to that thread (ThreadSanitizer, in the smoke test's tool sweep). It now
+  connects on the object's thread
+  ([tools.md](docs/guide/tools.md#applications-with-worker-threads)).
 - Since 1.9.1, a `sonde` call made while another was still running, such as `app_status`
   while a call hangs, was refused with "A call with this id is still in progress": every
   call `sonde` makes shares the checkout's session, and they all used the same id. Each

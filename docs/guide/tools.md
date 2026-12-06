@@ -1179,6 +1179,9 @@ live on other threads are seen when the application names them (design
   read from the main thread. Watch one of its signals instead.
 - **Signals:** `signal_watch` records an emission of an object of another
   thread on the thread that emits it, even while the main thread is blocked.
+  It connects there too, through the thread's event loop, so that a new
+  watch and an emission can't cross; on a thread without one it fails, as
+  the object tools do.
   `signal_trace_start` leaves such objects out, and says how many.
 - **Log messages** from any thread arrive as events (`event_read`,
   `event_wait`).

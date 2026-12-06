@@ -113,9 +113,18 @@ public:
     {
         if (const QString thread = threadOf(sender); !thread.isEmpty())
             m_sender += QStringLiteral(" (thread %1)").arg(thread);
-        m_connection = QMetaObject::connect(sender, signal.methodIndex(), this,
+    }
+
+    /// @brief Connects the signal of @p sender to this watcher. On @p sender's thread when it
+    ///        is another than this watcher's (design 0061's follow-up): that thread may be
+    ///        emitting, and only connecting there orders this watcher's construction before
+    ///        its first call. @return Whether it is connected.
+    bool connectTo(QObject *sender)
+    {
+        m_connection = QMetaObject::connect(sender, m_signal.methodIndex(), this,
                                             QObject::staticMetaObject.methodCount(),
                                             Qt::DirectConnection, nullptr);
+        return static_cast<bool>(m_connection);
     }
     Q_DISABLE_COPY_MOVE(SignalWatcher)
     ~SignalWatcher() override = default;
@@ -285,53 +294,16 @@ QString signalNames(const QMetaObject *mo)
     return names.join(QStringLiteral(", "));
 }
 
-/// @brief The signal_watch tool.
-ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
-                       const QJsonObject &args)
+/// @brief Ends the watch @p id of @p watchers when their object is destroyed. Call it while
+///        the object is certainly alive: on its thread, or this one for this thread's.
+void endWithTheObject(const QObject *o, const std::shared_ptr<Watches> &watches, int id,
+                      const QList<SignalWatcher *> &watchers, const QString &what)
 {
-    if (!watches->events) {
-        return ToolResult::error(
-                QStringLiteral("The '%1' event source was removed").arg(kSourceName));
-    }
-    const auto found = find(args.value(QStringLiteral("object")).toString());
-    if (!found)
-        return ToolResult::error(found.error().message);
-    QObject *o = *found;
-    const QString name = args.value(QStringLiteral("signal")).toString();
-    const QList<QMetaMethod> matches = matchingSignals(o->metaObject(), name);
-    if (matches.isEmpty()) {
-        return ToolResult::error(QStringLiteral("%1 has no signal '%2'. Its signals: %3")
-                                         .arg(describe(o), name, signalNames(o->metaObject())));
-    }
-    if (watches->active.size() >= kMaxWatches) {
-        return ToolResult::error(
-                QStringLiteral("Too many watches (limit %1); end some with signal_unwatch")
-                        .arg(kMaxWatches));
-    }
-
-    const int id = watches->nextId++;
-    QList<SignalWatcher *> watchers;
-    QStringList signatures;
-    for (const QMetaMethod &m : matches) {
-        auto *w = new SignalWatcher(id, o, m, watches->events);
-        if (!w->isConnected()) {
-            delete w;
-            continue;
-        }
-        watchers << w;
-        signatures << w->signature();
-    }
-    if (watchers.isEmpty()) {
-        return ToolResult::error(
-                QStringLiteral("Could not connect to '%1' of %2").arg(name, describe(o)));
-    }
-    watches->active.insert(id, watchers);
-
-    // The watch ends with the object. Only the first watcher's connection does
-    // the work; the context object makes it go away with the watcher.
+    // Only the first watcher's connection does the work; the context object makes it go
+    // away with the watcher.
     QObject::connect(
             o, &QObject::destroyed, watchers.constFirst(),
-            [weak = std::weak_ptr<Watches>(watches), id, what = describeBrief(o), watchers] {
+            [weak = std::weak_ptr<Watches>(watches), id, what, watchers] {
                 const auto ws = weak.lock();
                 if (!ws) {
                     // The source went first, and let them go (Watches::letGo()).
@@ -352,19 +324,148 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
                             QStringLiteral("destroyed"), { { QStringLiteral("watch"), id } });
                 }
             });
+}
 
+/// @brief What signal_watch knows of the watch it starts, for finishing it on this thread.
+struct NewWatch
+{
+    int id = 0; ///< The watch's id.
+    QList<SignalWatcher *> watchers; ///< One per matching signal; connected or not.
+    QString name; ///< The signal asked for.
+    QString objectId; ///< idFor() of the object.
+    QString brief; ///< describeBrief() of the object.
+    QString what; ///< describe() of the object, for an error.
+};
+
+/// @brief Finishes @p call once the watchers of @p watch are connected (or failed to be):
+///        registers the watch, and answers.
+void finishWatch(const ToolCall &call, Server &server, const std::shared_ptr<Watches> &watches,
+                 const NewWatch &watch)
+{
+    QList<SignalWatcher *> connected;
+    QStringList signatures;
+    for (SignalWatcher *w : watch.watchers) {
+        if (!w->isConnected()) {
+            delete w; // never connected: nothing can be inside it
+            continue;
+        }
+        connected << w;
+        signatures << w->signature();
+    }
+    if (connected.isEmpty()) {
+        call.fail(QStringLiteral("Could not connect to '%1' of %2").arg(watch.name, watch.what));
+        return;
+    }
+    watches->active.insert(watch.id, connected);
     const quint64 last = ServerPrivate::get(&server)->lastSequence();
-    const QJsonObject result{ { QStringLiteral("watch"), id },
-                              { QStringLiteral("object"), idFor(o) },
+    const QJsonObject result{ { QStringLiteral("watch"), watch.id },
+                              { QStringLiteral("object"), watch.objectId },
                               { QStringLiteral("signals"), QJsonArray::fromStringList(signatures) },
                               { QStringLiteral("lastSequence"), static_cast<qint64>(last) } };
-    return ToolResult::structured(result).setMessage(
+    call.finish(ToolResult::structured(result).setMessage(
             QStringLiteral("Watch %1: %2 %3. Each emission becomes an event from source '%4'. "
                            "After acting, call event_wait with sources=['%4'] and "
                            "sinceSequence=%5 (or event_read) to see them.")
-                    .arg(id)
-                    .arg(describeBrief(o), signatures.join(QStringLiteral(", ")), kSourceName)
-                    .arg(last));
+                    .arg(watch.id)
+                    .arg(watch.brief, signatures.join(QStringLiteral(", ")), kSourceName)
+                    .arg(last)));
+}
+
+/// @brief Who answers a watch of another thread's object: its thread, once it has
+///        connected, or the time limit, if that thread never runs the request.
+struct ConnectRace
+{
+    std::mutex mutex; ///< Held while connecting, and while giving up.
+    bool connected = false; ///< The thread connected; it answers.
+    bool gaveUp = false; ///< The limit ran out first; the thread must not connect.
+};
+
+/// @brief The signal_watch tool. An object of another thread is connected on its thread.
+void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Watches> &watches)
+{
+    const QJsonObject args = call.arguments();
+    if (!watches->events) {
+        call.fail(QStringLiteral("The '%1' event source was removed").arg(kSourceName));
+        return;
+    }
+    const auto found = find(args.value(QStringLiteral("object")).toString());
+    if (!found) {
+        call.fail(found.error().message);
+        return;
+    }
+    QObject *o = *found;
+    NewWatch watch;
+    watch.name = args.value(QStringLiteral("signal")).toString();
+    const QList<QMetaMethod> matches = matchingSignals(o->metaObject(), watch.name);
+    if (matches.isEmpty()) {
+        call.fail(QStringLiteral("%1 has no signal '%2'. Its signals: %3")
+                          .arg(describe(o), watch.name, signalNames(o->metaObject())));
+        return;
+    }
+    if (watches->active.size() >= kMaxWatches) {
+        call.fail(QStringLiteral("Too many watches (limit %1); end some with signal_unwatch")
+                          .arg(kMaxWatches));
+        return;
+    }
+    watch.id = watches->nextId++;
+    watch.objectId = idFor(o);
+    watch.brief = describeBrief(o);
+    watch.what = describe(o);
+    for (const QMetaMethod &m : matches)
+        watch.watchers << new SignalWatcher(watch.id, o, m, watches->events);
+
+    const QString thread = threadOf(o);
+    if (thread.isEmpty()) {
+        for (SignalWatcher *w : std::as_const(watch.watchers))
+            w->connectTo(o);
+        endWithTheObject(o, watches, watch.id, watch.watchers, watch.brief);
+        finishWatch(call, server, watches, watch);
+        return;
+    }
+
+    // Another thread's: connected there, where its signals are emitted, then answered here.
+    const auto race = std::make_shared<ConnectRace>();
+    QObject *home = watch.watchers.constFirst();
+    QMetaObject::invokeMethod(
+            o,
+            [o, race, watches, watch, home, call, &server] {
+                {
+                    const std::scoped_lock lock(race->mutex);
+                    if (race->gaveUp)
+                        return;
+                    for (SignalWatcher *w : watch.watchers)
+                        w->connectTo(o);
+                    endWithTheObject(o, watches, watch.id, watch.watchers, watch.brief);
+                    race->connected = true;
+                }
+                QMetaObject::invokeMethod(
+                        home,
+                        [call, &server, watches, watch] {
+                            finishWatch(call, server, watches, watch);
+                        },
+                        Qt::QueuedConnection);
+            },
+            Qt::QueuedConnection);
+    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
+    if (limit <= std::chrono::milliseconds::zero())
+        return;
+    QTimer::singleShot(limit, call.context(), [race, watch, call, thread, limit] {
+        {
+            const std::scoped_lock lock(race->mutex);
+            if (race->connected)
+                return; // its thread answers
+            race->gaveUp = true;
+        }
+        qDeleteAll(watch.watchers); // never connected
+        const QString where = thread == QLatin1String("an unnamed thread")
+                ? thread
+                : QStringLiteral("thread ") + thread;
+        call.fail(QStringLiteral("%1 lives on %2, which didn't run the request within %3 s: it "
+                                 "may have no event loop (a QThread whose run() doesn't call "
+                                 "exec()), or be busy.")
+                          .arg(watch.brief, where)
+                          .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1));
+    });
 }
 
 /// @brief The signal_unwatch tool.
@@ -426,8 +527,8 @@ void installSignalTools(Server &server)
                       Schema::property(JsonType::String, QStringLiteral("Signal name.")) },
             },
             { QStringLiteral("object"), QStringLiteral("signal") });
-    server.addTool(watch, [&server, watches](const QJsonObject &args) {
-        return signalWatch(server, watches, args);
+    server.addAsyncTool(watch, [&server, watches](const ToolCall &call) {
+        signalWatch(call, server, watches);
     });
 
     ToolDefinition unwatch;
