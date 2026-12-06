@@ -88,7 +88,8 @@ expect(signal_trace_stop({ trace: trace.trace }), "clicked", "4: the trace shows
 expect(layout_explain({ object: "tagsRow" }), "QFormLayout", "5: layout_explain names the form's layout");
 window_resize({ width: 640, height: 560 });
 expect(layout_overflow({ object: "tagsRow" }), "tag-on-sale", "5: narrow, the last tag is cut off");
-expect(object_at(middleOf("tag-organic")), "in @", "5: object_at names the tag and its parents");
+const tag = middleOf("tag-fresh");
+expect(object_at(tag), "#tag-fresh", `5: object_at at (${tag.x}, ${tag.y}) names the tag and its parents`);
 window_resize({ width: 900, height: 560 });
 expect(layout_overflow({ object: "tagsRow" }), "Nothing overflows", "5: wide again, it fits");
 
