@@ -7,6 +7,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- A `stalls` event now says when the stall began (`beganAt`), as it comes only once the
+  stall is over: a script can tell a block from before its actions, such as the
+  application's start. The repro-scripts example's `stress.js` counted one as a freeze
+  during its orders ([tools.md](docs/guide/tools.md#the-application-log-and-other-events)).
+
 From a review of the whole repository:
 
 - `state_snapshot` and `state_diff` read the properties of worker objects a roots provider
@@ -34,6 +39,9 @@ From a review of the whole repository:
 
 ### Documentation
 
+- The [agent-instructions template](templates/agent-instructions.md) says what happens to a
+  call that blocks the main thread, and points at `state_record` for values that change
+  over time, as the [stream-player field test](docs/field-tests/stream-player.md) asked.
 - A [code of conduct](CODE_OF_CONDUCT.md), the Contributor Covenant 2.1, with reports made
   privately through GitHub. Questions and ideas go to
   [Discussions](https://github.com/asgeir/sonde/discussions).

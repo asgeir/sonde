@@ -38,15 +38,22 @@ function warningsSince(since) {
   return events.filter((e) => !(e.category || "").startsWith("qt."));
 }
 
-/** Stalls (the main thread blocked for more than 250 ms) since sequence `since`. */
-function stallsSince(since) {
-  return /** @type {any[]} */ (event_read({ sources: ["stalls"], sinceSequence: since }).events);
+/**
+ * Stalls (the main thread blocked for more than 250 ms) that began at `startedAt` (a
+ * Date.now()) or later, reported since sequence `since`. A stall's event comes when it ends,
+ * so one from before, such as the application's start, can come after `since`.
+ */
+function stallsSince(since, startedAt) {
+  const events = /** @type {any[]} */ (
+      event_read({ sources: ["stalls"], sinceSequence: since }).events);
+  return events.filter((e) => new Date(e.data.beganAt).getTime() >= startedAt);
 }
 
 // --- repeat: one flow, many times --------------------------------------------------------
 
 function repeat() {
   const begin = mark();
+  const startedAt = Date.now();
   const times = [];
   for (let round = 1; round <= count; ++round) {
     const quantity = 1 + (round % 99);
@@ -64,7 +71,7 @@ function repeat() {
       log(`${round} orders placed; this round took ${times[times.length - 1]} ms`);
   }
 
-  const stalls = stallsSince(begin);
+  const stalls = stallsSince(begin, startedAt);
   check(stalls.length === 0, `the UI never froze (${stalls.length} stall(s): ` +
                              stalls.map((s) => s.message).join("; ") + ")");
   const warnings = warningsSince(begin);
@@ -95,6 +102,8 @@ function generator(s) {
 }
 
 function monkey() {
+  const begin = mark();
+  const startedAt = Date.now();
   const random = generator(seed);
   const pick = (xs) => xs[Math.floor(random() * xs.length)];
   const codes = ["SAVE10", "save10", "SAVE20", "", "x"];
@@ -139,7 +148,7 @@ function monkey() {
       rule(placed.met !== false, `${step.call} on Place order places the order`, placed);
     }
   }
-  const stalls = stallsSince(0);
+  const stalls = stallsSince(begin, startedAt);
   check(stalls.length === 0, `the UI never froze (${stalls.length} stall(s))`);
   log(`monkey: ${count} actions, every rule held`);
 }

@@ -1008,6 +1008,12 @@ timer coalescing), so stalls seen then are reported at `info` level, not
 `StallEventSource` from `<sonde/stalleventsource.h>` on its own for another
 threshold, and `setBackgroundCheck()` to decide what "background" means.
 
+A stall's event comes once it is over, so it can come after actions that
+started later. Its data says when it began, `beganAt`, in the same clock and
+format as the event's `timestamp`: to count only the stalls during your own
+actions, compare that with when they started, as
+[stress.js](../../examples/repro-scripts/stress.js) does.
+
 ### Where the main thread was: stack samples
 
 A stall event also says *where* the main thread was, not only that it was

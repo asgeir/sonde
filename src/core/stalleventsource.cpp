@@ -52,7 +52,12 @@ StallEventSourcePrivate::stallOf(std::chrono::milliseconds late) const
                 " while the application was in the background, where the system may delay "
                 "its timers (App Nap, timer coalescing); this may not be a real block");
     }
+    // It began at the last tick, when the thread was last seen running: in the events'
+    // own clock and format, so a script can tell a block from before its actions (the event
+    // itself comes when the block ends, and its stack samples are named).
+    const QDateTime began = QDateTime::currentDateTime().addMSecs(-(late + kTick).count());
     p.data = QJsonObject{ { QStringLiteral("blockedMs"), static_cast<qint64>(late.count()) },
+                          { QStringLiteral("beganAt"), began.toString(Qt::ISODateWithMs) },
                           { QStringLiteral("background"), p.background } };
     if (sampler) {
         p.began = sampler->endedStallBegan();
