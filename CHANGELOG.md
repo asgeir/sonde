@@ -3,7 +3,16 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.9.0 (2026-12-06)
+
+Sonde reaches into applications that do their work on worker threads. An application
+hands Sonde its worker objects, and the object tools read, write and call them on their
+own thread, and watch their signals (design
+[0059](docs/design/0059-objects-on-worker-threads.md)). In WorkerThread mode, a call that
+blocks the main thread, such as a method that deadlocks, now gets an answer after 30 s,
+with where the main thread is, instead of waiting for ever (design
+[0058](docs/design/0058-a-call-that-blocks-the-main-thread.md)). Both come from a field
+test on a new example, a media pipeline on worker threads.
 
 ### Added
 
