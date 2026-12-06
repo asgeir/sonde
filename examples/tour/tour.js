@@ -13,6 +13,12 @@ start();
 /** @param {{ text: string }} result @param {string} part */
 const says = (result, part) => result.text.includes(part);
 
+/** Checks that @p result says @p part; if not, the message has what it said instead.
+ *  @param {{ text: string }} result @param {string} part @param {string} message */
+function expect(result, part, message) {
+    check(says(result, part), `${message} (it said: ${result.text})`);
+}
+
 /** The middle of an object, in window coordinates, as its screenshot gives them.
  *  @param {string} object */
 function middleOf(object) {
@@ -24,13 +30,13 @@ function middleOf(object) {
 
 // 1. What is on screen ---------------------------------------------------------------
 
-check(says(window_list({}), "Sonde tour"), "1: the window is listed");
-check(says(app_info({}), "qtVersion"), "1: app_info names the Qt version");
+expect(window_list({}), "Sonde tour", "1: the window is listed");
+expect(app_info({}), "qtVersion", "1: app_info names the Qt version");
 const tree = object_tree({ root: "tourWindow", depth: 3 });
-check(says(tree, "#itemsTable") && says(tree, "#levelView"), "1: the tree shows the table and the QML panel");
-check(says(object_tree({ root: "levelView", depth: 3 }), "#levelPanel"),
-      "1: the QML panel's items are below the QQuickWidget");
-check(says(object_inspect({ object: "addButton" }), "clicked"), "1: object_inspect lists the button's signals");
+expect(tree, "#itemsTable", "1: the tree shows the table");
+expect(tree, "#levelView", "1: and the QML panel");
+expect(object_tree({ root: "levelView", depth: 3 }), "#levelPanel", "1: the QML panel's items are below the QQuickWidget");
+expect(object_inspect({ object: "addButton" }), "clicked", "1: object_inspect lists the button's signals");
 check(window_screenshot({}).images.length === 1, "1: a screenshot of the window");
 check(window_screenshot({ object: "levelPanel" }).images.length === 1, "1: a screenshot of the QML panel");
 
@@ -39,15 +45,15 @@ check(window_screenshot({ object: "levelPanel" }).images.length === 1, "1: a scr
 input_click({ object: "nameEdit" });
 input_text({ text: "Tamarind" });
 const added = input_click({ object: "addButton" });
-check(says(added, "QPushButton#addButton"), "2: the click's delivery line names the button");
+expect(added, "QPushButton#addButton", "2: the click's delivery line names the button");
 check(state_wait({ object: "nameEdit", property: "text", equals: "", timeoutMs: 2000 }),
       "2: the name field empties once the item is added");
 input_text({ object: "nameEdit", text: "Yuzu" });
 input_keys({ keys: "Ctrl+N" });
 check(event_wait({ contains: "Added Yuzu", sinceSequence: 0, timeoutMs: 2000 }),
       "2: the shortcut adds an item too");
-check(says(action_list({}), "Ctrl+P"), "2: action_list shows the shortcuts");
-check(says(input_move({ object: "processButton" }), "processButton"), "2: hovering the button");
+expect(action_list({}), "Ctrl+P", "2: action_list shows the shortcuts");
+expect(input_move({ object: "processButton" }), "processButton", "2: hovering the button");
 input_scroll({ object: "itemsTable", deltaY: -3 });
 
 // 3. Tables --------------------------------------------------------------------------
@@ -67,7 +73,7 @@ check(model_read({ object: "itemsTable", find: "Tamarind" }).rows.length === 0, 
 const before = state_snapshot({ root: "detailsPanel" });
 const first = model_locate({ object: "itemsTable", row: 0, column: 0 });
 input_click({ window: first.window, x: first.centerX, y: first.centerY });
-check(says(state_diff({ from: before.snapshot }), "selectedName"), "4: the diff shows the details changing");
+expect(state_diff({ from: before.snapshot }), "selectedName", "4: the diff shows the details changing");
 const watch = signal_watch({ object: "items", signal: "itemAdded" });
 input_text({ object: "nameEdit", text: "Kumquat\n" });
 check(event_wait({ sources: ["signals"], contains: "Kumquat", sinceSequence: watch.lastSequence, timeoutMs: 2000 }),
@@ -75,16 +81,16 @@ check(event_wait({ sources: ["signals"], contains: "Kumquat", sinceSequence: wat
 signal_unwatch({ watch: watch.watch });
 const trace = signal_trace_start({ object: "tourWindow" });
 input_click({ object: "addButton" });
-check(says(signal_trace_stop({ trace: trace.trace }), "clicked"), "4: the trace shows what fired on a click");
+expect(signal_trace_stop({ trace: trace.trace }), "clicked", "4: the trace shows what fired on a click");
 
 // 5. Layout --------------------------------------------------------------------------
 
-check(says(layout_explain({ object: "tagsRow" }), "QFormLayout"), "5: layout_explain names the form's layout");
+expect(layout_explain({ object: "tagsRow" }), "QFormLayout", "5: layout_explain names the form's layout");
 window_resize({ width: 640, height: 560 });
-check(says(layout_overflow({ object: "tagsRow" }), "tag-on-sale"), "5: narrow, the last tag is cut off");
-check(says(object_at(middleOf("tag-organic")), "in @"), "5: object_at names the tag and its parents");
+expect(layout_overflow({ object: "tagsRow" }), "tag-on-sale", "5: narrow, the last tag is cut off");
+expect(object_at(middleOf("tag-organic")), "in @", "5: object_at names the tag and its parents");
 window_resize({ width: 900, height: 560 });
-check(says(layout_overflow({ object: "tagsRow" }), "Nothing overflows"), "5: wide again, it fits");
+expect(layout_overflow({ object: "tagsRow" }), "Nothing overflows", "5: wide again, it fits");
 
 // 6. The log and events --------------------------------------------------------------
 
@@ -95,13 +101,13 @@ input_keys({ keys: "Delete" });
 input_click({ object: "addButton" });
 check(event_wait({ minLevel: "warning", contains: "needs a name", sinceSequence: mark, timeoutMs: 2000 }),
       "6: adding without a name logs a warning");
-check(says(event_read({ sources: ["log"], sinceSequence: mark }), "tour.items"), "6: with its category");
+expect(event_read({ sources: ["log"], sinceSequence: mark }), "tour.items", "6: with its category");
 
 // 7. QML -----------------------------------------------------------------------------
 
 check(qml_eval({ object: "levelSlider", expression: "Math.round(value)" }).value === 40, "7: the slider starts at 40");
-check(says(qml_binding({ object: "levelDial" }), "value"), "7: the dial's value is bound");
-check(says(object_at(middleOf("levelDial")), "QQuickWidget#levelView"), "7: object_at finds the dial inside the QQuickWidget");
+expect(qml_binding({ object: "levelDial" }), "value", "7: the dial's value is bound");
+expect(object_at(middleOf("levelDial")), "QQuickWidget#levelView", "7: object_at finds the dial inside the QQuickWidget");
 const groove = middleOf("levelSlider");
 input_drag({ x: groove.x, y: groove.y, toX: groove.x + 80, toY: groove.y });
 check(qml_eval({ object: "levelDial", expression: "Math.round(value) > 40" }).value === true,
@@ -114,12 +120,12 @@ check(!says(qml_binding({ object: "levelDial" }), "\"value\""), "7: its binding 
 
 // 8. Over time -----------------------------------------------------------------------
 
-check(says(ui_template_list({}), "strip-chart"), "8: the instruments are listed");
+expect(ui_template_list({}), "strip-chart", "8: the instruments are listed");
 const chart = ui_open({ template: "strip-chart", objects: { items: "items" },
                         params: { series: ["items.done", "items.count"] } });
 input_click({ object: "processButton" });
 const recorded = state_record({ objects: { items: "items" }, series: ["items.done"], durationMs: 2000 });
-check(says(recorded, "items.done"), "8: the recording follows the items done");
+expect(recorded, "items.done", "8: the recording follows the items done");
 ui_close({ window: chart.window });
 
 // 9. Freezes and threads -------------------------------------------------------------
@@ -131,12 +137,12 @@ input_text({ text: "Persimmon\n" });
 input_click({ object: "processButton" });
 check(event_wait({ sources: ["stalls"], sinceSequence: beforeFreeze, timeoutMs: 5000 }),
       "9: Process all stalls the main thread");
-check(says(object_inspect({ object: "processor" }), "tour-worker"), "9: the worker's object, on its thread");
+expect(object_inspect({ object: "processor" }), "tour-worker", "9: the worker's object, on its thread");
 const beforeAsked = event_read({ limit: 1 }).lastSequence;
 app_freeze({ ms: 1500 });
 check(event_wait({ sources: ["stalls"], contains: "app_freeze", sinceSequence: beforeAsked, timeoutMs: 10000 }),
       "9: the stall says the freeze was asked for");
-check(says(app_status({}), "responding"), "9: app_status, after it");
+expect(app_status({}), "responding", "9: app_status, after it");
 check(event_wait({ sources: ["log"], regex: "Processed.*Persimmon", sinceSequence: beforeFreeze, timeoutMs: 20000 }),
       "9: the worker gets to the last item");
 
