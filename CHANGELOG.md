@@ -7,6 +7,17 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **Objects on worker threads** (design
+  [0059](docs/design/0059-objects-on-worker-threads.md)): an application hands Sonde its
+  worker objects with a roots provider. `object_tree` shows each with its thread;
+  `object_inspect`, `object_set` and `object_invoke` do their work on the object's own
+  thread, through its event loop, and say clearly when it has none; `signal_watch` records
+  their emissions on the emitting thread. Until now Sonde couldn't reach them, and reading
+  one from the main thread would have raced with it
+  ([tools.md](docs/guide/tools.md#applications-with-worker-threads)).
+- **A bare object name with dots is a spec** (`s1.video.1.decode`), the same as
+  `#s1.video.1.decode` ([tools.md](docs/guide/tools.md#object-specs)).
+
 - **A call that blocks the main thread gets an answer** (design
   [0058](docs/design/0058-a-call-that-blocks-the-main-thread.md)): in WorkerThread mode,
   when the main thread has been blocked for 30 s while a call it started is in flight,

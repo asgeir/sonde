@@ -2,6 +2,7 @@
 /// @brief The object_tree / object_inspect / object_set / object_invoke tools.
 
 #include "modelargs_p.h"
+#include "objectspec_p.h"
 #include "server_p.h"
 
 #include "standin_p.h"
@@ -17,6 +18,8 @@
 #include <QtCore/QMetaProperty>
 #include <QtCore/QProperty>
 #include <QtCore/QSet>
+#include <QtCore/QThread>
+#include <QtCore/QTimer>
 
 #include <algorithm>
 #include <array>
@@ -31,11 +34,59 @@ namespace {
 /// @brief Most arguments object_invoke passes (QMetaMethod::invoke's limit).
 constexpr qsizetype kMaxInvokeArguments = 10;
 
-/// @brief Whether @p o has a false "visible" property.
+/// @brief Whether @p o has a false "visible" property. An object of another thread isn't
+///        read from this one (design 0059).
 bool isHidden(const QObject *o)
 {
+    if (o->thread() != QThread::currentThread())
+        return false;
     const int vis = o->metaObject()->indexOfProperty("visible");
     return vis >= 0 && !o->metaObject()->property(vis).read(o).toBool();
+}
+
+/// @brief "thread NAME", or "an unnamed thread", for a message about @p thread (threadOf()).
+QString threadPhrase(const QString &thread)
+{
+    return thread == QLatin1StringView("an unnamed thread") ? thread
+                                                            : QStringLiteral("thread ") + thread;
+}
+
+/// @brief Id, class and objectName of @p o, like describeBrief(), but safe on @p o's own
+///        thread when that isn't the GUI thread.
+QString briefOnAnyThread(const QObject *o)
+{
+    QString s = idFor(o) + QLatin1Char(' ') + QString::fromLatin1(o->metaObject()->className());
+    if (!o->objectName().isEmpty())
+        s += QLatin1Char('#') + o->objectName();
+    return s;
+}
+
+/// @brief Runs @p work and finishes @p call with its result: at once for an object of this
+///        thread, else on @p o's own thread, through its event loop (design 0059). If that
+///        thread hasn't run it within @p server's guiResponseTimeout (0 waits), the call fails.
+///        @p work must not touch the object tree: it may run on another thread.
+void runOnObjectThread(const ToolCall &call, const Server &server, QObject *o,
+                       std::function<ToolResult()> work)
+{
+    const QString thread = threadOf(o);
+    if (thread.isEmpty()) {
+        call.finish(work());
+        return;
+    }
+    // Posted to the object: if it is deleted first, the work never runs, and the limit answers.
+    QMetaObject::invokeMethod(
+            o, [call, work = std::move(work)] { call.finish(work()); }, Qt::QueuedConnection);
+    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
+    if (limit <= std::chrono::milliseconds::zero())
+        return;
+    QTimer::singleShot(limit, call.context(), [call, who = describeBrief(o), thread, limit] {
+        call.finish(ToolResult::error(
+                QStringLiteral("%1 lives on %2, which didn't run the request within %3 s: it may "
+                               "have no event loop (a QThread whose run() doesn't call exec()), "
+                               "or be busy. If it runs the request later, it still happens.")
+                        .arg(who, threadPhrase(thread))
+                        .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1)));
+    });
 }
 
 /// @brief Resolves the "object" argument, or explains why it can't.
@@ -325,13 +376,52 @@ QStringList methodLines(const QMetaObject *mo, const QString &filter)
     return out;
 }
 
-/// @brief The object_inspect tool.
-ToolResult objectInspect(const QJsonObject &args)
+/// @brief What object_inspect says about @p o after its first lines (@p head), read on
+///        @p o's thread: its properties and methods.
+QStringList inspectBody(QObject *o, const QJsonObject &args, QStringList out)
 {
+    const QString filter = args.value(QStringLiteral("filter")).toString();
+    const QStringList properties = propertyLines(o, filter);
+    const QStringList methods = args.value(QStringLiteral("methods")).toBool(true)
+            ? methodLines(o->metaObject(), filter)
+            : QStringList();
+    if (!filter.isEmpty() && properties.isEmpty() && methods.isEmpty()) {
+        out << QString() << QStringLiteral("No property or method name contains '%1'.").arg(filter);
+    } else {
+        if (!properties.isEmpty() || filter.isEmpty())
+            out << QString() << QStringLiteral("properties:") << properties;
+        out << methods;
+    }
+    return out;
+}
+
+/// @brief The object_inspect tool. An object of another thread is read on its thread
+///        (design 0059).
+void objectInspect(const ToolCall &call, const Server &server)
+{
+    const QJsonObject args = call.arguments();
     QString error;
     QObject *o = argumentObject(args, &error);
-    if (!o)
-        return ToolResult::error(error);
+    if (!o) {
+        call.finish(ToolResult::error(error));
+        return;
+    }
+    if (const QString thread = threadOf(o); !thread.isEmpty()) {
+        QStringList chain;
+        for (const QMetaObject *mo = o->metaObject(); mo; mo = mo->superClass())
+            chain << QString::fromLatin1(mo->className());
+        // What needs the object tree, here; the rest on its thread.
+        const QStringList head{ describeBrief(o), QStringLiteral("thread: ") + thread,
+                                QStringLiteral("inherits: ") + chain.join(QStringLiteral(" > ")) };
+        runOnObjectThread(call, server, o, [o, args, head] {
+            QStringList out = head;
+            if (const QObject *p = o->parent())
+                out << QStringLiteral("parent: ") + briefOnAnyThread(p);
+            out << QStringLiteral("children: %1").arg(o->children().size());
+            return ToolResult::text(inspectBody(o, args, out).join(QLatin1Char('\n')));
+        });
+        return;
+    }
 
     QStringList chain;
     if (ObjectTree::isStandIn(o)) {
@@ -350,19 +440,7 @@ ToolResult objectInspect(const QJsonObject &args)
     }
     out << QStringLiteral("children: %1").arg(children(o).size());
     out << inspectLines(o);
-    const QString filter = args.value(QStringLiteral("filter")).toString();
-    const QStringList properties = propertyLines(o, filter);
-    const QStringList methods = args.value(QStringLiteral("methods")).toBool(true)
-            ? methodLines(o->metaObject(), filter)
-            : QStringList();
-    if (!filter.isEmpty() && properties.isEmpty() && methods.isEmpty()) {
-        out << QString() << QStringLiteral("No property or method name contains '%1'.").arg(filter);
-    } else {
-        if (!properties.isEmpty() || filter.isEmpty())
-            out << QString() << QStringLiteral("properties:") << properties;
-        out << methods;
-    }
-    return ToolResult::text(out.join(QLatin1Char('\n')));
+    call.finish(ToolResult::text(inspectBody(o, args, out).join(QLatin1Char('\n'))));
 }
 
 /// @brief Registers object_inspect.
@@ -387,41 +465,56 @@ void installObjectInspect(Server &server)
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    server.addTool(def, objectInspect);
+    server.addAsyncTool(def, [&server](const ToolCall &call) { objectInspect(call, server); });
 }
 
 // --- object_set -------------------------------------------------
 
-/// @brief The object_set tool.
-ToolResult objectSetProperty(const QJsonObject &args)
+/// @brief The object_set tool. The value is converted here, where an object it names can be
+///        found; an object of another thread is written on its thread (design 0059).
+void objectSetProperty(const ToolCall &call, const Server &server)
 {
+    const QJsonObject args = call.arguments();
     QString error;
     QObject *o = argumentObject(args, &error);
-    if (!o)
-        return ToolResult::error(error);
+    if (!o) {
+        call.finish(ToolResult::error(error));
+        return;
+    }
     const QByteArray name = args.value(QStringLiteral("property")).toString().toLatin1();
     const QJsonValue value = args.value(QStringLiteral("value"));
     Detail::applicationMayHaveRun(); // a setter may change what Sonde has learnt (0052)
     const int idx = o->metaObject()->indexOfProperty(name.constData());
-    if (idx < 0) {
-        o->setProperty(name.constData(), value.toVariant()); // dynamic property
-    } else {
+    QVariant converted = value.toVariant(); // a dynamic property takes it as it comes
+    if (idx >= 0) {
         const QMetaProperty p = o->metaObject()->property(idx);
         if (!p.isWritable()) {
-            return ToolResult::error(
-                    QStringLiteral("Property '%1' is read-only").arg(QString::fromLatin1(name)));
+            call.finish(ToolResult::error(
+                    QStringLiteral("Property '%1' is read-only").arg(QString::fromLatin1(name))));
+            return;
         }
-        const auto v = jsonToVariant(value, p.metaType());
-        if (!v)
-            return ToolResult::error(v.error().message);
-        if (!p.write(o, *v)) {
+        auto v = jsonToVariant(value, p.metaType());
+        if (!v) {
+            call.finish(ToolResult::error(v.error().message));
+            return;
+        }
+        converted = *std::move(v);
+    }
+    // On this thread, described after the write (a text it set shows); else as it was found.
+    const bool here = threadOf(o).isEmpty();
+    const QString who = here ? QString() : describeBrief(o);
+    runOnObjectThread(call, server, o, [o, idx, name, converted, here, who] {
+        if (idx < 0) {
+            o->setProperty(name.constData(), converted);
+        } else if (!o->metaObject()->property(idx).write(o, converted)) {
             return ToolResult::error(
                     QStringLiteral("Writing property '%1' failed").arg(QString::fromLatin1(name)));
         }
-    }
-    return ToolResult::text(QStringLiteral("%1.%2 = %3")
-                                    .arg(describe(o), QString::fromLatin1(name),
-                                         jsonText(variantToJson(o->property(name.constData())))));
+        return ToolResult::text(
+                QStringLiteral("%1.%2 = %3")
+                        .arg(here ? describe(o) : who, QString::fromLatin1(name),
+                             jsonText(variantToJson(o->property(name.constData())))));
+    });
 }
 
 /// @brief Registers object_set.
@@ -441,31 +534,39 @@ void installObjectSetProperty(Server &server)
             },
             { QStringLiteral("object"), QStringLiteral("property"), QStringLiteral("value") });
     def.annotations = QJsonObject{ { QStringLiteral("destructiveHint"), false } };
-    server.addTool(def, objectSetProperty);
+    server.addAsyncTool(def, [&server](const ToolCall &call) { objectSetProperty(call, server); });
 }
 
 // --- object_invoke -------------------------------------------------------
 
-/// @brief Converts @p callArgs to @p m's parameter types and invokes it on @p o.
-/// @return The tool result, or std::nullopt if the arguments don't fit this
-///         overload (with @p conversionError set), so the caller tries the next.
-std::optional<ToolResult> tryInvoke(QObject *o, const QMetaMethod &m, const QJsonArray &callArgs,
-                                    QString *conversionError)
+/// @brief @p callArgs converted to @p m's parameter types, or std::nullopt with
+///        @p conversionError set if they don't fit this overload. With @p cells, a cell
+///        argument ({"row": r, ...}) for a QModelIndex is read from @p o's model (design 0037):
+///        only on @p o's thread.
+std::optional<QList<QVariant>> convertArguments(QObject *o, const QMetaMethod &m,
+                                                const QJsonArray &callArgs, bool cells,
+                                                QString *conversionError)
 {
     QList<QVariant> values;
-    QList<QByteArray> typeNames;
     for (int a = 0; a < m.parameterCount(); ++a) {
-        // A cell, {"row": r, ...}, for a QModelIndex (design 0037); else the usual conversion.
-        auto cell = ModelArgs::cellArgument(o, callArgs.at(a), m.parameterMetaType(a));
+        auto cell = cells ? ModelArgs::cellArgument(o, callArgs.at(a), m.parameterMetaType(a))
+                          : std::nullopt;
         auto v = cell ? *std::move(cell) : jsonToVariant(callArgs.at(a), m.parameterMetaType(a));
         if (!v) {
             *conversionError = v.error().message;
             return std::nullopt;
         }
         values << *std::move(v);
-        typeNames << m.parameterTypeName(a);
     }
+    return values;
+}
 
+/// @brief Invokes @p m on @p o with @p values, directly: on @p o's thread.
+ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &values)
+{
+    QList<QByteArray> typeNames;
+    for (int a = 0; a < m.parameterCount(); ++a)
+        typeNames << m.parameterTypeName(a);
     std::array<QGenericArgument, kMaxInvokeArguments> g{ };
     for (qsizetype a = 0; a < values.size(); ++a) {
         g.at(static_cast<std::size_t>(a)) =
@@ -492,21 +593,28 @@ std::optional<ToolResult> tryInvoke(QObject *o, const QMetaMethod &m, const QJso
     return ToolResult::text(text);
 }
 
-/// @brief The object_invoke tool: tries each overload with a matching argument count.
-ToolResult objectInvoke(const QJsonObject &args)
+/// @brief The object_invoke tool: tries each overload with a matching argument count. The
+///        arguments are converted here; an object of another thread is called on its thread
+///        (design 0059).
+void objectInvoke(const ToolCall &call, const Server &server)
 {
+    const QJsonObject args = call.arguments();
     QString error;
     QObject *o = argumentObject(args, &error);
-    if (!o)
-        return ToolResult::error(error);
+    if (!o) {
+        call.finish(ToolResult::error(error));
+        return;
+    }
     const QByteArray name = args.value(QStringLiteral("method")).toString().toLatin1();
     const QJsonArray callArgs = args.value(QStringLiteral("args")).toArray();
     Detail::applicationMayHaveRun(); // the method may change what Sonde has learnt (0052)
     if (callArgs.size() > kMaxInvokeArguments) {
-        return ToolResult::error(
-                QStringLiteral("At most %1 arguments are supported").arg(kMaxInvokeArguments));
+        call.finish(ToolResult::error(
+                QStringLiteral("At most %1 arguments are supported").arg(kMaxInvokeArguments)));
+        return;
     }
 
+    const bool here = threadOf(o).isEmpty();
     const QMetaObject *mo = o->metaObject();
     QStringList candidates;
     QString lastError;
@@ -517,18 +625,24 @@ ToolResult objectInvoke(const QJsonObject &args)
         candidates << QString::fromLatin1(m.methodSignature());
         if (m.parameterCount() != callArgs.size())
             continue;
-        if (auto result = tryInvoke(o, m, callArgs, &lastError))
-            return *result;
+        if (auto values = convertArguments(o, m, callArgs, here, &lastError)) {
+            runOnObjectThread(call, server, o, [o, m, values = *std::move(values)] {
+                return invokeWith(o, m, values);
+            });
+            return;
+        }
     }
     if (candidates.isEmpty()) {
-        return ToolResult::error(QStringLiteral("%1 has no method named '%2'")
-                                         .arg(describe(o), QString::fromLatin1(name)));
+        call.finish(ToolResult::error(QStringLiteral("%1 has no method named '%2'")
+                                              .arg(describe(o), QString::fromLatin1(name))));
+        return;
     }
     const QString reason =
             lastError.isEmpty() ? QString() : QStringLiteral(" (") + lastError + QLatin1Char(')');
-    return ToolResult::error(
+    call.finish(ToolResult::error(
             QStringLiteral("No overload of '%1' accepts these arguments%2. Candidates: %3")
-                    .arg(QString::fromLatin1(name), reason, candidates.join(QStringLiteral(", "))));
+                    .arg(QString::fromLatin1(name), reason,
+                         candidates.join(QStringLiteral(", ")))));
 }
 
 /// @brief Registers object_invoke.
@@ -550,7 +664,7 @@ void installObjectInvoke(Server &server)
                       Schema::arrayProperty({ }, QStringLiteral("Arguments.")) },
             },
             { QStringLiteral("object"), QStringLiteral("method") });
-    server.addTool(def, objectInvoke);
+    server.addAsyncTool(def, [&server](const ToolCall &call) { objectInvoke(call, server); });
 }
 
 } // namespace

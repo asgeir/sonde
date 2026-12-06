@@ -2,6 +2,7 @@
 /// @brief The signal_watch / signal_unwatch tools: signal emissions as events.
 ///        Also the argument capture they share with signal_trace_start (signaltrace.cpp).
 
+#include "objectspec_p.h"
 #include "server_p.h"
 #include "signalcapture_p.h"
 
@@ -92,9 +93,11 @@ constexpr QLatin1StringView kSourceName("signals");
 /// index after QObject's own, and handles calls to that index in
 /// qt_metacall(), where @c argv holds pointers to the signal's arguments.
 /// The connection is direct, so the arguments are read while they are valid.
-/// Only objects in the server's thread are watched (see signal_watch), but a
-/// worker thread can still emit such an object's signal: then the arguments
-/// are copied there and the event is made on this object's thread.
+/// A worker thread can emit a signal of an object of the server's thread: then
+/// the arguments are copied there and the event is made on this object's thread.
+/// An object of another thread (design 0059) has its event made on the emitting
+/// thread: making it touches no object, and emitEvent() is thread-safe, so it
+/// is recorded even while the server's thread is blocked.
 class SignalWatcher : public QObject
 {
 public:
@@ -105,8 +108,11 @@ public:
           m_signal(signal),
           m_events(events),
           m_sender(describeBrief(sender)),
-          m_senderId(idFor(sender))
+          m_senderId(idFor(sender)),
+          m_otherThread(sender->thread() != events->thread())
     {
+        if (const QString thread = threadOf(sender); !thread.isEmpty())
+            m_sender += QStringLiteral(" (thread %1)").arg(thread);
         m_connected = static_cast<bool>(QMetaObject::connect(
                 sender, signal.methodIndex(), this, QObject::staticMetaObject.methodCount(),
                 Qt::DirectConnection, nullptr));
@@ -116,6 +122,15 @@ public:
 
     /// @brief Whether the connection was made.
     bool isConnected() const { return m_connected; }
+    /// @brief Whether the sender lives on another thread, which may be emitting into this
+    ///        watcher at any moment.
+    bool watchesOtherThread() const { return m_otherThread; }
+    /// @brief Stops new emissions reaching this watcher. Safe from this object's thread.
+    void disconnectSender(QObject *sender)
+    {
+        QMetaObject::disconnect(sender, m_signal.methodIndex(), this,
+                                QObject::staticMetaObject.methodCount());
+    }
     /// @brief The watched signal's signature, e.g. "clicked(bool)".
     QString signature() const { return QString::fromLatin1(m_signal.methodSignature()); }
     /// @brief What is watched, e.g. "@0x.. QPushButton#ok clicked(bool)".
@@ -144,7 +159,7 @@ private:
         if (!guard.active())
             return;
         const QVariantList args = SignalCapture::arguments(m_signal, argv);
-        if (QThread::currentThread() == thread()) {
+        if (m_otherThread || QThread::currentThread() == thread()) {
             emitRecorded(args);
         } else {
             // Emitted from another thread (the object lives here, but a worker emitted the signal):
@@ -177,6 +192,7 @@ private:
     QString m_sender; ///< describeBrief() of the sender, taken when the watch started.
     QString m_senderId; ///< idFor() of the sender.
     bool m_connected = false; ///< Whether QMetaObject::connect succeeded.
+    bool m_otherThread = false; ///< The sender lives on another thread (design 0059).
 };
 
 /// @brief The active watches: an id each, and one watcher per watched overload.
@@ -184,16 +200,27 @@ struct Watches
 {
     QPointer<EventSource> events; ///< The "signals" source; owns the watchers.
     QMap<int, QList<SignalWatcher *>> active; ///< Watchers by watch id.
+    QMap<int, QPointer<QObject>> senders; ///< The watched object, by watch id.
     int nextId = 1; ///< Id of the next watch.
 
-    /// @brief Ends watch @p id. @return What it watched, or an empty string if there is no such watch.
-    QString remove(int id)
+    /// @brief Ends watch @p id; @p senderGone if its object was destroyed.
+    /// @return What it watched, or an empty string if there is no such watch.
+    ///
+    /// A watcher of an object of another thread is disconnected but kept until the source
+    /// goes: that thread may be inside it right now, and disconnecting doesn't wait for it.
+    /// Once the object is destroyed, nothing can be.
+    QString remove(int id, bool senderGone = false)
     {
         const QList<SignalWatcher *> watchers = active.take(id);
+        const QPointer<QObject> sender = senders.take(id);
         QStringList what;
         for (SignalWatcher *w : watchers) {
             what << w->what();
-            w->deleteLater(); // also disconnects
+            if (w->watchesOtherThread() && !senderGone && sender) {
+                w->disconnectSender(sender);
+            } else {
+                w->deleteLater(); // also disconnects
+            }
         }
         return what.join(QStringLiteral(", "));
     }
@@ -255,11 +282,6 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
     if (!found)
         return ToolResult::error(found.error().message);
     QObject *o = *found;
-    if (o->thread() != watches->events->thread()) {
-        return ToolResult::error(QStringLiteral("%1 lives in another thread; only objects in the "
-                                                "main thread can be watched")
-                                         .arg(describe(o)));
-    }
     const QString name = args.value(QStringLiteral("signal")).toString();
     const QList<QMetaMethod> matches = matchingSignals(o->metaObject(), name);
     if (matches.isEmpty()) {
@@ -289,6 +311,7 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
                 QStringLiteral("Could not connect to '%1' of %2").arg(name, describe(o)));
     }
     watches->active.insert(id, watchers);
+    watches->senders.insert(id, o);
 
     // The watch ends with the object. Only the first watcher's connection does
     // the work; the context object makes it go away with the watcher.
@@ -298,7 +321,7 @@ ToolResult signalWatch(Server &server, const std::shared_ptr<Watches> &watches,
                 const auto ws = weak.lock();
                 if (!ws || !ws->active.contains(id))
                     return;
-                ws->remove(id);
+                ws->remove(id, true);
                 if (ws->events) {
                     ws->events->emitEvent(
                             LogLevel::Info,

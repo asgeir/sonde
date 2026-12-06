@@ -114,9 +114,24 @@ QObjectList roots()
     return out;
 }
 
+QString threadOf(const QObject *object)
+{
+    const QThread *t = object->thread();
+    if (t == QThread::currentThread())
+        return { };
+    // The QThread object lives on the thread that made it, usually this one; its name is
+    // set once, before the thread starts.
+    const QString name = t ? t->objectName() : QString();
+    return name.isEmpty() ? QStringLiteral("an unnamed thread") : name;
+}
+
 QObjectList children(QObject *object)
 {
     SONDE_CHECK_GUI_THREAD();
+    // An object of another thread is shown, but what is below it is that thread's to read
+    // (design 0059). A child lives on its parent's thread, so only a root can be one.
+    if (object->thread() != QThread::currentThread())
+        return { };
     QObjectList list = object->children();
     // A stand-in's children are what every provider gives, together: Sonde knows an item's
     // child items, the application the parts it paints (design 0052). Otherwise the first
@@ -245,8 +260,21 @@ std::optional<Segment> parseSegment(const QString &text, QString *error)
         trimmed = trimmed.mid(1).trimmed();
     const auto m = re.match(trimmed);
     if (!m.hasMatch()) {
-        if (error)
-            *error = QStringLiteral("Cannot parse object spec segment '%1'").arg(text);
+        // A bare word that isn't an identifier, such as "s1.video.1.decode", can't be a class
+        // name: it is an objectName, as if written with '#' (design 0059).
+        static const QRegularExpression bareName(QStringLiteral(R"(^[^\[\]#/\s^]+$)"));
+        if (bareName.match(trimmed).hasMatch()) {
+            Segment s;
+            s.objectName = std::move(trimmed);
+            s.up = up;
+            return s;
+        }
+        if (error) {
+            *error = QStringLiteral("Cannot parse object spec segment '%1'. An objectName with "
+                                    "other characters than letters, digits, '_' and ':' is "
+                                    "written '#name'.")
+                             .arg(text);
+        }
         return std::nullopt;
     }
     Segment s;
@@ -300,6 +328,9 @@ bool matches(const QObject *o, const Segment &s)
     if (!s.objectName.isEmpty() && o->objectName() != s.objectName)
         return false;
     if (!s.property.isEmpty()) {
+        // An object of another thread is matched by its class and name only (design 0059).
+        if (o->thread() != QThread::currentThread())
+            return false;
         const QVariant v = o->property(s.property.toLatin1().constData());
         if (!v.isValid())
             return false;
@@ -364,6 +395,8 @@ MatchNotes *&currentMatchNotes()
 ///        and windows says whether it is on screen), or true if it has none.
 bool isShown(const QObject *o)
 {
+    if (o->thread() != QThread::currentThread())
+        return true; // not read from this thread (design 0059)
     // property() reads a declared property and a stand-in's dynamic one alike.
     const QVariant visible = o->property("visible");
     return !visible.isValid() || visible.toBool();
@@ -667,6 +700,10 @@ QString describe(const QObject *o)
 {
     SONDE_CHECK_GUI_THREAD();
     QString s = describeBrief(o);
+    if (const QString thread = threadOf(o); !thread.isEmpty()) {
+        // Its properties are its thread's; what is below it isn't listed (design 0059).
+        return s + QStringLiteral("  (thread %1; its children aren't listed)").arg(thread);
+    }
 
     static constexpr std::array<const char *, 5> interesting{ "text", "title", "windowTitle",
                                                               "placeholderText", "currentText" };

@@ -209,6 +209,7 @@ Tools that act on an object take an *object spec*:
 | `#saveButton` | The first object whose `objectName` is `saveButton` |
 | `QPushButton` | The first object that inherits `QPushButton` |
 | `ControlPanel` | The first object of a type written in QML (`ControlPanel.qml`). Qt names its class `ControlPanel_QMLTYPE_11`, with a number that changes from run to run; the QML name matches it. Built-in QML types go by their C++ class: `QQuickFlow` for `Flow`. |
+| `s1.video.1.decode` | A bare name that isn't a C++ identifier, such as one with dots, is an objectName: the same as `#s1.video.1.decode` |
 | `QPushButton#save` | Class and objectName together |
 | `QPushButton[text=Save]` | Class plus a property value. `&` mnemonics are ignored, so `Save` matches `&Save`. |
 | `[text=Save]` | Any object with that property value |
@@ -1093,22 +1094,40 @@ off, set `SONDE_STACK_SAMPLES=off`, or call
 
 ## Applications with worker threads
 
-Sonde reads and drives the application from its main thread. Work done on
-other threads is seen only in part:
+Sonde reads and drives the application from its main thread. Objects that
+live on other threads are seen when the application names them (design
+[0059](../design/0059-objects-on-worker-threads.md)):
 
+- **Finding them:** Sonde finds only objects that hang off the main thread's
+  tree. An application hands it its worker objects with a roots provider
+  ([extending.md](extending.md#objects-on-worker-threads)). `object_tree`
+  then shows each with its thread, and doesn't list what is below it:
+
+  ```text
+  @0x6000038a1200 Player::AudioQueue#s1.audio.3.queue  (thread s1-audio-queue; its children aren't listed)
+  ```
+
+  A spec finds such an object by its class and `objectName`; a
+  `[property=value]` part doesn't match it, since that would read it from the
+  main thread.
+- **Reading and changing them:** `object_inspect`, `object_set` and
+  `object_invoke` do their work on the object's own thread, through its event
+  loop, and say which thread that is. If the thread runs no event loop (a
+  `QThread` whose `run()` doesn't call `exec()`), or is busy for more than
+  5 s, the call fails and says so.
+- **Signals:** `signal_watch` records an emission of an object of another
+  thread on the thread that emits it, even while the main thread is blocked.
+  `signal_trace_start` leaves such objects out, and says how many.
 - **Log messages** from any thread arrive as events (`event_read`,
   `event_wait`).
-- **Signals:** `signal_watch` refuses an object that lives in another thread,
-  and `signal_trace_start` leaves such objects out and says how many it left
-  out. A main-thread object's signal emitted from a worker is recorded.
 - **Freezes:** `stalls` events and stack samples are about the main thread
   only. A stuck worker shows only through what it stops doing.
 
-To let an agent see a worker's state today, give a main-thread object
-properties that read it safely, such as counters kept in atomics, and log
-what the worker does. The
+For a thread with no event loop, or a plain `std::thread`, give a
+main-thread object properties that read its state safely, such as counters
+kept in atomics, and log what it does. The
 [stream-player example](../../examples/stream-player/README.md), a media
-pipeline on several kinds of worker thread, does both. Design
+pipeline on several kinds of worker thread, does all of this. Design
 [0057](../design/0057-a-pipeline-with-worker-threads.md) used it in
 [a field test](../field-tests/stream-player.md) of what agents need from
 Sonde in such applications.

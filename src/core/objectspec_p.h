@@ -23,6 +23,10 @@ namespace Sonde::ObjectTree {
 ///        that has one of those. Never an `@0x` id. Empty if there is none.
 SONDE_CORE_EXPORT QString uniqueSpecFor(const QObject *object);
 
+/// @brief The name of @p object's thread if it isn't the calling thread's ("an unnamed
+///        thread" for one without a name), else empty (design 0059). Any thread.
+SONDE_CORE_EXPORT QString threadOf(const QObject *object);
+
 /// @brief The parent @p object is shown under in the tree: a Qt Quick item's visual
 ///        parent, else its QObject parent.
 SONDE_CORE_EXPORT QObject *treeParent(const QObject *object);

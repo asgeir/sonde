@@ -66,6 +66,11 @@ def run_stream_player(env):
         check(wait_until(lambda: number(client, "supervisor", "threadsRunning") == 11),
               f"stream-player: 11 threads run ({properties(client, 'supervisor').get('threadsRunning')})")
 
+        # A stage on a thread of its own, read there (design 0059): the audio queue.
+        _, queue = client.call("object_inspect", object="s1.audio.3.queue", methods=False)
+        check("thread: s1-audio-queue" in queue and "queued: int =" in queue,
+              f"stream-player: the audio queue is inspected on its own thread: {queue[:200]}")
+
         _, said = client.call("object_invoke", object="session1", method="insertStage",
                               args=["video", 2, "overlay inserted"])
         check(said.endswith('-> ""'), f"stream-player: a stage goes into a running pipeline: {said}")

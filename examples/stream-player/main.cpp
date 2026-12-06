@@ -12,6 +12,7 @@
 #include "supervisor.h"
 
 #include <sonde/guitools.h>
+#include <sonde/objecttree.h>
 #include <sonde/qmltools.h>
 #include <sonde/quickintegration.h>
 #include <sonde/server.h>
@@ -66,6 +67,10 @@ int main(int argc, char **argv)
     mcp.listenFromEnvironment();
 
     auto *supervisor = new Player::Supervisor(&app);
+    // The pipeline's objects aren't children of anything on the main thread, and many live on
+    // threads of their own: hand them to Sonde, which reads each on its thread (design 0059).
+    Sonde::ObjectTree::addRootsProvider(QStringLiteral("stream-player"),
+                                        [supervisor] { return supervisor->workerObjects(); });
     if (options.isSet(audio))
         supervisor->setProperty("audioPipeline", options.value(audio));
     if (options.isSet(video))
@@ -95,6 +100,9 @@ int main(int argc, char **argv)
             { { QStringLiteral("supervisor"), QVariant::fromValue(supervisor) } });
     engine.loadFromModule("StreamPlayer", "Main");
     const int status = QGuiApplication::exec();
+    // The provider goes before what it reads.
+    Sonde::ObjectTree::addRootsProvider(QStringLiteral("stream-player"),
+                                        [] { return QObjectList{ }; });
     delete supervisor; // before the engine, which may still show its sessions
     return status;
 }

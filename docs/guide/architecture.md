@@ -602,6 +602,18 @@ differs from its `QObject` tree.
   `QQuickItem::childItems()`.
 - **Searches** (`find`, `contains`) are breadth-first and stop after 200 000
   objects as a safety limit.
+- **Objects of other threads** (design 0059), which only a roots provider
+  can return: `children()` gives none for them, so walks and searches stop
+  there; `matches()` compares only class and `objectName`; `describe()`
+  adds the thread (`threadOf()`, in `objectspec_p.h`). The object tools in
+  `introspectiontools.cpp` do their reads, writes and calls in
+  `runOnObjectThread()`, which posts the work to the object through its
+  thread's event loop and fails the call after `guiResponseTimeout`;
+  argument conversion, which may look objects up, stays on the main thread.
+  A `SignalWatcher` of such an object makes its event on the emitting
+  thread, and an ended watch only disconnects it, since that thread may be
+  inside it; it is deleted with the signals source, or when the object
+  goes.
 - **Ids** (`@0x…`) are pointer values. `find()` never casts an id to a
   pointer: it walks the tree comparing addresses, so an id for a deleted
   object simply isn't found. This is a security rule as well as a correctness

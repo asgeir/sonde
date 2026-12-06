@@ -1,0 +1,216 @@
+// Objects on worker threads (design 0059): shown with their thread, read, written and called
+// on their own thread, their signals watched, and a clear failure where the thread runs no
+// event loop. Also bare object names with dots.
+
+#include <sonde/introspectiontools.h>
+#include <sonde/objecttree.h>
+#include <sonde/server.h>
+
+#include "testobject.h"
+#include "testsupport.h"
+#include "workerobject.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QJsonArray>
+#include <QtCore/QPointer>
+#include <QtCore/QThread>
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+
+using namespace Sonde;
+using namespace SondeTest;
+
+namespace {
+
+/// @brief The roots provider key the tests use.
+QString provider()
+{
+    return QStringLiteral("test-worker-objects");
+}
+
+/// @brief A thread whose run() loops without an event loop, as a decoder's might.
+class NoLoopThread : public QThread
+{
+public:
+    /// @brief Ends run().
+    void finish() { m_stop = true; }
+
+protected:
+    /// @brief Waits for finish(), running no event loop.
+    void run() override
+    {
+        while (!m_stop)
+            QThread::msleep(5);
+    }
+
+private:
+    std::atomic<bool> m_stop = false; ///< Set by finish().
+};
+
+/// @brief A server with the introspection tools, a client, and a WorkerObject "counter" on a
+///        thread "counter-thread" with an event loop, exposed by a roots provider.
+class WorkerObjectsTest : public ::testing::Test
+{
+protected:
+    /// @brief Starts the thread, moves the object, registers the provider, connects.
+    void SetUp() override
+    {
+        thread.setObjectName(QStringLiteral("counter-thread"));
+        thread.start();
+        counter.moveToThread(&thread);
+        const QPointer<QObject> exposed(&counter);
+        ObjectTree::addRootsProvider(provider(), [exposed] {
+            return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+        });
+        name = uniqueName(QStringLiteral("workers"));
+        installIntrospectionTools(server);
+        ASSERT_TRUE(server.listenLocal(name));
+        client = std::make_unique<LocalClient>(name);
+        client->initialize();
+    }
+
+    /// @brief Unregisters the provider and stops the thread, leaving the object to this one.
+    void TearDown() override
+    {
+        ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
+        thread.quit();
+        thread.wait();
+    }
+
+    /// @brief Calls @p tool and returns its text.
+    QString text(const QString &tool, const QJsonObject &args)
+    {
+        return client->callToolText(tool, args);
+    }
+
+    QThread thread; ///< Runs an event loop.
+    WorkerObject counter{ QStringLiteral("counter") }; ///< Lives on thread.
+    Server server; ///< Under test, in either threading mode.
+    QString name; ///< Its socket name.
+    std::unique_ptr<LocalClient> client; ///< Connected and initialized.
+};
+
+} // namespace
+
+TEST_F(WorkerObjectsTest, TheTreeShowsAWorkerObjectWithItsThreadAndStopsThere)
+{
+    const QString tree = text(QStringLiteral("object_tree"), { });
+    EXPECT_TRUE(tree.contains(QStringLiteral("SondeTest::WorkerObject#counter  (thread "
+                                             "counter-thread; its children aren't listed)")))
+            << tree.toStdString();
+}
+
+TEST_F(WorkerObjectsTest, InspectReadsTheObjectOnItsThread)
+{
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("counter") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("thread: counter-thread"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("count: int = 0"))) << t.toStdString();
+    EXPECT_EQ(counter.lastThread.load(), &thread);
+}
+
+TEST_F(WorkerObjectsTest, SetWritesTheObjectOnItsThread)
+{
+    const QString t = text(QStringLiteral("object_set"),
+                           { { QStringLiteral("object"), QStringLiteral("counter") },
+                             { QStringLiteral("property"), QStringLiteral("count") },
+                             { QStringLiteral("value"), 5 } });
+    EXPECT_TRUE(t.endsWith(QStringLiteral("count = 5"))) << t.toStdString();
+    EXPECT_EQ(counter.lastThread.load(), &thread);
+}
+
+TEST_F(WorkerObjectsTest, InvokeCallsTheMethodOnItsThread)
+{
+    const QString t = text(QStringLiteral("object_invoke"),
+                           { { QStringLiteral("object"), QStringLiteral("counter") },
+                             { QStringLiteral("method"), QStringLiteral("bump") },
+                             { QStringLiteral("args"), QJsonArray{ 3 } } });
+    EXPECT_EQ(t, QStringLiteral("Invoked bump(int) -> 3"));
+    EXPECT_EQ(counter.lastThread.load(), &thread);
+}
+
+TEST_F(WorkerObjectsTest, APropertySpecDoesNotReadAWorkerObject)
+{
+    // Matching [count=0] would read the property from the main thread: it doesn't match.
+    const QJsonObject r = client->callTool(
+            QStringLiteral("object_inspect"),
+            { { QStringLiteral("object"), QStringLiteral("SondeTest::WorkerObject[count=0]") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_EQ(counter.lastThread.load(), nullptr);
+}
+
+TEST_F(WorkerObjectsTest, AWatchRecordsEmissionsOnTheEmittingThread)
+{
+    const QJsonObject watch =
+            client->callTool(QStringLiteral("signal_watch"),
+                             { { QStringLiteral("object"), QStringLiteral("counter") },
+                               { QStringLiteral("signal"), QStringLiteral("counted") } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    ASSERT_TRUE(watch.contains(QStringLiteral("watch")));
+    QMetaObject::invokeMethod(&counter, [this] { counter.setCount(7); }, Qt::QueuedConnection);
+    const QString events =
+            text(QStringLiteral("event_wait"),
+                 { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("signals") } },
+                   { QStringLiteral("sinceSequence"), watch.value(QStringLiteral("lastSequence")) },
+                   { QStringLiteral("timeoutMs"), 5000 } });
+    EXPECT_TRUE(events.contains(QStringLiteral("(thread counter-thread) counted(7)")))
+            << events.toStdString();
+    EXPECT_FALSE(text(QStringLiteral("signal_unwatch"),
+                      { { QStringLiteral("watch"), watch.value(QStringLiteral("watch")) } })
+                         .isEmpty());
+}
+
+TEST(WorkerObjects, AnObjectOnAThreadWithoutAnEventLoopFailsClearly)
+{
+    NoLoopThread thread;
+    thread.setObjectName(QStringLiteral("busy-loop"));
+    thread.start();
+    auto *stuck = new WorkerObject(QStringLiteral("stuck"));
+    stuck->moveToThread(&thread);
+    ObjectTree::addRootsProvider(provider(), [stuck] { return QObjectList{ stuck }; });
+    Server server;
+    ServerLimits limits;
+    limits.guiResponseTimeout = std::chrono::milliseconds(300);
+    server.setLimits(limits);
+    installIntrospectionTools(server);
+    const QString name = uniqueName(QStringLiteral("noloop"));
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient client(name);
+    client.initialize();
+
+    const QJsonObject r =
+            client.callTool(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("stuck") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).contains(
+            QStringLiteral("lives on thread busy-loop, which didn't run the request within 0.3 s")))
+            << resultText(r).toStdString();
+
+    ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
+    thread.finish();
+    thread.wait();
+    delete stuck; // its thread has ended, so it can be deleted here, with the request it holds
+}
+
+TEST(ObjectSpecs, ABareNameWithDotsIsAnObjectName)
+{
+    Server server;
+    installIntrospectionTools(server);
+    const QString name = uniqueName(QStringLiteral("dotted"));
+    ASSERT_TRUE(server.listenLocal(name));
+    const TestObject stage(QCoreApplication::instance(), QStringLiteral("s1.video.1.decode"));
+    LocalClient client(name);
+    client.initialize();
+    const QString t =
+            client.callToolText(QStringLiteral("object_inspect"),
+                                { { QStringLiteral("object"), QStringLiteral("s1.video.1.decode") },
+                                  { QStringLiteral("methods"), false } });
+    EXPECT_TRUE(t.contains(QStringLiteral("#s1.video.1.decode"))) << t.toStdString();
+    const QString bad =
+            client.callToolText(QStringLiteral("object_inspect"),
+                                { { QStringLiteral("object"), QStringLiteral("a b[") } });
+    EXPECT_TRUE(bad.contains(QStringLiteral("is written '#name'"))) << bad.toStdString();
+}

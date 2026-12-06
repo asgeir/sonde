@@ -224,6 +224,36 @@ Sonde::nameGraphicsItemType(FlightLabel::Type, "FlightLabel");
 [examples/graphics-scene](../../examples/graphics-scene/) does both.
 
 
+## Objects on worker threads
+
+Sonde finds the objects that hang off the main thread's tree: the
+application object, the windows, and their children. An object that lives
+on a worker thread usually has no parent there, so Sonde doesn't reach it.
+Hand such objects to Sonde with a roots provider (design
+[0059](../design/0059-objects-on-worker-threads.md)):
+
+```cpp
+#include <sonde/objecttree.h>
+
+Sonde::ObjectTree::addRootsProvider("myapp.pipeline", [pipeline] {
+    return pipeline->stages(); // a QObjectList, from your own main-thread bookkeeping
+});
+```
+
+- **It runs on the main thread,** each time the tree is walked, so return
+  what exists now. Replace it with an empty provider before what it reads
+  goes away.
+- **Name each object before it moves to its thread, and don't rename it.**
+  Sonde reads the name and class from the main thread, to show the object
+  and to match specs.
+- **Sonde reads, writes and calls such an object on its own thread,**
+  through that thread's event loop. A thread that runs no event loop can't
+  be read: there, give a main-thread object properties that read the state
+  safely, such as counters kept in atomics.
+
+The [stream-player example](../../examples/stream-player/README.md) hands
+Sonde its network sessions and its pipelines' stages this way.
+
 ## Using Sonde's helpers, and toolkits of your own
 
 Your own tools can use what the built-in ones use: finding objects by spec,

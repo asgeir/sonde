@@ -16,6 +16,7 @@ add_library(sonde_test_support STATIC
     support/testsupport.h
     support/testsupport.cpp
     support/testobject.h
+    support/workerobject.h
 )
 target_include_directories(sonde_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
@@ -62,6 +63,7 @@ sonde_add_test(sonde_core_tests
     core/test_stacksamples.cpp
     core/test_threading.cpp
     core/test_trust.cpp
+    core/test_workerobjects.cpp
 )
 target_include_directories(sonde_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 

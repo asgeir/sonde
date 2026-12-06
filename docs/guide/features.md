@@ -99,6 +99,9 @@ says what changed; this page says what there is.
 - **Whether the main thread is responding,** answered during a freeze in
   WorkerThread mode, and how busy the thread pool is (`app_status`;
   [WorkerThread mode](reference.md#if-the-main-thread-blocks-workerthread-mode))
+- **Objects on worker threads,** named by the application, read and written
+  on their own thread, and their signals watched
+  ([worker threads](tools.md#applications-with-worker-threads))
 - **An answer from a call that blocks the main thread,** with where it is,
   instead of none
   ([WorkerThread mode](reference.md#if-the-main-thread-blocks-workerthread-mode))

@@ -93,10 +93,15 @@ twice.
   for. `insertStage()`, `sendInput()` and `requestKeyFrame()`.
 - The log: `player.net`, `player.decode`, `player.audio`, `player.video` and
   `player.supervisor`.
-
-The stages themselves, the network service and its sessions are not
-children of anything on the main thread. What Sonde can see of them is
-what the field test is about.
+- The network service, each session's `networkSession1`, ..., its
+  pipelines (`s1.audio`, `s1.video`) and their stages (`s1.audio.3.queue`
+  is session 1's audio queue): not children of anything on the main thread,
+  and many on threads of their own. `main()` hands them to Sonde with a
+  roots provider, so `object_tree` shows each with its thread, and
+  `object_inspect` reads it on that thread. The decoders' threads run no
+  event loop, so a decoder's own thread can't be asked; a decoder object
+  itself stays on the main thread (design
+  [0059](../../docs/design/0059-objects-on-worker-threads.md)).
 
 ## How it is split
 
@@ -110,5 +115,6 @@ what the field test is about.
   server.
 
 The smoke test ([tests/smoke/streamplayer.py](../../tests/smoke/streamplayer.py))
-drives it through Sonde: two sessions play, a stage goes into a running
-pipeline, and closing a session stops the five threads it started.
+drives it through Sonde: two sessions play, the audio queue is inspected
+on its own thread, a stage goes into a running pipeline, and closing a
+session stops the five threads it started.

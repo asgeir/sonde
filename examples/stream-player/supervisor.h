@@ -142,6 +142,10 @@ public:
     QString lastError() const { return m_lastError; }
     /// @brief The session numbered @p id, or nullptr.
     SessionHandle *session(int id) const;
+    /// @brief The objects that do the work, which aren't children of anything here: the
+    ///        network service, and for each session its network session, its pipelines and
+    ///        their stages. Many live on threads of their own. main() hands them to Sonde.
+    QObjectList workerObjects() const;
 
     /// @brief Opens a session with the current settings.
     /// @return Its number, or 0 with lastError set.

@@ -203,24 +203,7 @@ TEST_F(SignalTest, WatchLimit)
     EXPECT_TRUE(t.contains(QStringLiteral("Too many watches"))) << t.toStdString();
 }
 
-TEST_F(SignalTest, ObjectsInOtherThreadsAreRefused)
-{
-    // Qt can't parent an object across threads, but a roots provider can expose one.
-    QThread thread;
-    TestObject remote(nullptr, QStringLiteral("remote"));
-    remote.moveToThread(&thread);
-    QPointer<QObject> exposed(&remote);
-    ObjectTree::addRootsProvider(QStringLiteral("test-other-thread"), [exposed] {
-        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
-    });
-    const QString t = text(QStringLiteral("signal_watch"),
-                           { { QStringLiteral("object"), QStringLiteral("remote") },
-                             { QStringLiteral("signal"), QStringLiteral("poked") } });
-    EXPECT_TRUE(t.contains(QStringLiteral("another thread"))) << t.toStdString();
-    exposed.clear();
-    ObjectTree::addRootsProvider(QStringLiteral("test-other-thread"),
-                                 [] { return QObjectList{ }; });
-}
+// An object of another thread can be watched: test_workerobjects.cpp (design 0059).
 
 TEST_F(SignalTest, InstallingTwiceKeepsOneSourceAndTheWatches)
 {

@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | |
+| **Status** | Implemented |
+| **Implemented in** | "Reach objects on worker threads" (2026-12-06) |
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Related** | [0057](0057-a-pipeline-with-worker-threads.md) and [its field test](../field-tests/stream-player.md), [0058](0058-a-call-that-blocks-the-main-thread.md), [0009](0009-signal-watches.md) (signal watches), [0042](0042-a-focused-set-of-tool-changes.md) (objects found through properties) |
@@ -131,6 +131,43 @@ is unambiguous. The parse error for any other bad part says to write `#name`.
   - a signal emitted on a worker is recorded;
   - a dotted bare name matches.
 - **The smoke test** inspects a stream-player stage.
+
+## Implementation notes
+
+From "Reach objects on worker threads" (2026-12-06):
+
+- **No child count in the tree.** The design showed "1 child not listed";
+  counting another thread's children from the main thread would race with
+  it, so the tree says "its children aren't listed". `object_inspect`,
+  which runs on the object's thread, gives the count.
+- **The object tools are asynchronous now.** `object_inspect`, `object_set`
+  and `object_invoke` finish at once for an object of the main thread, as
+  before. For one of another thread, the main thread does what needs the
+  object tree (finding it, describing it, converting arguments, which may
+  look objects up) and `runOnObjectThread()` posts the rest to the object.
+  If the object goes first, the posted work is dropped with it and the
+  limit answers. For such an object, `object_invoke` doesn't read a model
+  cell argument (`{"row": ...}`), which would read its model from the main
+  thread.
+- **`object_set` describes a main-thread object after the write,** as
+  before, so a text it set shows; an object of another thread is
+  described as it was found.
+- **An ended watch of another thread's object is disconnected, not
+  deleted.** That thread may be inside the watcher at the moment, and Qt's
+  disconnect doesn't wait for it. The watcher goes with the signals source,
+  or when the object is destroyed. An unwatch at the very moment the object
+  is destroyed on its own thread is not guarded against.
+- **The failing test was the refusal itself:** `SignalTest`'s test that
+  another thread's object is refused became test_workerobjects.cpp's test
+  that its emission is recorded.
+- **The stream-player example** hands Sonde its network service, network
+  sessions, pipelines and stages from `main()`, and replaces the provider
+  with an empty one before deleting what it reads. Its decoders' threads run
+  no event loop, but a decoder object itself stays on the main thread, so it
+  is read there.
+- **Tests:** [test_workerobjects.cpp](../../tests/core/test_workerobjects.cpp),
+  with a `WorkerObject` whose property and method note the thread they ran
+  on, and the smoke test, which inspects the audio queue on its thread.
 
 ## Decisions as proposed
 

@@ -207,6 +207,22 @@ QList<QObject *> Supervisor::sessions() const
     return list;
 }
 
+QObjectList Supervisor::workerObjects() const
+{
+    QObjectList out{ m_service };
+    for (const SessionHandle *s : m_sessions) {
+        out << s->network();
+        for (Pipeline *p : { s->audio(), s->video() }) {
+            if (!p)
+                continue;
+            out << p;
+            for (Stage *stage : p->stages())
+                out << stage;
+        }
+    }
+    return out;
+}
+
 SessionHandle *Supervisor::session(int id) const
 {
     for (SessionHandle *s : m_sessions) {
