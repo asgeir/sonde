@@ -44,6 +44,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **Shorter descriptions** of `app_status`, and of `sinceSequence` and `ongoingAfterMs`, to
   keep the tool list within its budget, now 23,400 bytes.
 
+### Fixed
+
+- **`sonde restart` on Windows** could refuse to start, saying something else was
+  listening on the application's local socket: it took the copy it had just stopped for
+  gone when its exit code was set, before Windows had closed its named pipe. It now waits
+  until the process has ended.
+
 ## 1.10.0 (2026-12-06)
 
 A stall that lasts is reported while it lasts, with the stack of every thread, so both

@@ -62,10 +62,20 @@ struct ProcessInfo
 
 #if defined(Q_OS_WIN)
 
-/// @brief Process @p pid's creation time, or nothing if it can't be opened.
+/// @brief Process @p pid's creation time and whether it has ended, or nothing if it can't be
+///        opened.
 std::optional<ProcessInfo> info(qint64 pid)
 {
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    // SYNCHRONIZE, to see when it has ended: TerminateProcess() (taskkill /F) sets the exit
+    // code at once, but closes the process's handles, its named pipes among them, after;
+    // only the process object being signalled says they are closed.
+    bool canWait = true;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE,
+                                 static_cast<DWORD>(pid));
+    if (process == nullptr) {
+        canWait = false;
+        process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    }
     if (process == nullptr)
         return std::nullopt;
     FILETIME created{ };
@@ -77,8 +87,12 @@ std::optional<ProcessInfo> info(qint64 pid)
         out.started =
                 QString::number((quint64{ created.dwHighDateTime } << 32U) | created.dwLowDateTime);
     }
-    DWORD code = 0;
-    out.zombie = !GetExitCodeProcess(process, &code) || code != STILL_ACTIVE;
+    if (canWait) {
+        out.zombie = WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+    } else {
+        DWORD code = 0;
+        out.zombie = !GetExitCodeProcess(process, &code) || code != STILL_ACTIVE;
+    }
     CloseHandle(process);
     return out;
 }
