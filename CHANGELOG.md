@@ -21,6 +21,9 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- `object_set` could rename an object of a worker thread, on that thread, while Sonde read
+  its name from the main thread: a race the chaos test found. It now refuses
+  ([tools.md](docs/guide/tools.md#applications-with-worker-threads)).
 - `signal_watch` on an object of a worker thread connected from the main thread while that
   thread could be emitting: its first emission could reach the watcher before the watcher
   was fully visible to that thread (ThreadSanitizer, in the smoke test's tool sweep). It now

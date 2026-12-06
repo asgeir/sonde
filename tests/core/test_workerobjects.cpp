@@ -121,6 +121,18 @@ TEST_F(WorkerObjectsTest, SetWritesTheObjectOnItsThread)
     EXPECT_EQ(counter.lastThread.load(), &thread);
 }
 
+TEST_F(WorkerObjectsTest, SetLeavesTheNameOfAWorkerObjectAlone)
+{
+    // Sonde reads names from the main thread: renaming one on its own thread would race.
+    const QJsonObject r =
+            client->callTool(QStringLiteral("object_set"),
+                             { { QStringLiteral("object"), QStringLiteral("counter") },
+                               { QStringLiteral("property"), QStringLiteral("objectName") },
+                               { QStringLiteral("value"), QStringLiteral("renamed") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_EQ(counter.objectName(), QStringLiteral("counter"));
+}
+
 TEST_F(WorkerObjectsTest, InvokeCallsTheMethodOnItsThread)
 {
     const QString t = text(QStringLiteral("object_invoke"),

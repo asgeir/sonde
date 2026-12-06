@@ -502,6 +502,15 @@ void objectSetProperty(const ToolCall &call, const Server &server)
     }
     // On this thread, described after the write (a text it set shows); else as it was found.
     const bool here = threadOf(o).isEmpty();
+    if (!here && name == "objectName") {
+        // Sonde reads an object's name from the main thread, to show it and to find it by a
+        // spec, so it must not change on the object's own thread (design 0059).
+        call.finish(ToolResult::error(
+                QStringLiteral("%1 lives on another thread, and Sonde reads its objectName from "
+                               "the main thread, so it can't change it")
+                        .arg(describeBrief(o))));
+        return;
+    }
     const QString who = here ? QString() : describeBrief(o);
     runOnObjectThread(call, server, o, [o, idx, name, converted, here, who] {
         if (idx < 0) {

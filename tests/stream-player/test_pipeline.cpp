@@ -178,11 +178,16 @@ TEST_F(SessionTest, StagesGoIntoARunningPipeline)
               QStringLiteral("audio: depacketize ! decode ! resample 48000 ! gain -6 ! tap ! "
                              "queue ! device"));
 
-    // What goes in passes through the new stages, and comes out at the end.
+    // What goes in passes through the new stages, and on to the end of the line: to the
+    // video buffer, which shows a frame or, if it came too late, drops it. Whether it comes
+    // in time depends on keeping up in real time (not so under a sanitizer).
     const Stage *tap = s->video()->find(QStringLiteral("tap"));
-    const qint64 frames = s->framesShown();
-    EXPECT_TRUE(QTest::qWaitFor(
-            [&] { return tap->processed() >= 10 && s->framesShown() >= frames + 10; }, Patience));
+    const Stage *buffer = s->video()->find(QStringLiteral("buffer"));
+    ASSERT_NE(buffer, nullptr);
+    const auto reached = [buffer] { return buffer->processed() + buffer->dropped(); };
+    const qint64 before = reached();
+    EXPECT_TRUE(QTest::qWaitFor([&] { return tap->processed() >= 10 && reached() >= before + 10; },
+                                Patience));
     // At 6 dB less, the tone's RMS is about 0.21 / 2. Read where it leaves the gain, not at
     // the device, whose level depends on keeping up in real time (not so under a sanitizer).
     // The audio pipeline's only tap, so a Tap (no RTTI here, and Tap has no metaobject).
