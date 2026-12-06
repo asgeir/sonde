@@ -3,7 +3,12 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.9.1 (2026-12-06)
+
+Fixes from a review of the whole repository: chiefly, the state tools no longer read the
+worker objects 1.9.0 made reachable from the main thread. A stalls event says when the
+stall began. Also a code of conduct, and the agent-instructions template's advice from the
+stream-player field test.
 
 ### Fixed
 
