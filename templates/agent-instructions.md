@@ -42,8 +42,10 @@ How to check a change:
    lines, `signal_watch` before acting to confirm a signal fired,
    `signal_trace_start` before acting (and `signal_trace_stop` after) to see
    everything that fired, `qml_binding` when a QML property stopped
-   following its binding, and
-   `state_snapshot` / `state_diff` to see everything an action changed.
+   following its binding,
+   `state_snapshot` / `state_diff` to see everything an action changed, and
+   `state_record` for a value that changes over time (a position, a level,
+   a queue that fills).
    To watch something live, look at `ui_template_list` for a saved window
    before writing a new one with `ui_open`. When I ask for something
    reusable, save it with `ui_template_save`, with a description. If a
@@ -78,6 +80,12 @@ first with read-only tools, and don't click or change anything until I say
 so. If a screenshot and a property disagree, trust the property and take the
 screenshot again. If tool calls time out, the application may be paused at a
 breakpoint.
+
+A call that blocks the main thread, such as a method that deadlocks, may not
+return. With `SONDE_THREADED=1`, Sonde answers it after 30 s with where the
+main thread is; without it, it waits until the thread runs again. While one
+call hangs, your client may hold back your other calls, so don't send more
+to find out. The `stalls` event that ends the block says how the call ended.
 
 When you need me to act in the application, or to look at it, give me control
 with `app_handover`, and wait for it back with `event_wait` on `handover`.
