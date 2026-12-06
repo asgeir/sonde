@@ -77,6 +77,7 @@ supersedes it.
 | [0062](0062-threads-without-an-event-loop.md) | Threads without an event loop | Implemented | 2026-12-06 |
 | [0063](0063-a-stall-on-purpose.md) | A stall on purpose | Implemented | 2026-12-06 |
 | [0064](0064-a-guided-tour.md) | A guided tour | Accepted | 2026-12-06 |
+| [0065](0065-qml-in-a-qquickwidget.md) | QML in a QQuickWidget | Accepted | 2026-12-06 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
