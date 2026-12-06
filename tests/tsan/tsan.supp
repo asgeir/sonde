@@ -36,3 +36,15 @@ race:QGestureManager::instance
 # logged on another thread while Server::addEventSource connects to it; Qt documents
 # connecting and emitting from different threads as safe.
 race:maybeSignalConnected
+
+# Qt Core: QObject::connect() makes the new Connection (its constructor initialises its atomic
+# fields with plain writes) and appends it to the sender's connection list with storeRelaxed
+# (QObjectPrivate::addConnection, called from connectImpl, qobject.cpp:5321); a signal emitted
+# on another thread walks that list with loadRelaxed in doActivate() and reads the new
+# connection's receiver (qobject.cpp:4091), so nothing orders the initialisation before the
+# read. Reached by the stream-player example, which inserts a stage into a running pipeline
+# while the stage before it emits on its own thread; Qt documents connecting and emitting from
+# different threads as safe. Found on 2026-12-06. connectImpl calls no code of Sonde's (nothing
+# here overrides connectNotify), so matching it can't hide a race of ours; doActivate, which
+# calls every slot, would.
+race:QObjectPrivate::connectImpl
