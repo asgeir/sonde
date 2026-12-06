@@ -78,6 +78,7 @@ supersedes it.
 | [0063](0063-a-stall-on-purpose.md) | A stall on purpose | Implemented | 2026-12-06 |
 | [0064](0064-a-guided-tour.md) | A guided tour | Implemented | 2026-12-06 |
 | [0065](0065-qml-in-a-qquickwidget.md) | QML in a QQuickWidget | Implemented | 2026-12-06 |
+| [0066](0066-clipped-objects-and-points-outside.md) | Clipped objects, and points outside the window | Implemented | 2026-12-06 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

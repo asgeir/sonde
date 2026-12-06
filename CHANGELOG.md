@@ -5,6 +5,18 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Fixed
+
+- **A screenshot of a clipped object** (design
+  [0066](docs/design/0066-clipped-objects-and-points-outside.md)): `window_screenshot`
+  with `object` cropped to the object's whole rectangle, even where a parent or the
+  window's edge cut it off, and stretched the image when it passed the window's edge. It
+  now shows the visible part, and says how much is visible, what cuts it off and where the
+  whole object is; an object none of which is visible is refused
+  ([tools.md](docs/guide/tools.md#coordinates-and-screenshots)).
+- **`object_at` at a point outside the window** answered the window itself, as if the
+  point were on it. It now fails, as `input_click` does.
+
 ### For contributors
 
 - **Doxygen 1.17.0:** `mise.toml` installs it and CI checks with it. Doxygen 1.18.0

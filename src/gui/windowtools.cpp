@@ -217,7 +217,46 @@ struct Capture
     QWindow *window = nullptr; ///< Window to grab.
     QRectF crop; ///< Region to keep, in window coordinates.
     QString what; ///< Description of the window or object, for the reply.
+    /// @brief The object's whole rectangle, if only part of it is visible (crop is that
+    ///        part); empty otherwise (design 0066).
+    QRectF whole;
+    QString clippedBy; ///< What cuts the object off, if whole is set.
 };
+
+/// @brief "QWidget#tagsRow", or "the window's edge" for nullptr.
+QString clipperName(const QObject *clipper)
+{
+    return clipper ? describeBrief(clipper) : QStringLiteral("the window's edge");
+}
+
+/// @brief The part of @p object, at @p rect in @p window, that isn't cut off by an
+///        ancestor that clips it or by the window (design 0066).
+/// @param clipper Receives the outermost ancestor that cut part of it off, or nullptr if
+///        the window's edge did; unchanged if nothing did.
+QRectF visiblePart(QObject *object, const QRectF &rect, const QWindow *window,
+                   const QObject **clipper)
+{
+    QRectF shown = rect;
+    // Up through QObject parents, and a stand-in's owner (design 0052).
+    const auto up = [](QObject *x) { return x->parent() ? x->parent() : standInParent(x); };
+    for (QObject *p = up(object); p; p = up(p)) {
+        if (!Gui::overflowFacts(p).value_or(OverflowFacts{ }).clips)
+            continue;
+        const auto where = Gui::objectGeometry(p);
+        if (!where || where->window != window)
+            continue;
+        const QRectF cut = shown.intersected(where->rect);
+        if (cut != shown)
+            *clipper = p;
+        shown = cut;
+        if (shown.isEmpty())
+            return shown; // nothing left for an outer ancestor to cut
+    }
+    const QRectF cut = shown.intersected(QRectF(QPointF(0, 0), QSizeF(window->size())));
+    if (cut != shown)
+        *clipper = nullptr;
+    return cut;
+}
 
 /// @brief Resolves the "object" or "window" argument of screenshot.
 /// @return The capture, or std::nullopt with @p error set.
@@ -238,8 +277,19 @@ std::optional<Capture> captureFor(const QJsonObject &args, QString *error)
             return std::nullopt;
         }
         c.window = where->window;
-        c.crop = where->rect;
         c.what = describe(o);
+        const QObject *clipper = nullptr;
+        c.crop = visiblePart(o, where->rect, c.window, &clipper);
+        if (c.crop.isEmpty()) {
+            *error = clipper ? QStringLiteral("%1 is entirely clipped by %2")
+                                       .arg(describeBrief(o), clipperName(clipper))
+                             : QStringLiteral("%1 is outside the window").arg(describeBrief(o));
+            return std::nullopt;
+        }
+        if (c.crop != where->rect) {
+            c.whole = where->rect;
+            c.clippedBy = clipperName(clipper);
+        }
     } else {
         const auto window = Gui::findWindow(args.value(QStringLiteral("window")).toString());
         if (!window) {
@@ -362,6 +412,20 @@ ToolResult screenshot(const QJsonObject &args)
                       .arg(qRound(scale * 100))
                       .arg(kDetailedScreenshotSize)
             : QString();
+    // Only part of the object is visible: the image is that part (design 0066).
+    QString clipped;
+    if (!capture->whole.isEmpty()) {
+        const QRectF &w = capture->whole;
+        const double visible = (crop.width() * crop.height()) / (w.width() * w.height());
+        clipped = QStringLiteral("\nOnly %1% of it is visible, clipped by %2: the image shows "
+                                 "that part. The whole object is %3x%4 at (%5, %6).")
+                          .arg(qRound(visible * 100))
+                          .arg(capture->clippedBy)
+                          .arg(w.width())
+                          .arg(w.height())
+                          .arg(w.x())
+                          .arg(w.y());
+    }
     return ToolResult()
             .addImage(bytes, jpeg ? QStringLiteral("image/jpeg") : QStringLiteral("image/png"))
             .addText(QStringLiteral("%1, %2x%3 px. %4")
@@ -369,7 +433,7 @@ ToolResult screenshot(const QJsonObject &args)
                              .arg(image.width())
                              .arg(image.height())
                              .arg(mapping)
-                     + hint + popupWindowsNote(capture->window));
+                     + clipped + hint + popupWindowsNote(capture->window));
 }
 
 /// @brief Registers screenshot.
@@ -590,6 +654,15 @@ ToolResult objectAt(const QJsonObject &args)
     QWindow *window = *found;
     const QPointF pos(args.value(QStringLiteral("x")).toDouble(),
                       args.value(QStringLiteral("y")).toDouble());
+    // Outside, the window itself would answer, as if hit (design 0066).
+    if (!QRectF(QPointF(0, 0), QSizeF(window->size())).contains(pos)) {
+        return ToolResult::error(QStringLiteral("Point (%1, %2) is outside %3 (size %4x%5)")
+                                         .arg(pos.x())
+                                         .arg(pos.y())
+                                         .arg(Gui::describeWindow(window))
+                                         .arg(window->width())
+                                         .arg(window->height()));
+    }
     const QList<QObject *> hits = Gui::Detail::hitsAt(window, pos);
     QObject *o = hits.isEmpty() ? nullptr : hits.constLast();
     if (!o) {

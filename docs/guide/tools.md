@@ -263,6 +263,12 @@ rather than a crash.
   how to get more detail: pass `maxSize` up to 1568, the most a model like
   Claude sees without scaling the image down itself, or pass `object` to crop
   to one object at full size. A smaller image costs the model fewer tokens.
+- A screenshot of an object shows the part of it you can see. When a parent
+  that clips cuts it off, or the window's edge does, the reply says how much is
+  visible, what cuts it off, and where the whole object is; the coordinates are
+  those of the visible part. An object none of which is visible is refused.
+  `object_at` refuses a point outside the window, as `input_click` does
+  ([0066](../design/0066-clipped-objects-and-points-outside.md)).
 - Screenshots are rendered by the application itself (`QWidget::grab()`,
   `QQuickWindow::grabWindow()`), so they work for windows that are covered by
   other windows, and need no screen-recording permission.

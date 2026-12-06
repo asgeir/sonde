@@ -15,6 +15,8 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QTemporaryDir>
+#include <QtQml/QQmlComponent>
+#include <QtQuick/QQuickItem>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -159,6 +161,38 @@ TEST_F(GuiTest, QuickScreenshot)
                                { { QStringLiteral("object"), QStringLiteral("box") } });
     EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("100x50")));
+}
+
+TEST_F(GuiTest, AQuickItemsScreenshotIsCutByClipAndByTheWindow)
+{
+    // The window is 300 wide (design 0066).
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        Item {
+            Rectangle { objectName: "pastTheEdge"; x: 250; y: 10; width: 100; height: 20; color: "blue" }
+            Item {
+                objectName: "clipper"; clip: true; x: 10; y: 160; width: 20; height: 20
+                Rectangle { objectName: "clippedRect"; width: 40; height: 20; color: "green" }
+            }
+        })",
+                      QUrl());
+    std::unique_ptr<QQuickItem> extra(qobject_cast<QQuickItem *>(component.create()));
+    ASSERT_TRUE(extra) << component.errorString().toStdString();
+    extra->setParentItem(quick->contentItem());
+
+    const QString edge = text(QStringLiteral("window_screenshot"),
+                              { { QStringLiteral("object"), QStringLiteral("pastTheEdge") } });
+    EXPECT_TRUE(edge.contains(QStringLiteral("50x20 px"))) << edge.toStdString();
+    EXPECT_TRUE(edge.contains(
+            QStringLiteral("Only 50% of it is visible, clipped by the window's edge")))
+            << edge.toStdString();
+    const QString clipped = text(QStringLiteral("window_screenshot"),
+                                 { { QStringLiteral("object"), QStringLiteral("clippedRect") } });
+    EXPECT_TRUE(clipped.contains(
+            QStringLiteral("Only 50% of it is visible, clipped by ")
+            + ObjectTree::idFor(extra->findChild<QObject *>(QStringLiteral("clipper")))))
+            << clipped.toStdString();
 }
 
 TEST_F(GuiTest, QuickClickReportsDelivery)

@@ -16,6 +16,7 @@
 #include <QtGui/QRasterWindow>
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QLabel>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -219,6 +220,64 @@ TEST_F(GuiTest, ScreenshotErrors)
     zero->show();
     EXPECT_TRUE(fails(QStringLiteral("window_screenshot"),
                       { { QStringLiteral("object"), QStringLiteral("zeroChild") } }));
+}
+
+TEST_F(GuiTest, AScreenshotOfAClippedObjectShowsItsVisiblePart)
+{
+    // A row narrower than the labels placed in it by hand (design 0066).
+    auto *row = new QWidget(form.get());
+    row->setObjectName(QStringLiteral("clipRow"));
+    row->setGeometry(10, 400, 40, 20);
+    auto *half = new QLabel(QStringLiteral("half"), row);
+    half->setObjectName(QStringLiteral("halfShown"));
+    half->setGeometry(20, 0, 40, 20);
+    auto *gone = new QLabel(QStringLiteral("gone"), row);
+    gone->setObjectName(QStringLiteral("allClipped"));
+    gone->setGeometry(50, 0, 40, 20);
+    row->show();
+
+    const QJsonObject r = call(QStringLiteral("window_screenshot"),
+                               { { QStringLiteral("object"), QStringLiteral("halfShown") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_EQ(imageOf(r).size(), QSize(20, 20)); // the visible part, not stretched
+    const QString t = resultText(r);
+    const QPoint visible = row->mapTo(form.get(), QPoint(20, 0));
+    EXPECT_TRUE(t.contains(QStringLiteral("Window coordinate = (%1 + px / 1, %2 + py / 1)")
+                                   .arg(visible.x())
+                                   .arg(visible.y())))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Only 50% of it is visible, clipped by ")
+                           + ObjectTree::idFor(row)))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("The whole object is 40x20 at (%1, %2)")
+                                   .arg(visible.x())
+                                   .arg(visible.y())))
+            << t.toStdString();
+
+    const QString none = text(QStringLiteral("window_screenshot"),
+                              { { QStringLiteral("object"), QStringLiteral("allClipped") } });
+    EXPECT_TRUE(none.contains(QStringLiteral("is entirely clipped by ") + ObjectTree::idFor(row)))
+            << none.toStdString();
+
+    const QString whole = text(QStringLiteral("window_screenshot"),
+                               { { QStringLiteral("object"), QStringLiteral("clipRow") } });
+    EXPECT_FALSE(whole.contains(QStringLiteral("visible"))) << whole.toStdString();
+}
+
+TEST_F(GuiTest, ObjectAtAPointOutsideTheWindowFails)
+{
+    // Outside, the window itself used to answer, as if hit (design 0066).
+    const QJsonObject r = call(QStringLiteral("object_at"),
+                               { { QStringLiteral("window"), QStringLiteral("form") },
+                                 { QStringLiteral("x"), form->width() + 6 },
+                                 { QStringLiteral("y"), 10 } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("is outside")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(fails(QStringLiteral("object_at"),
+                      { { QStringLiteral("window"), QStringLiteral("form") },
+                        { QStringLiteral("x"), 10 },
+                        { QStringLiteral("y"), -1 } }));
 }
 
 TEST_F(GuiTest, ObjectAt)
