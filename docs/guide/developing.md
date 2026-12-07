@@ -776,10 +776,10 @@ will.
 
 ## Continuous integration
 
-[.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every push
-to any branch and every pull request. It catches what the hooks can't: other
+[.github/workflows/ci.yml](../../.github/workflows/ci.yml) runs on every pull
+request and every push to `master`. It catches what the hooks can't: other
 platforms, other Qt versions, and pushes or pull requests made without the
-hooks.
+hooks. Open a pull request for a branch to have it checked.
 
 | Job | Runs | Where |
 |-----|------|-------|
@@ -788,6 +788,13 @@ hooks.
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
 
+- **Rules on `master`:** a change reaches `master` only through a pull
+  request, merged with "Squash and merge" or "Rebase and merge" (no merge
+  commits: the history stays linear), once the test, lint, no-rtti, chaos,
+  docker and tsan checks pass and its review threads are resolved. Nobody
+  pushes to `master` directly, force-pushes or deletes it; the repository's
+  admins can merge a pull request whose checks haven't passed, for an
+  emergency. Release tags (`v*`) can't be moved or deleted.
 - **More workflows:** [chaos.yml](../../.github/workflows/chaos.yml)
   runs longer chaos tests under AddressSanitizer every night;
   [tsan.yml](../../.github/workflows/tsan.yml) runs the unit, smoke and chaos
@@ -941,15 +948,17 @@ Releases are made from `master`, once its CI is green:
 5. **Read the latest [Qt next](#qts-next-release-weekly) run.** A failure
    doesn't block the release, but each break it shows should be in the
    changelog's known issues.
-6. **Make the release commit**, "Release X.Y.Z", with:
+6. **Make the release commit**, "Release X.Y.Z", on a branch, with:
    - the version in the top-level `CMakeLists.txt`;
    - the changelog's "Unreleased" heading changed to "X.Y.Z (date)";
    - the versions in the README's, [using.md](using.md)'s and
      [for-agents.md](for-agents.md)'s `find_package(Sonde X.Y ...)` and
      `GIT_TAG vX.Y.Z` lines, and the website home page's quick start
      (`site/src/content/docs/index.mdx`).
-7. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
-   tag together.
+7. **Merge it, then tag it.** Open a pull request for the release commit and
+   merge it with "Rebase and merge" once its checks pass. Then tag the
+   commit it made on `master` `vX.Y.Z`, annotated "Sonde X.Y.Z", and push the
+   tag.
 8. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
    Use the changelog section as the notes, with its links made absolute to
    the tag (`https://github.com/asgeir/sonde/blob/vX.Y.Z/...`). Publishing

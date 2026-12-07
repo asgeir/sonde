@@ -27,6 +27,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   built still needs the minor version it was built with: a shared library's version stays
   `major.minor` (design [0031](docs/design/0031-public-api-for-1-0.md),
   [reference.md](docs/guide/reference.md#stability)).
+- **CI runs on pull requests and on `master`,** no longer on every push to every branch,
+  and `master` takes changes only through a pull request whose checks pass, with a linear
+  history ([developing.md](docs/guide/developing.md#continuous-integration)).
 - **A `ThreadPort` looks up its thread only once Qt has started,** so a process without
   Qt can make one before Sonde::Embedded starts. In a Qt application nothing changes.
 - **stream-player** marks each packet its decoders decode (`decode.start`,

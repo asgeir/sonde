@@ -287,12 +287,21 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
                 << resultText(r).toStdString();
         return std::max<qint64>(timer.elapsed(), 1);
     };
+    // The fastest of three walks: ctest runs other tests at the same time, and their load only
+    // ever adds time, to one walk more than another. One walk each made a 2,000-item walk
+    // that happened to run alone look 19 times faster than a 16,000-item one that didn't.
+    const auto fastest = [&timeTree] {
+        qint64 best = timeTree();
+        for (int i = 0; i < 2; ++i)
+            best = std::min(best, timeTree());
+        return best;
+    };
     addBuoys(0, 2000);
     timeTree(); // the first walk makes the stand-ins
-    const qint64 small = timeTree();
+    const qint64 small = fastest();
     addBuoys(2000, 16000);
     timeTree();
-    const qint64 large = timeTree();
+    const qint64 large = fastest();
     // In step: about 8. Twice that is the limit.
     EXPECT_LT(large, small * 16) << "2,000 items: " << small << " ms; 16,000 items: " << large
                                  << " ms";

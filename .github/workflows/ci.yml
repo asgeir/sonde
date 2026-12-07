@@ -13,10 +13,13 @@
 
 name: CI
 
-# Every branch pushed here runs, so a branch is checked before it is merged or
-# has a pull request. Pull requests from forks run through pull_request.
+# Pull requests run through pull_request, and master through push: every
+# branch gets a pull request, and master accepts changes only through one, whose
+# checks it needs (design 0024, "Implementation notes"). A branch pushed without
+# one isn't checked here; TSan still runs on every push (tsan.yml).
 on:
   push:
+    branches: [master]
   pull_request:
   workflow_dispatch:
 

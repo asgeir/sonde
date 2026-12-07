@@ -46,11 +46,10 @@ same static analysis the hooks run.
 
 ## Design
 
-**Triggers:** pushes to any branch, pull requests, and by hand
-(`workflow_dispatch`). Running on every branch checks a branch before it has
-a pull request, and pull requests from forks run through `pull_request`. A
-pull request from a branch in this repository runs twice, once for each
-trigger, which is the price of that. A newer push to a branch cancels its
+**Triggers:** pull requests, pushes to `master`, and by hand
+(`workflow_dispatch`). Until 2026-12-07 every push to any branch ran too, so a
+branch was checked before it had a pull request, at the price of running a
+pull request from this repository twice (see "Implementation notes"). A newer push to a branch cancels its
 running checks. Pushes to master always finish. The workflow can only read the
 repository.
 
@@ -183,6 +182,13 @@ they fail instead.
   that builds with `-fno-rtti -fno-exceptions` builds Sonde with them too.
   It builds everything with those flags on Linux (GCC) and runs the unit and
   smoke tests. The `sonde` command turns exceptions back on for itself.
+- **Pull requests, and master's pushes, only** (2026-12-07). With rules on
+  `master` (a pull request for every change, merged once its checks pass,
+  linear history), every branch gets a pull request, so running CI for the
+  branch's pushes as well only doubled every job, the scarce macOS runners
+  included. `ci.yml` now runs on `pull_request` and on pushes to `master`.
+  A branch is checked once it has a pull request; tsan.yml still runs on
+  every push, since it has no `pull_request` trigger.
 
 ## Decisions
 
