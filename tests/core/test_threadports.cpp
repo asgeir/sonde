@@ -187,6 +187,30 @@ TEST_F(ThreadPortTest, APumpedThreadsObjectIsReadAndWrittenOnItsThread)
     EXPECT_FALSE(thread.touchedElsewhere.load());
 }
 
+TEST_F(ThreadPortTest, AStructuredInspectReadsAPortObjectOnItsThread)
+{
+    PumpedThread thread(false);
+    thread.count = 7;
+    const QJsonObject r = client->callToolWithMeta(
+            QStringLiteral("object_inspect"),
+            { { QStringLiteral("object"), QStringLiteral("counter-loop") } },
+            { { QStringLiteral("sonde/structured"), true } });
+    const QJsonObject s = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(s.value(QStringLiteral("class")), QStringLiteral("Counter"))
+            << resultText(r).toStdString();
+    EXPECT_EQ(s.value(QStringLiteral("name")), QStringLiteral("counter-loop"));
+    bool found = false;
+    for (const auto &p : s.value(QStringLiteral("properties")).toArray()) {
+        if (p.toObject().value(QStringLiteral("name")) == QStringLiteral("count")) {
+            found = true;
+            EXPECT_EQ(p.toObject().value(QStringLiteral("value")), 7);
+            EXPECT_TRUE(p.toObject().value(QStringLiteral("dynamic")).toBool());
+        }
+    }
+    EXPECT_TRUE(found) << resultText(r).toStdString();
+    EXPECT_FALSE(thread.touchedElsewhere.load());
+}
+
 TEST_F(ThreadPortTest, AThreadWaitingForWorkIsWokenToPump)
 {
     PumpedThread thread(true);

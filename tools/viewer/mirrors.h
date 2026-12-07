@@ -1,0 +1,122 @@
+#pragma once
+
+/// @file mirrors.h
+/// @brief Mirrors: the viewer's copies of the application's objects, which its windows read
+///        as they would the objects themselves (design 0071).
+
+#include <QtCore/QHash>
+#include <QtCore/QJsonObject>
+#include <QtCore/QObject>
+#include <QtCore/QPointer>
+#include <QtCore/QString>
+#include <QtCore/QTimer>
+#include <QtCore/QVariantMap>
+#include <QtQml/QQmlPropertyMap>
+
+#include <functional>
+
+namespace Sonde::Viewer {
+
+class DaemonClient;
+
+/// @brief One object of the application: its properties, read with object_inspect and
+///        written with object_set.
+///
+/// QML reads `target.count` from it as from the object. Its objectName is the object's;
+/// a property whose name QQmlPropertyMap keeps for itself (objectName, or one of its
+/// methods) is left out, and listed by describe().
+class Mirror : public QQmlPropertyMap
+{
+    Q_OBJECT
+public:
+    /// @brief A mirror of the object @p spec (its id in the application), read and
+    ///        written through @p client.
+    Mirror(QString spec, DaemonClient *client, QObject *parent);
+
+    /// @brief The object's id in the application.
+    QString spec() const { return m_spec; }
+    /// @brief The object's class in the application.
+    QString className() const { return m_className; }
+
+    /// @brief Takes object_inspect's structured content @p structure as the object's state.
+    void update(const QJsonObject &structure);
+
+    /// @brief What the `sonde` object's describe() answers for this mirror: the object's
+    ///        class, and each declaring class with its properties, as describe() gives them
+    ///        for a live object (Sonde::Quick calls it by name).
+    Q_INVOKABLE QVariantMap sondeDescribe() const;
+
+    /// @brief Writes failed, newest last, for the window's log: "count: why".
+    QStringList failedWrites() const { return m_failedWrites; }
+
+Q_SIGNALS:
+    /// @brief A write the window made failed: the mirror has the application's value again.
+    void writeFailed(const QString &property, const QString &why);
+
+protected:
+    /// @brief A window assigned @p key: written to the application with object_set.
+    QVariant updateValue(const QString &key, const QVariant &input) override;
+
+private:
+    /// @brief A property as object_inspect describes it.
+    struct Property
+    {
+        QString type; ///< Its type's name.
+        QString declaredBy; ///< The class that declares it.
+        bool writable = false; ///< Whether object_set can write it.
+        bool dynamic = false; ///< Whether it is a dynamic property.
+        bool shown = true; ///< Whether the map has it (false: its name is QQmlPropertyMap's).
+    };
+
+    QString m_spec; ///< The object's id in the application.
+    QPointer<DaemonClient> m_client; ///< Reads and writes go through it.
+    QString m_className; ///< The object's class.
+    QList<QPair<QString, Property>> m_properties; ///< Its properties, in object_inspect's order.
+    QStringList m_failedWrites; ///< See failedWrites().
+};
+
+/// @brief The mirrors the viewer's windows use, each read at the fastest rate a window that
+///        shows it asks for, and dropped when no window shows it.
+class Mirrors : public QObject
+{
+    Q_OBJECT
+public:
+    /// @brief Mirrors read and written through @p client.
+    explicit Mirrors(DaemonClient *client, QObject *parent = nullptr);
+
+    /// @brief The mirror of @p spec (an object's id in the application), made if needed, and
+    ///        read once now; @p structure is what object_inspect said, to start it with.
+    Mirror *mirror(const QString &spec, const QJsonObject &structure);
+
+    /// @brief Window @p window uses @p mirror, wanting it read every @p intervalMs; when the
+    ///        window is destroyed, it no longer does.
+    void use(Mirror *mirror, QObject *window, int intervalMs);
+
+    /// @brief Drops the mirrors no window uses, such as those made for a window that didn't
+    ///        open.
+    void dropUnused();
+
+    /// @brief Every mirror, for the tests.
+    QList<Mirror *> all() const;
+
+private:
+    /// @brief What one mirror needs to be read.
+    struct Entry
+    {
+        QPointer<Mirror> mirror; ///< The mirror.
+        QHash<QObject *, int> users; ///< The windows that show it, with their rates.
+        QTimer *timer = nullptr; ///< Reads it.
+        bool reading = false; ///< Whether a read is on its way: reads don't pile up.
+    };
+
+    /// @brief Reads the mirror of @p spec.
+    void read(const QString &spec);
+    /// @brief Sets the timer of @p spec to its fastest user, or drops it with none.
+    void reschedule(const QString &spec);
+
+    DaemonClient *m_client; ///< Reads go through it.
+    QObject *m_root; ///< The mirrors' parent: "sondeMirrors", below the application.
+    QHash<QString, Entry> m_entries; ///< By spec.
+};
+
+} // namespace Sonde::Viewer

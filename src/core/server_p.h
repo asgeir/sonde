@@ -278,6 +278,7 @@ public:
     QJsonValue requestId; ///< JSON-RPC request id.
     QString requestKey; ///< requestId serialized, for lookups.
     QJsonValue progressToken; ///< _meta.progressToken, if any.
+    QJsonObject meta; ///< The request's _meta (design 0071 reads "sonde/structured" there).
     std::mutex mutex; ///< Guards the fields below (the atomics are written under it too).
     ReplyFunction reply; ///< Delivers the response (call it on the server's thread).
     std::atomic<bool> finished = false; ///< Whether the call was answered or cancelled.
@@ -427,6 +428,8 @@ public:
     static ServerPrivate *get(Server *server) { return server->d.get(); }
     /// @brief The private part of @p server.
     static const ServerPrivate *get(const Server *server) { return server->d.get(); }
+    /// @brief The shared state of @p call, or null for an invalid handle.
+    static const ToolCallPrivate *state(const ToolCall &call) { return call.d.get(); }
 
     Server *q; ///< Public object.
     std::shared_ptr<HomeLink> homeLink; ///< To the server's thread; cleared in ~Server.

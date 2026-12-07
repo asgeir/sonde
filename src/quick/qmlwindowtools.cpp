@@ -153,11 +153,20 @@ public:
 
     /// @brief @p object's class chain, the most derived first, and each class's own
     ///        properties: {className, classes: [{name, properties: [{name, type, writable,
-    ///        notifies}]}]}.
+    ///        notifies}]}]}. An object that stands for another, such as sonde-viewer's
+    ///        mirrors of an application's objects (design 0071), gives its own answer from
+    ///        an invokable sondeDescribe().
     Q_INVOKABLE QVariantMap describe(QObject *object) const
     {
         if (!object)
             return { };
+        if (object->metaObject()->indexOfMethod("sondeDescribe()") >= 0) {
+            QVariantMap own;
+            if (QMetaObject::invokeMethod(object, "sondeDescribe", Qt::DirectConnection,
+                                          Q_RETURN_ARG(QVariantMap, own))) {
+                return own;
+            }
+        }
         QVariantList classes;
         for (const QMetaObject *mo = object->metaObject(); mo; mo = mo->superClass()) {
             QVariantList properties;

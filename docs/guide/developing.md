@@ -92,6 +92,7 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `SONDE_BUILD_QUICK` | ON | Build `Sonde::Quick` if Qt Quick is found |
 | `SONDE_BUILD_BRIDGE` | ON | Build `sonde-bridge` |
 | `SONDE_BUILD_CLI` | ON | Build the `sonde` command, at the top of the build directory |
+| `SONDE_BUILD_VIEWER` | ON | Build `sonde-viewer`, which `sonde view` runs, beside `sonde`; needs `Sonde::Quick` and the `sonde` command ([without-qt.md](without-qt.md#watching-a-daemon-sonde-view)) |
 | `SONDE_BUILD_EXAMPLES` | ON when top-level | Build the demos |
 | `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |
 | `SONDE_STRICT_WARNINGS` | ON when top-level | Build Sonde's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |

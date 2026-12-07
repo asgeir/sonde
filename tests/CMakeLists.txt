@@ -188,6 +188,11 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         target_sources(sonde_gui_tests PRIVATE gui/test_quickwidget.cpp)
         target_link_libraries(sonde_gui_tests PRIVATE Qt6::QuickWidgets)
     endif()
+    # sonde-viewer's extension (design 0071), where it is built.
+    if(TARGET sonde_viewer_core)
+        target_sources(sonde_gui_tests PRIVATE gui/test_viewer.cpp)
+        target_link_libraries(sonde_gui_tests PRIVATE sonde_viewer_core)
+    endif()
     # The docs whose tool tables test_catalogue.cpp compares with tools/list.
     target_compile_definitions(sonde_gui_tests PRIVATE SONDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 endif()

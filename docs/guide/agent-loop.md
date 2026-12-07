@@ -176,7 +176,13 @@ this checkout's socket name, from `.sonde/config.json`, so the same
 `.mcp.json` works in every checkout. (With a fixed name, you can run the bridge directly instead:
 `"command"` the path of `sonde-bridge`
 ([where it is built](using.md#step-1-add-sonde-to-your-build)), and
-`"args": ["--reconnect", "myapp-mcp"]`.)
+`"args": ["--reconnect", "myapp-mcp"]`. `sonde --local myapp-mcp bridge` does the
+same with no project.)
+
+For an application with no windows of its own, such as a daemon, make the
+`"args"` `["view"]`: `sonde view` relays in the same way, and adds `ui_open` and the other
+window tools, whose windows open in a viewer of its own
+([watching a daemon](without-qt.md#watching-a-daemon-sonde-view)).
 
 Claude Code reads `.mcp.json` when a session starts, from the folder it
 starts in. A worktree on a branch that doesn't have the file yet has no

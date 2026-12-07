@@ -106,8 +106,8 @@ To build less, set these before Sonde is added (all on by default):
 `SONDE_BUILD_GUI`, `SONDE_BUILD_WIDGETS` and `SONDE_BUILD_QUICK` for the
 libraries (Widgets and Quick are skipped anyway when Qt has no such
 module), `SONDE_BUILD_BRIDGE` for `sonde-bridge`, `SONDE_BUILD_CLI` for
-`sonde`, and `SONDE_BUILD_SCRIPTING` for `sonde run`
-([repro scripts](repro-scripts.md)).
+`sonde`, `SONDE_BUILD_VIEWER` for `sonde-viewer` (`sonde view`), and
+`SONDE_BUILD_SCRIPTING` for `sonde run` ([repro scripts](repro-scripts.md)).
 
 The libraries are static by default, so there is nothing extra to ship. Pass
 `-DBUILD_SHARED_LIBS=ON` if you want shared libraries.

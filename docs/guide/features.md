@@ -228,6 +228,9 @@ for [the tour](using.md#the-tour).
 - **Code that isn't Qt:** Sonde in a process with no Qt of its own, such as a
   server around its own event loop (Sonde::Embedded, `SONDE_BUILD_EMBEDDED`;
   [without Qt](without-qt.md#a-server-with-no-qt-sondeembedded))
+- **Windows for a process without any:** `sonde view` relays as `sonde bridge` does and
+  adds `ui_open` and the window tools, over copies of the application's objects
+  (`SONDE_BUILD_VIEWER`; [watching a daemon](without-qt.md#watching-a-daemon-sonde-view))
 
 ## Building and packaging
 
