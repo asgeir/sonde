@@ -908,29 +908,36 @@ Releases are made from `master`, once its CI is green:
 
 1. **Run the [sanitizers](#sanitizers)** (UBSan and ASan) over the whole
    suite.
-2. **Review the examples.** The README's "See it in action" list should
+2. **Review the code, for a minor or major release.** When the release
+   raises the minor version (1.12.0) or the major version (2.0.0), review
+   every change since the last such release thoroughly: for 1.12.0,
+   `git diff v1.11.0...master`. Look for bugs, races between threads,
+   undefined behaviour and lifetimes, not style. Fix what it finds before
+   the release, or put it in the changelog's known issues. A patch release
+   doesn't need one.
+3. **Review the examples.** The README's "See it in action" list should
    name the three to five examples that best show what Sonde can do. When
    an example has been added or has grown, ask whether it belongs there,
    and what it would replace. Check that every folder in `examples/` has a
    README, and a row in [examples/README.md](../../examples/README.md).
-3. **Check the fetched dependencies:** a newer QuickJS release
+4. **Check the fetched dependencies:** a newer QuickJS release
    ([quickjs-ng](https://github.com/quickjs-ng/quickjs/releases)) than the
    one pinned in `cmake/SondeQuickJS.cmake`, and its changelog for security
    fixes. Dependabot doesn't watch FetchContent. Update the URL and hash in
    a change of their own, before the release commit.
-4. **Read the latest [Qt next](#qts-next-release-weekly) run.** A failure
+5. **Read the latest [Qt next](#qts-next-release-weekly) run.** A failure
    doesn't block the release, but each break it shows should be in the
    changelog's known issues.
-5. **Make the release commit**, "Release X.Y.Z", with:
+6. **Make the release commit**, "Release X.Y.Z", with:
    - the version in the top-level `CMakeLists.txt`;
    - the changelog's "Unreleased" heading changed to "X.Y.Z (date)";
    - the versions in the README's, [using.md](using.md)'s and
      [for-agents.md](for-agents.md)'s `find_package(Sonde X.Y ...)` and
      `GIT_TAG vX.Y.Z` lines, and the website home page's quick start
      (`site/src/content/docs/index.mdx`).
-6. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
+7. **Tag it** `vX.Y.Z`, annotated "Sonde X.Y.Z", and push `master` and the
    tag together.
-7. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
+8. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
    Use the changelog section as the notes, with its links made absolute to
    the tag (`https://github.com/asgeir/sonde/blob/vX.Y.Z/...`). Publishing
    puts the documentation of that version on the website.
