@@ -59,6 +59,15 @@ QString js(const QJsonValue &value)
             .chopped(1);
 }
 
+/// @brief @p text as a line comment. A line break in it, which a note or the application
+///        may hold, would end the comment and put the rest into the script as code.
+QString comment(QString text)
+{
+    for (const QChar end : { QChar(u'\r'), QChar(u'\n'), QChar(0x2028), QChar(0x2029) })
+        text.replace(end, u' ');
+    return QStringLiteral("// ") + text;
+}
+
 /// @brief The line for one step.
 QString stepLine(const QJsonObject &step)
 {
@@ -83,7 +92,9 @@ QString stepLine(const QJsonObject &step)
         QString line = QStringLiteral("%1(%2);").arg(call, js(args));
         return line.replace(
                 QStringLiteral("\"@@args\""),
-                QStringLiteral("args[%1] /* the password for %2 */").arg(index).arg(object));
+                QStringLiteral("args[%1] /* the password for %2 */")
+                        .arg(index)
+                        .arg(QString(object).replace(QStringLiteral("*/"), QStringLiteral("* /"))));
     }
     return QStringLiteral("%1(%2);").arg(call, js(args));
 }
@@ -101,7 +112,7 @@ QStringList stepLines(const QJsonObject &recording)
                             .arg(static_cast<double>(ms) / 1000.0, 0, 'f', 1);
         }
         if (step.contains(QStringLiteral("note")))
-            out << QStringLiteral("// ") + step.value(QStringLiteral("note")).toString();
+            out << comment(step.value(QStringLiteral("note")).toString());
         if (step.contains(QStringLiteral("waitFor"))) {
             out << QStringLiteral("state_wait(%1);")
                             .arg(js(QJsonObject{ { QStringLiteral("exists"),
@@ -127,10 +138,10 @@ QStringList checkLines(const QJsonObject &recording)
     out << QStringLiteral("// TODO: check what should be true now. The application logged, after "
                           "the last step:");
     for (qsizetype i = 0; i < logged.size() && i < 3; ++i) {
-        out << QStringLiteral("// check(event_wait(%1));")
-                        .arg(js(QJsonObject{ { QStringLiteral("contains"), logged.at(i) },
-                                             { QStringLiteral("sinceSequence"), 0 },
-                                             { QStringLiteral("timeoutMs"), 2000 } }));
+        out << comment(QStringLiteral("check(event_wait(%1));")
+                               .arg(js(QJsonObject{ { QStringLiteral("contains"), logged.at(i) },
+                                                    { QStringLiteral("sinceSequence"), 0 },
+                                                    { QStringLiteral("timeoutMs"), 2000 } })));
     }
     return out;
 }
@@ -159,7 +170,7 @@ QString reproScript(const QJsonObject &recording, const ReproScriptOptions &opti
         out << QStringLiteral("// Recorded by `sonde record` on %1.").arg(options.date);
     } else {
         for (const QString &line : options.header)
-            out << QStringLiteral("// ") + line;
+            out << comment(line);
     }
     const QJsonArray secrets = recording.value(QStringLiteral("secrets")).toArray();
     if (!secrets.isEmpty()) {

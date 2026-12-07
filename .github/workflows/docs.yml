@@ -22,15 +22,9 @@ on:
       - tests/check_site.py
       - .github/workflows/docs.yml
 
+# Only the deploy job may write to Pages: the build job runs npm's install scripts.
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-# One deployment at a time; a newer release's waits for an older one to finish.
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 env:
   DOXYGEN_VERSION: 1.17.0 # the version ci.yml's lint job checks with
@@ -38,11 +32,16 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: read # configure-pages reads the site's base path
     env:
       # What the site documents: the release's tag, or the branch or tag run by hand.
       REF: ${{ github.event.release.tag_name || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - id: pages
         uses: actions/configure-pages@v6
@@ -99,6 +98,14 @@ jobs:
       github.event_name == 'release'
       || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
     runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    # One deployment at a time; a newer one waits for an older one to finish. Only
+    # deployments share the group, so a branch's check can't cancel a waiting release.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

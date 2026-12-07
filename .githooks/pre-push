@@ -2,6 +2,16 @@
 # Sonde's pre-push hook: runs `tools/check.py pre-push`. Install with `mise run setup` or
 # `python3 tools/check.py hooks`; skip once with `git push --no-verify`.
 # Inside a mise environment this uses mise's Python and the pinned clang-format.
+# Git gives one line per ref: local ref, local object, remote ref, remote object. A push that
+# only deletes branches has an all-zero local object on every line: nothing to check.
+pushes=no
+while read -r _ local_object _ _; do
+    case $local_object in *[!0]*) pushes=yes ;; esac
+done
+if [ "$pushes" = no ]; then
+    echo "pre-push: only deleting, nothing to check"
+    exit 0
+fi
 root=$(git rev-parse --show-toplevel) || exit 1
 if command -v mise >/dev/null 2>&1 && [ -f "$root/mise.toml" ]; then
     exec mise exec -C "$root" -- python "$root/tools/check.py" pre-push

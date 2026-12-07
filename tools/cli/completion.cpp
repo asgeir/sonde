@@ -12,6 +12,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QJsonArray>
 #include <QtCore/QProcess>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 
 namespace Sonde::Cli {
@@ -69,16 +70,15 @@ QString bashComplete(Completion kind, const CommandDoc *c)
         return QStringLiteral(
                 "compopt -o filenames 2>/dev/null; COMPREPLY=($(compgen -f -- \"$cur\")); return");
     case Completion::Tool:
-        return QStringLiteral("COMPREPLY=($(compgen -W \"$(command sonde \"${globals[@]}\" "
-                              "__complete tools 2>/dev/null)\" -- \"$cur\")); return");
+        return QStringLiteral("_sonde_offer < <(command sonde \"${globals[@]}\" __complete tools "
+                              "2>/dev/null); return");
     case Completion::Template:
         return QStringLiteral("local user=; [[ \" ${COMP_WORDS[*]} \" == *\" --user \"* ]] && "
-                              "user=--user; COMPREPLY=($(compgen -W \"$(command sonde "
-                              "\"${globals[@]}\" __complete templates $user 2>/dev/null)\" -- "
-                              "\"$cur\")); return");
+                              "user=--user; _sonde_offer < <(command sonde \"${globals[@]}\" "
+                              "__complete templates $user 2>/dev/null); return");
     case Completion::Container:
-        return QStringLiteral("COMPREPLY=($(compgen -W \"$(command sonde __complete containers "
-                              "2>/dev/null)\" -- \"$cur\")); return");
+        return QStringLiteral(
+                "_sonde_offer < <(command sonde __complete containers 2>/dev/null); return");
     case Completion::Choices:
         return QStringLiteral("COMPREPLY=($(compgen -W %1 -- \"$cur\")); return")
                 .arg(quoted(c ? c->choices.join(u' ') : QString()));
@@ -101,6 +101,15 @@ QString bashScript()
                     "# bash completion for sonde and sonde-bridge, written by `sonde completion "
                     "bash`\n"
                     "# (design 0036). Load it with: eval \"$(sonde completion bash)\"\n\n"
+                    "# Offers the lines read that start with $cur. Names from the application "
+                    "or the\n"
+                    "# checkout never go through compgen -W, which would expand them.\n"
+                    "_sonde_offer() {\n"
+                    "    local name\n"
+                    "    while IFS= read -r name; do\n"
+                    "        [[ $name == \"$cur\"* ]] && COMPREPLY+=(\"$name\")\n"
+                    "    done\n"
+                    "}\n\n"
                     "_sonde() {\n"
                     "    local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]}\n"
                     "    local i=1 command= globals=()\n"
@@ -119,17 +128,16 @@ QString bashScript()
         out += QStringLiteral("            %1) %2 ;;\n")
                        .arg(o.name, bashComplete(o.completion, nullptr));
     }
-    out += QStringLiteral(
-                   "        esac\n"
-                   "        COMPREPLY=($(compgen -W %1 -- \"$cur\"))\n"
-                   "        # A word that isn't an option may be a tool's name.\n"
-                   "        if [[ -n $cur && $cur != -* ]]; then\n"
-                   "            COMPREPLY+=($(compgen -W \"$(command sonde \"${globals[@]}\" "
-                   "__complete tools 2>/dev/null)\" -- \"$cur\"))\n"
-                   "        fi\n"
-                   "        return\n"
-                   "    fi\n"
-                   "    case $command in\n")
+    out += QStringLiteral("        esac\n"
+                          "        COMPREPLY=($(compgen -W %1 -- \"$cur\"))\n"
+                          "        # A word that isn't an option may be a tool's name.\n"
+                          "        if [[ -n $cur && $cur != -* ]]; then\n"
+                          "            _sonde_offer < <(command sonde \"${globals[@]}\" __complete "
+                          "tools 2>/dev/null)\n"
+                          "        fi\n"
+                          "        return\n"
+                          "    fi\n"
+                          "    case $command in\n")
                    .arg(quoted(words.join(u' ')));
     for (const CommandDoc *c : typedCommands()) {
         out += QStringLiteral("        %1)\n").arg(c->name);
@@ -376,6 +384,9 @@ void completeCommand(const Options &options, const QStringList &args)
     } else if (what == QLatin1StringView("containers")) {
         names = containerNames();
     }
+    // Only plain names: one from a cloned checkout or an unknown server can hold anything.
+    static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9_.:=@+-]+$"));
+    names.removeIf([](const QString &name) { return !plain.match(name).hasMatch(); });
     if (!names.isEmpty())
         print(names.join(u'\n'));
 }

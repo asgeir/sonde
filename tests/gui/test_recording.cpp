@@ -114,6 +114,24 @@ TEST_F(RecordingTest, APasswordIsNeverRecorded)
     EXPECT_EQ(typed.value(QStringLiteral("secret")).toInt(-1), 0);
 }
 
+TEST_F(RecordingTest, APasswordCharacterTypedWithAltGrOrOptionIsNeverRecorded)
+{
+    edit->setEchoMode(QLineEdit::Password);
+    start();
+    person.click(edit);
+    person.type(edit, QStringLiteral("hun"));
+    person.typeWith(edit, u'@', Qt::ControlModifier | Qt::AltModifier); // AltGr on Windows
+    person.typeWith(edit, u'\u00e6', Qt::AltModifier); // Option on macOS
+    person.type(edit, QStringLiteral("ter2"));
+    person.click(button);
+    const QJsonObject recording = stop();
+    const QJsonArray steps = recording.value(QStringLiteral("steps")).toArray();
+    ASSERT_EQ(steps.size(), 3) << QJsonDocument(recording).toJson().toStdString();
+    EXPECT_EQ(steps.at(1).toObject().value(QStringLiteral("secret")).toInt(-1), 0);
+    const QString all = QString::fromUtf8(QJsonDocument(recording).toJson());
+    EXPECT_FALSE(all.contains(u'@') || all.contains(u'\u00e6')) << all.toStdString();
+}
+
 TEST_F(RecordingTest, AClickAwayFromTheMiddleKeepsItsPlace)
 {
     start();

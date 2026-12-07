@@ -157,7 +157,7 @@ void migrate(const QString &explicitConfig)
         dir.rmdir(QStringLiteral(".qtmcp"));
     }
     if (QFileInfo(dir.filePath(kOldState)).isDir()) {
-        QDir(dir.filePath(kOldState)).removeRecursively();
+        removeDirectory(dir.filePath(kOldState));
         print(QStringLiteral("removed .qtmcp-run/ (logs and state; sonde writes new ones in "
                              ".sonde/state/)"));
     }

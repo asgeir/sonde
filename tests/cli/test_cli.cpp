@@ -31,8 +31,10 @@
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QProcess>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
@@ -472,6 +474,79 @@ TEST(Cli, MigrateMovesTheGrantsOfTheMovedLibrary)
               Sonde::Instance::canonicalPath(work + QStringLiteral("/.sonde/qml/hello.qml")));
 }
 
+TEST(Cli, MigrateRemovesALinkedStateDirectoryButNotWhatItPointsAt)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "QFile::link makes a shortcut on Windows, not a link";
+#endif
+    const QTemporaryDir tmp;
+    const QString work = tmp.filePath(QStringLiteral("project"));
+    const QString precious = tmp.filePath(QStringLiteral("precious/keep.txt"));
+    writeFile(work + QStringLiteral("/.qtmcp-run.json"), R"({"run": ["app"]})");
+    writeFile(precious, "mine\n");
+    // A checkout can hold a link where the old state directory was.
+    ASSERT_TRUE(QFile::link(tmp.filePath(QStringLiteral("precious")),
+                            work + QStringLiteral("/.qtmcp-run")));
+
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(work);
+    migrate(QString());
+    QDir::setCurrent(before);
+
+    EXPECT_TRUE(QFile::exists(precious)) << "migrate removed what the link points at";
+    EXPECT_FALSE(QFileInfo(work + QStringLiteral("/.qtmcp-run")).isSymLink());
+}
+
+/// @brief The URL clientFrom() picks, with no option or variable naming one, in @p dir.
+QString urlChosenIn(const QString &dir)
+{
+    const QByteArray url = qgetenv("SONDE_URL");
+    const QByteArray local = qgetenv("SONDE_LOCAL");
+    qunsetenv("SONDE_URL");
+    qunsetenv("SONDE_LOCAL");
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(dir);
+    QString chosen;
+    const QString failed = failure([&chosen] { chosen = clientFrom(Options{ }).url(); });
+    QDir::setCurrent(before);
+    if (!url.isNull())
+        qputenv("SONDE_URL", url);
+    if (!local.isNull())
+        qputenv("SONDE_LOCAL", local);
+    return failed == QLatin1StringView("(no exit)") ? chosen : failed;
+}
+
+TEST(Cli, TheEndpointFileIsReadOnlyInTheProjectAndOnlyForThisMachine)
+{
+    const QTemporaryDir tmp;
+    const QString project = tmp.filePath(QStringLiteral("app"));
+    writeFile(project + QStringLiteral("/.sonde/config.json"), R"({"run": ["app"]})");
+    const QString record = project + QStringLiteral("/.sonde/state/endpoint.json");
+    writeFile(record, R"({"url": "http://127.0.0.1:9318/mcp"})");
+    EXPECT_EQ(urlChosenIn(project + QStringLiteral("/.sonde")),
+              QStringLiteral("http://127.0.0.1:9318/mcp"));
+
+    // A checkout can commit one that sends SONDE_TOKEN elsewhere.
+    writeFile(record, R"({"url": "http://evil.example/mcp"})");
+    EXPECT_EQ(urlChosenIn(project),
+              QDir::toNativeSeparators(QStringLiteral(".sonde/state/endpoint.json"))
+                      + QStringLiteral(" names http://evil.example/mcp, which isn't on this "
+                                       "machine: sonde writes only 127.0.0.1 there. Delete the "
+                                       "file, or give --url."));
+    writeFile(record, R"({"url": "http://[::1]:9318/mcp"})");
+    EXPECT_EQ(urlChosenIn(project), QStringLiteral("http://[::1]:9318/mcp"));
+
+    // A project inside it reads its own, not the one above.
+    const QString nested = project + QStringLiteral("/worktrees/x");
+    writeFile(nested + QStringLiteral("/.sonde/config.json"), R"({"run": ["app"]})");
+    EXPECT_EQ(urlChosenIn(nested), QStringLiteral("http://127.0.0.1:8765/mcp"));
+    // Outside any project, none is read.
+    writeFile(tmp.filePath(QStringLiteral("loose/.sonde/state/endpoint.json")),
+              R"({"url": "http://127.0.0.1:9318/mcp"})");
+    EXPECT_EQ(urlChosenIn(tmp.filePath(QStringLiteral("loose"))),
+              QStringLiteral("http://127.0.0.1:8765/mcp"));
+}
+
 // --- sonde symbolize (design 0016) --------------------------------------------------------
 
 // Not static, never inlined: a function of this program for `sonde symbolize` to name.
@@ -669,6 +744,55 @@ TEST(Catalogue, TheBridgesManPageHasEveryOption)
                 << name.toStdString();
         EXPECT_TRUE(bash.contains(name)) << name.toStdString();
     }
+}
+
+TEST(Catalogue, BashOffersANameFromTheApplicationWithoutRunningIt)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "no bash to run the script";
+#else
+    const QString bash = QStandardPaths::findExecutable(QStringLiteral("bash"));
+    if (bash.isEmpty())
+        GTEST_SKIP() << "no bash on PATH";
+    const QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    const QString marker = tmp.filePath(QStringLiteral("ran"));
+    // A sonde whose tools have names a cloned checkout or a hostile server could give.
+    QFile fake(tmp.filePath(QStringLiteral("sonde")));
+    ASSERT_TRUE(fake.open(QIODevice::WriteOnly));
+    fake.write(QStringLiteral("#!/bin/sh\n"
+                              "printf '%s\\n' object_tree '$(touch %1)' '`touch %1`'\n")
+                       .arg(marker)
+                       .toUtf8());
+    fake.close();
+    fake.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QFile script(tmp.filePath(QStringLiteral("completion.bash")));
+    ASSERT_TRUE(script.open(QIODevice::WriteOnly));
+    script.write(Sonde::Cli::completionScript(QStringLiteral("bash")).value_or(QString()).toUtf8());
+    script.close();
+
+    // Completes `sonde call <cur>` and prints what is offered, one per line.
+    const auto offered = [&](const QString &cur) {
+        QProcess shell;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("PATH"), tmp.path() + u':' + env.value(QStringLiteral("PATH")));
+        env.insert(QStringLiteral("CUR"), cur);
+        shell.setProcessEnvironment(env);
+        shell.start(bash,
+                    { QStringLiteral("--norc"), QStringLiteral("-c"),
+                      QStringLiteral("source \"$1\"; COMP_WORDS=(sonde call \"$CUR\"); "
+                                     "COMP_CWORD=2; _sonde; printf '%s\\n' "
+                                     "\"${COMPREPLY[@]}\""),
+                      QStringLiteral("bash"), script.fileName() });
+        EXPECT_TRUE(shell.waitForFinished(10000));
+        return QString::fromUtf8(shell.readAllStandardOutput()).split(u'\n', Qt::SkipEmptyParts);
+    };
+    EXPECT_EQ(offered(QStringLiteral("ob")), QStringList{ QStringLiteral("object_tree") });
+    EXPECT_EQ(offered(QString()).size(), 3);
+    EXPECT_EQ(offered(QStringLiteral("$")),
+              QStringList{ QStringLiteral("$(touch %1)").arg(marker) });
+    EXPECT_FALSE(QFile::exists(marker)) << "completion ran a command from a name";
+#endif
 }
 
 TEST(Catalogue, OnlyBashAndZshHaveScripts)
@@ -1076,4 +1200,12 @@ TEST(LocalCalls, OptionsBeforeTheCommand)
                   static_cast<void>(clientFrom(both));
               }),
               QStringLiteral("give only one of --url, --local and --docker"));
+    // The token is never sent in plain text to a URL that asked for TLS.
+    EXPECT_EQ(failure([] {
+                  Options secure;
+                  secure.url = QStringLiteral("https://127.0.0.1:1/mcp");
+                  secure.token = QStringLiteral("t");
+                  static_cast<void>(clientFrom(secure).request(QStringLiteral("tools/list"), { }));
+              }),
+              QStringLiteral("https://127.0.0.1:1/mcp: only http:// URLs are supported"));
 }

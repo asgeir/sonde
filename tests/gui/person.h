@@ -51,6 +51,13 @@ public:
         key(w, QEvent::KeyPress, k, mods, { });
         key(w, QEvent::KeyRelease, k, mods, { });
     }
+    /// @brief Types @p c with @p mods held, as AltGr (Ctrl+Alt on Windows) or Option (Alt
+    ///        on macOS) type characters such as @ on many layouts.
+    void typeWith(QWidget *w, QChar c, Qt::KeyboardModifiers mods)
+    {
+        key(w, QEvent::KeyPress, c.unicode(), mods, c);
+        key(w, QEvent::KeyRelease, c.unicode(), mods, c);
+    }
 
 private:
     /// @brief Sends one left-button event of @p type at @p pos.
