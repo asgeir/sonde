@@ -383,6 +383,34 @@ public:
         return Graphics::hoverAt(view, QPointF(child->mapFrom(top, pos.toPoint())));
     }
 
+    Expected<QString> hoverBlocker(QWindow *window, const QPointF &pos) override
+    {
+        const QWidget *top = widgetForWindow(window);
+        if (!top)
+            return notHandled();
+        // While a popup is open, it takes the mouse, wherever the pointer is.
+        if (const QWidget *popup = QApplication::activePopupWidget();
+            popup && popup->window() != top) {
+            return QStringLiteral("the popup %1 is open, and takes the mouse")
+                    .arg(ObjectTree::describeBrief(popup));
+        }
+        const QWidget *child = top->childAt(pos.toPoint());
+        if (const QWidget *grabber = QWidget::mouseGrabber(); grabber && grabber != child) {
+            return QStringLiteral("%1 has grabbed the mouse")
+                    .arg(ObjectTree::describeBrief(grabber));
+        }
+        // While an item holds the mouse, its scene sends moves to it and does no hover.
+        auto *view = child ? qobject_cast<QGraphicsView *>(child->parentWidget()) : nullptr;
+        if (view && view->viewport() == child && view->scene()) {
+            if (QGraphicsItem *item = view->scene()->mouseGrabberItem()) {
+                return QStringLiteral("%1 has grabbed the mouse in %2")
+                        .arg(ObjectTree::describeBrief(Graphics::objectFor(view, item)),
+                             ObjectTree::describeBrief(view->scene()));
+            }
+        }
+        return QString();
+    }
+
     Expected<QObjectList> objectsAt(QWindow *window, const QPointF &pos) override
     {
         const QWidget *top = widgetForWindow(window);

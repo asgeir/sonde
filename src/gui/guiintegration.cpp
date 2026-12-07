@@ -232,6 +232,13 @@ QObjectList hoverAt(QWindow *window, const QPointF &pos)
     });
 }
 
+QString hoverBlocker(QWindow *window, const QPointF &pos)
+{
+    SONDE_CHECK_GUI_THREAD();
+    const auto why = ask([window, pos](GuiIntegration &i) { return i.hoverBlocker(window, pos); });
+    return why ? *why : QString();
+}
+
 QObjectList objectsAt(QWindow *window, const QPointF &pos)
 {
     SONDE_CHECK_GUI_THREAD();

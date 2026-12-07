@@ -115,7 +115,14 @@ screen is doing.
   again after each change.
 - **The offscreen platform** renders as the real one does for most bugs,
   but not for those that depend on the display (scaling, the compositor).
-  Sonde works the same on the real display.
+  Sonde works the same on the real display. One difference shows in hover
+  code: offscreen, the cursor that `QCursor::pos()` reads doesn't follow
+  the pointer tools, so `QGraphicsItem::isUnderMouse()`, and any code of the
+  application that asks where the cursor is, sees it elsewhere. The events
+  the tools send carry the right position; Sonde leaves the cursor alone,
+  because moving it offscreen makes Qt send the window a leave and an enter,
+  which ends hover for everything under the pointer (design
+  [0070](../design/0070-hover-that-was-delivered.md)).
 
 **On someone else's running copy,** such as the one a developer started
 from their IDE: look before you act, with read-only tools (`app_info`,
@@ -872,6 +879,19 @@ Hover: entered @0x... QGraphicsItem; left @0x... QGraphicsProxyWidget
 What reacts to hover is a Graphics View item that accepts hover events, or a
 Qt Quick item that does or has a `HoverHandler`. Plain widgets all get enter
 and leave; `object_at` says what is under the pointer.
+
+The line is worked out from what is under the pointer, so before it says
+"entered", the tool checks what would stop hover being delivered: an item
+that has grabbed the mouse in its scene, a widget that has grabbed it, or an
+open popup. Then the line names it instead
+(design [0070](../design/0070-hover-that-was-delivered.md)):
+
+```
+Hover: none delivered: @0x... Ruler has grabbed the mouse in @0x... QGraphicsScene; under the pointer and accepting hover: @0x... QGraphicsItem
+```
+
+Each reply compares with what the last one reported, so when the grab ends,
+the next move, even of a pixel, says "entered".
 
 ## Did the signal fire?
 

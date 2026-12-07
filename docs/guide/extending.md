@@ -423,6 +423,7 @@ for, which ends the search with that message. The hooks:
 | `layoutInfo`, `overflowFacts`, `openPopups` | `layout_explain` and `layout_overflow` |
 | `movingViews` | views still scrolling, which the input tools wait for |
 | `focusBelow`, `hoverAt` | where focus really is below an object; what reacts to hover at a point ([where is focus?](tools.md#where-is-focus)) |
+| `hoverBlocker` | what stops hover reaching a point, such as an item or widget that has grabbed the mouse ([where is focus?](tools.md#where-is-focus)) |
 | `embeddedWindow` | a window whose scene an object draws, such as a `QQuickWidget`'s, and where: hit-testing goes on inside it |
 | `createHandoverPanel` | the panel for taking turns with the user ([app_handover](tools.md#taking-turns-with-the-user)) |
 | `appInfo` | fields of your own in `app_info`'s reply |

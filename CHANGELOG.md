@@ -47,6 +47,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **The pointer tools no longer claim hover that wasn't delivered** (design
+  [0070](docs/design/0070-hover-that-was-delivered.md)). While an item in a scene or a
+  widget has grabbed the mouse, or a popup is open, Qt delivers no hover; the "Hover:"
+  line said "entered" anyway, then nothing once the hover did arrive. It now names what
+  stopped hover, and compares each reply with what the last one reported. A new
+  `GuiIntegration::hoverBlocker()` hook says what stops hover, and tools.md says why
+  `QCursor::pos()` doesn't follow the pointer offscreen
+  ([tools.md](docs/guide/tools.md#where-is-focus)).
+
 From the review before 1.12.0 (see "Making a release" in
 [developing.md](docs/guide/developing.md#making-a-release)):
 
