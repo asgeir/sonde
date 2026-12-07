@@ -111,8 +111,11 @@ From the full review of 2026-12-07, packaging:
 - **clang-cl** gets no strict warning set, as MSVC: its `-Wall` is `-Weverything`.
 - **`tools/check.py`'s smoke-test time limit** ends the applications the smoke test
   started too, not only the test.
+- **A shared Sonde::Gui links on Windows:** it called four functions of
+  Sonde::Core's that the DLL didn't export.
 - **CI builds Sonde shared on Windows,** the only build with its DLL exports and
-  Sonde::Embedded, and installs it for the package test.
+  Sonde::Embedded, and installs it for the package test. Linux's shared build hides
+  what isn't exported, so a missing export fails there too.
 
 ### Security
 

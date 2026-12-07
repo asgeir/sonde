@@ -50,14 +50,16 @@ jobs:
       matrix:
         include:
           # second: another build of the libraries for the package test (design 0025).
-          # Linux checks a shared build on its own; Windows installs a Release build
-          # beside the Debug one, which the Debug postfix allows.
+          # Linux checks a shared build on its own, with hidden visibility, so a library
+          # that uses another's unexported function fails to link there as on Windows;
+          # Windows installs a Release build beside the Debug one, which the Debug
+          # postfix allows.
           # shared (Windows): a shared build on its own, the only one with the DLL exports
           # and Sonde::Embedded, which Windows builds only as a DLL.
           - name: Linux, Qt 6.8, GCC
             os: ubuntu-24.04
             qt: "6.8.*"
-            second: -DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS=ON
+            second: -DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS=ON -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
           - name: macOS, Qt 6.12, Apple Clang
             os: macos-15
             qt: "6.12.*"

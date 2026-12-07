@@ -348,7 +348,7 @@ public:
     ///        and posts the flush if none is pending. Safe from any thread.
     void record(const Event &incoming);
     /// @brief Matching events (see ServerPrivate::queryEvents()).
-    QList<Event> query(const EventFilter &filter, int limit, bool newest) const;
+    SONDE_CORE_EXPORT QList<Event> query(const EventFilter &filter, int limit, bool newest) const;
     /// @brief The matching events after @p waiter's filter, or, if there are none,
     ///        registers the waiter, in one step, so no event is missed in between.
     QList<Event> queryOrWait(const std::shared_ptr<Waiter> &waiter);
@@ -361,7 +361,7 @@ public:
     void setFlush(std::shared_ptr<HomeLink> link, std::function<void()> flush);
 
     /// @brief Sequence number of the newest event so far (0 if none).
-    quint64 lastSequence() const;
+    SONDE_CORE_EXPORT quint64 lastSequence() const;
     /// @brief Sequence number of the oldest buffered event (0 if none).
     quint64 firstSequence() const;
     /// @brief Maximum buffered events.
@@ -507,7 +507,7 @@ public:
     ///        result, or an error message.
     using MethodHandler = std::function<Expected<QJsonObject>(const QJsonObject &params)>;
     /// @brief Registers @p handler as method @p methodName. Call on the server's thread.
-    void addMethod(const QString &methodName, MethodHandler handler);
+    SONDE_CORE_EXPORT void addMethod(const QString &methodName, MethodHandler handler);
     /// @brief Answers a request for method @p method with its handler, on the server's thread.
     void startMethod(const QString &method, const QJsonValue &id, const QJsonObject &params,
                      const ReplyFunction &reply);
@@ -618,7 +618,7 @@ public:
     // --- tools held while the user has control (design 0048) ------------------------
     /// @brief Refuses calls to @p names with @p why until called again with other names
     ///        (none, to release them). Server's thread.
-    void holdTools(const QSet<QString> &names, const QString &why);
+    SONDE_CORE_EXPORT void holdTools(const QSet<QString> &names, const QString &why);
     QSet<QString> heldTools; ///< Tools refused for now (server's thread).
     QString heldWhy; ///< What a held tool answers (server's thread).
 
