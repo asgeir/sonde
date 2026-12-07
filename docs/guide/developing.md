@@ -154,6 +154,15 @@ hand:
 mise run format          # or: python3 tools/check.py format
 ```
 
+It formats the files git tracks. A new file isn't tracked until you
+`git add` it, and the command leaves it alone: it lists the untracked C++
+files that aren't formatted, and suggests what to do. An untracked file
+may be work you aren't ready to have changed. Add the file and format
+again, or format every untracked file too with
+`python3 tools/check.py format --untracked`, after stashing any you want
+kept as they are. The format check lists them the same way, without
+failing.
+
 The git hooks in [.githooks/](../../.githooks/) check every commit and push.
 `mise run setup` installs them, or run `python3 tools/check.py hooks`, which
 sets `git config core.hooksPath .githooks`.

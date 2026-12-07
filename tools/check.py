@@ -4,8 +4,11 @@
     python3 tools/check.py <command>
 
 Commands:
-    format        format every tracked C++ file in place (Qt style, .clang-format)
-    format-check  fail if any tracked C++ file isn't formatted
+    format        format every tracked C++ file in place (Qt style, .clang-format),
+                  and list the untracked ones that aren't formatted, leaving them alone
+    format --untracked  format the untracked C++ files too
+    format-check  fail if any tracked C++ file isn't formatted; list the untracked
+                  ones that aren't, without failing
     test          build, then the unit tests and the end-to-end smoke test
     unit          the unit tests alone (after a build)
     smoke         the smoke test alone (after a build)
@@ -146,6 +149,25 @@ def tracked_cpp():
     return [f for f in git("ls-files").splitlines() if f.endswith(CPP)]
 
 
+def untracked_cpp():
+    """C++ files git doesn't track and doesn't ignore: new files not yet added."""
+    return [f for f in git("ls-files", "--others", "--exclude-standard").splitlines() if f.endswith(CPP)]
+
+
+def warn_untracked(exe):
+    """Lists the untracked C++ files that aren't formatted. They are left alone: an
+    untracked file may be work its author isn't ready to have changed."""
+    bad = unformatted(exe, untracked_cpp())
+    if not bad:
+        return
+    print(f"    warning: {len(bad)} untracked C++ file(s) not formatted, and left alone:")
+    for f in bad:
+        print(f"      {f}")
+    print("    Stage them (git add) and format again, or format them with "
+          "`python3 tools/check.py format --untracked`. To keep other untracked files "
+          "as they are, stash them first (git stash push --include-untracked -- FILES).")
+
+
 def unformatted(exe, files):
     """The files whose working-tree content clang-format would change."""
     bad = []
@@ -190,11 +212,13 @@ def format_staged(files):
     return done(start, not partial)
 
 
-def format_all():
+def format_all(untracked=False):
     start = step("clang-format: formatting every C++ file")
     exe = clang_format()
-    files = tracked_cpp()
+    files = tracked_cpp() + (untracked_cpp() if untracked else [])
     subprocess.run([exe, "-i", *files], cwd=ROOT, check=True)
+    if not untracked:
+        warn_untracked(exe)
     return done(start, note=f"{len(files)} files")
 
 
@@ -206,6 +230,7 @@ def format_check():
         print(f"    not formatted: {f}")
     if bad:
         print("    Fix with `mise run format` (or `python3 tools/check.py format`), then stage the result.")
+    warn_untracked(exe)
     return done(start, not bad)
 
 
@@ -432,6 +457,8 @@ def main():
                 "unit": unit_tests, "smoke": smoke_test,
                 "smoke-threaded": lambda: smoke_test(threaded=True),
                 "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
+    if sys.argv[1:] == ["format", "--untracked"]:
+        return 0 if format_all(untracked=True) else 1
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         print(__doc__)
         return 2
