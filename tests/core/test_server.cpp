@@ -6,10 +6,12 @@
 #include <sonde/server.h>
 
 #include "instance_p.h"
+#include "server_p.h"
 #include "testsupport.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QFileInfo>
+#include <QtCore/QThread>
 #include <QtNetwork/QTcpServer>
 
 #include <gtest/gtest.h>
@@ -834,4 +836,22 @@ TEST(ServerRestart, FailedLocalRelistenKeepsTheCurrentListener)
     // Same-name restart: allowed, and replaces the listener.
     EXPECT_TRUE(s.listenLocal(mine));
     EXPECT_TRUE(LocalClient(mine).isConnected());
+}
+
+TEST(Server, APostToTheEndedWorkerIsDropped)
+{
+    // ~Server runs what was posted to it after the worker has ended: a post
+    // to the worker from there must not reach its deleted context.
+    std::shared_ptr<HomeLink> worker;
+    bool ran = false;
+    {
+        Server s(ServerThreading::WorkerThread);
+        ASSERT_TRUE(s.listenLocal(uniqueName(QStringLiteral("ended"))));
+        worker = ServerPrivate::get(&s)->ioLink;
+        ASSERT_NE(worker->thread(), QThread::currentThread());
+        QMetaObject::invokeMethod(
+                &s, [&] { worker->post([&] { ran = true; }); }, Qt::QueuedConnection);
+    }
+    QCoreApplication::processEvents();
+    EXPECT_FALSE(ran);
 }

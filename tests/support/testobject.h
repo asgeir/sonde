@@ -141,6 +141,12 @@ public:
                 { QStringLiteral("at"), QVariant::fromValue(Coordinate{ 64, -22 }) } } };
     }
 
+    /// @brief Invokable taking any value: its type and text, e.g. "QString:a".
+    Q_INVOKABLE QString typed(const QVariant &value) const
+    {
+        return QString::fromLatin1(value.typeName()) + QLatin1Char(':') + value.toString();
+    }
+
 public Q_SLOTS:
     /// @brief Slot with no arguments that counts calls.
     void poke()

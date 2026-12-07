@@ -61,6 +61,9 @@ public:
             m_thread.join();
     }
 
+    /// @brief Starts pumping, in a thread made not to.
+    void startPumping() { m_pumps = true; }
+
     std::atomic<int> count{ 0 }; ///< The object's value.
     std::atomic<bool> touchedElsewhere{ false }; ///< Read or written off this thread.
     std::thread::id id; ///< The thread's id.
@@ -121,7 +124,7 @@ private:
     }
 
     bool m_wakeable; ///< Waits until woken, rather than polling.
-    bool m_pumps; ///< Calls pump() at all.
+    std::atomic<bool> m_pumps; ///< Calls pump() at all.
     std::mutex m_mutex; ///< Guards what follows.
     std::condition_variable m_cv; ///< Ready, woken, or stop.
     bool m_ready = false; ///< The port is up.
@@ -206,6 +209,30 @@ TEST_F(ThreadPortTest, AThreadThatDoesntPumpFailsClearly)
             << resultText(r).toStdString();
 }
 
+TEST_F(ThreadPortTest, AThreadThatPumpsAfterTheLimitDoesntAnswerAnEndedCall)
+{
+    PumpedThread thread(false, false);
+    const QJsonObject r = call(QStringLiteral("object_set"),
+                               { { QStringLiteral("object"), QStringLiteral("counter-loop") },
+                                 { QStringLiteral("property"), QStringLiteral("count") },
+                                 { QStringLiteral("value"), 5 } });
+    ASSERT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    // The ended call's context goes with the next turn of the loop.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    // The request still runs when the thread pumps; its answer must find no call to finish.
+    const auto port = Detail::portNamed("pumper");
+    ASSERT_NE(port, nullptr);
+    thread.startPumping();
+    ASSERT_TRUE(waitUntil([&] { return port->pending.load() == 0 && thread.count.load() == 5; }));
+    QCoreApplication::sendPostedEvents();
+    QCoreApplication::processEvents();
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 5")))
+            << inspected.toStdString();
+}
+
 TEST_F(ThreadPortTest, ARequestWaitingWhenThePortEndsFails)
 {
     // No limit: only the port's end answers.
@@ -227,6 +254,65 @@ TEST_F(ThreadPortTest, ARequestWaitingWhenThePortEndsFails)
     EXPECT_TRUE(resultText(response.value(QStringLiteral("result")).toObject())
                         .contains(QStringLiteral("The thread has ended")))
             << QJsonDocument(response).toJson().toStdString();
+}
+
+TEST(ThreadPorts, APortEndsOnlyOnceAWakeCallHasReturned)
+{
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool ready = false; // the port exists, with its wake function
+    bool woken = false; // the wake function is running
+    bool release = false; // it may return
+    std::atomic<bool> wakeReturned{ false };
+    std::atomic<bool> ended{ false }; // ~ThreadPort returned
+    bool returnedBeforeEnd = false;
+
+    std::thread owner([&] {
+        auto port = std::make_unique<ThreadPort>("ending");
+        port->setWake([&] {
+            std::unique_lock lock(mutex);
+            woken = true;
+            cv.notify_all();
+            cv.wait(lock, [&] { return release; });
+            wakeReturned = true;
+        });
+        {
+            std::unique_lock lock(mutex);
+            ready = true;
+            cv.notify_all();
+            cv.wait(lock, [&] { return woken; });
+        }
+        port.reset(); // while the wake still runs
+        returnedBeforeEnd = wakeReturned.load();
+        ended = true;
+    });
+    // Sonde's side: a request, whose wake blocks until released.
+    std::thread poster([&] {
+        {
+            std::unique_lock lock(mutex);
+            cv.wait(lock, [&] { return ready; });
+        }
+        const auto state = Detail::portNamed("ending");
+        if (state)
+            state->post({ [] { }, { } });
+    });
+    {
+        std::unique_lock lock(mutex);
+        cv.wait(lock, [&] { return woken; });
+    }
+    // The destructor must still be waiting: give it every chance to return wrongly.
+    const auto deadline = std::chrono::steady_clock::now() + 200ms;
+    while (!ended && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+    EXPECT_FALSE(ended.load()) << "the port ended while its wake function was running";
+    {
+        const std::scoped_lock lock(mutex);
+        release = true;
+    }
+    cv.notify_all();
+    poster.join();
+    owner.join();
+    EXPECT_TRUE(returnedBeforeEnd);
 }
 
 TEST(ThreadPorts, ASnapshotShowsItsValuesAndTheirAge)

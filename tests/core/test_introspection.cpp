@@ -370,6 +370,12 @@ TEST_F(IntrospectionTest, Invoke)
                         .endsWith(QStringLiteral("-> 3.5")));
     EXPECT_TRUE(resultText(invoke("places")).contains(QStringLiteral("\"latitude\":64")))
             << resultText(invoke("places")).toStdString();
+    // A QVariant parameter gets the value itself, of the type JSON gives it.
+    EXPECT_TRUE(resultText(invoke("typed", { QStringLiteral("a") }))
+                        .endsWith(QStringLiteral("-> \"QString:a\"")))
+            << resultText(invoke("typed", { QStringLiteral("a") })).toStdString();
+    EXPECT_TRUE(resultText(invoke("typed", { true })).endsWith(QStringLiteral("-> \"bool:true\"")))
+            << resultText(invoke("typed", { true })).toStdString();
     // A misspelt argument is refused, rather than leaving the call with none.
     const QString misspelt =
             resultText(client->callTool(QStringLiteral("object_invoke"),

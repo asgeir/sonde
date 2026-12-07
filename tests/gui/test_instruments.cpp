@@ -11,8 +11,12 @@
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QPointer>
+#include <QtCore/QStringListModel>
 #include <QtCore/QTemporaryDir>
 #include <QtQml/QJSValue>
+#include <QtQml/QQmlEngine>
+#include <QtWidgets/QListView>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -340,6 +344,49 @@ TEST_F(InstrumentTest, TheSondeObjectDescribesReadsAndRemembers)
               QStringLiteral("qrc:/sonde/instruments/components/values/bool.qml"));
     EXPECT_TRUE(read(w, "noVisualiser").toString().isEmpty());
     EXPECT_TRUE(read(w, "viewModel").toBool());
+}
+
+TEST_F(InstrumentTest, AModelTheSondeObjectGivesIsNeverTheGarbageCollectors)
+{
+    // A model without a parent, owned by the application: QML would take one a
+    // method returns as its own, and delete it once nothing refers to it.
+    auto *view = new QListView(form.get());
+    view->setObjectName(QStringLiteral("bareView"));
+    const QPointer<QStringListModel> model = new QStringListModel({ QStringLiteral("a") });
+    view->setModel(model);
+    QQuickWindow *w = windowOf(
+            openQml(QStringLiteral("import QtQuick\nWindow { width: 100; height: 40\n"
+                                   "  property int rows: sonde.model(sonde.objects.v).rowCount()\n"
+                                   "  Component.onCompleted: gc()\n}\n"),
+                    { { QStringLiteral("objects"),
+                        QJsonObject{ { QStringLiteral("v"), QStringLiteral("bareView") } } } }));
+    ASSERT_NE(w, nullptr);
+    EXPECT_EQ(read(w, "rows").toInt(), 1);
+    qmlEngine(w)->collectGarbage();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT_TRUE(model) << "the garbage collector deleted the application's model";
+    delete view;
+    delete model;
+}
+
+TEST_F(InstrumentTest, AnObjectDeletedWhileItsWindowIsOpenBecomesNull)
+{
+    auto *doomed = new QObject(form.get());
+    doomed->setObjectName(QStringLiteral("doomed"));
+    QQuickWindow *w = windowOf(
+            openQml(QStringLiteral("import QtQuick\nWindow { width: 100; height: 40\n"
+                                   "  function nameOf() { const o = sonde.objects.d;"
+                                   " return o ? o.objectName : 'none' }\n"
+                                   "  property bool bound: sonde.objects.d !== null\n}\n"),
+                    { { QStringLiteral("objects"),
+                        QJsonObject{ { QStringLiteral("d"), QStringLiteral("doomed") } } } }));
+    ASSERT_NE(w, nullptr);
+    EXPECT_TRUE(read(w, "bound").toBool());
+    delete doomed;
+    QVariant named;
+    ASSERT_TRUE(QMetaObject::invokeMethod(w, "nameOf", Q_RETURN_ARG(QVariant, named)));
+    EXPECT_EQ(named.toString(), QStringLiteral("none"));
+    EXPECT_FALSE(read(w, "bound").toBool());
 }
 
 TEST_F(InstrumentTest, AProjectVisualiserIsUsedOnlyOnceTrusted)

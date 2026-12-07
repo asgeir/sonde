@@ -282,8 +282,17 @@ TEST(Marks, MarkReadTakesACursorFromAnEarlierRunAsTheStart)
                               { QStringLiteral("names"), QJsonArray{ "restart.test" } } })
                     .value(QStringLiteral("structuredContent"))
                     .toObject();
+    // Read as from the start of this run: what was lost is what is lost from there (marks
+    // earlier tests in this process took may have been overwritten), not the cursor's gap.
+    const QJsonObject fromStart =
+            client.callTool(QStringLiteral("mark_read"),
+                            { { QStringLiteral("after"), 0 },
+                              { QStringLiteral("names"), QJsonArray{ "restart.test" } } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
     EXPECT_TRUE(r.value(QStringLiteral("restarted")).toBool());
     EXPECT_EQ(r.value(QStringLiteral("next")).toInteger(), last);
-    EXPECT_FALSE(r.contains(QStringLiteral("lost"))) << r.value(QStringLiteral("lost")).toInteger();
+    EXPECT_EQ(r.value(QStringLiteral("lost")).toInteger(),
+              fromStart.value(QStringLiteral("lost")).toInteger());
     EXPECT_EQ(r.value(QStringLiteral("marks")).toArray().size(), 1);
 }

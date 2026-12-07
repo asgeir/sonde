@@ -312,6 +312,14 @@ QString HandoverState::showIn(QWindow *window)
     return { };
 }
 
+HandoverState::~HandoverState()
+{
+    if (m_panel) {
+        disconnect(m_panel, nullptr, this, nullptr);
+        delete m_panel;
+    }
+}
+
 void HandoverState::close()
 {
     stopRecording();

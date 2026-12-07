@@ -432,6 +432,10 @@ void ServerPrivate::stopIoThread()
         return;
     ioThread->quit();
     ioThread->wait();
+    // Before the context goes: a post through the link from here on (one of the
+    // calls ~Server runs next, say, or an event source recording) is dropped.
+    ioLink->clear();
+    eventBuffer->setFlush(nullptr, { });
     delete ioContext; // its thread has finished, so it can be deleted from here
     ioContext = nullptr;
     ioThread.reset();

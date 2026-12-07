@@ -425,6 +425,8 @@ public:
 
     /// @brief The implementation of @p server (for internal code such as the fuzzers).
     static ServerPrivate *get(Server *server) { return server->d.get(); }
+    /// @brief The private part of @p server.
+    static const ServerPrivate *get(const Server *server) { return server->d.get(); }
 
     Server *q; ///< Public object.
     std::shared_ptr<HomeLink> homeLink; ///< To the server's thread; cleared in ~Server.
@@ -775,8 +777,10 @@ private:
     struct Connection;
     /// @brief Accepts connections; each becomes a session.
     void onNewConnection();
-    /// @brief Splits buffered data on @p conn into lines and handles each.
+    /// @brief Buffers what arrived on @p conn and queues handleLines().
     void onReadyRead(const std::shared_ptr<Connection> &conn);
+    /// @brief Takes each complete line out of @p conn's buffer and handles it.
+    void handleLines(const std::shared_ptr<Connection> &conn);
     /// @brief Handles one line: a JSON-RPC message or a legacy batch.
     void handleLine(const std::shared_ptr<Connection> &conn, const QByteArray &line);
     /// @brief Handles a legacy (2025-03-26) batch, answering with one array line.

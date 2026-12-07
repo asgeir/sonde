@@ -88,14 +88,18 @@ class SONDE_CORE_EXPORT ThreadPort
 public:
     /// @brief A port for the calling thread, called @p name in the object tree.
     explicit ThreadPort(std::string name);
-    /// @brief Ends it: its objects leave the tree, and waiting requests fail.
+    /// @brief Ends it: its objects leave the tree, and waiting requests fail. If Sonde is
+    ///        calling the wake function just then, it waits for that call to return, so
+    ///        don't end a port while holding a lock the wake function takes.
     ~ThreadPort();
     ThreadPort(const ThreadPort &) = delete;
     ThreadPort &operator=(const ThreadPort &) = delete;
 
     /// @brief Sets how to wake the thread when it waits for work of its own: Sonde calls
     ///        @p wake, from another thread, after queuing a request, so that the thread
-    ///        pumps. Keep it short, and safe from any thread.
+    ///        pumps. Keep it short, and safe from any thread. Once setWake() or the
+    ///        destructor returns, the previous wake function is never called again: each
+    ///        waits for a call already running.
     void setWake(std::function<void()> wake);
     /// @brief Shows @p object, until the port ends.
     void addObject(PortObject object);

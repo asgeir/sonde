@@ -8,6 +8,8 @@
 #include <QtCore/QFile>
 #include <QtNetwork/QLocalServer>
 
+#include <memory>
+
 #include <gtest/gtest.h>
 
 using namespace Sonde;
@@ -91,4 +93,37 @@ TEST(LocalTransport, ServerClosesClientsOnClose)
     EXPECT_TRUE(waitUntil([&] { return s.sessionCount() == 1; }));
     s.close();
     EXPECT_TRUE(waitUntil([&] { return !c.isConnected(); }));
+}
+
+TEST(LocalTransport, ALineIsHandledOnceWhenAToolRunsAnEventLoop)
+{
+    // A tool that runs an event loop (a modal dialog, say): what arrives
+    // meanwhile is handled in that loop, and the tool's own line only once.
+    const QString n = uniqueName(QStringLiteral("nested"));
+    Server s;
+    int nestCalls = 0;
+    int countCalls = 0;
+    std::unique_ptr<LocalClient> c;
+    ToolDefinition count;
+    count.name = QStringLiteral("count");
+    s.addTool(count, [&](const QJsonObject &) {
+        ++countCalls;
+        return ToolResult::text(QStringLiteral("counted"));
+    });
+    ToolDefinition nest;
+    nest.name = QStringLiteral("nest");
+    s.addTool(nest, [&](const QJsonObject &) {
+        if (++nestCalls == 1) {
+            c->sendRequest(QStringLiteral("tools/call"),
+                           { { QStringLiteral("name"), QStringLiteral("count") } });
+            waitUntil([&] { return countCalls > 0; });
+        }
+        return ToolResult::text(QStringLiteral("nested"));
+    });
+    ASSERT_TRUE(s.listenLocal(n));
+    c = std::make_unique<LocalClient>(n);
+    c->initialize();
+    EXPECT_EQ(c->callToolText(QStringLiteral("nest")), QStringLiteral("nested"));
+    EXPECT_EQ(nestCalls, 1);
+    EXPECT_EQ(countCalls, 1);
 }

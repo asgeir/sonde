@@ -1237,6 +1237,8 @@ live on other threads are seen when the application names them (design
 - **What changed:** `state_snapshot` and `state_diff` list such an object
   without its properties. `state_wait` and `state_record` refuse it: they
   read from the main thread. Watch one of its signals instead.
+- **QML:** `qml_eval` refuses such an object, and `ui_open` won't give one to
+  a window: their scripts run on the main thread.
 - **Signals:** `signal_watch` records an emission of an object of another
   thread on the thread that emits it, even while the main thread is blocked.
   It connects there too, through the thread's event loop, so that a new

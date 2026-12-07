@@ -169,3 +169,33 @@ TEST_F(GuiTest, HandoverPanelGoesWithItsWindow)
                                  { QStringLiteral("window"), QStringLiteral("form") } });
     EXPECT_TRUE(again.startsWith(QStringLiteral("You have control"))) << again.toStdString();
 }
+
+TEST(HandoverLifetime, ThePanelGoesWithItsServer)
+{
+    // The server destroyed while its panel shows: the panel must not outlive the
+    // state it shows (it would read it on its next paint, and when it goes).
+    Sonde::installWidgetsIntegration();
+    QWidget window;
+    window.setObjectName(QStringLiteral("outlivingWindow"));
+    window.resize(400, 300);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    QPointer<QWidget> panel;
+    {
+        Server server;
+        Sonde::installStandardTools(server);
+        const QString name = uniqueName(QStringLiteral("handover"));
+        ASSERT_TRUE(server.listenLocal(name));
+        LocalClient client(name);
+        client.initialize();
+        const QString t = client.callToolText(
+                QStringLiteral("app_handover"),
+                { { QStringLiteral("to"), QStringLiteral("user") },
+                  { QStringLiteral("message"), QStringLiteral("Your turn") },
+                  { QStringLiteral("window"), QStringLiteral("outlivingWindow") } });
+        ASSERT_TRUE(t.startsWith(QStringLiteral("The user has control"))) << t.toStdString();
+        panel = window.findChild<QWidget *>(QStringLiteral("sondeHandoverPanel"));
+        ASSERT_TRUE(panel);
+    }
+    EXPECT_FALSE(panel);
+}
