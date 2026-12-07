@@ -54,6 +54,31 @@ From the review before 1.12.0 (see "Making a release" in
   outside its pixels.
 - **The plain-server example** no longer dies of SIGPIPE when a client goes while it sends.
 
+From the full review of 2026-12-07, crashes and undefined behaviour:
+
+- **A request on the local socket while a tool runs an event loop** (a modal dialog, say)
+  is answered in that loop. Before, on Unix, it waited for the client's next message, and
+  where the socket did read it, the line being handled could be handled again.
+- **A thread port ends only once a wake call running on another thread has returned,**
+  and a setWake() waits for the old wake function in the same way. Sonde no longer calls
+  a wake function after the port that set it has gone.
+- **A thread port's object read whose call ended meanwhile** (the time limit) no longer
+  reaches the call's deleted context.
+- **A server with a worker thread** drops posts to that thread once it has ended, instead
+  of sending them to its deleted context during `~Server`.
+- **Log capture and the thread port registry** are never destroyed, so a message logged
+  or a port ended while the process exits no longer uses freed state.
+- **A signal watch ending with its server:** an emission still on its way, from a worker
+  thread or queued, is dropped instead of reaching the deleted `signals` source.
+- **The hand-over panel** goes with its server, instead of reading the state it shows after
+  the server has gone.
+- **A window's `sonde` object** (design [0034](docs/design/0034-instruments.md)):
+  `sonde.model()` no longer hands a model without a parent to QML's garbage collector,
+  and an object of `sonde.objects` deleted while the window is open becomes `null`.
+- **`qml_eval` refuses an object of another thread,** as `ui_open` does, instead of
+  evaluating on it from the main thread.
+- **`object_invoke` passes a `QVariant` parameter** the variant itself, not the value in it.
+
 ## 1.11.1 (2026-12-06)
 
 Fixes from the tour's run on Windows: `object_at` no longer answers a point outside the

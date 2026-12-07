@@ -36,8 +36,10 @@ struct HandlerState
 /// @brief The process-wide handler state.
 HandlerState &state()
 {
-    static HandlerState s;
-    return s;
+    // Never destroyed: Qt keeps calling our handler and filter, from any thread,
+    // after static destructors have run.
+    static auto *s = new HandlerState;
+    return *s;
 }
 
 /// @brief Set while this thread is inside messageHandler() (recursion guard).
@@ -85,8 +87,10 @@ struct CaptureState
 /// @brief The process-wide capture state.
 CaptureState &capture()
 {
-    static CaptureState s;
-    return s;
+    // Never destroyed: Qt keeps calling our handler and filter, from any thread,
+    // after static destructors have run.
+    static auto *s = new CaptureState;
+    return *s;
 }
 
 /// @brief Our category filter: the previous filter decides, then captured categories are turned on.
@@ -127,8 +131,8 @@ void applyCaptureFilter()
             return;
     }
     // Not under our mutex: installFilter() calls categoryFilter() for every category.
-    static QMutex installMutex;
-    const QMutexLocker lock(&installMutex);
+    static auto *installMutex = new QMutex; // never destroyed, like the states
+    const QMutexLocker lock(installMutex);
     const QLoggingCategory::CategoryFilter old = QLoggingCategory::installFilter(categoryFilter);
     bool first = false;
     {

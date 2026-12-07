@@ -7,6 +7,7 @@
 #include "testobject.h"
 #include "testsupport.h"
 
+#include <QtCore/QJsonDocument>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
@@ -485,4 +486,31 @@ TEST_F(TraceTest, HandlersHaveAWellFormedMetaObject)
     stop(t);
     spin(20); // handlers are deleted later
     EXPECT_TRUE(handlers().isEmpty());
+}
+
+TEST(SignalWatchLifetime, AnEmissionQueuedBeforeTheSourceWentIsDropped)
+{
+    // A worker emits a main-thread object's signal: the event is made later, on
+    // the main thread. By then the "signals" source may have gone with its server.
+    auto *object = new TestObject(QCoreApplication::instance(), QStringLiteral("outliving"));
+    {
+        Server server;
+        installIntrospectionTools(server);
+        const QString name = uniqueName(QStringLiteral("outliving"));
+        ASSERT_TRUE(server.listenLocal(name));
+        {
+            LocalClient client(name);
+            client.initialize();
+            const QJsonObject r = client.callTool(
+                    QStringLiteral("signal_watch"),
+                    { { QStringLiteral("object"), QStringLiteral("outliving") },
+                      { QStringLiteral("signal"), QStringLiteral("pinged(int,QString)") } });
+            ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool());
+            std::thread worker([object] { Q_EMIT object->pinged(1, QStringLiteral("late")); });
+            worker.join();
+        }
+    }
+    QCoreApplication::processEvents(); // the queued emission, with no source left
+    delete object;
+    QCoreApplication::processEvents(); // the watcher goes with its object
 }

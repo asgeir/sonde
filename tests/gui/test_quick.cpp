@@ -14,7 +14,9 @@
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QPointer>
 #include <QtCore/QTemporaryDir>
+#include <QtCore/QThread>
 #include <QtQml/QQmlComponent>
 #include <QtQuick/QQuickItem>
 
@@ -267,6 +269,34 @@ TEST_F(GuiTest, QmlEvalAndSourceLines)
                                      { QStringLiteral("methods"), false } });
     EXPECT_TRUE(inspected.contains(QStringLiteral("qml: qrc:/test/EvalTest.qml, id: inner")))
             << inspected.toStdString();
+}
+
+TEST_F(GuiTest, QmlEvalRefusesAnObjectOfAnotherThread)
+{
+    // Its bindings and properties belong to that thread: evaluating here would race it.
+    QQmlComponent component(&engine);
+    component.setData("import QtQml\nQtObject { objectName: 'farQml'; property int n: 1 }",
+                      QUrl(QStringLiteral("qrc:/test/FarQml.qml")));
+    QObject *far = component.create();
+    ASSERT_TRUE(far) << component.errorString().toStdString();
+    QThread thread;
+    thread.start();
+    far->moveToThread(&thread);
+    const QPointer<QObject> exposed(far);
+    ObjectTree::addRootsProvider(QStringLiteral("test-far-qml"), [exposed] {
+        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+    });
+    const QJsonObject r = call(QStringLiteral("qml_eval"),
+                               { { QStringLiteral("object"), QStringLiteral("farQml") },
+                                 { QStringLiteral("expression"), QStringLiteral("n = 2") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("main thread")))
+            << resultText(r).toStdString();
+    ObjectTree::addRootsProvider(QStringLiteral("test-far-qml"), [] { return QObjectList{ }; });
+    thread.quit();
+    thread.wait();
+    EXPECT_EQ(far->property("n").toInt(), 1);
+    delete far;
 }
 
 TEST_F(GuiTest, QmlEvalSeesTheImportsOfATypesOwnFile)

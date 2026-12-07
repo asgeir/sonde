@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace Sonde {
 
@@ -62,8 +63,10 @@ struct Registry
 /// @brief The process-wide registry.
 Registry &registry()
 {
-    static Registry r;
-    return r;
+    // Never destroyed: a thread still running at exit may end its port after
+    // static destructors have run.
+    static auto *r = new Registry;
+    return *r;
 }
 
 /// @brief The live ports.
@@ -222,10 +225,24 @@ bool PortState::post(Request &&request)
         queue.push_back(std::move(request));
         pending.fetch_add(1);
         wakeUp = wake;
+        if (wakeUp)
+            ++wakesRunning;
     }
-    if (wakeUp)
+    if (wakeUp) {
+        // Outside the lock, so a wake may take its own locks; end() waits for it.
         wakeUp();
+        {
+            const std::scoped_lock lock(mutex);
+            --wakesRunning;
+        }
+        wakeDone.notify_all();
+    }
     return true;
+}
+
+void PortState::waitForWakes(std::unique_lock<std::mutex> &lock)
+{
+    wakeDone.wait(lock, [this] { return wakesRunning == 0; });
 }
 
 void PortState::findThread()
@@ -257,11 +274,12 @@ void PortState::end()
 {
     std::deque<Request> dropped;
     {
-        const std::scoped_lock lock(mutex);
+        std::unique_lock lock(mutex);
         ended = true;
         dropped.swap(queue);
         pending.store(0);
         wake = nullptr;
+        waitForWakes(lock); // a wake already called may still use what it captured
     }
     for (const Request &r : dropped) {
         if (r.dropped)
@@ -468,8 +486,13 @@ ThreadPort::~ThreadPort()
 
 void ThreadPort::setWake(std::function<void()> wake)
 {
-    const std::scoped_lock lock(d->mutex);
-    d->wake = std::move(wake);
+    std::function<void()> previous;
+    {
+        std::unique_lock lock(d->mutex);
+        previous = std::exchange(d->wake, std::move(wake));
+        d->waitForWakes(lock); // the previous one may be running
+    }
+    // previous goes here, outside the lock: its captures' destructors may take locks.
 }
 
 void ThreadPort::addObject(PortObject object)

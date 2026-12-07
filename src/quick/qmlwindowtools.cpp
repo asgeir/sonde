@@ -97,8 +97,9 @@ class QmlWindowApi : public QObject
     Q_OBJECT
     /// @brief The window's settings: a template's defaults, with the call's params applied.
     Q_PROPERTY(QVariantMap params READ params CONSTANT)
-    /// @brief The objects the window was given, by name (null for an optional one not found).
-    Q_PROPERTY(QVariantMap objects READ objects CONSTANT)
+    /// @brief The objects the window was given, by name (null for an optional one not found,
+    ///        or one deleted since).
+    Q_PROPERTY(QVariantMap objects READ objects NOTIFY objectsChanged)
 public:
     /// @brief The window's settings and objects; @p visualiser finds a value visualiser by type
     ///        name. Re-emits @p bridge's events. A child of @p parent (the window's context).
@@ -111,6 +112,16 @@ public:
           m_objects(std::move(objects)),
           m_visualiser(std::move(visualiser))
     {
+        // An object deleted while the window is open becomes null, as its context
+        // property does: the map would hand QML a dangling pointer otherwise.
+        for (auto it = m_objects.cbegin(); it != m_objects.cend(); ++it) {
+            if (const auto *o = it->value<QObject *>()) {
+                connect(o, &QObject::destroyed, this, [this, name = it.key()] {
+                    m_objects.insert(name, QVariant::fromValue<QObject *>(nullptr));
+                    Q_EMIT objectsChanged();
+                });
+            }
+        }
         // qOverload: `using QObject::event` makes both names overloaded.
         connect(bridge, qOverload<const QVariantMap &>(&QmlEventBridge::event), this,
                 qOverload<const QVariantMap &>(&QmlWindowApi::event));
@@ -197,7 +208,16 @@ public:
     }
 
     /// @brief The model of @p object: itself if it is one, else the model of the view it is.
-    Q_INVOKABLE QObject *model(QObject *object) const { return Gui::modelFor(object); }
+    ///
+    /// The application's: QML takes an object a method returns as its own unless its
+    /// ownership was set, and would delete a model without a parent once unused.
+    Q_INVOKABLE QObject *model(QObject *object) const
+    {
+        QObject *m = Gui::modelFor(object);
+        if (m && QJSEngine::objectOwnership(m) == QJSEngine::CppOwnership)
+            QJSEngine::setObjectOwnership(m, QJSEngine::CppOwnership); // set, so it stays
+        return m;
+    }
 
     /// @brief The value visualiser for values of type @p typeName, or an empty URL: the first
     ///        components/values/\<type\>.qml in the libraries, in their usual order.
@@ -215,6 +235,8 @@ Q_SIGNALS:
     /// @brief An event happened: {source, level, category, message, data, time, ...}.
     // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): moc names it _t1
     void event(const QVariantMap &event);
+    /// @brief An object of the objects property was deleted.
+    void objectsChanged();
 
 private:
     /// @brief @p image, at most 128 pixels on a side, as a PNG data URL.

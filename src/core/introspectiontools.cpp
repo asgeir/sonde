@@ -125,35 +125,35 @@ void onPortObject(const ToolCall &call, const Server &server, QObject *o,
                   const QString &name, const std::optional<Value> &value,
                   std::function<void(bool written)> then)
 {
-    QObject *context = call.context();
+    const QObject *context = call.context();
+    // Back to the server's thread through its link, never through the call's context: the
+    // limit below may end the call, and delete its context, before the port pumps.
+    const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
     // As in runOnObjectThread(): owned by the queue or freed on return.
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-    const bool posted = port->post(
-            { [port, index, name = name.toStdString(), value, context,
-               standIn = QPointer<QObject>(o), then = std::move(then)] {
-                 bool written = false;
-                 if (value) {
-                     std::function<bool(const std::string &, const Value &)> write;
-                     {
-                         const std::scoped_lock lock(port->mutex);
-                         if (index < port->objects.size())
-                             write = port->objects.at(index).write;
-                     }
-                     written = write && write(name, *value);
-                 }
-                 port->readObject(index);
-                 // Back here, unless the call has ended (its context goes with it).
-                 QMetaObject::invokeMethod(
-                         context,
-                         [standIn, written, then] {
-                             if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
-                                 s->reread();
-                             if (standIn)
-                                 then(written);
-                         },
-                         Qt::QueuedConnection);
-             },
-              [call] { call.fail(QStringLiteral("The thread has ended")); } });
+    const bool posted =
+            port->post({ [port, index, name = name.toStdString(), value, home, call,
+                          standIn = QPointer<QObject>(o), then = std::move(then)] {
+                            bool written = false;
+                            if (value) {
+                                std::function<bool(const std::string &, const Value &)> write;
+                                {
+                                    const std::scoped_lock lock(port->mutex);
+                                    if (index < port->objects.size())
+                                        write = port->objects.at(index).write;
+                                }
+                                written = write && write(name, *value);
+                            }
+                            port->readObject(index);
+                            // Back on the server's thread, unless the server or the call has ended.
+                            home->post([call, standIn, written, then] {
+                                if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
+                                    s->reread();
+                                if (standIn && !call.isFinished())
+                                    then(written);
+                            });
+                        },
+                         [call] { call.fail(QStringLiteral("The thread has ended")); } });
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     if (!posted) {
         call.fail(QStringLiteral("The thread has ended"));
@@ -694,8 +694,13 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
         typeNames << m.parameterTypeName(a);
     std::array<QGenericArgument, kMaxInvokeArguments> g{ };
     for (qsizetype a = 0; a < values.size(); ++a) {
-        g.at(static_cast<std::size_t>(a)) =
-                QGenericArgument(typeNames.at(a).constData(), values.at(a).constData());
+        // A QVariant parameter takes the variant itself, not the value it holds (which only
+        // shares its address while the value is small enough to be stored inline).
+        const void *data =
+                m.parameterMetaType(static_cast<int>(a)) == QMetaType::fromType<QVariant>()
+                ? static_cast<const void *>(&values.at(a))
+                : values.at(a).constData();
+        g.at(static_cast<std::size_t>(a)) = QGenericArgument(typeNames.at(a).constData(), data);
     }
 
     QVariant ret;

@@ -9,6 +9,7 @@
 #include <sonde/schema.h>
 
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QThread>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QSet>
@@ -167,6 +168,12 @@ ToolResult qmlEval(const QJsonObject &args)
                 QStringLiteral(
                         "%1 was not created by QML, so it has no QML context; give an object "
                         "declared in QML (object_inspect shows 'qml:' for those)")
+                        .arg(describe(o)));
+    }
+    if (o->thread() != QThread::currentThread() || engine->thread() != QThread::currentThread()) {
+        // Its bindings and properties belong to that thread (design 0059).
+        return ToolResult::error(
+                QStringLiteral("%1: qml_eval can only evaluate on objects of the main thread")
                         .arg(describe(o)));
     }
     const QString source = args.value(QStringLiteral("expression")).toString();

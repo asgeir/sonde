@@ -19,6 +19,9 @@
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
+#include <memory>
+#include <mutex>
+
 namespace Sonde {
 
 using namespace ObjectTree;
@@ -87,6 +90,41 @@ constexpr int kMaxWatches = 64;
 /// @brief Name of the event source the emissions go to.
 constexpr QLatin1StringView kSourceName("signals");
 
+/// @brief Where the watchers' events go, for as long as the "signals" source lives.
+///
+/// Shared by the source and its watchers, which can outlive it (Watches::letGo()).
+/// A watcher of another thread's object emits on that thread, so the source can be
+/// destroyed during an emission: the mutex makes its destructor wait for that one.
+struct Sink
+{
+    std::mutex mutex; ///< Held while emitting, and while the source lets go.
+    EventSource *events = nullptr; ///< The source; nullptr once it is being destroyed.
+};
+
+/// @brief The "signals" source: lets go of its sink before anything of it goes.
+class SignalsSource : public EventSource
+{
+public:
+    /// @brief Creates the source, which @p sink then points at.
+    explicit SignalsSource(std::shared_ptr<Sink> sink)
+        : EventSource(QString(kSourceName),
+                      QStringLiteral("emissions of signals watched with signal_watch")),
+          m_sink(std::move(sink))
+    {
+        m_sink->events = this;
+    }
+    Q_DISABLE_COPY_MOVE(SignalsSource)
+    /// @brief Waits for an emission in progress, then no more reach this source.
+    ~SignalsSource() override
+    {
+        const std::scoped_lock lock(m_sink->mutex);
+        m_sink->events = nullptr;
+    }
+
+private:
+    std::shared_ptr<Sink> m_sink; ///< Shared with the watchers.
+};
+
 /// @brief Turns each emission of one signal of one object into an event.
 ///
 /// This is the technique QSignalSpy uses (QtTest can't be a dependency of
@@ -102,12 +140,14 @@ constexpr QLatin1StringView kSourceName("signals");
 class SignalWatcher : public QObject
 {
 public:
-    /// @brief Connects @p signal of @p sender; emissions go to @p events as watch @p watch.
-    SignalWatcher(int watch, QObject *sender, const QMetaMethod &signal, EventSource *events)
+    /// @brief Connects @p signal of @p sender; emissions go to @p events, through @p sink,
+    ///        as watch @p watch.
+    SignalWatcher(int watch, QObject *sender, const QMetaMethod &signal, EventSource *events,
+                  std::shared_ptr<Sink> sink)
         : QObject(events),
           m_watch(watch),
           m_signal(signal),
-          m_events(events),
+          m_sink(std::move(sink)),
           m_sender(describeBrief(sender)),
           m_senderId(idFor(sender)),
           m_otherThread(sender->thread() != events->thread())
@@ -182,7 +222,10 @@ private:
         QStringList texts;
         const QJsonArray values = SignalCapture::toJson(args, &texts);
         const QString name = QString::fromLatin1(m_signal.name());
-        m_events->emitEvent(
+        const std::scoped_lock lock(m_sink->mutex);
+        if (!m_sink->events)
+            return; // the source has gone (a queued emission, say)
+        m_sink->events->emitEvent(
                 LogLevel::Info,
                 QStringLiteral("%1 %2(%3)").arg(m_sender, name, texts.join(QStringLiteral(", "))),
                 name,
@@ -194,7 +237,7 @@ private:
 
     int m_watch; ///< Watch id.
     QMetaMethod m_signal; ///< The watched signal.
-    EventSource *m_events; ///< Where emissions go (this object's parent).
+    std::shared_ptr<Sink> m_sink; ///< Where emissions go: the source, while it lives.
     QString m_sender; ///< describeBrief() of the sender, taken when the watch started.
     QString m_senderId; ///< idFor() of the sender.
     QMetaObject::Connection m_connection; ///< To the watched signal; false if it failed.
@@ -205,6 +248,7 @@ private:
 struct Watches
 {
     QPointer<EventSource> events; ///< The "signals" source; owns the watchers.
+    std::shared_ptr<Sink> sink = std::make_shared<Sink>(); ///< Shared with the watchers.
     QMap<int, QList<SignalWatcher *>> active; ///< Watchers by watch id.
     QMap<int, QList<SignalWatcher *>> retired; ///< Ended, until their object goes; by id.
     int nextId = 1; ///< Id of the next watch.
@@ -413,7 +457,7 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
     watch.brief = describeBrief(o);
     watch.what = describe(o);
     for (const QMetaMethod &m : matches)
-        watch.watchers << new SignalWatcher(watch.id, o, m, watches->events);
+        watch.watchers << new SignalWatcher(watch.id, o, m, watches->events, watches->sink);
 
     const QString thread = threadOf(o);
     if (thread.isEmpty()) {
@@ -507,16 +551,13 @@ void installSignalTools(Server &server)
 {
     if (server.hasTool(QStringLiteral("signal_watch")))
         return; // already installed (installStandardTools may be called more than once)
-    auto *events = new EventSource(
-            QString(kSourceName), QStringLiteral("emissions of signals watched with signal_watch"));
-    server.addEventSource(events);
     const auto watches = std::make_shared<Watches>();
+    auto *events = new SignalsSource(watches->sink);
+    server.addEventSource(events);
     watches->events = events;
-    // Before the source deletes its children (destroyed() comes first in ~QObject).
-    QObject::connect(events, &QObject::destroyed, [weak = std::weak_ptr<Watches>(watches)] {
-        if (const auto ws = weak.lock())
-            ws->letGo();
-    });
+    // Before the source deletes its children (destroyed() comes first in ~QObject). Held,
+    // not weak: in ~Server the tools, and the last other hold on the watches, go first.
+    QObject::connect(events, &QObject::destroyed, [watches] { watches->letGo(); });
 
     ToolDefinition watch;
     watch.name = QStringLiteral("signal_watch");

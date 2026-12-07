@@ -88,7 +88,8 @@ struct LocalTransport::Connection
 {
     QPointer<QLocalSocket> socket; ///< The connection (null once it is gone).
     QString sessionId; ///< The session this connection carries.
-    QByteArray buffer; ///< Received bytes after the last complete line.
+    QByteArray buffer; ///< Received bytes not yet handled.
+    bool queued = false; ///< handleLines() is queued for this connection.
 
     /// @brief Writes @p json as one line, if the socket is still connected. Flushed at once,
     ///        without waiting: the thread may block next, as after app_freeze's answer
@@ -129,8 +130,9 @@ void LocalTransport::onNewConnection()
             conn->write(QJsonDocument(message));
         };
         connect(socket, &QLocalSocket::readyRead, this, [this, conn] { onReadyRead(conn); });
-        connect(socket, &QLocalSocket::disconnected, this, [this, socket, id = conn->sessionId] {
-            d->endSession(id);
+        connect(socket, &QLocalSocket::disconnected, this, [this, conn, socket] {
+            handleLines(conn); // what the client sent before it closed
+            d->endSession(conn->sessionId);
             socket->deleteLater();
         });
     }
@@ -141,23 +143,44 @@ void LocalTransport::onReadyRead(const std::shared_ptr<Connection> &conn)
     if (!conn->socket)
         return;
     conn->buffer += conn->socket->readAll();
-    qsizetype start = 0;
-    for (qsizetype nl = 0; (nl = conn->buffer.indexOf('\n', start)) >= 0; start = nl + 1) {
-        if (nl - start > d->limits.maxRequestBytes) {
+    // The lines are handled after this slot returns. A tool may run an event loop
+    // (a modal dialog), and while a readyRead slot is running Qt doesn't emit
+    // readyRead again: what the client sent meanwhile would wait for its next message.
+    if (!conn->queued) {
+        conn->queued = true;
+        QMetaObject::invokeMethod(
+                this,
+                [this, conn] {
+                    conn->queued = false;
+                    handleLines(conn);
+                },
+                Qt::QueuedConnection);
+    }
+}
+
+void LocalTransport::handleLines(const std::shared_ptr<Connection> &conn)
+{
+    // Each line leaves the buffer before it is handled: a tool's event loop may
+    // handle the lines after it before this returns.
+    qsizetype nl = 0;
+    while (conn->socket && (nl = conn->buffer.indexOf('\n')) >= 0) {
+        if (nl > d->limits.maxRequestBytes) {
             // Whole or not, a line over the limit closes the connection.
             qWarning("Sonde: dropping oversized message on local socket");
+            conn->buffer.clear();
             conn->socket->abort();
             return;
         }
-        const QByteArray line = conn->buffer.mid(start, nl - start).trimmed();
+        const QByteArray line = conn->buffer.left(nl).trimmed();
+        conn->buffer.remove(0, nl + 1);
         if (!line.isEmpty())
             handleLine(conn, line);
         if (!d->sessions.contains(conn->sessionId))
             return; // the session ended while handling the line
     }
-    conn->buffer.remove(0, start);
     if (conn->buffer.size() > d->limits.maxRequestBytes && conn->socket) {
         qWarning("Sonde: dropping oversized message on local socket");
+        conn->buffer.clear();
         conn->socket->abort();
     }
 }

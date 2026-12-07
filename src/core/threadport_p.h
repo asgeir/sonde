@@ -10,6 +10,7 @@
 #include <QtCore/QVariant>
 
 #include <atomic>
+#include <condition_variable>
 #include <deque>
 #include <mutex>
 #include <optional>
@@ -62,6 +63,12 @@ public:
     bool ended = false; ///< The port has ended.
     std::deque<Request> queue; ///< Waiting requests.
     std::function<void()> wake; ///< setWake().
+    /// @brief Calls of wake running now, outside the lock. end() and setWake() wait for
+    ///        them, so a wake never runs after what it captured is gone.
+    int wakesRunning = 0;
+    std::condition_variable wakeDone; ///< wakesRunning went down.
+    /// @brief Waits, with @p lock on mutex, until no call of wake is running.
+    void waitForWakes(std::unique_lock<std::mutex> &lock);
     std::vector<PortObject> objects; ///< addObject(), in order.
     std::vector<Values> cache; ///< Each object's values, as last read.
     bool refreshQueued = false; ///< A refreshSoon() read is waiting.

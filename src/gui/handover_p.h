@@ -52,6 +52,9 @@ class SONDE_GUI_EXPORT HandoverState : public QObject
 public:
     /// @brief The state for @p server, whose tools it holds and releases.
     explicit HandoverState(Server *server);
+    /// @brief Deletes the panel: it reads this state until it goes.
+    ~HandoverState() override;
+    Q_DISABLE_COPY_MOVE(HandoverState)
 
     /// @brief See the property.
     QString turn() const { return m_turn; }
