@@ -80,6 +80,16 @@ if(TARGET sonde_cli)
     target_include_directories(sonde_cli_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 endif()
 
+# <sonde/grpc.h> (design 0068): a thread port woken through a gRPC completion queue.
+if(SONDE_BUILD_GRPC_EXAMPLE)
+    sonde_add_test(sonde_grpc_tests
+        core/main.cpp
+        grpc/test_grpcport.cpp
+    )
+    target_link_libraries(sonde_grpc_tests PRIVATE gRPC::grpc++)
+    target_include_directories(sonde_grpc_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+endif()
+
 # Sonde::Embedded (design 0068): a process whose main() has no Qt. Each test runs in a
 # process of its own, since each needs Qt untouched when it starts.
 if(TARGET SondeEmbedded AND TARGET sonde-cli)
@@ -102,6 +112,9 @@ foreach(module Core Gui Quick Widgets Embedded)
         string(TOLOWER ${module} dir)
         file(GLOB _headers RELATIVE ${PROJECT_SOURCE_DIR}/src/${dir}/sonde
              ${PROJECT_SOURCE_DIR}/src/${dir}/sonde/*.h)
+        if(NOT SONDE_BUILD_GRPC_EXAMPLE)
+            list(REMOVE_ITEM _headers grpc.h) # it includes gRPC's headers
+        endif()
         list(APPEND _sonde_public_headers ${_headers})
     endif()
 endforeach()
@@ -112,6 +125,9 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/headers/allheaders.cpp CONTENT
 qt_add_executable(sonde_header_check ${CMAKE_CURRENT_BINARY_DIR}/headers/allheaders.cpp)
 set_target_properties(sonde_header_check PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
 target_link_libraries(sonde_header_check PRIVATE Sonde::Core)
+if(SONDE_BUILD_GRPC_EXAMPLE)
+    target_link_libraries(sonde_header_check PRIVATE gRPC::grpc++)
+endif()
 if(TARGET SondeEmbedded)
     # Its headers only: its library holds a second Sonde::Core when that is static.
     target_include_directories(sonde_header_check PRIVATE

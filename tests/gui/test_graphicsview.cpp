@@ -6,7 +6,6 @@
 #include <sonde/standin.h>
 #include <sonde/widgetsintegration.h>
 
-#include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
 #include <QtGui/QPainter>
 #include <QtWidgets/QGraphicsProxyWidget>
@@ -17,6 +16,15 @@
 #include <QtWidgets/QLineEdit>
 
 #include <memory>
+
+#ifdef Q_OS_WIN
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#else
+#  include <ctime>
+#endif
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -256,6 +264,32 @@ TEST_F(GraphicsViewTest, AnApplicationsStandInsForPaintedParts)
                                     [](QObject *) { return std::optional<QObjectList>(); });
 }
 
+namespace {
+
+/// @brief The CPU time this thread has used, in microseconds. Other processes' load doesn't
+///        add to it, as it adds to the time on the clock.
+qint64 threadCpuMicroseconds()
+{
+#ifdef Q_OS_WIN
+    FILETIME created{ };
+    FILETIME exited{ };
+    FILETIME kernel{ };
+    FILETIME user{ };
+    GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
+    const auto micro = [](const FILETIME &t) {
+        return static_cast<qint64>((static_cast<quint64>(t.dwHighDateTime) << 32 | t.dwLowDateTime)
+                                   / 10); // 100 ns units
+    };
+    return micro(kernel) + micro(user);
+#else
+    timespec now{ };
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+    return static_cast<qint64>(now.tv_sec) * 1000000 + now.tv_nsec / 1000;
+#endif
+}
+
+} // namespace
+
 TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
 {
     // object_tree over a scene of 16,000 items takes about eight times as long as over 2,000:
@@ -263,6 +297,10 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
     // against a list of all of them would make it 64 times; even a part of the walk doing
     // that made it about 21. Timed against the same machine, not a fixed limit, which a slow
     // runner would miss; eight times as many items, so linear and worse are far apart.
+    //
+    // Timed in this thread's CPU time, where the walk runs (the server's thread), not on the
+    // clock: ctest's other tests come in bursts, which a 100 ms walk can miss and a 1.7 s one
+    // can't, so on the clock a busy runner made it 18 (Qt 6.12 on macOS CI, 2026-12-07).
     const auto addBuoys = [this](int from, int to) {
         for (int i = from; i < to; ++i) {
             auto *b = new Buoy;
@@ -276,8 +314,7 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
         // usual 5 seconds would end a slow runner's walk early, and time the wait instead of
         // the walk. ctest's limit on the whole test still catches a walk that never ends.
         constexpr int noLimitMs = 10 * 60 * 1000;
-        QElapsedTimer timer;
-        timer.start();
+        const qint64 start = threadCpuMicroseconds();
         const QJsonObject r = client->callTool(
                 QStringLiteral("object_tree"),
                 { { QStringLiteral("root"), QStringLiteral("harbourView") },
@@ -285,7 +322,7 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
                 noLimitMs);
         EXPECT_TRUE(resultText(r).contains(QStringLiteral("QGraphicsRectItem")))
                 << resultText(r).toStdString();
-        return std::max<qint64>(timer.elapsed(), 1);
+        return std::max<qint64>(threadCpuMicroseconds() - start, 1);
     };
     // The fastest of three walks: ctest runs other tests at the same time, and their load only
     // ever adds time, to one walk more than another. One walk each made a 2,000-item walk
@@ -298,11 +335,11 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
     };
     addBuoys(0, 2000);
     timeTree(); // the first walk makes the stand-ins
-    const qint64 small = fastest();
+    const qint64 fewItems = fastest();
     addBuoys(2000, 16000);
     timeTree();
-    const qint64 large = fastest();
-    // In step: about 8. Twice that is the limit.
-    EXPECT_LT(large, small * 16) << "2,000 items: " << small << " ms; 16,000 items: " << large
-                                 << " ms";
+    const qint64 manyItems = fastest();
+    // In step: about 8. Twice that is the limit. (Not "small": windows.h defines it.)
+    EXPECT_LT(manyItems, fewItems * 16) << "2,000 items: " << fewItems
+                                        << " us; 16,000 items: " << manyItems << " us of CPU time";
 }

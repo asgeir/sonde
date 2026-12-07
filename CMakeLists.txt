@@ -17,6 +17,7 @@ option(SONDE_BUILD_CLI      "Build the sonde command (at the top of the build di
 option(SONDE_BUILD_VIEWER   "Build sonde-viewer, which `sonde view` runs (design 0071; needs the sonde command and Sonde::Quick)" ON)
 option(SONDE_BUILD_EMBEDDED "Build Sonde::Embedded, for code that isn't Qt (design 0068; on Windows only with BUILD_SHARED_LIBS)" ON)
 option(SONDE_BUILD_EXAMPLES "Build the example applications" ${PROJECT_IS_TOP_LEVEL})
+option(SONDE_BUILD_GRPC_EXAMPLE "Build the gRPC example and the tests of <sonde/grpc.h> (design 0068; needs gRPC)" OFF)
 option(SONDE_BUILD_TESTS    "Build the GoogleTest unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_COVERAGE       "Instrument for source-based code coverage (Clang) and add a 'coverage' target" OFF)
 option(SONDE_BUILD_CHAOS    "Build the chaos test (design 0029; it runs only in its container, tests/chaos/run.py)" OFF)
@@ -36,6 +37,13 @@ else()
 endif()
 
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network)
+if(SONDE_BUILD_GRPC_EXAMPLE)
+    # Only for the example and the tests: <sonde/grpc.h> is header-only, and no Sonde
+    # library links gRPC.
+    # Debian's and Ubuntu's gRPC package links protobuf::libprotobuf without finding it.
+    find_package(Protobuf REQUIRED)
+    find_package(gRPC CONFIG REQUIRED)
+endif()
 qt_standard_project_setup()
 
 include(GenerateExportHeader)

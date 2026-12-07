@@ -113,6 +113,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/marks.cpp`, `marks_p.h`, `sonde/marks.h`, `marktools.cpp` | Timing marks: a ring per thread, written without waiting, read in order with what was lost; `mark_read`, listed at the process's first mark (design 0068) |
 | `src/embedded/sonde/embedded.h`, `embedded.cpp` | Sonde::Embedded: Qt and a `Server` on a thread of their own, for a process with no Qt (design 0068) |
 | `tools/cli/marks.cpp` | `sonde marks`: marks of several applications matched by id, legs timed, clocks checked (design 0068) |
+| `src/core/sonde/grpc.h` | `CompletionQueuePort`, header-only: a thread port that wakes a gRPC completion queue's loop with an alarm on the queue (design 0068) |
 | `src/core/threadport.cpp`, `threadport_p.h`, `sonde/threadport.h` | Threads without an event loop: `ThreadPort`, whose requests run when the thread pumps, and `Snapshot`, which a thread publishes without waiting; their stand-ins (design 0062) |
 | `src/core/standin.cpp`, `standin_p.h`, `sonde/standin.h` | Stand-ins: QObjects Sonde keeps for things that aren't QObjects, with their class, properties, writes and place; and the application tick that says when what was learnt may be stale (design 0052) |
 | `src/widgets/graphicsitems.cpp`, `graphicsitems_p.h` | Graphics View items under their view, as stand-ins for those that aren't QObjects: classes without RTTI, properties, geometry through the view, `object_at` (design 0052); the scene's focus item and the items that react to hover (design 0053) |

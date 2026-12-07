@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (phase 1 implemented; phase 2, the gRPC adapter, not yet) |
+| **Status** | Implemented (phase 1 in 1.12.0; phase 2, the gRPC adapter, unreleased) |
 | **Created** | 2026-12-06 |
-| **Updated** | 2026-12-06 |
+| **Updated** | 2026-12-07 |
 | **Related** | [0062](0062-threads-without-an-event-loop.md) (thread ports and snapshots), [0052](0052-objects-that-arent-qobjects.md) (stand-ins), [0015](0015-threaded-transport.md) (the server's thread), [0051](0051-a-docker-bridge-that-stays.md) (the Docker bridge), [0016](0016-main-thread-stack-samples.md) and [0061](0061-stalls-while-they-last-and-every-thread.md) (stalls) |
 
 ## Summary
@@ -448,6 +448,52 @@ thread after making the application object.
   whose `main()` never meets Qt; each test in its own process), the smoke test, and the
   package test, which builds and runs an application with no Qt against the install.
 
+### The gRPC adapter (phase 2), 2026-12-07
+
+- **`stop()`, beyond the design's API.** The design had the adapter cancel its alarm when
+  it goes, before the queue is shut down. Two things in gRPC rule that out. An alarm set on
+  a queue that is shutting down is an error (an assertion in gRPC), so the alarms must
+  stop *before* `Shutdown()`, while the port must still exist; and a cancelled alarm's tag
+  still comes out of the queue, so a port destroyed first would leave a tag that nothing
+  recognises, which the loop would take for one of its own calls. So the order is the one
+  gRPC asks for any tag: `stop()` (which retires the wake function, waiting for a wake
+  running just then), `Shutdown()`, drain with every tag passed to `handles()`, then
+  destroy the port. The destructor calls `stop()` too, and a debug build asserts that no
+  alarm is left.
+- **The flag is cleared when the tag comes out, before the pump.** A pump runs only what
+  had come in when it began, so a request arriving during it must set the next alarm.
+  Clearing the flag after the pump lost such a request until an unrelated wake; a test
+  posts a request from inside another and fails that way.
+- **The alarm is reused:** one `grpc::Alarm` per port, set again once its tag has come
+  out, as gRPC allows. A second `Set()` while it is set aborts in gRPC, which is how a
+  test that drops the coalescing fails.
+- **The tag is the alarm's address,** which only the port has; `handles()` compares it.
+- **`SONDE_BUILD_GRPC_EXAMPLE` is off by default,** rather than on wherever CMake finds
+  gRPC, and when on it requires gRPC: CI turns it on for Linux, so a gRPC that CMake can't
+  find fails the build there instead of skipping the adapter's tests quietly. It also
+  builds `tests/grpc/test_grpcport.cpp` and adds `<sonde/grpc.h>` to the header check.
+- **Debian's and Ubuntu's gRPC CMake package** (1.51) links `protobuf::libprotobuf`
+  without finding Protobuf, and checks that `grpc_cpp_plugin` exists: the build finds
+  Protobuf first, and CI installs `libprotobuf-dev` and `protobuf-compiler-grpc` beside
+  `libgrpc++-dev`. 1.51 is the oldest gRPC supported.
+- **The example uses gRPC's generic async API** (`AsyncGenericService`, `GenericStub`),
+  so it needs no `.proto` or generated code; a generated async service is served the same
+  way. It is POSIX only (it waits for SIGTERM with `sigwait()`), and the smoke test drives
+  it: woken while idle, the client's calls counted on the loop, `object_set` through the
+  port, and a clean exit on SIGTERM.
+- **Tests:** [test_grpcport.cpp](../../tests/grpc/test_grpcport.cpp). Each was checked
+  against the code broken the way it describes: without coalescing (gRPC aborts), with the
+  flag cleared after the pump, and with a `stop()` that does nothing.
+- **Under TSan (open question 2),** with Debian's gRPC 1.51, which isn't built with TSan,
+  in the TSan Qt image: the tests, 60 times in each threading mode, report nothing in
+  Sonde's code. The one report is inside Abseil's deadlock detector
+  (`GraphCycles::GetId`, under `absl::Mutex`), between gRPC's timer thread and the loop's,
+  where TSan can't see the locking of uninstrumented code. The example's server and its
+  client, which has no Sonde at all, report races inside gRPC's own poller and channel
+  arguments, for the same reason, and none with a frame of Sonde. So the weekly TSan run
+  doesn't build the adapter: it would need a gRPC built with TSan in its image, which can
+  come if the adapter grows.
+
 ## Open questions
 
 1. **Qt on a thread that isn't `main()`'s.** Answered for macOS and Linux: it works, as
@@ -459,7 +505,9 @@ thread after making the application object.
    while the loop's thread may be in `Next()`. gRPC's completion queue is thread-safe, but
    I haven't found the alarm documented as safe to set from a thread other than the one
    that cancels or destroys it. The adapter's flag keeps a set and a cancel from
-   overlapping; phase 2 checks this under TSan.
+   overlapping: `stop()` waits for a wake running just then, and the alarm is destroyed
+   only after it. Answered as far as an uninstrumented gRPC allows: no report in Sonde's
+   code under TSan (see the implementation notes).
 3. **`--app`'s syntax** for `sonde marks`: settled as arguments (see the implementation
    notes). Whether other commands should accept the same forms, so that one project can
    name both its client and its server, is left for later.
