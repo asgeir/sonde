@@ -30,6 +30,7 @@
 #include <array>
 #include <climits>
 #include <cmath>
+#include <utility>
 
 QT_BEGIN_NAMESPACE
 /// @brief QtGui entry point used by QtTest: delivers a mouse event synchronously through QGuiApplication.
@@ -70,6 +71,8 @@ struct PointerState
     QElapsedTimer clock; ///< Keeps synthetic timestamps at or after real time.
     QPointer<QWindow> window; ///< Where the tools last put the pointer.
     QPointF pos; ///< Its position there, in window coordinates.
+    /// What the last reply said the pointer was over and that reacts to hover (design 0070).
+    QList<QPointer<QObject>> hovered;
 };
 
 /// @brief The process-wide pointer state.
@@ -315,19 +318,22 @@ void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton bu
     pointer().pos = pos;
 }
 
-/// @brief What reacts to hover where the tools last put the pointer (design 0053).
+/// @brief What the last reply said reacts to hover under the pointer (designs 0053, 0070):
+///        the next reply is compared with it, so a hover that arrives on a later move shows.
 QList<QPointer<QObject>> hoverNow()
 {
     QList<QPointer<QObject>> now;
-    if (pointer().window) {
-        for (QObject *o : Gui::hoverAt(pointer().window, pointer().pos))
+    for (const QPointer<QObject> &o : std::as_const(pointer().hovered)) {
+        if (o)
             now << o;
     }
     return now;
 }
 
 /// @brief "\nHover: entered ...; left ..." comparing @p before with what reacts to hover at
-///        @p pos in @p w now; empty if nothing changed (design 0053).
+///        @p pos in @p w now; empty if nothing changed (design 0053). If something stops
+///        hover there, such as an item that has grabbed the mouse, it says so instead, and
+///        what the last reply reported stands (design 0070).
 QString hoverLine(const QList<QPointer<QObject>> &before, QWindow *w, const QPointF &pos)
 {
     const QObjectList after = w ? Gui::hoverAt(w, pos) : QObjectList();
@@ -342,13 +348,26 @@ QString hoverLine(const QList<QPointer<QObject>> &before, QWindow *w, const QPoi
         if (b && !after.contains(b.data()))
             left << describeBrief(b);
     }
+    if (entered.isEmpty() && left.isEmpty())
+        return { };
+    if (const QString blocker = w ? Gui::hoverBlocker(w, pos) : QString(); !blocker.isEmpty()) {
+        QStringList under;
+        for (const QObject *o : after)
+            under << describeBrief(o);
+        return QStringLiteral("\nHover: none delivered: ") + blocker
+                + (under.isEmpty() ? QString()
+                                   : QStringLiteral("; under the pointer and accepting hover: ")
+                                   + under.join(QStringLiteral(", ")));
+    }
+    pointer().hovered.clear();
+    for (QObject *o : after)
+        pointer().hovered << o;
     QStringList parts;
     if (!entered.isEmpty())
         parts << QStringLiteral("entered ") + entered.join(QStringLiteral(", "));
     if (!left.isEmpty())
         parts << QStringLiteral("left ") + left.join(QStringLiteral(", "));
-    return parts.isEmpty() ? QString()
-                           : QStringLiteral("\nHover: ") + parts.join(QStringLiteral("; "));
+    return QStringLiteral("\nHover: ") + parts.join(QStringLiteral("; "));
 }
 
 /// @brief Describes the object at @p pos (or the window).

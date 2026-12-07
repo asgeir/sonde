@@ -5,6 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
+| **Updated by** | [0070](0070-hover-that-was-delivered.md) (hover that was delivered) |
 | **Related** | [0052](0052-objects-that-arent-qobjects.md) (stand-ins), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (inactive windows) |
 
 ## Summary

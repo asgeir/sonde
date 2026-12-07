@@ -13,6 +13,7 @@
 #include <QtWidgets/QGraphicsScene>
 #include <QtWidgets/QGraphicsView>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QMenu>
 
 #include <memory>
 
@@ -21,7 +22,8 @@ using namespace SondeTest;
 
 namespace {
 
-/// @brief An item that reacts to hover, as a map label would.
+/// @brief An item that reacts to hover, as a map label would, and counts the hover events
+///        it gets, so a test can check the replies against what was delivered (design 0070).
 class HoverSpot : public QGraphicsItem
 {
 public:
@@ -33,6 +35,23 @@ public:
                QWidget * /*widget*/) override
     {
         painter->drawRect(boundingRect());
+    }
+
+    int enters = 0; ///< Hover enters delivered.
+    int leaves = 0; ///< Hover leaves delivered.
+
+protected:
+    /// @brief Counts it.
+    void hoverEnterEvent(QGraphicsSceneHoverEvent *event) override
+    {
+        ++enters;
+        QGraphicsItem::hoverEnterEvent(event);
+    }
+    /// @brief Counts it.
+    void hoverLeaveEvent(QGraphicsSceneHoverEvent *event) override
+    {
+        ++leaves;
+        QGraphicsItem::hoverLeaveEvent(event);
     }
 };
 
@@ -81,6 +100,20 @@ protected:
     QPoint inWindow(const QPointF &p) const
     {
         return view->viewport()->mapTo(view.get(), view->mapFromScene(p));
+    }
+    /// @brief Moves the pointer to @p p, in window coordinates; returns the reply.
+    QString moveTo(const QPoint &p)
+    {
+        return text(QStringLiteral("input_move"),
+                    { { QStringLiteral("window"), QStringLiteral("Focus View") },
+                      { QStringLiteral("x"), p.x() },
+                      { QStringLiteral("y"), p.y() } });
+    }
+    /// @brief The spot, as the tools name it.
+    QString spotName() const
+    {
+        const auto spotObject = ObjectTree::find(QStringLiteral("QGraphicsItem[toolTip=spot]"));
+        return spotObject ? ObjectTree::describeBrief(*spotObject) : QString();
     }
 
     std::unique_ptr<QGraphicsScene> scene; ///< The scene.
@@ -148,31 +181,78 @@ TEST_F(FocusHoverTest, ThePointerToolsSayWhatTheyEnteredAndLeft)
 {
     const QPoint on = inWindow(spot->scenePos());
     const QPoint off = inWindow(QPointF(200, 250));
-    text(QStringLiteral("input_move"),
-         { { QStringLiteral("window"), QStringLiteral("Focus View") },
-           { QStringLiteral("x"), off.x() },
-           { QStringLiteral("y"), off.y() } });
-    QString t = text(QStringLiteral("input_move"),
-                     { { QStringLiteral("window"), QStringLiteral("Focus View") },
-                       { QStringLiteral("x"), on.x() },
-                       { QStringLiteral("y"), on.y() } });
-    const auto spotObject = ObjectTree::find(QStringLiteral("QGraphicsItem[toolTip=spot]"));
-    ASSERT_TRUE(spotObject);
-    EXPECT_TRUE(
-            t.contains(QStringLiteral("Hover: entered ") + ObjectTree::describeBrief(*spotObject)))
-            << t.toStdString();
-    t = text(QStringLiteral("input_move"),
-             { { QStringLiteral("window"), QStringLiteral("Focus View") },
-               { QStringLiteral("x"), off.x() },
-               { QStringLiteral("y"), off.y() } });
-    EXPECT_TRUE(t.contains(QStringLiteral("Hover: left ") + ObjectTree::describeBrief(*spotObject)))
-            << t.toStdString();
+    moveTo(off);
+    // One jump onto the spot: it gets one hover enter, and the reply says so.
+    QString t = moveTo(on);
+    EXPECT_EQ(spot->enters, 1);
+    EXPECT_TRUE(t.contains(QStringLiteral("Hover: entered ") + spotName())) << t.toStdString();
+    t = moveTo(off);
+    EXPECT_EQ(spot->leaves, 1);
+    EXPECT_TRUE(t.contains(QStringLiteral("Hover: left ") + spotName())) << t.toStdString();
     // A move that changes nothing says nothing about hover.
-    t = text(QStringLiteral("input_move"),
-             { { QStringLiteral("window"), QStringLiteral("Focus View") },
-               { QStringLiteral("x"), off.x() + 2 },
-               { QStringLiteral("y"), off.y() } });
+    t = moveTo(off + QPoint(2, 0));
     EXPECT_FALSE(t.contains(QStringLiteral("Hover:"))) << t.toStdString();
+    EXPECT_EQ(spot->enters, 1);
+    EXPECT_EQ(spot->leaves, 1);
+}
+
+TEST_F(FocusHoverTest, AnItemThatHasGrabbedTheMouseStopsHover)
+{
+    // Design 0070: while an item holds the mouse, its scene does no hover. The reply says
+    // so, rather than that the spot was entered.
+    auto *grabber = new HoverSpot;
+    grabber->setPos(50, 250);
+    grabber->setToolTip(QStringLiteral("grabber"));
+    scene->addItem(grabber);
+    const QPoint on = inWindow(spot->scenePos());
+    moveTo(inWindow(QPointF(200, 250)));
+    grabber->grabMouse();
+    QString t = moveTo(on);
+    EXPECT_EQ(spot->enters, 0);
+    EXPECT_FALSE(t.contains(QStringLiteral("Hover: entered"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Hover: none delivered: ")
+                           + ObjectTree::describeBrief(*ObjectTree::find(
+                                   QStringLiteral("QGraphicsItem[toolTip=grabber]")))
+                           + QStringLiteral(" has grabbed the mouse in ")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("under the pointer and accepting hover: ") + spotName()))
+            << t.toStdString();
+    // Once the grab ends, the next move delivers the enter, and the reply says so: it
+    // compares with what the last reply reported, not with where the pointer was.
+    grabber->ungrabMouse();
+    t = moveTo(on + QPoint(1, 0));
+    EXPECT_EQ(spot->enters, 1);
+    EXPECT_TRUE(t.contains(QStringLiteral("Hover: entered ") + spotName())) << t.toStdString();
+}
+
+TEST_F(FocusHoverTest, AWidgetThatHasGrabbedTheMouseStopsHover)
+{
+    moveTo(inWindow(QPointF(200, 250)));
+    // The view itself, not its viewport: moves go to it, and the scene sees none.
+    view->grabMouse();
+    const QString t = moveTo(inWindow(spot->scenePos()));
+    view->releaseMouse();
+    EXPECT_EQ(spot->enters, 0);
+    EXPECT_TRUE(t.contains(QStringLiteral("Hover: none delivered: ")
+                           + ObjectTree::describeBrief(view.get())
+                           + QStringLiteral(" has grabbed the mouse")))
+            << t.toStdString();
+}
+
+TEST_F(FocusHoverTest, AnOpenPopupStopsHover)
+{
+    moveTo(inWindow(QPointF(200, 250)));
+    QMenu menu;
+    menu.setObjectName(QStringLiteral("openMenu"));
+    menu.addAction(QStringLiteral("One"));
+    menu.popup(view->mapToGlobal(QPoint(10, 10)));
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&menu));
+    const QString t = moveTo(inWindow(spot->scenePos()));
+    EXPECT_EQ(spot->enters, 0);
+    EXPECT_TRUE(t.contains(QStringLiteral("Hover: none delivered: the popup ")
+                           + ObjectTree::describeBrief(&menu)))
+            << t.toStdString();
+    menu.close();
 }
 
 TEST_F(GuiTest, AQuickItemWithAHoverHandlerIsEntered)

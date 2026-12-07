@@ -160,6 +160,18 @@ public:
         return notHandled();
     }
 
+    /// @brief What stops hover events reaching what is at @p pos in @p window, such as an
+    ///        item or widget that has grabbed the mouse, as a phrase for the pointer tools'
+    ///        replies ("@0x... Ruler has grabbed the mouse in @0x... QGraphicsScene"); an
+    ///        empty string if nothing does; or notHandled() (design 0070).
+    /// @since 1.12
+    virtual Expected<QString> hoverBlocker(QWindow *window, const QPointF &pos)
+    {
+        Q_UNUSED(window);
+        Q_UNUSED(pos);
+        return notHandled();
+    }
+
     /// @brief The item model @p object shows (it is a view, combo box, ...), or notHandled().
     virtual Expected<QAbstractItemModel *> model(QObject *object)
     {
@@ -303,6 +315,11 @@ SONDE_GUI_EXPORT QList<FocusStep> focusChain();
 /// @brief What reacts to hover at @p pos, topmost first (see GuiIntegration::hoverAt()).
 /// @since 1.6
 SONDE_GUI_EXPORT QObjectList hoverAt(QWindow *window, const QPointF &pos);
+
+/// @brief What stops hover events reaching what is at @p pos in @p window, or an empty
+///        string (see GuiIntegration::hoverBlocker()).
+/// @since 1.12
+SONDE_GUI_EXPORT QString hoverBlocker(QWindow *window, const QPointF &pos);
 
 /// @brief Everything at @p pos that an integration lists, topmost first (see
 ///        GuiIntegration::objectsAt()); empty if none does.

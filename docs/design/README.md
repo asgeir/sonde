@@ -82,6 +82,7 @@ supersedes it.
 | [0067](0067-where-sonde-saves-images.md) | Where `sonde` saves images | Implemented | 2026-12-06 |
 | [0068](0068-sonde-in-code-that-isnt-qt.md) | Sonde in code that isn't Qt, and timing marks | Accepted | 2026-12-06 |
 | [0069](0069-trusting-the-endpoint-file.md) | Trusting the endpoint file | Implemented | 2026-12-07 |
+| [0070](0070-hover-that-was-delivered.md) | Hover that was delivered | Implemented | 2026-12-07 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
