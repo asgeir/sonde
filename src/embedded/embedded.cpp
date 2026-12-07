@@ -25,6 +25,9 @@ namespace {
 
 /// @brief How many EmbeddedServers run: one at most.
 std::atomic<int> g_running{ 0 }; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+/// @brief Whether a Sonde thread has taken Qt: Qt keeps the first thread it ran on as its
+///        main one, so no later thread can, once that one has ended.
+std::atomic<bool> g_qtTaken{ false }; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 /// @brief At exit, says so if a server still runs: Qt's statics would go while it does.
 void warnIfRunning()
@@ -66,6 +69,7 @@ void EmbeddedServerPrivate::run(std::promise<std::string> &ready)
                         "can't run on Sonde's thread: start Sonde first");
         return;
     }
+    g_qtTaken = true;
     int argc = 1;
     std::string arg0 = name;
     char *argv[] = { arg0.data(), nullptr }; // NOLINT(*-avoid-c-arrays): Qt's argv
@@ -88,9 +92,10 @@ void EmbeddedServerPrivate::run(std::promise<std::string> &ready)
             const QHostAddress address = http->second.empty()
                     ? QHostAddress(QHostAddress::LocalHost)
                     : QHostAddress(QString::fromStdString(http->second));
-            listening = server.listenHttp(address, http->first) && listening;
+            // The token first: the transport answers as soon as it listens.
             if (!token.empty())
                 server.setHttpAuthToken(QString::fromStdString(token));
+            listening = server.listenHttp(address, http->first) && listening;
         }
     } else {
         listening = server.listenFromEnvironment();
@@ -150,6 +155,15 @@ bool EmbeddedServer::start()
     };
     if (!d->localName && !d->http && !set("SONDE_HTTP") && !set("SONDE_LOCAL"))
         return true; // nothing to listen on: as if Sonde weren't there
+    if (g_running.load() > 0) {
+        d->error = "another EmbeddedServer runs in this process: there can be one";
+        return false;
+    }
+    if (g_qtTaken.load()) {
+        d->error = "Sonde's thread ran once in this process, and Qt can't move to another "
+                   "thread once it has ended: an EmbeddedServer starts once per process";
+        return false;
+    }
     if (QCoreApplication::instance() != nullptr) {
         d->error = "this process is a Qt application: link Sonde::Core and make a "
                    "Sonde::Server instead";

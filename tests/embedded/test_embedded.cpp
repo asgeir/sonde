@@ -47,6 +47,17 @@ TEST(Embedded, RunsOnAThreadOfItsOwnAndStops)
     Sonde::ThreadPort port("main-loop");
     port.addObject({ "Loop", "loop", [] { return Sonde::Values{ { "ticks", 7 } }; }, { } });
 
+    // A port on another thread pumps all along, as Qt starts and stops: it must learn that
+    // Qt runs without reading Qt's own pointer to the application as Qt writes it.
+    std::atomic<bool> working{ true };
+    std::thread worker([&] {
+        Sonde::ThreadPort workerPort("worker-loop");
+        while (working.load()) {
+            workerPort.pump();
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+    });
+
     Sonde::EmbeddedServer server("embedded-test", "1.0");
     server.setLocalName(name);
     ASSERT_TRUE(server.start()) << server.lastError();
@@ -69,8 +80,17 @@ TEST(Embedded, RunsOnAThreadOfItsOwnAndStops)
     EXPECT_EQ(sonde(name, "marks"), 0);
 
     server.stop();
+    working = false;
+    worker.join();
     EXPECT_FALSE(server.isRunning());
     EXPECT_NE(sonde(name, "object_tree"), 0) << "still listening after stop()";
+
+    // Qt stays with the thread it ran on: a process starts Sonde once, and says so.
+    Sonde::EmbeddedServer again("embedded-test", "1.0");
+    again.setLocalName(name);
+    EXPECT_FALSE(again.start());
+    EXPECT_NE(again.lastError().find("starts once per process"), std::string::npos)
+            << again.lastError();
 }
 
 TEST(Embedded, DoesNothingWithoutAPlaceToListen)

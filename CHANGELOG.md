@@ -27,6 +27,33 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **stream-player** marks each packet its decoders decode (`decode.start`,
   `decode.done`).
 
+### Fixed
+
+From the review before 1.12.0 (see "Making a release" in
+[developing.md](docs/guide/developing.md#making-a-release)):
+
+- **Marks** are read whole on processors that reorder stores (ARM): a slot's writer now
+  orders its "being written" flag before the mark. A mark taken as its thread ends, after
+  the thread's ring was given back, is dropped instead of written to a ring another thread
+  may have. `mark_read` costs less: it copies only the marks it was asked for. A thread
+  stalled half-way through a mark no longer holds back the marks after ones already lost.
+  Threads still running keep their names however many have come and gone.
+- **`mark_read` with a cursor from an earlier run** of the application reads from the start
+  of this run and says `"restarted": true`, instead of reporting a huge number of marks
+  lost; `sonde marks` notes it ([without-qt.md](docs/guide/without-qt.md#reading-marks-mark_read)).
+- **Sonde::Embedded** sets the HTTP token before it listens, as `listenFromEnvironment()`
+  now does with `SONDE_TOKEN`: neither answers a moment without it. A second `start()`
+  after `stop()` says that Sonde starts once per process, instead of blaming another use
+  of Qt ([without-qt.md](docs/guide/without-qt.md#a-server-with-no-qt-sondeembedded)).
+- **A thread port on another thread** learns that Qt has started without reading Qt's
+  application pointer as Qt writes it.
+- **`sonde` makes `.sonde/state/images/` only for an image:** in a read-only project,
+  tool calls without images work again.
+- **`window_screenshot` of an object with no area** says so, instead of blaming a clipping
+  ancestor; `object_at` refuses a point on the window's right or bottom edge, which is
+  outside its pixels.
+- **The plain-server example** no longer dies of SIGPIPE when a client goes while it sends.
+
 ## 1.11.1 (2026-12-06)
 
 Fixes from the tour's run on Windows: `object_at` no longer answers a point outside the

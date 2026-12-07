@@ -14,6 +14,7 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -307,6 +308,10 @@ int main(int argc, char **argv) // NOLINT(misc-const-correctness): main's own si
 #if defined(_WIN32)
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
+#else
+    // A client that goes while an update is sent to it would end this process with SIGPIPE:
+    // send() returns an error instead, and the client is closed when its read says so.
+    static_cast<void>(std::signal(SIGPIPE, SIG_IGN));
 #endif
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): main's arguments
     const std::vector<std::string_view> args(argv + 1, argv + argc);

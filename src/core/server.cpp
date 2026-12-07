@@ -783,11 +783,12 @@ bool Server::listenFromEnvironment()
     SONDE_CHECK_THREAD(this);
     bool any = false;
     const QString http = qEnvironmentVariable("SONDE_HTTP").trimmed();
-    if (const auto setting = http.isEmpty() ? std::nullopt : httpSetting(http);
-        setting && listenHttp(setting->host, setting->port)) {
+    if (const auto setting = http.isEmpty() ? std::nullopt : httpSetting(http)) {
+        // The token first: the transport answers as soon as it listens.
         if (const QString token = qEnvironmentVariable("SONDE_TOKEN"); !token.isEmpty())
             setHttpAuthToken(token);
-        any = true;
+        if (listenHttp(setting->host, setting->port))
+            any = true;
     }
 
     // {instance} gives each checkout an endpoint of its own (design 0018).

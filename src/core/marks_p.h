@@ -32,6 +32,9 @@ struct MarkBatch
     /// @brief Every mark numbered below this has been taken: it is either in marks, or lost
     ///        (overwritten in its thread's ring before it was read).
     std::uint64_t complete = 0;
+    /// @brief The number of the process's last mark when they were read: below the cursor,
+    ///        the cursor came from another run of the process.
+    std::uint64_t last = 0;
 };
 
 /// @brief The marks numbered from @p from on that are complete now. Waits a moment for

@@ -11,6 +11,8 @@
 #include <QtCore/QRegularExpression>
 
 #include <algorithm>
+#include <memory>
+#include <mutex>
 #include <limits>
 
 namespace Sonde::Detail {
@@ -22,7 +24,7 @@ constexpr int kMaxLimit = 10000; ///< Marks a call may read.
 /// @brief The mark_read tool.
 ToolResult markRead(const QJsonObject &args)
 {
-    const qint64 after = std::max<qint64>(0, args.value(QStringLiteral("after")).toInteger());
+    qint64 after = std::max<qint64>(0, args.value(QStringLiteral("after")).toInteger());
     const int limit =
             std::clamp(args.value(QStringLiteral("limit")).toInt(kDefaultLimit), 1, kMaxLimit);
     QList<QRegularExpression> filters;
@@ -38,7 +40,14 @@ ToolResult markRead(const QJsonObject &args)
                            [&](const QRegularExpression &re) { return re.match(n).hasMatch(); });
     };
 
-    const MarkBatch batch = readMarks(static_cast<std::uint64_t>(after) + 1);
+    MarkBatch batch = readMarks(static_cast<std::uint64_t>(after) + 1);
+    // A cursor past the last mark is from another run of the process: read this run's
+    // marks from its first.
+    const bool restarted = static_cast<std::uint64_t>(after) > batch.last;
+    if (restarted) {
+        after = 0;
+        batch = readMarks(1);
+    }
     std::uint64_t next = batch.complete - 1;
     QJsonArray marks;
     std::int64_t base = 0;
@@ -66,10 +75,17 @@ ToolResult markRead(const QJsonObject &args)
                      { QStringLiteral("marks"), marks } };
     if (lost > 0)
         out.insert(QStringLiteral("lost"), static_cast<qint64>(lost));
+    if (restarted)
+        out.insert(QStringLiteral("restarted"), true);
     QString message = QStringLiteral("%1 marks after %2; give \"after\": %3 for the next.")
                               .arg(marks.size())
                               .arg(after)
                               .arg(next);
+    if (restarted) {
+        message += QStringLiteral(" \"after\" was past the last mark, so it came from an "
+                                  "earlier run of the application: these are from the start "
+                                  "of this one.");
+    }
     if (lost > 0) {
         message += QStringLiteral(" %1 were lost: overwritten before they were read "
                                   "(Sonde::setMarkCapacity).")
@@ -97,11 +113,27 @@ void installMarkRead(Server &server)
               Schema::property(JsonType::Integer, QStringLiteral("Max 10000.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    // At the first mark, which may be on any thread: the tool is added on the server's.
-    whenMarked([server = QPointer<Server>(&server), def] {
+    // At the first mark, which may be on any thread: the tool is added on the server's. The
+    // server may be going meanwhile: posting holds the lock that its destroyed() takes, so
+    // the post is either done before ~QObject drops its posted events, or not done at all.
+    struct Target
+    {
+        std::mutex mutex; ///< Guards server.
+        Server *server = nullptr; ///< Null once it is being destroyed.
+    };
+    const auto target = std::make_shared<Target>();
+    target->server = &server;
+    QObject::connect(&server, &QObject::destroyed, [target] {
+        const std::scoped_lock lock(target->mutex);
+        target->server = nullptr;
+    });
+    whenMarked([target, def] {
+        const std::scoped_lock lock(target->mutex);
+        if (target->server == nullptr)
+            return;
         QMetaObject::invokeMethod(
-                server,
-                [server, def] {
+                target->server,
+                [server = QPointer<Server>(target->server), def] {
                     if (!server || server->hasTool(def.name))
                         return;
                     // It reads only the marks, so it answers while the main thread is blocked.

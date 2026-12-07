@@ -1021,6 +1021,24 @@ TEST(LocalCalls, ImagesTakeTheNextNumberInTheirDirectory)
     EXPECT_TRUE(QFileInfo::exists(expected));
 }
 
+TEST(LocalCalls, AResultWithoutImagesNeedsNoImageDirectory)
+{
+    // A project may be read-only: text alone is printed without making the directory.
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    Options options;
+    options.imageDir = dir.filePath(QStringLiteral("not/made"));
+    const QJsonObject result{
+        { QStringLiteral("content"),
+          QJsonArray{ QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
+                                   { QStringLiteral("text"), QStringLiteral("hello") } } } }
+    };
+    const ToolOutput output = saveToolOutput(result, options);
+    EXPECT_EQ(output.text, QStringLiteral("hello"));
+    EXPECT_TRUE(output.images.isEmpty());
+    EXPECT_FALSE(QFileInfo::exists(options.imageDir));
+}
+
 TEST(LocalCalls, OptionsBeforeTheCommand)
 {
     auto [docker, rest] = takenFrom({ QStringLiteral("--docker"), QStringLiteral("label=a=b"),

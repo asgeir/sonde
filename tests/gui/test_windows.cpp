@@ -278,6 +278,23 @@ TEST_F(GuiTest, ObjectAtAPointOutsideTheWindowFails)
                       { { QStringLiteral("window"), QStringLiteral("form") },
                         { QStringLiteral("x"), 10 },
                         { QStringLiteral("y"), -1 } }));
+    // The window's pixels end before its width.
+    EXPECT_TRUE(fails(QStringLiteral("object_at"),
+                      { { QStringLiteral("window"), QStringLiteral("form") },
+                        { QStringLiteral("x"), form->width() },
+                        { QStringLiteral("y"), 10 } }));
+}
+
+TEST_F(GuiTest, AScreenshotOfAnObjectWithNoAreaSaysSo)
+{
+    // Inside the window, and cut off by nothing: it has nothing to show.
+    auto *flat = new QWidget(form.get());
+    flat->setObjectName(QStringLiteral("flatRow"));
+    flat->setGeometry(10, 10, 40, 0);
+    flat->show();
+    const QString t = text(QStringLiteral("window_screenshot"),
+                           { { QStringLiteral("object"), QStringLiteral("flatRow") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("has no area to show: it is 40x0"))) << t.toStdString();
 }
 
 TEST_F(GuiTest, ObjectAt)

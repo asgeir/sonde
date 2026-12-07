@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -106,17 +107,25 @@ struct ThreadRing
     ThreadRing() = default;
     ThreadRing(const ThreadRing &) = delete;
     ThreadRing &operator=(const ThreadRing &) = delete;
-    ~ThreadRing()
-    {
-        if (ring != nullptr)
-            ring->inUse.store(false, std::memory_order_release);
-    }
+    ~ThreadRing();
 
     Ring *ring = nullptr; ///< Null until the thread's first mark.
 };
 
 /// @brief This thread's ring, made at its first mark.
 thread_local ThreadRing t_ring; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+/// @brief Set once this thread has given its ring back, as it ends: a mark taken later, by
+///        a destructor that runs after t_ring's, is dropped. Another thread may have the ring
+///        by then. Trivially destructible, so it is still there to read.
+thread_local bool t_ended = false; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+ThreadRing::~ThreadRing()
+{
+    t_ended = true;
+    if (ring != nullptr)
+        ring->inUse.store(false, std::memory_order_release);
+    ring = nullptr;
+}
 /// @brief The name setMarkThreadName() gave a thread that hasn't marked yet.
 thread_local std::string
         t_pendingName; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
@@ -147,9 +156,12 @@ std::string systemThreadName()
 #endif
 }
 
-/// @brief The calling thread's ring, made or reused at its first mark.
+/// @brief The calling thread's ring, made or reused at its first mark; null once the
+///        thread is ending.
 Ring *threadRing()
 {
+    if (t_ended)
+        return nullptr;
     if (t_ring.ring != nullptr)
         return t_ring.ring;
     MarkRegistry &r = registry();
@@ -173,8 +185,23 @@ Ring *threadRing()
     if (name.empty())
         name = "thread-" + std::to_string(ring->ordinal);
     r.threadNames[ring->ordinal] = std::move(name);
-    while (r.threadNames.size() > kMaxThreadNames)
-        r.threadNames.erase(r.threadNames.begin());
+    if (r.threadNames.size() > kMaxThreadNames) {
+        // Forget the oldest names of threads that have ended: a thread still marking keeps
+        // its name, however long it has run.
+        std::vector<std::uint32_t> live;
+        for (const auto &candidate : r.rings) {
+            if (candidate->inUse.load(std::memory_order_relaxed))
+                live.push_back(candidate->ordinal);
+        }
+        for (auto it = r.threadNames.begin();
+             it != r.threadNames.end() && r.threadNames.size() > kMaxThreadNames;) {
+            if (std::find(live.begin(), live.end(), it->first) == live.end()) {
+                it = r.threadNames.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
     t_ring.ring = ring;
     if (!r.marked) {
         r.marked = true;
@@ -223,12 +250,17 @@ std::string load(const std::array<std::atomic<std::uint64_t>, N> &in, std::size_
 void write(std::int64_t ns, std::string_view name, std::string_view id)
 {
     Ring *const ring = threadRing();
+    if (ring == nullptr)
+        return;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): in range
     Slot &slot = ring->slots[ring->written % ring->capacity];
     ++ring->written;
     const std::uint64_t seq = slot.seq.load(std::memory_order_relaxed);
     slot.seq.store(seq + 1, std::memory_order_relaxed);
-    // The release makes the odd sequence visible to a reader that sees this number.
+    // A reader that sees any of what follows sees the odd sequence too: this pairs with
+    // the acquire fence in copy() (a seqlock's writer).
+    std::atomic_thread_fence(std::memory_order_release);
+    // The release also makes the odd sequence visible to a reader that sees this number.
     slot.number.store(registry().last.fetch_add(1, std::memory_order_acq_rel) + 1,
                       std::memory_order_relaxed);
     slot.ns.store(ns, std::memory_order_relaxed);
@@ -249,22 +281,39 @@ std::int64_t now()
             .count();
 }
 
-/// @brief A slot's mark, if it was steady while copied: the number 0 if being written.
+/// @brief A slot's mark, if it was steady while copied and numbered from @p from to
+///        @p last.
 struct Copy
 {
     bool steady = false; ///< Whether nothing wrote the slot while it was copied.
+    bool wanted = false; ///< Whether steady, and numbered in the range asked for.
+    /// @brief If not steady: a number the mark being written has, or is above. A missing
+    ///        number below it can't be this mark: it was lost.
+    std::uint64_t atLeast = 0;
     std::uint64_t ordinal = 0; ///< The thread's ordinal.
-    Detail::MarkRecord mark; ///< The mark, if steady and written.
+    Detail::MarkRecord mark; ///< The mark, if wanted.
 };
 
-/// @brief A whole copy of @p slot, or none while it is being written.
-Copy copy(const Slot &slot)
+/// @brief A copy of @p slot's mark if it is numbered from @p from to @p last, checked
+///        against its sequence; a slot being written is not steady. The number is checked
+///        first, so that a mark that isn't wanted costs no copy of its text.
+Copy copy(const Slot &slot, std::uint64_t from, std::uint64_t last)
 {
     Copy out;
     const std::uint64_t before = slot.seq.load(std::memory_order_acquire);
-    if ((before & 1U) != 0)
-        return out;
+    // A mark's number only grows as its slot is written again, so whatever this reads,
+    // the mark being written, if any, has it or a higher one.
     out.mark.number = slot.number.load(std::memory_order_relaxed);
+    if ((before & 1U) != 0) {
+        out.atLeast = out.mark.number;
+        return out;
+    }
+    if (before == 0 || out.mark.number < from || out.mark.number > last) {
+        std::atomic_thread_fence(std::memory_order_acquire);
+        out.steady = slot.seq.load(std::memory_order_relaxed) == before;
+        out.atLeast = out.mark.number;
+        return out; // never written, or not wanted
+    }
     out.mark.ns = slot.ns.load(std::memory_order_relaxed);
     const std::uint64_t meta = slot.meta.load(std::memory_order_relaxed);
     out.mark.name = load(slot.name, meta & 0xffU);
@@ -273,8 +322,8 @@ Copy copy(const Slot &slot)
     out.ordinal = meta >> 32U;
     std::atomic_thread_fence(std::memory_order_acquire);
     out.steady = slot.seq.load(std::memory_order_relaxed) == before;
-    if (before == 0)
-        out.mark.number = 0;
+    out.wanted = out.steady;
+    out.atLeast = out.mark.number;
     return out;
 }
 
@@ -315,14 +364,14 @@ MarkBatch readMarks(std::uint64_t from)
     }
 
     std::map<std::uint64_t, std::pair<MarkRecord, std::uint64_t>> found; // by number
-    std::vector<const Slot *> busy;
+    std::vector<std::pair<const Slot *, std::uint64_t>> busy; // and the number it has, at least
     const auto take = [&](const Slot &slot) {
-        Copy c = copy(slot);
+        Copy c = copy(slot, from, last);
         if (!c.steady) {
-            busy.push_back(&slot);
+            busy.emplace_back(&slot, c.atLeast);
             return;
         }
-        if (c.mark.number >= from && c.mark.number <= last)
+        if (c.wanted)
             found.emplace(c.mark.number, std::make_pair(std::move(c.mark), c.ordinal));
     };
     for (const Ring *ring : rings) {
@@ -334,17 +383,22 @@ MarkBatch readMarks(std::uint64_t from)
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
     while (!busy.empty() && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::yield();
-        std::vector<const Slot *> again;
+        std::vector<std::pair<const Slot *, std::uint64_t>> again;
         again.swap(busy);
-        for (const Slot *slot : again)
-            take(*slot);
+        for (const auto &slot : again)
+            take(*slot.first);
     }
 
     MarkBatch out;
-    out.complete = last + 1;
+    out.last = last;
+    out.complete = std::max(from, last + 1);
     if (!busy.empty()) {
-        // Stop at the first number missing: it may be a mark still being written.
-        for (std::uint64_t n = from; n <= last; ++n) {
+        // Stop at the first number missing that may be a mark still being written: none
+        // below what a slot being written has at least, which were lost.
+        std::uint64_t floor = std::numeric_limits<std::uint64_t>::max();
+        for (const auto &slot : busy)
+            floor = std::min(floor, slot.second);
+        for (std::uint64_t n = std::max(from, floor); n <= last; ++n) {
             if (found.count(n) == 0) {
                 out.complete = n;
                 break;
@@ -381,6 +435,8 @@ void whenMarked(std::function<void()> callback)
 
 void setMarkThreadName(const std::string &name)
 {
+    if (t_ended)
+        return;
     // A thread that hasn't marked gets no ring here: it may never mark.
     t_pendingName = name;
     if (t_ring.ring == nullptr)

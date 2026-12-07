@@ -18,10 +18,12 @@ namespace Sonde {
 /// @brief Records that @p name happened now, for @p id: the time (std::chrono::steady_clock,
 ///        in nanoseconds), the name, the id and the thread.
 ///
-/// Never waits and never allocates, except once per thread, at its first mark. Takes a few
-/// tens of nanoseconds. A name longer than 32 bytes, or an id longer than 40, is cut, and
-/// the mark says so. Each thread keeps its latest marks in a ring of its own
-/// (setMarkCapacity()); the oldest go when it is full.
+/// Takes a few tens of nanoseconds, and never waits or allocates, except at a thread's first
+/// mark: that one makes the thread's ring, and may wait a moment for a lock that reading the
+/// marks takes too. A name longer than 32 bytes, or an id longer than 40, is cut, and the
+/// mark says so. Each thread keeps its latest marks in a ring of its own
+/// (setMarkCapacity()); the oldest go when it is full. A mark taken as the thread ends,
+/// after its ring was given back, is dropped.
 SONDE_CORE_EXPORT void mark(std::string_view name, std::string_view id) noexcept;
 
 /// @brief Records that @p name happened now, for the numeric @p id.

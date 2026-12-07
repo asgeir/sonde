@@ -75,6 +75,7 @@ struct App
     qint64 after = 0; ///< mark_read's cursor.
     qint64 lost = 0; ///< Marks it lost before they were read.
     bool listed = false; ///< Whether it lists mark_read: only once it has taken a mark.
+    bool restarted = false; ///< Whether it restarted while it was read.
 };
 
 /// @brief One mark, on the host's monotonic clock.
@@ -164,6 +165,7 @@ QJsonObject markRead(App &app, QJsonObject arguments)
     app.clock = clock;
     app.after = out.value(QStringLiteral("next")).toInteger(app.after);
     app.lost += out.value(QStringLiteral("lost")).toInteger();
+    app.restarted = app.restarted || out.value(QStringLiteral("restarted")).toBool();
     return out;
 }
 
@@ -376,6 +378,11 @@ QStringList notesFor(const std::vector<App> &apps)
         }
         if (!app.listed)
             notes << QStringLiteral("%1 has taken no marks.").arg(app.label);
+        if (app.restarted) {
+            notes << QStringLiteral("%1 restarted while it was read: its marks are from both "
+                                    "runs.")
+                             .arg(app.label);
+        }
     }
     return notes;
 }

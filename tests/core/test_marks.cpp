@@ -32,7 +32,7 @@ namespace {
 /// @brief The number the next mark will have.
 std::uint64_t nextMark()
 {
-    return readMarks(std::numeric_limits<std::uint64_t>::max()).complete;
+    return readMarks(std::numeric_limits<std::uint64_t>::max()).last + 1;
 }
 
 TEST(Marks, AreReadInOrderWithTheirThread)
@@ -209,3 +209,69 @@ TEST(Marks, MarkReadReadsAfterACursorByName)
 }
 
 } // namespace
+
+namespace {
+
+/// @brief Takes a mark from its destructor: made on a thread before that thread's first
+///        mark, it is destroyed after the thread's ring was given back.
+struct MarksAsItEnds
+{
+    MarksAsItEnds() = default;
+    MarksAsItEnds(const MarksAsItEnds &) = delete;
+    MarksAsItEnds &operator=(const MarksAsItEnds &) = delete;
+    ~MarksAsItEnds() { mark("thread.ending", "late"); }
+    bool made = true; ///< Read to make it, on the thread.
+};
+
+} // namespace
+
+TEST(Marks, AMarkTakenAsItsThreadEndsIsDropped)
+{
+    const std::uint64_t from = nextMark();
+    std::thread([] {
+        thread_local const MarksAsItEnds ending; // made before the ring, so destroyed after it
+        EXPECT_TRUE(ending.made);
+        mark("thread.working", "1");
+    }).join();
+    // Another thread may take the ring given back: its marks are its own, whole.
+    std::thread([] {
+        for (int i = 0; i < 10; ++i)
+            mark("next.thread", static_cast<std::uint64_t>(i));
+    }).join();
+
+    const Detail::MarkBatch batch = readMarks(from);
+    ASSERT_EQ(batch.marks.size(), 11U);
+    EXPECT_EQ(batch.marks.at(0).name, "thread.working");
+    for (std::size_t i = 1; i < batch.marks.size(); ++i) {
+        EXPECT_EQ(batch.marks.at(i).name, "next.thread");
+        EXPECT_EQ(batch.marks.at(i).id, std::to_string(i - 1));
+    }
+}
+
+TEST(Marks, MarkReadTakesACursorFromAnEarlierRunAsTheStart)
+{
+    Server server;
+    installIntrospectionTools(server);
+    const QString name = uniqueName(QStringLiteral("marks"));
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient client(name);
+    client.initialize();
+    mark("restart.test", "1");
+    const QDeadlineTimer deadline(5000);
+    while (!server.hasTool(QStringLiteral("mark_read")) && !deadline.hasExpired())
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    ASSERT_TRUE(server.hasTool(QStringLiteral("mark_read")));
+
+    // A cursor from a run that had taken more marks than this one has.
+    const auto last = static_cast<qint64>(nextMark() - 1);
+    const QJsonObject r =
+            client.callTool(QStringLiteral("mark_read"),
+                            { { QStringLiteral("after"), last + 1000 },
+                              { QStringLiteral("names"), QJsonArray{ "restart.test" } } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    EXPECT_TRUE(r.value(QStringLiteral("restarted")).toBool());
+    EXPECT_EQ(r.value(QStringLiteral("next")).toInteger(), last);
+    EXPECT_FALSE(r.contains(QStringLiteral("lost"))) << r.value(QStringLiteral("lost")).toInteger();
+    EXPECT_EQ(r.value(QStringLiteral("marks")).toArray().size(), 1);
+}

@@ -23,6 +23,7 @@
 #include <QtCore/QRegularExpression>
 
 #include <chrono>
+#include <functional>
 #include <limits>
 #include <utility>
 
@@ -128,10 +129,12 @@ QString shownPath(const QString &path)
                                                         : relative;
 }
 
-} // namespace
-
-ToolOutput saveToolOutput(const QJsonObject &result, const QString &image, const QString &imageDir)
+/// @brief saveToolOutput(), with the directory for images from @p imageDir, asked only
+///        if the result has an image to save there.
+ToolOutput saveToolOutputTo(const QJsonObject &result, const QString &image,
+                            const std::function<QString()> &imageDir)
 {
+    std::optional<QString> dir;
     ToolOutput out;
     QStringList texts;
     for (const auto &v : result.value(QStringLiteral("content")).toArray()) {
@@ -146,8 +149,12 @@ ToolOutput saveToolOutput(const QJsonObject &result, const QString &image, const
                             == QLatin1StringView("image/jpeg")
                     ? QStringLiteral("jpg")
                     : QStringLiteral("png");
-            const QString path =
-                    !image.isEmpty() && out.images.isEmpty() ? image : freeImagePath(imageDir, ext);
+            QString path = image;
+            if (image.isEmpty() || !out.images.isEmpty()) {
+                if (!dir)
+                    dir = imageDir();
+                path = freeImagePath(*dir, ext);
+            }
             QFile f(path);
             if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
                 fail(QStringLiteral("cannot write %1: %2").arg(path, f.errorString()), 1);
@@ -163,6 +170,18 @@ ToolOutput saveToolOutput(const QJsonObject &result, const QString &image, const
     }
     out.text = texts.join(u'\n');
     return out;
+}
+
+} // namespace
+
+ToolOutput saveToolOutput(const QJsonObject &result, const QString &image, const QString &imageDir)
+{
+    return saveToolOutputTo(result, image, [&] { return imageDir; });
+}
+
+ToolOutput saveToolOutput(const QJsonObject &result, const Options &options)
+{
+    return saveToolOutputTo(result, options.image, [&] { return imageDirectory(options); });
 }
 
 bool notMet(const QJsonObject &result)
@@ -185,7 +204,8 @@ namespace {
 ///        (design 0035).
 void printResult(const QJsonObject &result, const Options &options, bool json)
 {
-    const ToolOutput output = saveToolOutput(result, options.image, imageDirectory(options));
+    // The directory is found, and made, only for an image (a project may be read-only).
+    const ToolOutput output = saveToolOutput(result, options);
     const QJsonValue structured = result.value(QStringLiteral("structuredContent"));
     if (!structured.isObject()) {
         for (const QString &line : output.lines)

@@ -24,6 +24,25 @@ namespace Detail {
 
 namespace {
 
+/// @brief Whether a QCoreApplication exists, for threads other than Qt's main one:
+///        QCoreApplication::instance() reads a plain pointer, which Qt's main thread writes
+///        as it makes and destroys the application (design 0068).
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+std::atomic<bool> g_qtRunning{ false };
+
+/// @brief As the QCoreApplication goes.
+void qtStopping()
+{
+    g_qtRunning.store(false, std::memory_order_release);
+}
+
+/// @brief As a QCoreApplication is made, on Qt's main thread.
+void qtStarted()
+{
+    g_qtRunning.store(true, std::memory_order_release);
+    qAddPostRoutine(qtStopping);
+}
+
 /// @brief Milliseconds on a steady clock.
 std::int64_t nowMs()
 {
@@ -212,7 +231,7 @@ bool PortState::post(Request &&request)
 void PortState::findThread()
 {
     if (thread.load(std::memory_order_relaxed) == nullptr
-        && QCoreApplication::instance() != nullptr)
+        && g_qtRunning.load(std::memory_order_acquire))
         thread.store(QThread::currentThread());
 }
 
@@ -503,3 +522,12 @@ void Snapshot::publish(Values values)
 }
 
 } // namespace Sonde
+
+namespace {
+/// @brief Sonde::Detail::qtStarted(), by a name Q_COREAPP_STARTUP_FUNCTION can take.
+void sondeThreadPortQtStarted()
+{
+    Sonde::Detail::qtStarted();
+}
+} // namespace
+Q_COREAPP_STARTUP_FUNCTION(sondeThreadPortQtStarted)

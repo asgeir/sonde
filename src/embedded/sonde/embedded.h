@@ -54,7 +54,9 @@ public:
     ///        runs as if Sonde weren't there, as a Qt application with Sonde does.
     /// @return Whether it listens, or had nothing to listen on; false with lastError().
     bool start();
-    /// @brief Stops listening, ends Qt's loop and joins Sonde's thread.
+    /// @brief Stops listening, ends Qt's loop and joins Sonde's thread. Qt stays with the
+    ///        thread it first ran on, so a process starts Sonde once: start() fails after
+    ///        stop().
     void stop();
     /// @brief Whether Sonde's thread runs.
     bool isRunning() const;

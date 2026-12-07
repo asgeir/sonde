@@ -329,8 +329,9 @@ private:
                     self->client().request(QStringLiteral("tools/call"),
                                            { { QStringLiteral("name"), name },
                                              { QStringLiteral("arguments"), args.object() } });
-            const ToolOutput output =
-                    saveToolOutput(result, QString(), imageDirectory(self->m_options));
+            Options options = self->m_options;
+            options.image.clear(); // a script's images each get a name of their own
+            const ToolOutput output = saveToolOutput(result, options);
             QJsonObject value = result.value(QStringLiteral("structuredContent")).toObject();
             value.insert(QStringLiteral("text"), output.text);
             value.insert(QStringLiteral("images"), QJsonArray::fromStringList(output.images));

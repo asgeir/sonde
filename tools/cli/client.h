@@ -140,6 +140,10 @@ struct ToolOutput
 ///        empty, with N one more than the highest there), and collects its text.
 ToolOutput saveToolOutput(const QJsonObject &result, const QString &image, const QString &imageDir);
 
+/// @brief saveToolOutput(), the first image to `--image` in @p options, if given, and the
+///        others to imageDirectory(), which is looked up, and made, only if there are any.
+ToolOutput saveToolOutput(const QJsonObject &result, const Options &options);
+
 /// @brief Whether tool result @p result says a condition was not met: `"met": false` in its
 ///        structured content (design 0035).
 bool notMet(const QJsonObject &result);

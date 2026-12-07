@@ -28,9 +28,12 @@ Sonde::mark("decode.done", std::uint64_t{ packet.sequence });   // or as a numbe
   the system's name for it.
 - **The id is yours.** Carry it in your own messages, so that each process marks the same
   command with the same id. Sonde knows nothing of your protocol.
-- **Cost:** a few tens of nanoseconds. A mark never waits and never allocates, except once
-  per thread, at its first mark. It is safe in an event loop's callbacks and on a real-time
-  thread.
+- **Cost:** a few tens of nanoseconds. A mark never waits and never allocates, except at a
+  thread's first mark: that one makes the thread's ring, and may wait a moment for a lock
+  that reading the marks takes too. After that, it is safe in an event loop's callbacks and
+  on a real-time thread.
+- **As a thread ends,** a mark taken after its ring was given back, by an object destroyed
+  late in the thread's end, is dropped.
 - **Room:** each thread keeps its latest 8192 marks (about 800 KB). When the room is full,
   the oldest go; the reader says how many it lost. `Sonde::setMarkCapacity(n)` changes the
   room for threads that take their first mark after the call. A name keeps 32 bytes and an
@@ -45,7 +48,8 @@ Marks are in Sonde::Core, so a Qt application has them too, and in Sonde::Embedd
 with the next cursor, which clock they are on, and how many were lost. `names` takes
 patterns (`"decode.*"`). An application lists it only once it has taken a mark, so one that
 never marks doesn't pay for it in its tool list; its clients are told when it appears
-(`tools/list_changed`).
+(`tools/list_changed`). A cursor past the application's last mark came from an earlier run
+of it: `mark_read` then reads from the start of this run, and says `"restarted": true`.
 
 ### Timing a round trip: `sonde marks`
 
@@ -112,6 +116,8 @@ int main()
   Sonde::Core there instead).
 - **Stop it before `main()` returns** (the destructor does): Qt's static destructors must
   not run while its thread does. A process that exits with Sonde still running says so.
+- **Once per process:** Qt stays with the thread it first ran on, so after `stop()`,
+  `start()` fails and says why. One EmbeddedServer runs at a time.
 - **What the agent sees:** the tools of Sonde::Core, and the state your threads show
   through thread ports and snapshots. Stall detection is off: Qt's main thread here is
   Sonde's own, which is never busy.

@@ -278,6 +278,14 @@ std::optional<Capture> captureFor(const QJsonObject &args, QString *error)
         }
         c.window = where->window;
         c.what = describe(o);
+        if (where->rect.isEmpty()) {
+            // Nothing to show, and nothing cut it off: say so, rather than blame a clipper.
+            *error = QStringLiteral("%1 has no area to show: it is %2x%3")
+                             .arg(describeBrief(o))
+                             .arg(where->rect.width())
+                             .arg(where->rect.height());
+            return std::nullopt;
+        }
         const QObject *clipper = nullptr;
         c.crop = visiblePart(o, where->rect, c.window, &clipper);
         if (c.crop.isEmpty()) {
@@ -655,7 +663,8 @@ ToolResult objectAt(const QJsonObject &args)
     const QPointF pos(args.value(QStringLiteral("x")).toDouble(),
                       args.value(QStringLiteral("y")).toDouble());
     // Outside, the window itself would answer, as if hit (design 0066).
-    if (!QRectF(QPointF(0, 0), QSizeF(window->size())).contains(pos)) {
+    // The window's pixels run from 0 to width and height, those excluded.
+    if (pos.x() < 0 || pos.y() < 0 || pos.x() >= window->width() || pos.y() >= window->height()) {
         return ToolResult::error(QStringLiteral("Point (%1, %2) is outside %3 (size %4x%5)")
                                          .arg(pos.x())
                                          .arg(pos.y())
