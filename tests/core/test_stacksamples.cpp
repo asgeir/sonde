@@ -28,14 +28,15 @@ using namespace std::chrono_literals;
 
 // Not static, and never inlined, so it has a name of its own in every sample (on Linux
 // only in the module and offset: dladdr() names exported functions only).
-Q_NEVER_INLINE void sondeTestBlockTheMainThread(int ms);
+Q_NEVER_INLINE void sondeTestBlockTheMainThread(int ms, const std::function<bool()> &until);
 
-void sondeTestBlockTheMainThread(int ms)
+/// Blocks for @p ms; then, if @p until is given, until it holds (for at most 10 s more).
+void sondeTestBlockTheMainThread(int ms, const std::function<bool()> &until)
 {
     // Busy, with calls into the C library, so a signal under TSan is taken soon.
     QElapsedTimer timer;
     timer.start();
-    while (timer.elapsed() < ms) {
+    while (timer.elapsed() < ms || (until && timer.elapsed() < ms + 10000 && !until())) {
         QList<QString> list;
         for (int i = 0; i < 50; ++i)
             list.append(QString::number(i));
@@ -90,12 +91,34 @@ protected:
     /// between them.
     Event blockAndReport(int ms, int waitMs = 5000, const std::function<void()> &beforeBlock = { })
     {
+        return block(ms, waitMs, beforeBlock, { });
+    }
+
+    /// @brief As blockAndReport(), but the block lasts until a sample of it is stored.
+    ///
+    /// For tests that a stall is sampled, not how soon: how soon a busy machine runs the
+    /// sampler thread is not the test's to decide. A block of @p ms alone leaves the thread
+    /// as little as 100 ms after its first sample is due.
+    Event blockUntilSampled(int ms)
+    {
+        const auto samplers = ServerPrivate::get(&server)->stackSamplers().first;
+        return block(ms, 5000, { }, [samplers] {
+            return std::any_of(samplers.cbegin(), samplers.cend(), [](const auto &sampler) {
+                return !sampler->currentStall().samples.isEmpty();
+            });
+        });
+    }
+
+    /// @brief Blocks for @p ms, then while @p until doesn't hold; see blockAndReport().
+    Event block(int ms, int waitMs, const std::function<void()> &beforeBlock,
+                const std::function<bool()> &until)
+    {
         events.clear();
         spin(250);
         events.clear();
         if (beforeBlock)
             beforeBlock();
-        sondeTestBlockTheMainThread(ms);
+        sondeTestBlockTheMainThread(ms, until);
         const auto isTheStall = [ms](const Event &e) {
             return e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
         };
@@ -128,7 +151,7 @@ QStringList frameNames(const Event &event)
 TEST_F(StackSamplesTest, AStallCarriesSamplesWhileTheServerListens)
 {
     ASSERT_TRUE(server.listenLocal(name));
-    const Event e = blockAndReport(700);
+    const Event e = blockUntilSampled(700);
     ASSERT_FALSE(e.message.isEmpty()) << "no stall reported";
     const QJsonArray samples = e.data.value(QStringLiteral("samples")).toArray();
     ASSERT_FALSE(samples.isEmpty()) << e.message.toStdString();
@@ -198,7 +221,7 @@ TEST_F(StackSamplesTest, TheApplicationTurnsSamplesOff)
 
     // On again, it samples.
     server.setStackSampling(StackSampling::DuringStalls);
-    EXPECT_FALSE(blockAndReport(500).data.value(QStringLiteral("samples")).toArray().isEmpty());
+    EXPECT_FALSE(blockUntilSampled(500).data.value(QStringLiteral("samples")).toArray().isEmpty());
 }
 
 TEST_F(StackSamplesTest, TheUserTurnsSamplesOff)
@@ -227,7 +250,7 @@ TEST_F(StackSamplesTest, ArmingSamplesAStallBelowTheThreshold)
     // A stall of 150 to 250 ms, below the source's 300 ms threshold: reported, and sampled,
     // only because armed. (How many samples fit depends on how soon a busy machine runs the
     // sampler thread; ManySamplesWhileTheThreadAllocates compares the pace.)
-    const Event e = blockAndReport(250);
+    const Event e = blockUntilSampled(250);
     ASSERT_FALSE(e.message.isEmpty()) << "a stall below the threshold wasn't reported";
     EXPECT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
             << e.message.toStdString();
@@ -247,7 +270,7 @@ TEST_F(StackSamplesTest, AnArmingCoversEveryStallUntilItRunsOut)
                      { QStringLiteral("intervalMs"), 20 },
                      { QStringLiteral("forMs"), 2000 } });
     for (int i = 0; i < 2; ++i) {
-        const Event e = blockAndReport(250);
+        const Event e = blockUntilSampled(250);
         ASSERT_FALSE(e.message.isEmpty()) << "stall " << i << " wasn't reported";
         EXPECT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
                 << "stall " << i << ": " << e.message.toStdString();
@@ -435,7 +458,7 @@ bool blockAndCollect(QList<Event> &events, int ms)
 {
     spin(250);
     events.clear();
-    sondeTestBlockTheMainThread(ms);
+    sondeTestBlockTheMainThread(ms, { });
     return waitUntil(
             [&] {
                 return std::any_of(events.cbegin(), events.cend(), [ms](const Event &e) {
