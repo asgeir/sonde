@@ -96,6 +96,14 @@ def run_launcher():
 
             # Another copy holding the name (as one started from an IDE would).
             run("stop")
+            # A pid record without a start time could name anyone's process: never ours.
+            pid_file = os.path.join(work, ".sonde", "state", "pid")
+            with open(pid_file, "w") as f:
+                json.dump({"pid": os.getpid()}, f)
+            status, out = run("status")
+            check(status == 0 and out.startswith("not running"),
+                  f"a pid without a start time isn't taken as ours: {out.strip()}")
+            os.remove(pid_file)
             other = subprocess.Popen(config["run"] + ["--local", local],
                                      env=dict(env, QT_QPA_PLATFORM="offscreen"),
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -324,6 +332,16 @@ options:
     expect_sonde(work, env, "trust", "--list", what="trust --list, after --revoke", out=nothing)
     expect_sonde(work, env, "trust", "hello", what="trust hello, again", out=trusted)
     expect_sonde(work, env, "trust", "--rev", "hello", what="trust --rev, an abbreviation", out="revoked 1 entry\n")
+    if os.name != "nt":
+        # A link in the library is left out: one back to its own directory would loop.
+        loop = os.path.join(work, ".sonde", "qml", "loop")
+        os.symlink(".", loop)
+        try:
+            expect_sonde(work, env, "trust", "--all", what="trust --all, past a link that loops", out=trusted)
+        finally:
+            os.remove(loop)
+        expect_sonde(work, env, "trust", "--revoke", "hello", what="trust --revoke, after the loop",
+                     out="revoked 1 entry\n")
     expect_sonde(work, env, "trust", "--list", what="trust --list, at the end", out=nothing)
 
 

@@ -315,6 +315,31 @@ TEST_F(QmlTemplateTest, FilesWrittenDirectlyAreNotTrusted)
                         .contains(QStringLiteral("changed since you trusted it")));
 }
 
+TEST_F(QmlTemplateTest, ALinkInTheLibraryIsNotTrustedForWhereItLeads)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "QFile::link makes a shortcut on Windows, not a link";
+#endif
+    // A checkout can commit a link in its library to a file anywhere.
+    const QString elsewhere = tmp.filePath(QStringLiteral("elsewhere/linked.qml"));
+    writeFile(elsewhere, checkTemplate());
+    ASSERT_TRUE(QFile::link(elsewhere, projectDir() + QStringLiteral("/linked.qml")));
+    const QJsonObject r = open(QStringLiteral("linked"));
+    ASSERT_TRUE(isError(r)) << "a link in the library opened without trust";
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("linked.qml: new")))
+            << resultText(r).toStdString();
+
+    // So can a directory of components, which a trusted template imports.
+    writeFile(tmp.filePath(QStringLiteral("elsewhere/parts/Badge.qml")), badge());
+    ASSERT_TRUE(QFile::link(tmp.filePath(QStringLiteral("elsewhere/parts")),
+                            projectDir() + QStringLiteral("/components")));
+    ASSERT_FALSE(isError(save(QStringLiteral("badge"), badgeTemplate())));
+    const QJsonObject refused = open(QStringLiteral("badge"));
+    ASSERT_TRUE(isError(refused)) << "a component reached through a link opened without trust";
+    EXPECT_TRUE(resultText(refused).contains(QStringLiteral("sonde trust components/Badge.qml")))
+            << resultText(refused).toStdString();
+}
+
 TEST_F(QmlTemplateTest, SavedTemplatesAreTrustedOnlyInTheirCheckout)
 {
     ASSERT_FALSE(isError(save(QStringLiteral("anywhere"), checkTemplate(),

@@ -26,6 +26,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   Qt can make one before Sonde::Embedded starts. In a Qt application nothing changes.
 - **stream-player** marks each packet its decoders decode (`decode.start`,
   `decode.done`).
+- **`sonde` trusts `.sonde/state/endpoint.json` less** (design
+  [0069](docs/design/0069-trusting-the-endpoint-file.md)): it reads the file only in its
+  project (the one `--config` names, or the nearest `.sonde/config.json`), not from any
+  directory above, and refuses one that names a URL on another machine, or that another
+  user owns. A cloned checkout could commit one that sent `SONDE_TOKEN` elsewhere, a
+  checkout nested in another drove the outer one's application, and `--config` was
+  ignored. What `sonde` writes there keeps working
+  ([agent-loop.md](docs/guide/agent-loop.md#3-choose-how-the-agent-connects)).
 
 ### Fixed
 
@@ -53,6 +61,36 @@ From the review before 1.12.0 (see "Making a release" in
   ancestor; `object_at` refuses a point on the window's right or bottom edge, which is
   outside its pixels.
 - **The plain-server example** no longer dies of SIGPIPE when a client goes while it sends.
+
+### Security
+
+From the full review of the repository (2026-12-07):
+
+- **bash completion** no longer runs commands hidden in a name. It used to hand the
+  application's tool names and the library's template names to `compgen -W`, which
+  expands them, so a template named `$(…).qml` in a cloned checkout ran when you pressed
+  Tab. `sonde __complete` now offers only plain names.
+- **`sonde migrate` and `sonde start`** remove a link to a directory, never what it points
+  at: a checkout holding `.qtmcp-run` or `.sonde/state/images` as a link to another
+  directory used to have that directory emptied.
+- **A link in a QML library** needs trust for what it leads to, as any other library file
+  does. A template or a `components` directory linked to somewhere else used to open
+  without asking ([qml-windows.md](docs/guide/qml-windows.md#trusting-templates)).
+  `sonde trust --all` leaves links out, so a link back to its own directory no longer
+  makes it crash.
+- **The bug recorder** keeps every character typed into a password field out of the
+  recording. A character typed with AltGr (Windows) or Option (macOS) used to be recorded
+  as a key.
+- **A repro script's notes** stay in their comments: a line break in a note, in the
+  tester's "What went wrong" or in what the application logged used to put the rest of
+  it into the script as code.
+- **`sonde stop`** stops only a process whose start time it recorded: a `pid` file without
+  one could have named anyone's process.
+- **`sonde --url https://…`** is refused, instead of being sent as plain HTTP with the
+  token ([using.md](docs/guide/using.md#trying-it-by-hand)).
+- **CI:** the docs workflow gives its Pages permissions to the deploy job alone, the chaos
+  workflow checks its inputs before using them, and third-party actions are pinned to a
+  commit.
 
 ## 1.11.1 (2026-12-06)
 

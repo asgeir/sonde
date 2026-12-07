@@ -153,6 +153,11 @@ content of each file it loads, the template and its components:
   library (for a repository you have reviewed), and `--user` works on the
   user library.
 
+A link in a library, to a file or to a directory such as `components`, is
+part of the library: what it leads to needs trust like any other file there,
+wherever it is. `--all` leaves links out, so trust a linked file by its name
+once you have read it.
+
 The trust file is `~/.config/sonde/trust.json`, or `SONDE_TRUST_FILE`. For an
 application in a container, bind-mount your trust file into it and point
 `SONDE_TRUST_FILE` at it, so what you trust on the host is what the

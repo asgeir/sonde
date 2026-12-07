@@ -35,18 +35,19 @@ bool isLibraryFile(const QString &name)
 }
 
 /// @brief Every library file in @p directory and below: each directory's files by name, then
-///        its subdirectories, as the Python `sonde` walked them.
+///        its subdirectories, as the Python `sonde` walked them. Links are left out: one
+///        could loop, or reach a file outside the library.
 QStringList allLibraryFiles(const QString &directory)
 {
     const QDir dir(directory);
     QStringList found;
     for (const QString &name :
-         dir.entryList(QDir::Files | QDir::Hidden | QDir::System, QDir::Name)) {
+         dir.entryList(QDir::Files | QDir::Hidden | QDir::System | QDir::NoSymLinks, QDir::Name)) {
         if (isLibraryFile(name))
             found.append(directory + u'/' + name);
     }
-    for (const QString &name :
-         dir.entryList(QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot, QDir::Name))
+    for (const QString &name : dir.entryList(
+                 QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::Name))
         found += allLibraryFiles(directory + u'/' + name);
     return found;
 }

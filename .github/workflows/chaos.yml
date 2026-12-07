@@ -38,14 +38,23 @@ jobs:
         with:
           python-version: "3.13"
 
+      # The inputs come in through the environment, and only as checked values go on: put
+      # into the script itself, an input could run commands.
       - name: Choose the build
         id: pick
         shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          VARIANT: ${{ inputs.variant }}
+          SEEDS: ${{ inputs.seeds }}
+          STEPS: ${{ inputs.steps }}
         run: |
-          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
-            echo "variant=${{ inputs.variant }}" >> "$GITHUB_OUTPUT"
-            echo "seeds=${{ inputs.seeds }}" >> "$GITHUB_OUTPUT"
-            echo "steps=${{ inputs.steps }}" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" = workflow_dispatch ]; then
+            case "$VARIANT" in address|thread|none) ;; *) echo "no such build: $VARIANT"; exit 1 ;; esac
+            [[ $SEEDS =~ ^[0-9]+$ && $STEPS =~ ^[0-9]+$ ]] || { echo "seeds and steps are numbers"; exit 1; }
+            echo "variant=$VARIANT" >> "$GITHUB_OUTPUT"
+            echo "seeds=$SEEDS" >> "$GITHUB_OUTPUT"
+            echo "steps=$STEPS" >> "$GITHUB_OUTPUT"
           else
             echo "variant=address" >> "$GITHUB_OUTPUT"; echo "seeds=16" >> "$GITHUB_OUTPUT"; echo "steps=800" >> "$GITHUB_OUTPUT"
           fi
@@ -61,7 +70,7 @@ jobs:
         if: steps.pick.outputs.variant == 'thread'
         run: sudo sysctl -w vm.mmap_rnd_bits=28
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         if: steps.pick.outputs.variant == 'thread'
         with:
           registry: ghcr.io

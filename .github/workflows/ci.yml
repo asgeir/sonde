@@ -70,7 +70,7 @@ jobs:
       - name: Install Ninja
         run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
 
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           # Use the Python above: by default it installs its own, newer one, first on PATH.
           setup-python: false
@@ -104,7 +104,7 @@ jobs:
       # partial). CMake takes the launcher from these variables.
       - name: Set up ccache
         if: runner.os != 'Windows'
-        uses: hendrikmuhs/ccache-action@v1.2
+        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2
         with:
           key: test-${{ matrix.os }}-qt${{ matrix.qt }}
           max-size: 500M
@@ -184,7 +184,7 @@ jobs:
           tar xzf "doxygen-$DOXYGEN_VERSION.linux.bin.tar.gz" -C "$RUNNER_TEMP"
           echo "DOXYGEN_EXECUTABLE=$RUNNER_TEMP/doxygen-$DOXYGEN_VERSION/bin/doxygen" >> "$GITHUB_ENV"
 
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           # Use the Python above: by default it installs its own, newer one, first on PATH.
           setup-python: false
@@ -192,7 +192,7 @@ jobs:
           cache: true
 
       - name: Set up ccache
-        uses: hendrikmuhs/ccache-action@v1.2
+        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2
         with:
           key: lint-llvm${{ env.LLVM_VERSION }}
           max-size: 500M
@@ -252,7 +252,7 @@ jobs:
       - name: Install Ninja
         run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
 
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           # Use the Python above: by default it installs its own, newer one, first on PATH.
           setup-python: false
@@ -260,7 +260,7 @@ jobs:
           cache: true
 
       - name: Set up ccache
-        uses: hendrikmuhs/ccache-action@v1.2
+        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2
         with:
           key: no-rtti-qt6.8
           max-size: 500M
@@ -311,7 +311,7 @@ jobs:
       - name: Install Ninja
         run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
 
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           # Use the Python above: by default it installs its own, newer one, first on PATH.
           setup-python: false

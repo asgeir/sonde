@@ -368,7 +368,8 @@ build/sonde input_click '{"object": "QPushButton[text=OK]"}'
   went ([0067](../design/0067-where-sonde-saves-images.md)).
 - **Options** such as `--image` and `--url` may come before the command or
   after it: `sonde call window_screenshot '{}' --image shot.png`. A word
-  `sonde call` doesn't expect is an error.
+  `sonde call` doesn't expect is an error. `--url` takes an `http://` URL
+  only: `sonde` refuses `https://` rather than send the token in plain text.
 - **The session** is kept between calls, one per server URL, in
   `$XDG_RUNTIME_DIR` (or `~/.cache/sonde`), so calls share it as an
   agent's would. `sonde session --reset` forgets it and starts a new one.

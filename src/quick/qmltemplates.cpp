@@ -246,6 +246,33 @@ bool isInside(const QString &path, const QString &directory)
     return !directory.isEmpty() && path.startsWith(directory + QLatin1Char('/'));
 }
 
+/// @brief The library a file is in, and the file's path through it, if it is in one.
+///        A file reached through a library is in it even where a link there leads
+///        elsewhere: otherwise a link committed to a checkout would skip the trust check.
+///        @p canonical is the file's canonical path; @p where's libraries are canonical.
+std::optional<std::pair<QString, QString>> namedIn(const QFileInfo &file, const QString &canonical,
+                                                   const Locations &where)
+{
+    for (const QString &library : { where.project, where.user }) {
+        if (isInside(canonical, library))
+            return std::pair(library, canonical);
+    }
+    // The name as given: is one of the directories along it a library?
+    const QString named = QDir::cleanPath(file.absoluteFilePath());
+    QString dir = QFileInfo(named).path();
+    while (true) {
+        const QString real = Instance::canonicalPath(dir);
+        for (const QString &library : { where.project, where.user }) {
+            if (!library.isEmpty() && real == library)
+                return std::pair(library, library + named.mid(dir.size()));
+        }
+        const QString parent = QFileInfo(dir).path();
+        if (parent == dir)
+            return std::nullopt;
+        dir = parent;
+    }
+}
+
 } // namespace
 
 std::optional<Header> parseHeader(const QString &qml, QString *error)
@@ -484,14 +511,10 @@ bool LibraryGuard::check(const QString &path, bool record)
     if (!info.isFile())
         return true;
     const QString canonical = Instance::canonicalPath(info.filePath());
-    QString library;
-    if (isInside(canonical, where.project)) {
-        library = where.project;
-    } else if (isInside(canonical, where.user)) {
-        library = where.user;
-    } else {
+    const std::optional<std::pair<QString, QString>> in = namedIn(info, canonical, where);
+    if (!in)
         return true;
-    }
+    const auto &[library, named] = *in;
     QFile file(canonical);
     if (!file.open(QIODevice::ReadOnly))
         return true; // the engine will report it can't read it
@@ -502,7 +525,7 @@ bool LibraryGuard::check(const QString &path, bool record)
     f.reason = TrustStore(where.trustFile).untrustedReason(canonical, f.sha256, where.scopeKey());
     if (f.reason.isEmpty())
         return true;
-    f.name = QDir(library).relativeFilePath(canonical);
+    f.name = QDir(library).relativeFilePath(named);
     if (!f.name.contains(QLatin1Char('/')) && f.name.endsWith(QLatin1StringView(".qml")))
         f.name.chop(4);
     f.source = QString::fromUtf8(data);

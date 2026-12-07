@@ -4,6 +4,8 @@
 #include "common.h"
 
 #include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
@@ -127,6 +129,18 @@ void printError(const QString &text)
 QString nativePath(const QString &path)
 {
     return QDir::toNativeSeparators(path);
+}
+
+void removeDirectory(const QString &path)
+{
+    const QFileInfo info(path);
+    if (info.isSymLink() || info.isJunction()) {
+        if (!QFile::remove(path))
+            QDir().rmdir(path); // a junction, or a link to a directory on Windows
+        return;
+    }
+    if (info.isDir())
+        QDir(path).removeRecursively();
 }
 
 QString pyStr(const QJsonValue &value)
