@@ -323,8 +323,13 @@ QByteArray postBody(const QList<QJsonObject> &responses, bool batch)
 void HttpTransport::finishPost(QTcpSocket *socket, const Request &req, const QByteArray &body,
                                const QList<QPair<QByteArray, QByteArray>> &headers)
 {
-    if (const auto c = m_connections.value(socket))
+    if (const auto c = m_connections.value(socket)) {
         c->busy = false;
+        // Idle from the response, not the request: a sweep before the queued call below
+        // would otherwise close a keep-alive connection whose call took longer than
+        // requestTimeout.
+        c->since.restart();
+    }
     writeResponse(socket, 200, body, "application/json", headers, req);
     // Continue with any pipelined request that arrived meanwhile.
     QMetaObject::invokeMethod(

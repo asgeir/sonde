@@ -97,6 +97,12 @@ From the full review of 2026-12-07, crashes and undefined behaviour:
   evaluating on it from the main thread.
 - **`object_invoke` passes a `QVariant` parameter** the variant itself, not the value in it.
 
+From the full review of 2026-12-07, tests:
+
+- **An HTTP keep-alive connection** whose call took longer than `requestTimeout` is no
+  longer closed the moment its answer is sent, when the idle sweep ran before the
+  connection's timer was restarted.
+
 From the full review of 2026-12-07, packaging:
 
 - **`add_subdirectory(sonde)`** stops with a message saying what to do, instead of failing
