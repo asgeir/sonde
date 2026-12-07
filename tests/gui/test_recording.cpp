@@ -132,6 +132,25 @@ TEST_F(RecordingTest, APasswordCharacterTypedWithAltGrOrOptionIsNeverRecorded)
     EXPECT_FALSE(all.contains(u'@') || all.contains(u'\u00e6')) << all.toStdString();
 }
 
+TEST_F(RecordingTest, AShortcutInAPasswordFieldIsAStep)
+{
+    // Command+V on macOS (Qt's Control) may come with the letter as its text: still a
+    // shortcut, not a character of the password.
+    edit->setEchoMode(QLineEdit::Password);
+    start();
+    person.click(edit);
+    person.type(edit, QStringLiteral("hunter2"));
+    person.typeWith(edit, u'a', Qt::ControlModifier);
+    person.click(button);
+    const QJsonObject recording = stop();
+    const QJsonArray steps = recording.value(QStringLiteral("steps")).toArray();
+    ASSERT_EQ(steps.size(), 4) << QJsonDocument(recording).toJson().toStdString();
+    EXPECT_EQ(steps.at(1).toObject().value(QStringLiteral("secret")).toInt(-1), 0);
+    EXPECT_EQ(steps.at(2).toObject().value(QStringLiteral("call")).toString(),
+              QStringLiteral("input_keys"))
+            << QJsonDocument(recording).toJson().toStdString();
+}
+
 TEST_F(RecordingTest, AClickAwayFromTheMiddleKeepsItsPlace)
 {
     start();

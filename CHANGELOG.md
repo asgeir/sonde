@@ -151,7 +151,7 @@ From the full review of the repository (2026-12-07):
   makes it crash.
 - **The bug recorder** keeps every character typed into a password field out of the
   recording. A character typed with AltGr (Windows) or Option (macOS) used to be recorded
-  as a key.
+  as a key. A shortcut there, such as Command+V, is still a step.
 - **A repro script's notes** stay in their comments: a line break in a note, in the
   tester's "What went wrong" or in what the application logged used to put the rest of
   it into the script as code.
