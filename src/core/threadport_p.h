@@ -12,6 +12,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <vector>
@@ -62,13 +63,21 @@ public:
     std::mutex mutex; ///< Guards what follows.
     bool ended = false; ///< The port has ended.
     std::deque<Request> queue; ///< Waiting requests.
-    std::function<void()> wake; ///< setWake().
-    /// @brief Calls of wake running now, outside the lock. end() and setWake() wait for
-    ///        them, so a wake never runs after what it captured is gone.
-    int wakesRunning = 0;
-    std::condition_variable wakeDone; ///< wakesRunning went down.
-    /// @brief Waits, with @p lock on mutex, until no call of wake is running.
-    void waitForWakes(std::unique_lock<std::mutex> &lock);
+    /// @brief A function setWake() set, and how many calls of it are running, outside the
+    ///        lock. Each setWake() makes a new one, so it waits for the calls of the one it
+    ///        replaces only, not for those of the new one.
+    struct Wake
+    {
+        std::function<void()> call; ///< The function; moved out once retired.
+        int running = 0; ///< Calls of it running now (under mutex).
+    };
+    std::shared_ptr<Wake> wake; ///< setWake()'s, or null.
+    std::condition_variable wakeDone; ///< A call of a wake function returned.
+    /// @brief Waits, with @p lock on mutex, until no call of @p old is running, and returns
+    ///        its function, for the caller to destroy outside the lock: once the owner has
+    ///        it back, nothing of it, its captures included, is used or destroyed elsewhere.
+    std::function<void()> retire(std::unique_lock<std::mutex> &lock,
+                                 const std::shared_ptr<Wake> &old);
     std::vector<PortObject> objects; ///< addObject(), in order.
     std::vector<Values> cache; ///< Each object's values, as last read.
     bool refreshQueued = false; ///< A refreshSoon() read is waiting.

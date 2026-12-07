@@ -284,3 +284,42 @@ TEST_F(GuiTest, AQuickItemWithAHoverHandlerIsEntered)
                 && t.contains(QStringLiteral("hoverBox")))
             << t.toStdString();
 }
+
+TEST_F(GuiTest, AWidgetPopupStopsHoverInAQuickWindowToo)
+{
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        Window {
+            title: "Hover Behind Popup"
+            width: 300; height: 200; visible: true
+            Rectangle {
+                objectName: "boxBehindPopup"
+                x: 100; y: 50; width: 80; height: 80
+                HoverHandler { objectName: "handlerBehindPopup" }
+            }
+        }
+    )",
+                      QUrl());
+    const std::unique_ptr<QObject> window(component.create());
+    ASSERT_TRUE(window) << component.errorString().toStdString();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(qobject_cast<QWindow *>(window.get())));
+    text(QStringLiteral("input_move"),
+         { { QStringLiteral("window"), QStringLiteral("Hover Behind Popup") },
+           { QStringLiteral("x"), 20 },
+           { QStringLiteral("y"), 20 } });
+    QMenu menu;
+    menu.setObjectName(QStringLiteral("menuOverQuick"));
+    menu.addAction(QStringLiteral("One"));
+    menu.popup(QPoint(600, 600));
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&menu));
+    const QString t = text(QStringLiteral("input_move"),
+                           { { QStringLiteral("object"), QStringLiteral("boxBehindPopup") } });
+    const QObject *handler = window->findChild<QObject *>(QStringLiteral("handlerBehindPopup"));
+    ASSERT_NE(handler, nullptr);
+    EXPECT_FALSE(handler->property("hovered").toBool()) << "hover was delivered";
+    EXPECT_TRUE(t.contains(QStringLiteral("Hover: none delivered: the popup ")
+                           + ObjectTree::describeBrief(&menu)))
+            << t.toStdString();
+    menu.close();
+}

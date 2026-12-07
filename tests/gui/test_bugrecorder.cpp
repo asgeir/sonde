@@ -315,7 +315,10 @@ TEST(ReproScript, ALineBreakInANoteOrTheHeaderStaysInItsComment)
                                { QStringLiteral("args"),
                                  QJsonObject{ { QStringLiteral("object"), QStringLiteral("#x*/y") },
                                               { QStringLiteral("text"), QString() } } },
-                               { QStringLiteral("secret"), 0 } } } },
+                               { QStringLiteral("secret"), 0 } },
+                  QJsonObject{ { QStringLiteral("call"),
+                                 QStringLiteral("input_click({}); called(); //") },
+                               { QStringLiteral("args"), QJsonObject{ } } } } },
         { QStringLiteral("secrets"), QJsonArray{ QStringLiteral("#x*/y") } },
         { QStringLiteral("loggedAfterLastStep"), QJsonArray{ QStringLiteral("done logged();") } }
     };
@@ -333,4 +336,5 @@ TEST(ReproScript, ALineBreakInANoteOrTheHeaderStaysInItsComment)
                 << line.toStdString() << "\n"
                 << script.toStdString();
     }
+    EXPECT_TRUE(script.contains(QStringLiteral("// a step with no tool to call: ")));
 }

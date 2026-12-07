@@ -29,7 +29,8 @@ struct Project
     /// @brief `.sonde/state/images`, where tools' images are saved (design 0067).
     QString images() const { return state() + QStringLiteral("/images"); }
 
-    /// @brief Creates the state directory, and `.sonde/.gitignore` beside it.
+    /// @brief Creates the state directory, and `.sonde/.gitignore` beside it. Fails if the
+    ///        state directory is a link.
     void makeState() const;
 };
 

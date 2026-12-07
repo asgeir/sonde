@@ -217,7 +217,7 @@ std::optional<QObjectList> threadChildren(QObject *o)
 
 bool PortState::post(Request &&request)
 {
-    std::function<void()> wakeUp;
+    std::shared_ptr<Wake> wakeUp;
     {
         const std::scoped_lock lock(mutex);
         if (ended)
@@ -226,23 +226,28 @@ bool PortState::post(Request &&request)
         pending.fetch_add(1);
         wakeUp = wake;
         if (wakeUp)
-            ++wakesRunning;
+            ++wakeUp->running;
     }
     if (wakeUp) {
-        // Outside the lock, so a wake may take its own locks; end() waits for it.
-        wakeUp();
+        // Outside the lock, so a wake may take its own locks. Its function stays until
+        // running is back to 0: retire() waits for that before it moves it out.
+        wakeUp->call();
         {
             const std::scoped_lock lock(mutex);
-            --wakesRunning;
+            --wakeUp->running;
         }
         wakeDone.notify_all();
     }
     return true;
 }
 
-void PortState::waitForWakes(std::unique_lock<std::mutex> &lock)
+std::function<void()> PortState::retire(std::unique_lock<std::mutex> &lock,
+                                        const std::shared_ptr<Wake> &old)
 {
-    wakeDone.wait(lock, [this] { return wakesRunning == 0; });
+    if (!old)
+        return { };
+    wakeDone.wait(lock, [&old] { return old->running == 0; });
+    return std::move(old->call);
 }
 
 void PortState::findThread()
@@ -273,13 +278,14 @@ void PortState::pump()
 void PortState::end()
 {
     std::deque<Request> dropped;
+    std::function<void()> lastWake; // destroyed outside the lock, after the requests
     {
         std::unique_lock lock(mutex);
         ended = true;
         dropped.swap(queue);
         pending.store(0);
-        wake = nullptr;
-        waitForWakes(lock); // a wake already called may still use what it captured
+        // A wake already called may still use what it captured.
+        lastWake = retire(lock, std::exchange(wake, nullptr));
     }
     for (const Request &r : dropped) {
         if (r.dropped)
@@ -486,11 +492,15 @@ ThreadPort::~ThreadPort()
 
 void ThreadPort::setWake(std::function<void()> wake)
 {
+    auto next = wake ? std::make_shared<Detail::PortState::Wake>() : nullptr;
+    if (next)
+        next->call = std::move(wake);
     std::function<void()> previous;
     {
         std::unique_lock lock(d->mutex);
-        previous = std::exchange(d->wake, std::move(wake));
-        d->waitForWakes(lock); // the previous one may be running
+        // Only the previous one's calls are waited for: a request posted meanwhile calls
+        // the new one, which may need a lock the caller holds.
+        previous = d->retire(lock, std::exchange(d->wake, std::move(next)));
     }
     // previous goes here, outside the lock: its captures' destructors may take locks.
 }

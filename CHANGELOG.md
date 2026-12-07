@@ -87,8 +87,9 @@ From the full review of 2026-12-07, crashes and undefined behaviour:
   is answered in that loop. Before, on Unix, it waited for the client's next message, and
   where the socket did read it, the line being handled could be handled again.
 - **A thread port ends only once a wake call running on another thread has returned,**
-  and a setWake() waits for the old wake function in the same way. Sonde no longer calls
-  a wake function after the port that set it has gone.
+  and a setWake() waits for the old wake function in the same way (not for the new one,
+  which a request may already be calling). Sonde no longer calls a wake function, or keeps
+  a copy of it, after the port that set it has gone.
 - **A thread port's object read whose call ended meanwhile** (the time limit) no longer
   reaches the call's deleted context.
 - **A server with a worker thread** drops posts to that thread once it has ended, instead
@@ -142,7 +143,8 @@ From the full review of the repository (2026-12-07):
   Tab. `sonde __complete` now offers only plain names.
 - **`sonde migrate` and `sonde start`** remove a link to a directory, never what it points
   at: a checkout holding `.qtmcp-run` or `.sonde/state/images` as a link to another
-  directory used to have that directory emptied.
+  directory used to have that directory emptied. `sonde` refuses a `.sonde/state` that is
+  a link, which would have it write and delete wherever the link leads.
 - **A link in a QML library** needs trust for what it leads to, as any other library file
   does. A template or a `components` directory linked to somewhere else used to open
   without asking ([qml-windows.md](docs/guide/qml-windows.md#trusting-templates)).
@@ -150,10 +152,11 @@ From the full review of the repository (2026-12-07):
   makes it crash.
 - **The bug recorder** keeps every character typed into a password field out of the
   recording. A character typed with AltGr (Windows) or Option (macOS) used to be recorded
-  as a key.
+  as a key. A shortcut there, such as Command+V, is still a step.
 - **A repro script's notes** stay in their comments: a line break in a note, in the
   tester's "What went wrong" or in what the application logged used to put the rest of
-  it into the script as code.
+  it into the script as code. A recorded step whose call isn't a tool's name stays a
+  comment too.
 - **`sonde stop`** stops only a process whose start time it recorded: a `pid` file without
   one could have named anyone's process.
 - **`sonde --url https://…`** is refused, instead of being sent as plain HTTP with the

@@ -98,8 +98,10 @@ public:
     /// @brief Sets how to wake the thread when it waits for work of its own: Sonde calls
     ///        @p wake, from another thread, after queuing a request, so that the thread
     ///        pumps. Keep it short, and safe from any thread. Once setWake() or the
-    ///        destructor returns, the previous wake function is never called again: each
-    ///        waits for a call already running.
+    ///        destructor returns, the previous wake function is never called again, and it
+    ///        and what it captured have been destroyed: each waits for a call of it
+    ///        already running. So don't call either from the wake function, or while
+    ///        holding a lock the previous wake function takes.
     void setWake(std::function<void()> wake);
     /// @brief Shows @p object, until the port ends.
     void addObject(PortObject object);

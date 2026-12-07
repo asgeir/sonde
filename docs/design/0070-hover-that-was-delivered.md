@@ -207,7 +207,11 @@ Implemented in "Say what stopped hover, rather than claim it" (2026-12-07).
   move that changes nothing still says nothing. A blocked move leaves what
   was reported as it was.
 - **An open popup** does stop hover in other windows, as the design
-  assumed: the test's item gets no enter while a `QMenu` is open.
+  assumed: the test's item gets no enter while a `QMenu` is open. In a Qt
+  Quick window too, so the Widgets integration names a popup or a widget
+  that has grabbed the mouse whatever window the pointer is in; at first it
+  looked only at windows of widgets, and the review before 1.12.0 found the
+  reply claiming "entered" over a Qt Quick window behind a menu.
 - **The hook** is `GuiIntegration::hoverBlocker()`, with `Gui::hoverBlocker()`
   asking each integration, as designed. It doesn't look into windows drawn
   inside others (a `QQuickWidget`'s scene): Qt Quick has nothing to report.

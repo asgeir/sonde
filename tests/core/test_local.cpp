@@ -103,6 +103,7 @@ TEST(LocalTransport, ALineIsHandledOnceWhenAToolRunsAnEventLoop)
     Server s;
     int nestCalls = 0;
     int countCalls = 0;
+    bool countedInside = false; // "count" ran while "nest" was still running
     std::unique_ptr<LocalClient> c;
     ToolDefinition count;
     count.name = QStringLiteral("count");
@@ -116,7 +117,7 @@ TEST(LocalTransport, ALineIsHandledOnceWhenAToolRunsAnEventLoop)
         if (++nestCalls == 1) {
             c->sendRequest(QStringLiteral("tools/call"),
                            { { QStringLiteral("name"), QStringLiteral("count") } });
-            waitUntil([&] { return countCalls > 0; });
+            countedInside = waitUntil([&] { return countCalls > 0; });
         }
         return ToolResult::text(QStringLiteral("nested"));
     });
@@ -124,6 +125,7 @@ TEST(LocalTransport, ALineIsHandledOnceWhenAToolRunsAnEventLoop)
     c = std::make_unique<LocalClient>(n);
     c->initialize();
     EXPECT_EQ(c->callToolText(QStringLiteral("nest")), QStringLiteral("nested"));
+    EXPECT_TRUE(countedInside);
     EXPECT_EQ(nestCalls, 1);
     EXPECT_EQ(countCalls, 1);
 }

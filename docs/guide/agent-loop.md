@@ -109,7 +109,8 @@ Copy [templates/sonde-config.json](../../templates/sonde-config.json) to
 | `readyTimeout` | Seconds to wait for the listeners, 0 to 86400 (default 30). |
 
 Add `.sonde/state/` and `.sonde/local.json` to your `.gitignore`. The
-directory holds the process id, the logs and `endpoint.json`. The file is
+directory holds the process id, the logs and `endpoint.json`; `sonde` refuses
+one that is a link, since it writes and deletes there. The file is
 optional and holds this machine's settings: its keys replace those of
 `.sonde/config.json`, and its `env` adds to the shared one. Use it for what
 differs per machine, such as `QT_QPA_PLATFORM` or another port range. A copy

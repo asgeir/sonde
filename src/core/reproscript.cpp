@@ -72,6 +72,10 @@ QString comment(QString text)
 QString stepLine(const QJsonObject &step)
 {
     const QString call = step.value(QStringLiteral("call")).toString();
+    // The steps come from the application: a call that isn't a tool's name stays a comment.
+    static const QRegularExpression toolName(QStringLiteral("^[a-z_][a-z0-9_]*$"));
+    if (!toolName.match(call).hasMatch())
+        return comment(QStringLiteral("a step with no tool to call: %1").arg(js(call)));
     QJsonObject args = step.value(QStringLiteral("args")).toObject();
     if (call == QLatin1StringView("cell_click")) {
         // A cell has no object to name: find it, then click there.
