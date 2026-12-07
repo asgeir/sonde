@@ -123,8 +123,10 @@ def configure_checks(work, qt_dir):
         os.makedirs(src)
         with open(os.path.join(src, "CMakeLists.txt"), "w", encoding="utf-8") as f:
             f.write(lists)
-        return run(["cmake", "-S", src, "-B", os.path.join(src, "build"), "-G", "Ninja",
-                    f"-DQt6_DIR={qt_dir}", *args])
+        status, out = run(["cmake", "-S", src, "-B", os.path.join(src, "build"), "-G", "Ninja",
+                           f"-DQt6_DIR={qt_dir}", *args])
+        # CMake wraps a message to fit, wherever the paths in it put the breaks.
+        return status, " ".join(out.split())
 
     root = ROOT.replace("\\", "/")
     head = "cmake_minimum_required(VERSION 3.24)\nproject(app LANGUAGES CXX)\n"
@@ -136,9 +138,9 @@ def configure_checks(work, qt_dir):
     check(status == 0, "Sonde configures inside an application that has its own docs and clang-tidy "
           "targets" + ("" if status == 0 else f": {out[-2000:]}"))
     status, out = configure("clash", head + off + f'add_subdirectory("{root}" sonde)\n')
-    check(status != 0 and "where the sonde program goes" in out,
-          "add_subdirectory with the build directory sonde stops, and says why"
-          + ("" if status != 0 else ": it configured"))
+    stopped = status != 0 and "where the sonde program goes" in out
+    check(stopped, "add_subdirectory with the build directory sonde stops, and says why"
+          + ("" if stopped else ": it configured" if status == 0 else f": {out[-2000:]}"))
 
     # A stand-in for an installed QuickJS: its package, and the header that has its version.
     def fake_quickjs(name, major, minor):
