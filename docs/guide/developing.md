@@ -93,6 +93,7 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `SONDE_BUILD_BRIDGE` | ON | Build `sonde-bridge` |
 | `SONDE_BUILD_CLI` | ON | Build the `sonde` command, at the top of the build directory |
 | `SONDE_BUILD_EXAMPLES` | ON when top-level | Build the demos |
+| `SONDE_BUILD_GRPC_EXAMPLE` | OFF | Build the gRPC example and the tests of `<sonde/grpc.h>`; needs gRPC ([without-qt.md](without-qt.md#a-grpc-servers-completion-queue)). CI turns it on for Linux |
 | `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |
 | `SONDE_STRICT_WARNINGS` | ON when top-level | Build Sonde's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
 | `SONDE_BUILD_SCRIPTING` | ON | Build `sonde run`, with QuickJS: an installed `qjs` package if there is one, otherwise a pinned release, fetched (offline: set `FETCHCONTENT_SOURCE_DIR_QJS` to an unpacked copy). An installed one must have the pinned release's minor version; to use the pinned release instead, set `CMAKE_DISABLE_FIND_PACKAGE_qjs=ON` |

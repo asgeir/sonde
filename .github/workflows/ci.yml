@@ -124,6 +124,16 @@ jobs:
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
 
+      # The gRPC example and the tests of <sonde/grpc.h> (design 0068), on Linux only, with
+      # Ubuntu's gRPC: the oldest Sonde supports. check.py keeps this configuration. Ubuntu's
+      # gRPC CMake package also needs Protobuf and grpc_cpp_plugin.
+      - name: Install gRPC, and configure with the gRPC example
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgrpc++-dev libprotobuf-dev protobuf-compiler-grpc
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_GRPC_EXAMPLE=ON
+
       - name: Build, unit tests and smoke test
         run: python tools/check.py test
 
