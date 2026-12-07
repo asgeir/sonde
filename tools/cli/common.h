@@ -43,6 +43,10 @@ void printError(const QString &text);
 /// @brief @p path with the platform's separators, as Python's os.path functions give it.
 QString nativePath(const QString &path);
 
+/// @brief Removes the directory @p path and what is in it. A link (or a Windows junction)
+///        is removed itself, never what it points at: a cloned checkout can hold one.
+void removeDirectory(const QString &path);
+
 /// @brief @p value as Python's str() gives it for what json.load() returned.
 QString pyStr(const QJsonValue &value);
 

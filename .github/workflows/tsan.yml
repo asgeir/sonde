@@ -36,7 +36,7 @@ jobs:
       - name: Allow ThreadSanitizer to start
         run: sudo sysctl -w vm.mmap_rnd_bits=28
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

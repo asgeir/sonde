@@ -229,7 +229,12 @@ build/sonde input_click '{"object": "saveButton"}'
 
 It finds the application by itself: `sonde start` writes this checkout's
 endpoints to `.sonde/state/endpoint.json`, and every later `sonde` call
-reads the nearest one. `SONDE_URL` or `--url` take precedence.
+reads the one in its project: the project `--config` names, or the nearest
+`.sonde/config.json` here or above. `SONDE_URL` or `--url` take precedence.
+`sonde` refuses a file that names a URL on another machine, or (on Linux
+and macOS) one another user owns: `sonde` writes neither, and `SONDE_TOKEN`
+goes to that URL ([0069](../design/0069-trusting-the-endpoint-file.md)).
+Delete the file, or give `--url`.
 
 - It survives restarts: when the application restarts, `sonde`
   notices the old session is gone and starts a new one.

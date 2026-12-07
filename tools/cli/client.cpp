@@ -21,11 +21,16 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QRegularExpression>
+#include <QtNetwork/QHostAddress>
 
 #include <chrono>
 #include <functional>
 #include <limits>
 #include <utility>
+
+#ifdef Q_OS_UNIX
+#  include <unistd.h>
+#endif
 
 namespace Sonde::Cli {
 
@@ -78,27 +83,50 @@ QJsonObject rpc(int id, const QString &method, const QJsonObject &params)
              { QStringLiteral("params"), params } };
 }
 
-/// @brief The "url" and "executable" of the nearest endpoint.json, from here upwards:
-///        `sonde` writes it with this checkout's endpoints, so with several checkouts each
-///        reaches its own copy. Nothing if there is none with a URL.
-std::optional<std::pair<QString, std::optional<QString>>> endpointRecord()
+/// @brief Whether @p url is on this machine: a loopback address, or localhost.
+bool onThisMachine(const QUrl &url)
 {
-    QDir here = QDir::current();
-    while (true) {
-        QFile f(here.filePath(QStringLiteral(".sonde/state/endpoint.json")));
-        if (f.open(QIODevice::ReadOnly)) {
-            const QJsonObject record = QJsonDocument::fromJson(f.readAll()).object();
-            const QString url = record.value(QStringLiteral("url")).toString();
-            if (!url.isEmpty()) {
-                const QJsonValue executable = record.value(QStringLiteral("executable"));
-                return std::pair(url,
-                                 executable.isString() ? std::optional(executable.toString())
-                                                       : std::nullopt);
-            }
-        }
-        if (!here.cdUp())
-            return std::nullopt;
+    const QString host = url.host();
+    return host.compare(QLatin1StringView("localhost"), Qt::CaseInsensitive) == 0
+            || QHostAddress(host).isLoopback();
+}
+
+/// @brief The "url" and "executable" in the endpoint.json of the project @p explicitConfig
+///        names, or the one here or above (design 0069): `sonde` writes it with this
+///        checkout's endpoints, so with several checkouts each reaches its own copy.
+///        Nothing if there is no project, or no file with a URL. Fails for a file another
+///        user owns, or one with a URL that isn't on this machine: `sonde` writes neither,
+///        and SONDE_TOKEN goes to that URL.
+std::optional<std::pair<QString, std::optional<QString>>>
+endpointRecord(const QString &explicitConfig)
+{
+    const std::optional<Project> project = projectHere(explicitConfig);
+    if (!project)
+        return std::nullopt;
+    const QString path = project->endpointFile();
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    const QString shown = nativePath(QDir::current().relativeFilePath(path));
+#ifdef Q_OS_UNIX
+    if (QFileInfo(f).ownerId() != ::geteuid()) {
+        fail(QStringLiteral("%1 belongs to another user: sonde writes it for you alone. "
+                            "Delete the file, or give --url.")
+                     .arg(shown));
     }
+#endif
+    const QJsonObject record = QJsonDocument::fromJson(f.readAll()).object();
+    const QString url = record.value(QStringLiteral("url")).toString();
+    if (url.isEmpty())
+        return std::nullopt;
+    if (!onThisMachine(QUrl(url))) {
+        fail(QStringLiteral("%1 names %2, which isn't on this machine: sonde writes only "
+                            "127.0.0.1 there. Delete the file, or give --url.")
+                     .arg(shown, url));
+    }
+    const QJsonValue executable = record.value(QStringLiteral("executable"));
+    return std::pair(url,
+                     executable.isString() ? std::optional(executable.toString()) : std::nullopt);
 }
 
 /// @brief A file name in @p dir (the working directory if empty) for an image no earlier
@@ -410,7 +438,7 @@ Client clientFrom(const Options &options)
     }
     std::optional<QString> expected;
     if (url.isEmpty()) {
-        if (const auto record = endpointRecord()) {
+        if (const auto record = endpointRecord(options.config)) {
             url = record->first;
             expected = record->second;
         } else {
@@ -460,6 +488,10 @@ Client::Answer Client::post(const QJsonObject &message, const QByteArray &sessio
 {
     // As Python's http.client: plain HTTP to the host and port, on the URL's path.
     const QUrl given(m_url);
+    if (!given.scheme().isEmpty() && given.scheme() != QLatin1StringView("http")) {
+        // Never send the token in plain text to a URL that asked for more.
+        fail(QStringLiteral("%1: only http:// URLs are supported").arg(m_url));
+    }
     QUrl url;
     url.setScheme(QStringLiteral("http"));
     url.setHost(given.host());

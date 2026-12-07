@@ -113,8 +113,9 @@ std::optional<qint64> readPid(const Project &project)
         pid = value.toString().trimmed().toLongLong(&ok);
     if (!ok || !processAlive(pid))
         return std::nullopt;
+    // Without a start time to compare, the pid may now be anyone's: never ours to stop.
     const QString started = record.value(QStringLiteral("started")).toString();
-    if (!started.isEmpty() && processStartTime(pid) != started)
+    if (started.isEmpty() || processStartTime(pid) != started)
         return std::nullopt; // the pid now belongs to another process
     return pid;
 }
@@ -355,7 +356,7 @@ void start(const QJsonObject &config, const Project &project, bool build)
 {
     project.makeState();
     // The images belong to the run that made them (design 0067).
-    QDir(project.images()).removeRecursively();
+    removeDirectory(project.images());
     if (build)
         Cli::build(config, project);
     stop(project, true);

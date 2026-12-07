@@ -12,6 +12,7 @@
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QTemporaryDir>
 #include <QtGui/QImage>
 #include <QtQml/QQmlComponent>
@@ -298,4 +299,38 @@ TEST_F(GuiTest, ABugIsRecordedInAQtQuickWindowToo)
     EXPECT_EQ(end.size(), QSize(360, 300));
     EXPECT_TRUE(readText(saveIn.filePath(folders.first() + QStringLiteral("/repro.js")))
                         .contains(QStringLiteral("\"QA Quick\" was 360 x 300.")));
+}
+
+TEST(ReproScript, ALineBreakInANoteOrTheHeaderStaysInItsComment)
+{
+    const QJsonObject recording{
+        { QStringLiteral("steps"),
+          QJsonArray{
+                  QJsonObject{
+                          { QStringLiteral("call"), QStringLiteral("input_click") },
+                          { QStringLiteral("args"),
+                            QJsonObject{ { QStringLiteral("object"), QStringLiteral("#a") } } },
+                          { QStringLiteral("note"), QStringLiteral("first\nnoted();") } },
+                  QJsonObject{ { QStringLiteral("call"), QStringLiteral("input_text") },
+                               { QStringLiteral("args"),
+                                 QJsonObject{ { QStringLiteral("object"), QStringLiteral("#x*/y") },
+                                              { QStringLiteral("text"), QString() } } },
+                               { QStringLiteral("secret"), 0 } } } },
+        { QStringLiteral("secrets"), QJsonArray{ QStringLiteral("#x*/y") } },
+        { QStringLiteral("loggedAfterLastStep"), QJsonArray{ QStringLiteral("done logged();") } }
+    };
+    Sonde::ReproScriptOptions options;
+    options.header = { QStringLiteral("What went wrong: \"it broke\r\nheader();\".") };
+    const QString script = Sonde::reproScript(recording, options);
+    // Every line is a comment, a step, or empty: nothing a note held became code.
+    const QStringList code = {
+        QStringLiteral(R"(input_click({ object: "#a" });)"),
+        QStringLiteral(
+                R"(input_text({ object: "#x*/y", text: args[0] /* the password for #x* /y */ });)")
+    };
+    for (const QString &line : script.split(QRegularExpression(QStringLiteral("[\n\r  ]")))) {
+        EXPECT_TRUE(line.isEmpty() || line.startsWith(QStringLiteral("//")) || code.contains(line))
+                << line.toStdString() << "\n"
+                << script.toStdString();
+    }
 }

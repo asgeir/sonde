@@ -374,7 +374,10 @@ private:
         const Qt::KeyboardModifiers mods =
                 e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
         const QString text = e->text();
-        if (!mods && !text.isEmpty() && text.at(0).isPrint()) {
+        // AltGr (Ctrl+Alt on Windows) and Option (Alt on macOS) type characters too. In a
+        // password field every character typed is part of the secret, never a step's keys.
+        const bool printable = !text.isEmpty() && text.at(0).isPrint();
+        if (printable && (!mods || isPassword(focus))) {
             if (!m_text || m_text->object != focus) {
                 flushPending();
                 m_text = Typing{ focus, { }, isPassword(focus) };
