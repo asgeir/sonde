@@ -83,13 +83,20 @@ TEST_F(ToolCallTest, FinishesLaterWithProgress)
 
     pending.reportProgress(1, 2, QStringLiteral("half"));
     pending.reportProgress(2);
-    ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/progress")));
-    const QJsonObject p = c.notifications().constLast().value(QStringLiteral("params")).toObject();
-    EXPECT_TRUE(waitUntil([&] { return c.notifications().size() >= 2; }));
-    const QJsonObject first = c.notifications()
-                                      .at(c.notifications().size() - 2)
-                                      .value(QStringLiteral("params"))
-                                      .toObject();
+    // Both, in the order reported: the second may arrive after the first is seen.
+    const auto progress = [&] {
+        QList<QJsonObject> out;
+        for (const QJsonObject &n : c.notifications()) {
+            if (n.value(QStringLiteral("method")).toString()
+                == QLatin1String("notifications/progress"))
+                out.append(n.value(QStringLiteral("params")).toObject());
+        }
+        return out;
+    };
+    ASSERT_TRUE(waitUntil([&] { return progress().size() >= 2; }));
+    ASSERT_EQ(progress().size(), 2);
+    const QJsonObject first = progress().at(0);
+    const QJsonObject p = progress().at(1);
     EXPECT_EQ(first.value(QStringLiteral("progressToken")).toString(), QStringLiteral("tok"));
     EXPECT_EQ(first.value(QStringLiteral("total")).toDouble(), 2);
     EXPECT_EQ(first.value(QStringLiteral("message")).toString(), QStringLiteral("half"));
