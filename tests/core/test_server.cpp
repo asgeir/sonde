@@ -617,6 +617,9 @@ TEST(ServerEnvironment, HostVariants)
 
 TEST(ServerEnvironment, InvalidValues)
 {
+    // Only SONDE_HTTP: a SONDE_LOCAL from the shell (the Docker images set one) would listen,
+    // and make an invalid SONDE_HTTP look like success.
+    const EnvGuard l("SONDE_LOCAL", QByteArray());
     {
         const EnvGuard h("SONDE_HTTP", "not-a-port");
         Server s;
