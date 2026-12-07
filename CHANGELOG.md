@@ -22,6 +22,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **CI runs on pull requests and on `master`,** no longer on every push to every branch,
+  and `master` takes changes only through a pull request whose checks pass, with a linear
+  history ([developing.md](docs/guide/developing.md#continuous-integration)).
+
 - **A `ThreadPort` looks up its thread only once Qt has started,** so a process without
   Qt can make one before Sonde::Embedded starts. In a Qt application nothing changes.
 - **stream-player** marks each packet its decoders decode (`decode.start`,
