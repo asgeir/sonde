@@ -9,6 +9,10 @@ endif()
 # A server in plain C++ with Sonde::Embedded, and its Qt client (design 0068).
 if(TARGET SondeEmbedded)
     add_subdirectory(plain-server)
+    # The same server on gRPC, its loop's port woken through the completion queue.
+    if(SONDE_BUILD_GRPC_EXAMPLE)
+        add_subdirectory(grpc-server)
+    endif()
 endif()
 
 # A release-build automation interface: Sonde::Core and Qt Widgets only.

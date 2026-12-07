@@ -10,8 +10,9 @@ Sonde lives inside a Qt application. This guide covers two things that reach bey
   C++ around its own event loop. Qt runs inside the library, on a thread of its own.
 
 Why it is built this way: design [0068](../design/0068-sonde-in-code-that-isnt-qt.md).
-The example is [examples/plain-server/](../../examples/plain-server/): a server in plain
-C++ and its Qt client.
+The examples are [examples/plain-server/](../../examples/plain-server/), a server in plain
+C++ and its Qt client, and [examples/grpc-server/](../../examples/grpc-server/), a gRPC
+server whose loop Sonde wakes through its completion queue.
 
 ## Timing marks
 
@@ -145,6 +146,46 @@ for (;;) {
 ```
 
 An agent can then read and write the loop's state: `object_set` on `stats.applyUs` makes
-the example's server slower, and `sonde marks` shows it in the server's own leg. A
-completion queue of gRPC's async API will get an adapter of its own (design 0068's second
-phase).
+the example's server slower, and `sonde marks` shows it in the server's own leg.
+
+### A gRPC server's completion queue
+
+A server on gRPC's async API waits in its completion queue's `Next()`, which only a tag
+on that queue ends. `<sonde/grpc.h>` gives such a loop a thread port that Sonde wakes
+through the queue itself: it sets a `grpc::Alarm`, due at once, whose tag comes out of
+`Next()` on the loop's thread. The loop hands every tag to `handles()` first:
+
+```cpp
+#include <sonde/grpc.h>   // header-only: you link gRPC, Sonde doesn't
+
+Sonde::CompletionQueuePort port("server-loop", *queue);   // on the loop's thread
+port.addObject({ "Stats", "stats", [&] { return stats(); } });
+
+void *tag = nullptr;
+bool ok = false;
+while (queue->Next(&tag, &ok)) {
+    if (port.handles(tag))   // Sonde's wake: the port has pumped, here
+        continue;
+    static_cast<Call *>(tag)->proceed(ok);
+}
+```
+
+- **One alarm at a time:** requests that come in together set one alarm, and its tag runs
+  them all. A request that comes in while the port pumps sets the next.
+- **Shutting down, in this order:** `port.stop()`, so that it sets no more alarms; then
+  the queue's `Shutdown()` (gRPC refuses an alarm on a queue that is shutting down); then
+  drain the queue, still passing each tag to `handles()`, since an alarm already set
+  still comes out; and only then destroy the port. A debug build asserts that no alarm
+  is left when the port goes.
+- **Requests while stopped** wait for a `pump()`, and fail when the port ends.
+- **A loop that waits in `AsyncNext()` with a deadline** doesn't need it: a plain thread
+  port, pumped each time round, answers within the deadline.
+- **Several queues, several threads:** one port per queue and thread, each named.
+- **gRPC 1.51 or later.** The header is installed with Sonde::Core and Sonde::Embedded
+  alike, and works in a Qt application too.
+
+The example is [examples/grpc-server/](../../examples/grpc-server/): plain-server's
+settings served over gRPC's generic async API, with a plain gRPC client. It builds where
+CMake finds gRPC, with `-DSONDE_BUILD_GRPC_EXAMPLE=ON` (off by default; CI builds it on
+Linux). On Debian and Ubuntu that needs `libgrpc++-dev`, `libprotobuf-dev` and
+`protobuf-compiler-grpc`, since their gRPC CMake package uses all three.
