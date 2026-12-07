@@ -213,7 +213,8 @@ TEST(Marks, MarkReadReadsAfterACursorByName)
 namespace {
 
 /// @brief Takes a mark from its destructor: made on a thread before that thread's first
-///        mark, it is destroyed after the thread's ring was given back.
+///        mark, it is destroyed after the thread's ring was given back, where the ring is
+///        made at its first use.
 struct MarksAsItEnds
 {
     MarksAsItEnds() = default;
@@ -240,11 +241,21 @@ TEST(Marks, AMarkTakenAsItsThreadEndsIsDropped)
     }).join();
 
     const Detail::MarkBatch batch = readMarks(from);
-    ASSERT_EQ(batch.marks.size(), 11U);
+#ifdef _MSC_VER
+    // MSVC makes a module's thread_locals as the thread starts, so the ring is made before
+    // `ending` and outlives it: the late mark goes into a ring still the thread's own.
+    constexpr std::size_t late = 1;
+#else
+    // GCC and Clang make the ring at its first use, after `ending`, so it is gone first.
+    constexpr std::size_t late = 0;
+#endif
+    ASSERT_EQ(batch.marks.size(), 11U + late);
     EXPECT_EQ(batch.marks.at(0).name, "thread.working");
-    for (std::size_t i = 1; i < batch.marks.size(); ++i) {
+    if (late == 1)
+        EXPECT_EQ(batch.marks.at(1).name, "thread.ending");
+    for (std::size_t i = 1 + late; i < batch.marks.size(); ++i) {
         EXPECT_EQ(batch.marks.at(i).name, "next.thread");
-        EXPECT_EQ(batch.marks.at(i).id, std::to_string(i - 1));
+        EXPECT_EQ(batch.marks.at(i).id, std::to_string(i - 1 - late));
     }
 }
 
