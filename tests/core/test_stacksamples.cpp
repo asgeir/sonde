@@ -259,17 +259,18 @@ TEST_F(StackSamplesTest, ArmingSamplesAStallBelowTheThreshold)
 TEST_F(StackSamplesTest, AnArmingCoversEveryStallUntilItRunsOut)
 {
     // Design 0044: a stall on the way to the one armed for, such as a late tick or the
-    // click's own, doesn't take the arming.
+    // click's own, doesn't take the arming. Armed for the longest the tool allows, so both
+    // stalls are inside it however long a busy machine takes to sample and report each.
     ASSERT_TRUE(server.listenLocal(name));
     LocalClient c(name);
     c.initialize();
-    c.callToolText(QStringLiteral("app_stall_arm"),
-                   { { QStringLiteral("thresholdMs"), 40 },
-                     { QStringLiteral("intervalMs"), 20 },
-                     { QStringLiteral("forMs"), 2000 } });
-    // Started once the arming is in place, so 2 s on it is past the arming's end.
-    QElapsedTimer sinceArmed;
-    sinceArmed.start();
+    const auto arm = [&c](int forMs) {
+        return c.callToolText(QStringLiteral("app_stall_arm"),
+                              { { QStringLiteral("thresholdMs"), 40 },
+                                { QStringLiteral("intervalMs"), 20 },
+                                { QStringLiteral("forMs"), forMs } });
+    };
+    EXPECT_TRUE(arm(60000).startsWith(QStringLiteral("Armed")));
     for (int i = 0; i < 2; ++i) {
         const Event e = blockUntilSampled(250);
         ASSERT_FALSE(e.message.isEmpty()) << "stall " << i << " wasn't reported";
@@ -277,9 +278,10 @@ TEST_F(StackSamplesTest, AnArmingCoversEveryStallUntilItRunsOut)
                 << "stall " << i << ": " << e.message.toStdString();
     }
 
-    // Once it has run out, a stall below the source's threshold isn't reported (in the
-    // 250 ms a reported one would take, when no sample is being named).
-    spin(static_cast<int>(qMax<qint64>(0, 2000 - sinceArmed.elapsed())));
+    // An arming runs out at its deadline: one of 1 ms, which replaces the first, has run out
+    // by the time block() has spun 250 ms, and a stall below the source's threshold isn't
+    // reported (in the 250 ms a reported one would take, when no sample is being named).
+    EXPECT_TRUE(arm(1).startsWith(QStringLiteral("Armed")));
     const Event after = blockAndReport(200, 250);
     EXPECT_TRUE(after.message.isEmpty()) << after.message.toStdString();
 }

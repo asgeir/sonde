@@ -3,7 +3,17 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.12.0 (2026-12-07)
+
+Timing marks, and Sonde in a process with no Qt of its own (design
+[0068](docs/design/0068-sonde-in-code-that-isnt-qt.md)). The pointer tools say what stopped
+hover rather than claim it was delivered (design
+[0070](docs/design/0070-hover-that-was-delivered.md)), and `sonde` trusts
+`.sonde/state/endpoint.json` less (design
+[0069](docs/design/0069-trusting-the-endpoint-file.md)). The rest comes from a full review of the
+repository: crashes and undefined behaviour, flaky tests, packaging on Windows and inside an
+application's build, and security fixes in the bug recorder, repro scripts, bash completion
+and `sonde`'s handling of links.
 
 ### Added
 
