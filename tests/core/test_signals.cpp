@@ -106,6 +106,35 @@ TEST_F(SignalTest, EmissionsBecomeEventsWithArguments)
     EXPECT_TRUE(t.contains(ObjectTree::idFor(object))) << t.toStdString();
 }
 
+TEST_F(SignalTest, AWatchedSignalEmittedWhileAnEventGoesOutIsLeftOut)
+{
+    // Something that reacts to a "signals" event on the same thread (a ui_open window
+    // showing it, say) emits another watched signal: that emission is left out, rather
+    // than handled inside the first, which holds the source's lock while it emits.
+    watch(QStringLiteral("emitter"), QStringLiteral("poked"));
+    const QJsonObject w = watch(QStringLiteral("emitter"), QStringLiteral("nudged"));
+    EventSource *signalsSource = nullptr;
+    for (EventSource *s : server.eventSources()) {
+        if (s->name() == QLatin1StringView("signals"))
+            signalsSource = s;
+    }
+    ASSERT_NE(signalsSource, nullptr);
+    int reacted = 0;
+    const QMetaObject::Connection reaction = QObject::connect(
+            signalsSource, &EventSource::eventOccurred, object, [&](const Event &e) {
+                if (e.category == u"poked") {
+                    ++reacted;
+                    Q_EMIT object->nudged(5);
+                }
+            });
+    Q_EMIT object->poked();
+    QObject::disconnect(reaction);
+    EXPECT_EQ(reacted, 1);
+    const QString t = eventsSince(w);
+    EXPECT_TRUE(t.contains(QStringLiteral("poked()"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("nudged(5)"))) << t.toStdString();
+}
+
 TEST_F(SignalTest, NameWatchesEveryOverloadAndSignatureOnlyOne)
 {
     const QJsonObject all = watch(QStringLiteral("emitter"), QStringLiteral("pinged"));
