@@ -54,6 +54,9 @@ public:
         : m_queue(queue), m_port(std::move(name))
     {
         m_port.setWake([this] { wake(); });
+        // A request that came in before the wake was set (thread_freeze on the new port,
+        // say) set no alarm: run it now, on this thread, since nothing would wake it.
+        m_port.pump();
     }
 
     /// @brief Ends the port: stop(), then the ThreadPort's end. Call it once the queue
@@ -80,7 +83,10 @@ public:
         if (tag != alarmTag())
             return false;
         // Before pumping: a request that comes in while the port pumps sets the next alarm.
-        m_set.store(false, std::memory_order_release);
+        // An exchange, not a store: a wake that found the alarm still set is then ordered
+        // before the pump, which sees its request. With a store, the pump's read of the
+        // queue may come first, and that request would wait for another one's wake.
+        m_set.exchange(false, std::memory_order_acq_rel);
         m_port.pump();
         return true;
     }
