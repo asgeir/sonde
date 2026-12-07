@@ -251,8 +251,9 @@ TEST(Marks, AMarkTakenAsItsThreadEndsIsDropped)
 #endif
     ASSERT_EQ(batch.marks.size(), 11U + late);
     EXPECT_EQ(batch.marks.at(0).name, "thread.working");
-    if (late == 1)
+    if (late == 1) {
         EXPECT_EQ(batch.marks.at(1).name, "thread.ending");
+    }
     for (std::size_t i = 1 + late; i < batch.marks.size(); ++i) {
         EXPECT_EQ(batch.marks.at(i).name, "next.thread");
         EXPECT_EQ(batch.marks.at(i).id, std::to_string(i - 1 - late));
