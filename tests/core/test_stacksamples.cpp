@@ -263,12 +263,13 @@ TEST_F(StackSamplesTest, AnArmingCoversEveryStallUntilItRunsOut)
     ASSERT_TRUE(server.listenLocal(name));
     LocalClient c(name);
     c.initialize();
-    QElapsedTimer sinceArmed;
-    sinceArmed.start();
     c.callToolText(QStringLiteral("app_stall_arm"),
                    { { QStringLiteral("thresholdMs"), 40 },
                      { QStringLiteral("intervalMs"), 20 },
                      { QStringLiteral("forMs"), 2000 } });
+    // Started once the arming is in place, so 2 s on it is past the arming's end.
+    QElapsedTimer sinceArmed;
+    sinceArmed.start();
     for (int i = 0; i < 2; ++i) {
         const Event e = blockUntilSampled(250);
         ASSERT_FALSE(e.message.isEmpty()) << "stall " << i << " wasn't reported";
