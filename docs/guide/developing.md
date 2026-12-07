@@ -608,7 +608,10 @@ memory, CPUs and processes. Only `build-chaos-out/` is mounted.
   a second container of the same image, locked down as `run.py` locks its own.
   For a longer run, run the Chaos workflow's `thread` variant, or
   `python3 tests/tsan/run.py --chaos-steps 800 --chaos-random 16`
-  (design [0060](../design/0060-every-tool-on-worker-threads.md)).
+  (design [0060](../design/0060-every-tool-on-worker-threads.md)). To run
+  again a seed that failed in CI, under TSan, add `--chaos-seed SEED`, with
+  the seed the log names; `--chaos-only` skips the build and the other tests
+  when `build-tsan/` is already built.
 - **Worker threads:** the application has objects on two threads with an event
   loop and one without, found through a roots provider; the changes create,
   delete and move them, keep their threads busy, and emit a main-thread

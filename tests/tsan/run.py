@@ -3,7 +3,7 @@
 (design 0032).
 
     python3 tests/tsan/run.py [--image IMAGE] [--no-pull] [--chaos-steps N] [--chaos-random N]
-                              [--chaos-only]
+                              [--chaos-seed SEED]... [--chaos-only]
 
 Runs tests/tsan/run-in-container.sh in the image (default ghcr.io/asgeir/sonde-tsan-qt:6.8.5)
 with this checkout mounted: it builds build-tsan/, then runs the unit tests (each in both
@@ -69,7 +69,7 @@ def run_chaos(args, user, out):
     if not os.path.isfile(program):
         print("run.py: build-tsan/ has no chaos test; it builds with the tests")
         return 1
-    seeds = ["1", "2", "3"] + ["random"] * args.chaos_random
+    seeds = ["1", "2", "3"] + args.chaos_seed + ["random"] * args.chaos_random
     print(f"chaos test: {len(seeds)} seeds x 2 modes, {args.chaos_steps} steps each", flush=True)
     return subprocess.run([
         "docker", "run", "--rm", *user,
@@ -97,6 +97,8 @@ def main():
     parser.add_argument("--no-pull", action="store_true", help="use the local image as it is")
     parser.add_argument("--chaos-steps", type=int, default=300, help="steps per chaos seed")
     parser.add_argument("--chaos-random", type=int, default=3, help="random chaos seeds besides 1, 2, 3")
+    parser.add_argument("--chaos-seed", action="append", default=[], metavar="SEED",
+                        help="a chaos seed to run besides 1, 2, 3, such as one a CI run names; may be repeated")
     parser.add_argument("--chaos-only", action="store_true", help="only the chaos test, on build-tsan/")
     args = parser.parse_args()
     if not shutil.which("docker"):

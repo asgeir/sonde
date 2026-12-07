@@ -639,6 +639,13 @@ public:
         // The workers: Sonde stops seeing them, their threads end, then they go from here.
         QThreadPool::globalInstance()->waitForDone();
         Sonde::ObjectTree::addRootsProvider(workerRootsKey(), [] { return QObjectList{ }; });
+        // No worker moves from here on, and none is moving when a thread ends: a move posts
+        // the worker's start to the thread it goes to, and posting to a thread while it
+        // ends races with the destruction of its event dispatcher. Once each loop thread
+        // has run what was before this, a move that began before the flag has finished.
+        m_closing->store(true);
+        for (QObject *anchor : std::as_const(m_anchors))
+            QMetaObject::invokeMethod(anchor, [] { }, Qt::BlockingQueuedConnection);
         for (const auto &thread : m_loops) {
             thread->quit();
             thread->wait();
@@ -971,7 +978,9 @@ private:
         QThread *to = workerThread();
         QMetaObject::invokeMethod(
                 w,
-                [w, to] {
+                [w, to, closing = m_closing] {
+                    if (closing->load())
+                        return;
                     w->stop();
                     w->moveToThread(to);
                     QMetaObject::invokeMethod(w, qOverload<>(&QTimer::start), Qt::QueuedConnection);
@@ -1027,6 +1036,8 @@ private:
     QList<QObject *> m_anchors; ///< One on each loop thread, to post work to.
     QList<QTimer *> m_workers; ///< The worker objects; what the roots provider gives.
     QHash<QTimer *, QThread *> m_where; ///< The thread each was last sent to.
+    /// @brief Set once the world is closing: a worker's move still on its way does nothing.
+    std::shared_ptr<std::atomic<bool>> m_closing = std::make_shared<std::atomic<bool>>(false);
     QList<QAction *> m_actions; ///< Main-thread objects whose signal a worker emits.
 };
 
