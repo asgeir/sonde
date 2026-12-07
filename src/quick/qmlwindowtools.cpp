@@ -210,7 +210,9 @@ public:
     /// @brief The model of @p object: itself if it is one, else the model of the view it is.
     ///
     /// The application's: QML takes an object a method returns as its own unless its
-    /// ownership was set, and would delete a model without a parent once unused.
+    /// ownership was set, and would delete a model without a parent once unused. Even in a
+    /// QVariant. Setting it holds in the application's own QML too, which no longer takes
+    /// such a model as its own either; one QML took already (JavaScriptOwnership) is left.
     Q_INVOKABLE QObject *model(QObject *object) const
     {
         QObject *m = Gui::modelFor(object);
