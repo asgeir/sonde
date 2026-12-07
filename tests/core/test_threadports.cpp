@@ -315,6 +315,76 @@ TEST(ThreadPorts, APortEndsOnlyOnceAWakeCallHasReturned)
     EXPECT_TRUE(returnedBeforeEnd);
 }
 
+TEST(ThreadPorts, SetWakeWaitsOnlyForThePreviousWakeFunction)
+{
+    // The thread swaps its wake function while holding a lock the new one takes. A request
+    // arriving meanwhile calls the new one, which waits for that lock: setWake() must not
+    // wait for it in turn, only for the previous function's call.
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool firstRunning = false; // the previous function is running
+    bool releaseFirst = false; // it may return
+    bool secondRunning = false; // the new function is running
+    std::timed_mutex threadLock; // what the new function needs, held around setWake()
+    std::atomic<bool> secondGotTheLock{ false };
+    const auto waitFor = [&](const bool &flag) {
+        std::unique_lock lock(mutex);
+        return cv.wait_for(lock, 5s, [&flag] { return flag; });
+    };
+    const auto set = [&](bool &flag) {
+        {
+            const std::scoped_lock lock(mutex);
+            flag = true;
+        }
+        cv.notify_all();
+    };
+
+    ThreadPort port("swapping");
+    port.setWake([&] {
+        set(firstRunning);
+        waitFor(releaseFirst);
+    });
+    const auto state = Detail::portNamed("swapping");
+    ASSERT_NE(state, nullptr);
+    std::thread first([&] { state->post({ [] { }, { } }); });
+    ASSERT_TRUE(waitFor(firstRunning));
+    const std::shared_ptr<Detail::PortState::Wake> previous = [&] {
+        const std::scoped_lock lock(state->mutex);
+        return state->wake;
+    }();
+
+    std::thread swapper([&] {
+        const std::scoped_lock held(threadLock);
+        port.setWake([&] {
+            set(secondRunning);
+            // A wait that ends, so that a setWake() that waits for this fails, not hangs.
+            if (threadLock.try_lock_for(5s)) {
+                secondGotTheLock = true;
+                threadLock.unlock();
+            }
+        });
+    });
+    // setWake() has swapped in the new function and waits for the previous one's call.
+    QElapsedTimer swapping;
+    swapping.start();
+    while (true) {
+        {
+            const std::scoped_lock lock(state->mutex);
+            if (state->wake != previous)
+                break;
+        }
+        ASSERT_LT(swapping.elapsed(), 5000) << "setWake() never swapped";
+        std::this_thread::yield();
+    }
+    std::thread second([&] { state->post({ [] { }, { } }); });
+    ASSERT_TRUE(waitFor(secondRunning));
+    set(releaseFirst);
+    first.join();
+    swapper.join();
+    second.join();
+    EXPECT_TRUE(secondGotTheLock) << "setWake() waited for the new wake function";
+}
+
 TEST(ThreadPorts, ASnapshotShowsItsValuesAndTheirAge)
 {
     Server server;

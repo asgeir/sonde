@@ -87,8 +87,9 @@ From the full review of 2026-12-07, crashes and undefined behaviour:
   is answered in that loop. Before, on Unix, it waited for the client's next message, and
   where the socket did read it, the line being handled could be handled again.
 - **A thread port ends only once a wake call running on another thread has returned,**
-  and a setWake() waits for the old wake function in the same way. Sonde no longer calls
-  a wake function after the port that set it has gone.
+  and a setWake() waits for the old wake function in the same way (not for the new one,
+  which a request may already be calling). Sonde no longer calls a wake function, or keeps
+  a copy of it, after the port that set it has gone.
 - **A thread port's object read whose call ended meanwhile** (the time limit) no longer
   reaches the call's deleted context.
 - **A server with a worker thread** drops posts to that thread once it has ended, instead
