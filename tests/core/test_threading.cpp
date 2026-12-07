@@ -81,6 +81,65 @@ QJsonObject initializeParams()
                             { QStringLiteral("version"), QStringLiteral("1") } } } };
 }
 
+/// @brief Runs @p body on a thread with an initialized ThreadClient while the main thread is
+///        blocked, then runs the main thread's event loop until the body is done.
+///
+/// The block lasts until the body returns or sets its @c unblock argument, so it covers
+/// whatever the body waits for however slow the machine is; at most 10 s, so that a call
+/// that needs the main thread fails rather than hangs.
+/// @return Whether the body returned or set @c unblock while the main thread was still blocked.
+bool whileBlocked(const QString &name,
+                  const std::function<void(ThreadClient &, std::atomic<bool> &unblock)> &body)
+{
+    std::atomic<bool> unblock = false;
+    std::atomic<bool> done = false;
+    std::thread client([&] {
+        ThreadClient c(name);
+        c.request(1, QStringLiteral("initialize"), initializeParams());
+        body(c, unblock);
+        unblock = true;
+        done = true;
+    });
+    QElapsedTimer t;
+    t.start();
+    while (!unblock && t.elapsed() < 10000)
+        QThread::msleep(5); // blocked: no event loop
+    const bool inTime = unblock;
+    while (!done)
+        spin(20);
+    client.join();
+    return inTime;
+}
+
+/// @brief Calls app_status over @p c until @p until holds of its fields, for at most 5 s.
+/// @param id The id of the first request; the next free id afterwards.
+/// @return The last fields read.
+QJsonObject statusUntil(ThreadClient &c, int &id,
+                        const std::function<bool(const QJsonObject &)> &until)
+{
+    QElapsedTimer t;
+    t.start();
+    QJsonObject fields;
+    do {
+        fields = c.request(id++, QStringLiteral("tools/call"),
+                           { { QStringLiteral("name"), QStringLiteral("app_status") } })
+                         .value(QStringLiteral("result"))
+                         .toObject()
+                         .value(QStringLiteral("structuredContent"))
+                         .toObject();
+        if (until(fields))
+            break;
+        QThread::msleep(10);
+    } while (t.elapsed() < 5000);
+    return fields;
+}
+
+/// @brief Whether app_status's @p fields show a call waiting for the main thread to start it.
+bool aCallIsWaiting(const QJsonObject &fields)
+{
+    return fields.value(QStringLiteral("callsWaitingToStart")).toInt() == 1;
+}
+
 } // namespace
 
 TEST(Threading, ModeIsChosenWhenTheServerIsCreated)
@@ -111,27 +170,15 @@ TEST(Threading, TheProtocolAnswersWhileTheMainThreadIsBlocked)
     const QString name = uniqueName(QStringLiteral("blocked"));
     ASSERT_TRUE(s.listenLocal(name));
 
-    std::atomic<bool> answered = false;
-    std::atomic<qint64> pingMs = -1;
-    std::thread client([&] {
-        ThreadClient c(name);
-        if (c.request(1, QStringLiteral("initialize"), initializeParams())
-                    .contains(QStringLiteral("result"))) {
-            QElapsedTimer t;
-            t.start();
-            const bool ping =
-                    c.request(2, QStringLiteral("ping")).contains(QStringLiteral("result"));
-            pingMs = t.elapsed();
-            const bool list =
-                    c.request(3, QStringLiteral("tools/list")).contains(QStringLiteral("result"));
-            answered = ping && list;
-        }
+    bool ping = false;
+    bool list = false;
+    const bool duringTheBlock = whileBlocked(name, [&](ThreadClient &c, std::atomic<bool> &) {
+        ping = c.request(2, QStringLiteral("ping")).contains(QStringLiteral("result"));
+        list = c.request(3, QStringLiteral("tools/list")).contains(QStringLiteral("result"));
     });
-    QThread::msleep(1500); // the main thread is "frozen" while the client talks to the worker
-    client.join();
-    EXPECT_TRUE(answered);
-    EXPECT_GE(pingMs, 0);
-    EXPECT_LT(pingMs, 1000);
+    EXPECT_TRUE(ping);
+    EXPECT_TRUE(list);
+    EXPECT_TRUE(duringTheBlock);
 }
 
 TEST(Threading, HandlersReadersAndSignalsRunOnTheMainThread)
@@ -176,6 +223,7 @@ TEST(Threading, HandlersReadersAndSignalsRunOnTheMainThread)
 TEST(Threading, ACallMadeDuringABlockRunsOnceTheMainThreadIsBack)
 {
     Server s(ServerThreading::WorkerThread);
+    installStateTools(s); // app_status
     ToolDefinition def;
     def.name = QStringLiteral("echo");
     s.addTool(def, [](const QJsonObject &) {
@@ -184,23 +232,18 @@ TEST(Threading, ACallMadeDuringABlockRunsOnceTheMainThreadIsBack)
     const QString name = uniqueName(QStringLiteral("late"));
     ASSERT_TRUE(s.listenLocal(name));
 
-    std::atomic<bool> sent = false;
+    bool waited = false;
     QJsonObject result;
-    std::thread client([&] {
-        ThreadClient c(name);
-        c.request(1, QStringLiteral("initialize"), initializeParams());
-        sent = true;
-        result = c.request(2, QStringLiteral("tools/call"),
-                           { { QStringLiteral("name"), QStringLiteral("echo") } }, 5000);
+    whileBlocked(name, [&](ThreadClient &c, std::atomic<bool> &unblock) {
+        // Sent while the main thread is blocked: the call waits for it...
+        c.request(2, QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("echo") } }, 0);
+        int id = 3;
+        waited = aCallIsWaiting(statusUntil(c, id, aCallIsWaiting));
+        unblock = true;
+        result = c.wait(2, 5000); // ...and runs once the event loop is back
     });
-    while (!sent)
-        QThread::msleep(5);
-    QThread::msleep(500); // blocked: the call waits for this thread...
-    QElapsedTimer t;
-    t.start();
-    while (t.elapsed() < 2000)
-        spin(20); // ...and runs once the event loop is back
-    client.join(); // orders the client's writes before the reads below
+    EXPECT_TRUE(waited);
     const QString text = resultText(result.value(QStringLiteral("result")).toObject());
     EXPECT_EQ(text, QStringLiteral("late but fine"));
 }
@@ -281,28 +324,6 @@ struct TimeoutServer
     std::atomic<int> read = 0; ///< Reads of test://r.
 };
 
-/// @brief Runs @p body on a thread with a ThreadClient while the main thread sleeps @p blockMs,
-///        then lets the main thread's event loop run for @p afterMs.
-void whileBlocked(const QString &name, int blockMs, int afterMs,
-                  const std::function<void(ThreadClient &)> &body)
-{
-    std::atomic<bool> ready = false;
-    std::thread client([&] {
-        ThreadClient c(name);
-        c.request(1, QStringLiteral("initialize"), initializeParams());
-        ready = true;
-        body(c);
-    });
-    while (!ready)
-        QThread::msleep(5);
-    QThread::msleep(static_cast<unsigned long>(blockMs));
-    QElapsedTimer t;
-    t.start();
-    while (t.elapsed() < afterMs)
-        spin(20);
-    client.join();
-}
-
 } // namespace
 
 TEST(Threading, ACallTheMainThreadCannotStartInTimeFailsClearly)
@@ -311,7 +332,7 @@ TEST(Threading, ACallTheMainThreadCannotStartInTimeFailsClearly)
     ASSERT_TRUE(t.listening);
     QJsonObject result;
     qint64 answeredAfter = -1;
-    whileBlocked(t.name, 1200, 300, [&](ThreadClient &c) {
+    const bool duringTheBlock = whileBlocked(t.name, [&](ThreadClient &c, std::atomic<bool> &) {
         QElapsedTimer e;
         e.start();
         result = c.request(2, QStringLiteral("tools/call"),
@@ -325,8 +346,12 @@ TEST(Threading, ACallTheMainThreadCannotStartInTimeFailsClearly)
             << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("`echo` could not run")));
     EXPECT_GE(answeredAfter, 250);
-    EXPECT_LT(answeredAfter, 1000); // answered during the block, not after it
-    EXPECT_EQ(t.ran, 0); // and the handler didn't run late
+    EXPECT_TRUE(duringTheBlock); // answered during the block, not after it
+    // And the handler didn't run late: a call queued behind it runs it only once.
+    LocalClient after(t.name);
+    after.initialize();
+    EXPECT_EQ(after.callToolText(QStringLiteral("echo")), QStringLiteral("ran"));
+    EXPECT_EQ(t.ran, 1);
 }
 
 TEST(Threading, AResourceReadTheMainThreadCannotStartInTimeFails)
@@ -334,7 +359,7 @@ TEST(Threading, AResourceReadTheMainThreadCannotStartInTimeFails)
     const TimeoutServer t;
     ASSERT_TRUE(t.listening);
     QJsonObject result;
-    whileBlocked(t.name, 1000, 300, [&](ThreadClient &c) {
+    whileBlocked(t.name, [&](ThreadClient &c, std::atomic<bool> &) {
         result = c.request(2, QStringLiteral("resources/read"),
                            { { QStringLiteral("uri"), QStringLiteral("test://r") } }, 3000);
     });
@@ -344,7 +369,12 @@ TEST(Threading, AResourceReadTheMainThreadCannotStartInTimeFails)
                         .toString()
                         .contains(QStringLiteral("reading test://r could not run")))
             << QJsonDocument(result).toJson().toStdString();
-    EXPECT_EQ(t.read, 0);
+    // The reader didn't run late: a read queued behind it runs it only once.
+    LocalClient after(t.name);
+    after.initialize();
+    after.request(QStringLiteral("resources/read"),
+                  { { QStringLiteral("uri"), QStringLiteral("test://r") } });
+    EXPECT_EQ(t.read, 1);
 }
 
 TEST(Threading, ACallThatStartedInTimeMayRunLonger)
@@ -361,33 +391,45 @@ TEST(Threading, ATimeoutOfZeroWaits)
     const TimeoutServer t(0);
     ASSERT_TRUE(t.listening);
     QJsonObject result;
-    whileBlocked(t.name, 700, 500, [&](ThreadClient &c) {
-        result = c.request(2, QStringLiteral("tools/call"),
-                           { { QStringLiteral("name"), QStringLiteral("echo") } }, 3000);
+    bool waited = false;
+    whileBlocked(t.name, [&](ThreadClient &c, std::atomic<bool> &unblock) {
+        c.request(2, QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("echo") } }, 0);
+        // Still waiting well past the 300 ms the other tests time out at.
+        int id = 3;
+        waited = statusUntil(c, id,
+                             [](const QJsonObject &f) {
+                                 return aCallIsWaiting(f)
+                                         && f.value(QStringLiteral("oldestWaitingMs")).toInt()
+                                         >= 700;
+                             })
+                         .value(QStringLiteral("oldestWaitingMs"))
+                         .toInt()
+                >= 700;
+        unblock = true;
+        result = c.wait(2, 5000);
     });
+    EXPECT_TRUE(waited);
     EXPECT_EQ(resultText(result.value(QStringLiteral("result")).toObject()), QStringLiteral("ran"));
 }
 
 TEST(Threading, AppStatusReportsABlockWhileItLasts)
 {
-    const TimeoutServer t(2000); // long enough that the waiting call is still waiting
+    const TimeoutServer t(0); // the waiting call waits for as long as the block lasts
     ASSERT_TRUE(t.listening);
-    QJsonObject during;
-    whileBlocked(t.name, 1200, 200, [&](ThreadClient &c) {
+    QJsonObject status;
+    whileBlocked(t.name, [&](ThreadClient &c, std::atomic<bool> &) {
         // A call that waits for the main thread, then the status while it waits.
         c.request(2, QStringLiteral("tools/call"),
-                  { { QStringLiteral("name"), QStringLiteral("echo") } }, 50);
-        QThread::msleep(600);
-        during = c.request(3, QStringLiteral("tools/call"),
-                           { { QStringLiteral("name"), QStringLiteral("app_status") } }, 1000);
+                  { { QStringLiteral("name"), QStringLiteral("echo") } }, 0);
+        int id = 3;
+        status = statusUntil(c, id, [](const QJsonObject &f) {
+            return f.value(QStringLiteral("mainThreadUnresponsiveMs")).toInt() >= 300;
+        });
     });
-    const QJsonObject status = during.value(QStringLiteral("result"))
-                                       .toObject()
-                                       .value(QStringLiteral("structuredContent"))
-                                       .toObject();
     EXPECT_EQ(status.value(QStringLiteral("threading")).toString(), QStringLiteral("WorkerThread"));
     EXPECT_FALSE(status.value(QStringLiteral("mainThreadResponding")).toBool())
-            << QJsonDocument(during).toJson().toStdString();
+            << QJsonDocument(status).toJson().toStdString();
     EXPECT_GE(status.value(QStringLiteral("mainThreadUnresponsiveMs")).toInt(), 300);
     EXPECT_EQ(status.value(QStringLiteral("callsWaitingToStart")).toInt(), 1);
 
@@ -501,19 +543,15 @@ TEST(Threading, EventsFromOtherThreadsCanBeReadWhileTheMainThreadIsBlocked)
     const EventServer t;
     ASSERT_TRUE(t.listening);
     QJsonObject read;
-    qint64 answeredAfter = -1;
-    whileBlocked(t.name, 1200, 200, [&](ThreadClient &c) {
+    const bool duringTheBlock = whileBlocked(t.name, [&](ThreadClient &c, std::atomic<bool> &) {
         t.net->emitEvent(LogLevel::Warning, QStringLiteral("reply 42 arrived late"));
         qWarning("network thread: socket error 7");
-        QElapsedTimer e;
-        e.start();
         read = c.request(2, QStringLiteral("tools/call"), callParams(QStringLiteral("event_read")));
-        answeredAfter = e.elapsed();
     });
     const QString text = responseText(read);
     EXPECT_TRUE(text.contains(QStringLiteral("reply 42 arrived late"))) << text.toStdString();
     EXPECT_TRUE(text.contains(QStringLiteral("socket error 7"))) << text.toStdString();
-    EXPECT_LT(answeredAfter, 800); // during the block
+    EXPECT_TRUE(duringTheBlock);
 }
 
 TEST(Threading, EventsWaitIsAnsweredWhileTheMainThreadIsBlocked)
@@ -521,22 +559,27 @@ TEST(Threading, EventsWaitIsAnsweredWhileTheMainThreadIsBlocked)
     const EventServer t;
     ASSERT_TRUE(t.listening);
     QJsonObject waited;
-    qint64 answeredAfter = -1;
-    whileBlocked(t.name, 1500, 200, [&](ThreadClient &c) {
-        std::thread emitter([&] {
-            QThread::msleep(200);
-            t.net->emitEvent(LogLevel::Info, QStringLiteral("upload done"));
-        });
-        QElapsedTimer e;
-        e.start();
-        waited = c.request(
-                2, QStringLiteral("tools/call"),
-                callParams(QStringLiteral("event_wait"),
-                           { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("net") } },
-                             { QStringLiteral("timeoutMs"), 3000 } }),
-                4000);
-        answeredAfter = e.elapsed();
+    const bool duringTheBlock = whileBlocked(t.name, [&](ThreadClient &c, std::atomic<bool> &) {
+        // Wait for events after the last one so far: the event below matches whether it is
+        // emitted before or after the wait reaches the server.
+        const int last =
+                c.request(2, QStringLiteral("tools/call"), callParams(QStringLiteral("event_read")))
+                        .value(QStringLiteral("result"))
+                        .toObject()
+                        .value(QStringLiteral("structuredContent"))
+                        .toObject()
+                        .value(QStringLiteral("lastSequence"))
+                        .toInt();
+        c.request(3, QStringLiteral("tools/call"),
+                  callParams(QStringLiteral("event_wait"),
+                             { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("net") } },
+                               { QStringLiteral("sinceSequence"), last },
+                               { QStringLiteral("timeoutMs"), 3000 } }),
+                  0);
+        std::thread emitter(
+                [&] { t.net->emitEvent(LogLevel::Info, QStringLiteral("upload done")); });
         emitter.join();
+        waited = c.wait(3, 4000);
     });
     const QJsonObject result = waited.value(QStringLiteral("result")).toObject();
     EXPECT_TRUE(result.value(QStringLiteral("structuredContent"))
@@ -545,8 +588,7 @@ TEST(Threading, EventsWaitIsAnsweredWhileTheMainThreadIsBlocked)
                         .toBool())
             << QJsonDocument(waited).toJson().toStdString();
     EXPECT_TRUE(resultText(result).contains(QStringLiteral("upload done")));
-    EXPECT_GE(answeredAfter, 150);
-    EXPECT_LT(answeredAfter, 1000); // during the block
+    EXPECT_TRUE(duringTheBlock);
 }
 
 TEST(Threading, EventResourcesCanBeReadWhileTheMainThreadIsBlocked)
@@ -554,14 +596,10 @@ TEST(Threading, EventResourcesCanBeReadWhileTheMainThreadIsBlocked)
     const EventServer t;
     ASSERT_TRUE(t.listening);
     QJsonObject read;
-    qint64 answeredAfter = -1;
-    whileBlocked(t.name, 1200, 200, [&](ThreadClient &c) {
+    const bool duringTheBlock = whileBlocked(t.name, [&](ThreadClient &c, std::atomic<bool> &) {
         t.net->emitEvent(LogLevel::Info, QStringLiteral("connected"));
-        QElapsedTimer e;
-        e.start();
         read = c.request(2, QStringLiteral("resources/read"),
                          { { QStringLiteral("uri"), QStringLiteral("events://net") } });
-        answeredAfter = e.elapsed();
     });
     const QString text = read.value(QStringLiteral("result"))
                                  .toObject()
@@ -573,7 +611,7 @@ TEST(Threading, EventResourcesCanBeReadWhileTheMainThreadIsBlocked)
                                  .toString();
     EXPECT_TRUE(text.contains(QStringLiteral("connected")))
             << QJsonDocument(read).toJson().toStdString();
-    EXPECT_LT(answeredAfter, 800);
+    EXPECT_TRUE(duringTheBlock);
 }
 
 TEST(Threading, AppStatusListsTheLastStalls)

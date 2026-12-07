@@ -214,8 +214,8 @@ TEST_F(LimitsTest, IdleHttpSessionsExpire)
 
 TEST_F(LimitsTest, LongCallKeepsItsKeepAliveConnection)
 {
-    // The idle timer counts from the response, not the request (finishPost's queued
-    // onReadyRead restarts it), so a call longer than requestTimeout keeps its connection.
+    // The idle timer counts from the response, not the request (finishPost restarts it),
+    // so a call longer than requestTimeout keeps its connection.
     const auto socket = openConnection(port);
     QByteArray got;
     QObject::connect(socket.get(), &QTcpSocket::readyRead, [&] { got += socket->readAll(); });
@@ -239,8 +239,12 @@ TEST_F(LimitsTest, LongCallKeepsItsKeepAliveConnection)
     post(R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hold"}})", session);
     ASSERT_TRUE(waitUntil([&] { return held.size() == 1; }));
     spin(500); // longer than requestTimeout (300 ms)
+    QElapsedTimer sinceFinished; // started before the response is written
+    sinceFinished.start();
     held.first().finish(ToolResult::text(QStringLiteral("done")));
     ASSERT_TRUE(waitUntil([&] { return got.contains("done"); }));
-    spin(150); // shorter than the idle timeout, counted from the response
-    EXPECT_EQ(socket->state(), QAbstractSocket::ConnectedState);
+    // Counted from the request, the idle connection would close at the next sweep (every
+    // 250 ms); counted from the response, not before requestTimeout has passed since it.
+    ASSERT_TRUE(waitUntil([&] { return socket->state() == QAbstractSocket::UnconnectedState; }));
+    EXPECT_GE(sinceFinished.elapsed(), 300);
 }

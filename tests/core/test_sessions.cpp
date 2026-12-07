@@ -162,12 +162,16 @@ TEST_F(SessionsTest, NoAnswerInTimeRefusesTheClient)
     ServerLimits limits;
     limits.approvalTimeout = 200ms;
     server.setLimits(limits);
-    collectRequests();
     bool cancelled = false;
+    // The handler goes on as the request arrives: one added later, once the timeout has
+    // answered it, would never run.
+    server.setSessionApproval([&](const SessionRequest &r) {
+        r.onCancelled([&] { cancelled = true; });
+        requests << r;
+    });
     LocalClient c(name);
     const int init = c.sendRequest(QStringLiteral("initialize"), initializeParams());
     ASSERT_TRUE(waitUntil([&] { return requests.size() == 1; }));
-    requests.constFirst().onCancelled([&] { cancelled = true; });
     const QJsonObject response = c.waitForResponse(init);
     EXPECT_TRUE(errorMessage(response).contains(QStringLiteral("didn't answer within")))
             << errorMessage(response).toStdString();

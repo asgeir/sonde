@@ -710,9 +710,11 @@ TEST(ServerEnvironment, InstancePortsSkipTakenOnes)
 {
     // Design 0019: with {instance}, a taken port means the next one, not a failure.
     // ctest runs this test and its SONDE_THREADED copy at the same time, with the same
-    // instance key: give each its own range, or they take each other's ports.
-    const QByteArray spec = qEnvironmentVariableIsSet("SONDE_THREADED") ? "{instance:41010-41019}"
-                                                                        : "{instance:41000-41009}";
+    // instance key: give each its own range, or they take each other's ports. Both are
+    // below every system's ephemeral ports (Linux 32768-60999, macOS and Windows from
+    // 49152), where any outgoing connection could take the port this expects to be next.
+    const QByteArray spec = qEnvironmentVariableIsSet("SONDE_THREADED") ? "{instance:29110-29119}"
+                                                                        : "{instance:29100-29109}";
     QString error;
     const auto range = Instance::portRange(QString::fromLatin1(spec), &error);
     ASSERT_TRUE(range) << error.toStdString();

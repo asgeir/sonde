@@ -153,9 +153,12 @@ def run_stream_player(env):
         check(said.startswith("Freezing the main thread for 1500 ms"), f"stream-player: app_freeze: {said}")
 
         def frozen_stall():
+            # The freeze's stall: one that ended and lasted about as long, not just the first
+            # after `since`, which may be another one ending.
             result, _ = client.call("event_read", sources=["stalls"], sinceSequence=since)
             for event in result.get("structuredContent", {}).get("events", []):
-                if not event.get("data", {}).get("ongoing"):
+                data = event.get("data", {})
+                if not data.get("ongoing") and data.get("blockedMs", 0) * 2 >= 1500:
                     return event
             return None
         check(wait_until(lambda: frozen_stall() is not None, timeout=10),

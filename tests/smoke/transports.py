@@ -96,20 +96,23 @@ def run_http():
 
     r, text = c.call("event_wait", sinceSequence=last, contains="Greeted", timeoutMs=2000)
     check(r["structuredContent"]["matched"] and "Greeted" in text, f"event_wait sees log line: {text}")
+    greeted = r["structuredContent"]["lastSequence"]
 
-    # Async wait satisfied by a later event: start waiting, then trigger.
+    # A wait on its own connection, in the same session, while the shortcut is sent on
+    # another. sinceSequence makes it see the event whether it starts waiting before the
+    # shortcut or after: a wait that starts first is EventsTest.WaitForFutureEvent's.
     result_box = {}
     def waiter():
         w = HttpClient(PORT)
         w.session, w.next_id = c.session, 1000
-        result_box["r"] = w.call("event_wait", contains="History cleared", timeoutMs=5000)
+        result_box["r"] = w.call("event_wait", sinceSequence=greeted, contains="History cleared",
+                                 timeoutMs=5000)
     wt = threading.Thread(target=waiter)
     wt.start()
-    time.sleep(0.3)
     r, text = c.call("input_keys", keys="Ctrl+L")
     wt.join(10)
     check("r" in result_box and result_box["r"][0]["structuredContent"]["matched"],
-          "event_wait resolves when shortcut (Ctrl+L) fires")
+          "event_wait on another connection sees the shortcut (Ctrl+L) fire")
     r, text = c.call("object_inspect", object="historyList", methods=False)
     check("count: int = 0" in text, "shortcut cleared the list")
     r, text = c.call("object_invoke", object="nameEdit", method="setText", args=["Eve"])
@@ -260,10 +263,16 @@ def run_reconnect(env, project=False):
         r, _ = receive(lambda m: m.get("id") == 5)
         check(r is not None and "Sonde Widgets Demo" in json.dumps(r), "tools work on the restarted application")
 
-        # Held too long (--hold 2): an error after the hold time.
+        # Held too long (--hold 2): an error after the hold time. First a call that is
+        # answered only once the bridge knows the application has gone (with an error, or
+        # after the hold): a ping sent before that would go to the closing connection.
         demo.kill()
         demo.wait(5)
-        time.sleep(0.5)
+        send({"jsonrpc": "2.0", "id": 16, "method": "tools/call",
+              "params": {"name": "event_wait", "arguments": {"contains": "never", "timeoutMs": 20000}}})
+        r, _ = receive(lambda m: m.get("id") == 16, timeout=10)
+        check(r is not None and r.get("error", {}).get("code") == -32000,
+              f"a call as the application goes gets an error ({r})")
         send({"jsonrpc": "2.0", "id": 6, "method": "ping"})
         r, _ = receive(lambda m: m.get("id") == 6, timeout=10)
         check(r is not None and "waited 2 s" in r.get("error", {}).get("message", ""),
