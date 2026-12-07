@@ -143,7 +143,8 @@ From the full review of the repository (2026-12-07):
   Tab. `sonde __complete` now offers only plain names.
 - **`sonde migrate` and `sonde start`** remove a link to a directory, never what it points
   at: a checkout holding `.qtmcp-run` or `.sonde/state/images` as a link to another
-  directory used to have that directory emptied.
+  directory used to have that directory emptied. `sonde` refuses a `.sonde/state` that is
+  a link, which would have it write and delete wherever the link leads.
 - **A link in a QML library** needs trust for what it leads to, as any other library file
   does. A template or a `components` directory linked to somewhere else used to open
   without asking ([qml-windows.md](docs/guide/qml-windows.md#trusting-templates)).

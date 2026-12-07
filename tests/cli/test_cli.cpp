@@ -497,6 +497,28 @@ TEST(Cli, MigrateRemovesALinkedStateDirectoryButNotWhatItPointsAt)
     EXPECT_FALSE(QFileInfo(work + QStringLiteral("/.qtmcp-run")).isSymLink());
 }
 
+TEST(Cli, ALinkedStateDirectoryIsRefused)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "QFile::link makes a shortcut on Windows, not a link";
+#endif
+    // A checkout can commit .sonde/state as a link: sonde start would empty its images
+    // directory, wherever it leads.
+    const QTemporaryDir tmp;
+    const QString root = tmp.filePath(QStringLiteral("project"));
+    const QString precious = tmp.filePath(QStringLiteral("precious/images/keep.png"));
+    writeFile(root + QStringLiteral("/.sonde/config.json"), R"({"run": ["app"]})");
+    writeFile(precious, "mine\n");
+    ASSERT_TRUE(QFile::link(tmp.filePath(QStringLiteral("precious")),
+                            root + QStringLiteral("/.sonde/state")));
+    const Project project{ root };
+    EXPECT_EQ(failure([&project] { project.makeState(); }),
+              QDir::toNativeSeparators(root + QStringLiteral("/.sonde/state"))
+                      + QStringLiteral(" is a link: sonde keeps this machine's state there, in "
+                                       "a directory of its own. Remove the link."));
+    EXPECT_TRUE(QFile::exists(precious));
+}
+
 /// @brief The URL clientFrom() picks, with no option or variable naming one, in @p dir.
 QString urlChosenIn(const QString &dir)
 {
