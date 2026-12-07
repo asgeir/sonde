@@ -155,7 +155,8 @@ From the full review of the repository (2026-12-07):
   as a key. A shortcut there, such as Command+V, is still a step.
 - **A repro script's notes** stay in their comments: a line break in a note, in the
   tester's "What went wrong" or in what the application logged used to put the rest of
-  it into the script as code.
+  it into the script as code. A recorded step whose call isn't a tool's name stays a
+  comment too.
 - **`sonde stop`** stops only a process whose start time it recorded: a `pid` file without
   one could have named anyone's process.
 - **`sonde --url https://…`** is refused, instead of being sent as plain HTTP with the
