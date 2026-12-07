@@ -162,9 +162,11 @@ TEST_F(FreezeTest, ItAnswersFirstThenFreezesTheMainThread)
     // The answer came while the main thread was free, not after the freeze.
     EXPECT_LT(call.answeredAfterMs.load() * 3, kMs) << call.answeredAfterMs.load();
 
+    // The stall that ended is the freeze's: one that lasted about as long.
     const auto ended = [this] {
         return std::find_if(events.cbegin(), events.cend(), [](const Event &e) {
-            return !e.data.value(QStringLiteral("ongoing")).toBool();
+            return !e.data.value(QStringLiteral("ongoing")).toBool()
+                    && e.data.value(QStringLiteral("blockedMs")).toInt() * 2 >= kMs;
         });
     };
     const auto ongoing = [this] {
@@ -177,7 +179,6 @@ TEST_F(FreezeTest, ItAnswersFirstThenFreezesTheMainThread)
     ASSERT_TRUE(waitUntil([&] { return ended() != events.cend() && ongoing() != events.cend(); },
                           10000));
     const Event stall = *ended();
-    EXPECT_GE(stall.data.value(QStringLiteral("blockedMs")).toInt() * 2, kMs);
     EXPECT_EQ(stall.data.value(QStringLiteral("cause")).toString(), QStringLiteral("app_freeze"));
     EXPECT_TRUE(stall.message.startsWith(QStringLiteral("app_freeze: The main thread was")))
             << stall.message.toStdString();
@@ -191,12 +192,26 @@ TEST_F(FreezeTest, AStallOfItsOwnHasNoCause)
     // After a freeze, a block that app_freeze didn't cause isn't marked.
     ThreadedCall call;
     callFromAnotherThread(name, { { QStringLiteral("ms"), 500 } }, call);
-    ASSERT_TRUE(waitUntil([&] { return !events.isEmpty(); }, 10000));
-    events.clear();
-    QThread::msleep(600);
-    ASSERT_TRUE(waitUntil([&] { return !events.isEmpty(); }, 10000));
-    EXPECT_FALSE(events.first().data.contains(QStringLiteral("cause")))
-            << events.first().message.toStdString();
+    // The freeze's stall has ended (500 ms: too short for an event while it lasts).
+    ASSERT_TRUE(waitUntil(
+            [&] {
+                return std::any_of(events.cbegin(), events.cend(), [](const Event &e) {
+                    return e.data.value(QStringLiteral("cause")).toString() == u"app_freeze";
+                });
+            },
+            10000));
+    events.clear(); // an event while it lasted may still come, if it ran late: not one that ended
+    QThread::msleep(800);
+    // The stall that ended is this block's (blockedMs is the time since the last 100 ms tick,
+    // less the tick).
+    const auto own = [this] {
+        return std::find_if(events.cbegin(), events.cend(), [](const Event &e) {
+            return !e.data.value(QStringLiteral("ongoing")).toBool()
+                    && e.data.value(QStringLiteral("blockedMs")).toInt() >= 700;
+        });
+    };
+    ASSERT_TRUE(waitUntil([&] { return own() != events.cend(); }, 10000));
+    EXPECT_FALSE(own()->data.contains(QStringLiteral("cause"))) << own()->message.toStdString();
 }
 
 TEST_F(FreezeTest, AnObjectsThreadIsFrozen)
