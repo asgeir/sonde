@@ -56,7 +56,8 @@ int main(int argc, char **argv) // NOLINT(misc-const-correctness): main's own si
             name = std::string(args.at(i + 1));
     }
     if (port <= 0) {
-        static_cast<void>(std::fprintf(stderr, "usage: grpc-client --port PORT [--count N]\n"));
+        static_cast<void>(
+                std::fprintf(stderr, "usage: grpc-client --port PORT [--count N] [--name NAME]\n"));
         return 2;
     }
 
@@ -64,7 +65,8 @@ int main(int argc, char **argv) // NOLINT(misc-const-correctness): main's own si
                                              grpc::InsecureChannelCredentials());
     grpc::GenericStub stub(channel);
     grpc::CompletionQueue queue;
-    for (int i = 1; i <= count; ++i) {
+    int status = 0;
+    for (int i = 1; i <= count && status == 0; ++i) {
         const std::string command = name + " " + std::to_string(i) + " c" + std::to_string(i);
         grpc::Slice slice(command);
         const grpc::ByteBuffer request(&slice, 1);
@@ -73,20 +75,22 @@ int main(int argc, char **argv) // NOLINT(misc-const-correctness): main's own si
                 stub.PrepareUnaryCall(&context, "/sonde.example.Settings/Set", request, &queue);
         call->StartCall();
         grpc::ByteBuffer reply;
-        grpc::Status status;
-        call->Finish(&reply, &status, &context);
+        grpc::Status result;
+        call->Finish(&reply, &result, &context);
         void *tag = nullptr;
         bool ok = false;
-        if (!queue.Next(&tag, &ok) || !ok || !status.ok()) {
+        if (!queue.Next(&tag, &ok) || !ok || !result.ok()) {
             static_cast<void>(std::fprintf(stderr, "call %d failed: %s\n", i,
-                                           status.error_message().c_str()));
-            return 1;
+                                           result.error_message().c_str()));
+            status = 1;
+            continue;
         }
         static_cast<void>(std::printf("%s\n", text(reply).c_str()));
     }
+    // A queue must be shut down and drained before it goes, after a failed call too.
     queue.Shutdown();
     void *tag = nullptr;
     bool ok = false;
     while (queue.Next(&tag, &ok)) { }
-    return 0;
+    return status;
 }

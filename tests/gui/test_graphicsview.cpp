@@ -266,21 +266,16 @@ TEST_F(GraphicsViewTest, AnApplicationsStandInsForPaintedParts)
 
 namespace {
 
-/// @brief The CPU time this thread has used, in microseconds. Other processes' load doesn't
-///        add to it, as it adds to the time on the clock.
-qint64 threadCpuMicroseconds()
+/// @brief The CPU this thread has used: microseconds, or on Windows cycles. Only ratios are
+///        compared. Other processes' load doesn't add to it, as it adds to the time on the
+///        clock. Not GetThreadTimes() on Windows: it moves in scheduler ticks of about
+///        15.6 ms, so a short walk can read as nothing.
+qint64 threadCpuUsed()
 {
 #ifdef Q_OS_WIN
-    FILETIME created{ };
-    FILETIME exited{ };
-    FILETIME kernel{ };
-    FILETIME user{ };
-    GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
-    const auto micro = [](const FILETIME &t) {
-        return static_cast<qint64>((static_cast<quint64>(t.dwHighDateTime) << 32 | t.dwLowDateTime)
-                                   / 10); // 100 ns units
-    };
-    return micro(kernel) + micro(user);
+    ULONG64 cycles = 0;
+    QueryThreadCycleTime(GetCurrentThread(), &cycles);
+    return static_cast<qint64>(cycles);
 #else
     timespec now{ };
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
@@ -314,7 +309,7 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
         // usual 5 seconds would end a slow runner's walk early, and time the wait instead of
         // the walk. ctest's limit on the whole test still catches a walk that never ends.
         constexpr int noLimitMs = 10 * 60 * 1000;
-        const qint64 start = threadCpuMicroseconds();
+        const qint64 start = threadCpuUsed();
         const QJsonObject r = client->callTool(
                 QStringLiteral("object_tree"),
                 { { QStringLiteral("root"), QStringLiteral("harbourView") },
@@ -322,7 +317,7 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
                 noLimitMs);
         EXPECT_TRUE(resultText(r).contains(QStringLiteral("QGraphicsRectItem")))
                 << resultText(r).toStdString();
-        return std::max<qint64>(threadCpuMicroseconds() - start, 1);
+        return std::max<qint64>(threadCpuUsed() - start, 1);
     };
     // The fastest of three walks: ctest runs other tests at the same time, and their load only
     // ever adds time, to one walk more than another. One walk each made a 2,000-item walk
@@ -340,6 +335,7 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
     timeTree();
     const qint64 manyItems = fastest();
     // In step: about 8. Twice that is the limit. (Not "small": windows.h defines it.)
-    EXPECT_LT(manyItems, fewItems * 16) << "2,000 items: " << fewItems
-                                        << " us; 16,000 items: " << manyItems << " us of CPU time";
+    EXPECT_LT(manyItems, fewItems * 16)
+            << "2,000 items: " << fewItems << "; 16,000 items: " << manyItems
+            << " (CPU: microseconds, or cycles on Windows)";
 }
