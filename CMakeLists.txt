@@ -97,7 +97,11 @@ if(SONDE_BUILD_CHAOS AND TARGET SondeWidgets AND TARGET SondeQuick)
     add_subdirectory(tests/chaos)
 endif()
 
-sonde_add_tooling_targets()
+# Sonde's own docs, clang-tidy and coverage targets: not in an application's build, where
+# their global names (docs, clang-tidy) would clash with its own.
+if(PROJECT_IS_TOP_LEVEL)
+    sonde_add_tooling_targets()
+endif()
 sonde_apply_warnings()
 
 include(SondeInstall)

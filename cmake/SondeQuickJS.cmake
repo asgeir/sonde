@@ -1,13 +1,17 @@
 # QuickJS (the quickjs-ng fork, MIT), the JavaScript engine of `sonde run` (design 0035).
 # Linked into the sonde program only. A copy the system or a package manager installed is
-# used if there is one (find_package(qjs)); otherwise a pinned release is fetched. For an
-# offline build, point FETCHCONTENT_SOURCE_DIR_QJS at an unpacked copy of that release.
+# used if there is one (find_package(qjs)) and it is the pinned release's minor version;
+# otherwise the pinned release is fetched. For an offline build, point
+# FETCHCONTENT_SOURCE_DIR_QJS at an unpacked copy of that release.
 include(FetchContent)
 
 enable_language(C)
 
+# The pinned release; an installed QuickJS must have its major and minor version.
+set(SONDE_QUICKJS_VERSION 0.18.0)
+
 FetchContent_Declare(qjs
-    URL      https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.18.0.tar.gz
+    URL      https://github.com/quickjs-ng/quickjs/archive/refs/tags/v${SONDE_QUICKJS_VERSION}.tar.gz
     URL_HASH SHA256=28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     FIND_PACKAGE_ARGS NAMES qjs CONFIG)
@@ -33,6 +37,27 @@ function(sonde_add_quickjs)
         get_target_property(includes qjs INTERFACE_INCLUDE_DIRECTORIES)
         set_target_properties(qjs PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${includes}")
         set(SONDE_QUICKJS_LICENSE "${qjs_SOURCE_DIR}/LICENSE" CACHE INTERNAL "")
+    else()
+        sonde_check_installed_quickjs()
+    endif()
+endfunction()
+
+# An installed QuickJS must be the release fetched above: its C API changes between minor
+# releases. Its package has no version file, so the version comes from quickjs.h.
+function(sonde_check_installed_quickjs)
+    string(REGEX MATCH "^[0-9]+\\.[0-9]+" wanted "${SONDE_QUICKJS_VERSION}")
+    get_target_property(includes qjs INTERFACE_INCLUDE_DIRECTORIES)
+    find_file(header quickjs.h PATHS ${includes} NO_DEFAULT_PATH NO_CACHE)
+    set(found "an unknown version")
+    if(header)
+        file(STRINGS "${header}" lines REGEX "^#define QJS_VERSION_(MAJOR|MINOR) ")
+        string(REGEX REPLACE ".*MAJOR ([0-9]+).*MINOR ([0-9]+).*" "\\1.\\2" found "${lines}")
+    endif()
+    if(NOT found STREQUAL wanted)
+        message(FATAL_ERROR
+            "sonde run needs QuickJS ${wanted} (quickjs-ng), but the one installed is ${found}"
+            " (${header}). Build with -DCMAKE_DISABLE_FIND_PACKAGE_qjs=ON to use the pinned"
+            " release instead, or with -DSONDE_BUILD_SCRIPTING=OFF to leave sonde run out.")
     endif()
 endfunction()
 sonde_add_quickjs()

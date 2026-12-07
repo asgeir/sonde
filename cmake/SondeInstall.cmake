@@ -132,11 +132,13 @@ function(sonde_install)
         "${PROJECT_SOURCE_DIR}/cmake/SondeConfig.cmake.in"
         "${PROJECT_BINARY_DIR}/SondeConfig.cmake"
         INSTALL_DESTINATION "${SONDE_PACKAGE_DIR}")
-    # 0.x: a minor release may change the API, so 0.5.x only satisfies a request for 0.5.
+    # Any 1.x at least as new as the one asked for: an application that finds the package
+    # is built against its headers, which every 1.x keeps building (design 0031). The binary
+    # interface is kept by the SOVERSION above, major.minor, for programs already built.
     write_basic_package_version_file(
         "${PROJECT_BINARY_DIR}/SondeConfigVersion.cmake"
         VERSION ${PROJECT_VERSION}
-        COMPATIBILITY SameMinorVersion)
+        COMPATIBILITY SameMajorVersion)
     install(FILES
         "${PROJECT_BINARY_DIR}/SondeConfig.cmake"
         "${PROJECT_BINARY_DIR}/SondeConfigVersion.cmake"

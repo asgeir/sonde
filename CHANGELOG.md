@@ -22,6 +22,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **The CMake package finds any newer 1.x:** `find_package(Sonde 1.8)` finds 1.12, so an
+  application no longer has to raise that line for every minor release. A program already
+  built still needs the minor version it was built with: a shared library's version stays
+  `major.minor` (design [0031](docs/design/0031-public-api-for-1-0.md),
+  [reference.md](docs/guide/reference.md#stability)).
 - **A `ThreadPort` looks up its thread only once Qt has started,** so a process without
   Qt can make one before Sonde::Embedded starts. In a Qt application nothing changes.
 - **stream-player** marks each packet its decoders decode (`decode.start`,
@@ -88,6 +93,23 @@ From the full review of 2026-12-07, crashes and undefined behaviour:
 - **`qml_eval` refuses an object of another thread,** as `ui_open` does, instead of
   evaluating on it from the main thread.
 - **`object_invoke` passes a `QVariant` parameter** the variant itself, not the value in it.
+
+From the full review of 2026-12-07, packaging:
+
+- **`add_subdirectory(sonde)`** stops with a message saying what to do, instead of failing
+  to link: Sonde's build directory would be `build/sonde`, where the `sonde` program goes.
+  The README now shows `add_subdirectory(third_party/sonde)`, as
+  [using.md](docs/guide/using.md) does.
+- **Sonde inside an application's build** no longer adds its `docs`, `clang-tidy` and
+  `coverage` targets, which clashed with an application's own.
+- **An installed QuickJS** is used only if it has the pinned release's minor version;
+  another one stops the configure with a message, instead of building `sonde run` against
+  an API it wasn't written for ([developing.md](docs/guide/developing.md#build)).
+- **clang-cl** gets no strict warning set, as MSVC: its `-Wall` is `-Weverything`.
+- **`tools/check.py`'s smoke-test time limit** ends the applications the smoke test
+  started too, not only the test.
+- **CI builds Sonde shared on Windows,** the only build with its DLL exports and
+  Sonde::Embedded, and installs it for the package test.
 
 ### Security
 

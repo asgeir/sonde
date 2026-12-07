@@ -15,7 +15,10 @@ a Release build to check that both configurations can share one, as on Windows. 
     same instance key as the application
   * an application with no Qt builds against Sonde::Embedded (design 0068), without Qt's
     CMake package when Sonde is static, and `sonde marks` reads its mark
-  * a component that doesn't exist, and an older minor version, are refused
+  * a component that doesn't exist, a newer version and another major version are refused;
+    an older minor version is found
+  * Sonde configures inside an application with its own docs and clang-tidy targets, stops
+    with a message for add_subdirectory(sonde), and checks an installed QuickJS's version
 
 Uses only the standard library.
 """
@@ -99,14 +102,70 @@ def app_info_through_bridge(bridge, name):
 
 
 def refused(prefix, qt_dir, find_args):
-    """Whether find_package(Sonde <find_args>) fails, and its output."""
+    """Whether find_package(Sonde <find_args>) fails, and its output. The project enables C++:
+    a package that is found finds Qt's, which needs a language."""
     with tempfile.TemporaryDirectory() as src:
         with open(os.path.join(src, "CMakeLists.txt"), "w", encoding="utf-8") as f:
-            f.write("cmake_minimum_required(VERSION 3.24)\nproject(refused LANGUAGES NONE)\n"
+            f.write("cmake_minimum_required(VERSION 3.24)\nproject(refused LANGUAGES CXX)\n"
                     f"find_package(Sonde {find_args})\n")
         status, out = run(["cmake", "-S", src, "-B", os.path.join(src, "build"),
                            f"-DCMAKE_PREFIX_PATH={prefix}", f"-DQt6_DIR={qt_dir}"])
     return status != 0, out
+
+
+def configure_checks(work, qt_dir):
+    """Sonde configured as part of an application (add_subdirectory), and against an installed
+    QuickJS: what must work, and what must stop with a message that says what to do. Only
+    configured, not built."""
+
+    def configure(name, lists, *args):
+        src = os.path.join(work, name)
+        os.makedirs(src)
+        with open(os.path.join(src, "CMakeLists.txt"), "w", encoding="utf-8") as f:
+            f.write(lists)
+        return run(["cmake", "-S", src, "-B", os.path.join(src, "build"), "-G", "Ninja",
+                    f"-DQt6_DIR={qt_dir}", *args])
+
+    root = ROOT.replace("\\", "/")
+    head = "cmake_minimum_required(VERSION 3.24)\nproject(app LANGUAGES CXX)\n"
+    # Scripting off: QuickJS would be fetched, and isn't what these check.
+    off = "set(SONDE_BUILD_SCRIPTING OFF CACHE BOOL \"\")\n"
+    status, out = configure("subproject", head + off
+                            + "add_custom_target(docs)\nadd_custom_target(clang-tidy)\n"
+                            + f'add_subdirectory("{root}" third_party/sonde)\n')
+    check(status == 0, "Sonde configures inside an application that has its own docs and clang-tidy "
+          "targets" + ("" if status == 0 else f": {out[-2000:]}"))
+    status, out = configure("clash", head + off + f'add_subdirectory("{root}" sonde)\n')
+    check(status != 0 and "where the sonde program goes" in out,
+          "add_subdirectory with the build directory sonde stops, and says why"
+          + ("" if status != 0 else ": it configured"))
+
+    # A stand-in for an installed QuickJS: its package, and the header that has its version.
+    def fake_quickjs(name, major, minor):
+        prefix = os.path.join(work, name)
+        package = os.path.join(prefix, "lib", "cmake", "qjs")
+        include = os.path.join(prefix, "include")
+        os.makedirs(package)
+        os.makedirs(include)
+        with open(os.path.join(include, "quickjs.h"), "w", encoding="utf-8") as f:
+            f.write(f"#define QJS_VERSION_MAJOR {major}\n#define QJS_VERSION_MINOR {minor}\n")
+        with open(os.path.join(package, "qjsConfig.cmake"), "w", encoding="utf-8") as f:
+            f.write("add_library(qjs INTERFACE IMPORTED)\n"
+                    f'set_target_properties(qjs PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "{include.replace(chr(92), "/")}")\n')
+        return prefix
+
+    with open(os.path.join(ROOT, "cmake", "SondeQuickJS.cmake"), encoding="utf-8") as f:
+        major, minor = map(int, re.search(r"SONDE_QUICKJS_VERSION (\d+)\.(\d+)", f.read()).groups())
+    lists = head + f'add_subdirectory("{root}" third_party/sonde)\n'
+    status, out = configure("quickjs-other", lists,
+                            f"-DCMAKE_PREFIX_PATH={fake_quickjs('qjs-other', major, minor + 1)}")
+    check(status != 0 and f"needs QuickJS {major}.{minor}" in out and f"is {major}.{minor + 1}" in out,
+          "an installed QuickJS of another minor version is refused, and named"
+          + ("" if status != 0 else ": it configured"))
+    status, out = configure("quickjs-same", lists,
+                            f"-DCMAKE_PREFIX_PATH={fake_quickjs('qjs-same', major, minor)}")
+    check(status == 0, "an installed QuickJS of the pinned version is used"
+          + ("" if status == 0 else f": {out[-2000:]}"))
 
 
 def main():
@@ -245,12 +304,20 @@ def main():
                     proc.stdin.close()
                     proc.wait(10)
 
+        print("configure")
+        configure_checks(work, qt_dir)
+
         print("refusals")
         is_refused, out = refused(prefix, qt_dir, "REQUIRED COMPONENTS Nope")
         check(is_refused and "no such component" in out, "an unknown component is refused, and named")
         if minor > 0:
             is_refused, out = refused(prefix, qt_dir, f"{major}.{minor - 1} REQUIRED")
-            check(is_refused, f"{major}.{minor - 1} is refused: the ABI may change between minor versions")
+            check(not is_refused, f"{major}.{minor - 1} is found: any {major}.x at least as new builds its code"
+                  + ("" if not is_refused else f": {out[-1500:]}"))
+        is_refused, out = refused(prefix, qt_dir, f"{major}.{minor + 1} REQUIRED")
+        check(is_refused, f"{major}.{minor + 1}, newer than this one, is refused")
+        is_refused, out = refused(prefix, qt_dir, f"{major + 1}.0 REQUIRED")
+        check(is_refused, f"{major + 1}.0 is refused: another major version")
 
     return mcptest.report()
 

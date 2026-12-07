@@ -439,6 +439,15 @@ arguments, the loud failures, then the documentation.
   checked `sessionStarted` straight after the reply. In WorkerThread mode the
   reply comes from the worker and the signal is posted to the main thread, so
   it failed when the machine was busy. It waits for the signal now.
+- **The package accepts any newer 1.x** (2026-12-07, decided with the user
+  after the full review). "The package keeps asking for the same minor
+  version" mixed up two things. `find_package` only decides what an
+  application is built against, and it is then built against that
+  version's headers, which every 1.x keeps building; the binary interface
+  of programs already built is what the SOVERSION, still `major.minor`,
+  protects. So `SondeConfigVersion.cmake` is `SameMajorVersion` now:
+  `find_package(Sonde 1.8)` finds 1.12, and an application no longer has to
+  raise that line for every minor release.
 
 ## Decisions
 

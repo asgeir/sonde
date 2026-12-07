@@ -140,8 +140,11 @@ could change anything; the changelog says how to move from each to the next.
   `SONDE_VERSION_CHECK(1, 2, 0)`) to remove what was deprecated up to that
   version from the headers, and check that your code doesn't use it.
 - **Rebuild for a new minor version.** The binary interface stays the same
-  only within a minor version (1.2.0 to 1.2.5, not 1.2 to 1.3), so the
-  package only finds the minor version you ask for. Classes keep their data
+  only within a minor version (1.2.0 to 1.2.5, not 1.2 to 1.3): a shared
+  library's version is `major.minor`, so a program built against 1.2 doesn't
+  load 1.3's. The package finds any 1.x at least as new as the one you ask
+  for (`find_package(Sonde 1.8)` finds 1.12), since your code is then built
+  against its headers. Classes keep their data
   in a private part (`Sonde::PrivatePtr`, `<sonde/privateptr.h>`), which
   lets a patch release fix them without changing their size.
 - **Structs only grow at the end.** `ToolDefinition`, `ServerLimits`,
