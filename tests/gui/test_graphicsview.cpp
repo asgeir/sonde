@@ -335,11 +335,11 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
     };
     addBuoys(0, 2000);
     timeTree(); // the first walk makes the stand-ins
-    const qint64 small = fastest();
+    const qint64 fewItems = fastest();
     addBuoys(2000, 16000);
     timeTree();
-    const qint64 large = fastest();
-    // In step: about 8. Twice that is the limit.
-    EXPECT_LT(large, small * 16) << "2,000 items: " << small << " us; 16,000 items: " << large
-                                 << " us of CPU time";
+    const qint64 manyItems = fastest();
+    // In step: about 8. Twice that is the limit. (Not "small": windows.h defines it.)
+    EXPECT_LT(manyItems, fewItems * 16) << "2,000 items: " << fewItems
+                                        << " us; 16,000 items: " << manyItems << " us of CPU time";
 }
