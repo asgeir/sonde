@@ -16,7 +16,7 @@ Fetch a pinned release in the application's CMake:
 include(FetchContent)
 FetchContent_Declare(sonde
     GIT_REPOSITORY https://github.com/asgeir/sonde.git
-    GIT_TAG        v1.11.1)          # pin a tag; never master
+    GIT_TAG        v1.12.0)          # pin a tag; never master
 FetchContent_MakeAvailable(sonde)
 ```
 
