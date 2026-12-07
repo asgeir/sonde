@@ -48,3 +48,14 @@ race:maybeSignalConnected
 # here overrides connectNotify), so matching it can't hide a race of ours; doActivate, which
 # calls every slot, would.
 race:QObjectPrivate::connectImpl
+
+# Qt QML: the debug server thread reads the client's QDataStream version during the handshake
+# straight into the plain global QQmlDebugConnector::s_dataStreamVersion
+# (QQmlDebugServerImpl::receiveMessage), while the main thread reads it each time the engine
+# debug service hears of a new object (QQmlEngineDebugServiceImpl::objectCreated). Reached by
+# Sonde's in-process QML debug client (src/quick/qmldebugclient.cpp), which connects with
+# QQmlDebuggingEnabler::connectToLocalDebugger() while the application goes on creating
+# objects: here a ListView's delegates, in the chaos test (seed 198562971183631, threaded).
+# Waiting for the handshake can't avoid it: Sonde's client answers it on the main thread.
+# Found on 2026-12-07. objectCreated, on top of its stack, calls no code of Sonde's.
+race:QQmlEngineDebugServiceImpl::objectCreated
