@@ -170,7 +170,7 @@ sets `git config core.hooksPath .githooks`.
 | Hook | Checks | Typical time |
 |------|--------|--------------|
 | pre-commit | The staged C++ files are formatted (their *staged* content); a file that isn't is formatted and staged again, unless it also has unstaged changes, which stops the commit. Staged Python files compile. If Markdown is staged, the documentation links resolve. If code or build files are staged: build, unit tests and smoke test. | about 20 s; a few seconds for documentation-only commits |
-| pre-push | Every C++ file is formatted, then build, unit tests, smoke test, clang-tidy, Doxygen and the link check. | about 3 minutes |
+| pre-push | Every C++ file is formatted, then build, unit tests, smoke test, clang-tidy, Doxygen and the link check. A push that only deletes branches checks nothing. | about 3 minutes; none for a delete |
 
 Both hooks run [tools/check.py](../../tools/check.py), which also runs the
 checks by hand: `mise run test`, `mise run lint`, `mise run format-check`,

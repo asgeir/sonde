@@ -26,6 +26,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   Qt can make one before Sonde::Embedded starts. In a Qt application nothing changes.
 - **stream-player** marks each packet its decoders decode (`decode.start`,
   `decode.done`).
+- **The pre-push hook** checks nothing for a push that only deletes branches
+  ([developing.md](docs/guide/developing.md)).
 - **`sonde` trusts `.sonde/state/endpoint.json` less** (design
   [0069](docs/design/0069-trusting-the-endpoint-file.md)): it reads the file only in its
   project (the one `--config` names, or the nearest `.sonde/config.json`), not from any
