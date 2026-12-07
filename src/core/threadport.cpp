@@ -2,6 +2,7 @@
 /// @brief Sonde::ThreadPort and Sonde::Snapshot, and how they show in the object tree
 ///        (design 0062).
 
+#include "marks_p.h"
 #include "threadport_p.h"
 
 #include "standin_p.h"
@@ -208,8 +209,16 @@ bool PortState::post(Request &&request)
     return true;
 }
 
+void PortState::findThread()
+{
+    if (thread.load(std::memory_order_relaxed) == nullptr
+        && QCoreApplication::instance() != nullptr)
+        thread.store(QThread::currentThread());
+}
+
 void PortState::pump()
 {
+    findThread();
     if (pending.load() == 0)
         return;
     std::deque<Request> taken;
@@ -293,7 +302,7 @@ std::shared_ptr<PortState> portForThread(const QThread *thread)
     if (!thread)
         return nullptr;
     for (const auto &port : livePorts()) {
-        if (port->thread == thread)
+        if (port->thread.load() == thread)
             return port;
     }
     return nullptr;
@@ -418,7 +427,8 @@ QVariantMap toVariantMap(const Values &values)
 ThreadPort::ThreadPort(std::string name) : d(std::make_shared<Detail::PortState>())
 {
     d->name = std::move(name);
-    d->thread = QThread::currentThread();
+    Detail::setMarkThreadName(d->name);
+    d->findThread();
     Detail::Registry &r = Detail::registry();
     const std::scoped_lock lock(r.mutex);
     r.ports.push_back(d);

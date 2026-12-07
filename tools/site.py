@@ -171,6 +171,8 @@ LLMS = [
         ("docs/guide/agent-loop.md", "The agent loop",
          "letting an agent build, restart and check the application; IDE templates"),
         ("docs/guide/containers.md", "Containers", "applications in Docker containers"),
+        ("docs/guide/without-qt.md", "Code that isn't Qt, and timing marks",
+         "Sonde::Embedded; Sonde::mark and sonde marks across processes"),
         ("docs/guide/release.md", "Release builds", "an MCP interface for users, done safely"),
     ]),
     ("Optional", [
@@ -222,6 +224,7 @@ FULL = [
     ("docs/guide/extending.md", "Extending Sonde"),
     ("docs/guide/agent-loop.md", "The agent loop"),
     ("docs/guide/containers.md", "Containers"),
+    ("docs/guide/without-qt.md", "Code that isn't Qt, and timing marks"),
     ("docs/guide/release.md", "Release builds"),
     ("docs/guide/feedback.md", "Feedback on Sonde"),
 ]

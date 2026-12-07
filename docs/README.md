@@ -25,6 +25,7 @@ release; [Using Sonde in a release build](guide/release.md) explains how.
 | Look up an environment variable, what stays stable, security, or what to do when it doesn't work | [Reference](guide/reference.md) |
 | Let an agent build, restart and check my application itself (VS Code, CLion templates) | [Letting an agent run, restart and check your application](guide/agent-loop.md) |
 | Use it with an application running in a Docker container   | [Using Sonde with applications in containers](guide/containers.md) |
+| Use it in code that isn't Qt, or time a round trip across processes | [Sonde in code that isn't Qt, and timing marks](guide/without-qt.md) |
 | Have an agent reproduce, minimise and try to fix bug tickets on its own | [An agent that triages bug tickets](guide/ticket-triage.md), with the code in [examples/ticket-triage/](../examples/ticket-triage/) |
 | Offer an MCP interface in a release build, safely           | [Using Sonde in a release build](guide/release.md) |
 | Let testers record bugs as repro scripts in a QA build      | [guide/release.md, "Recording bugs in QA builds"](guide/release.md#recording-bugs-in-qa-builds) |

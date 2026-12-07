@@ -32,6 +32,7 @@ CALLS = {
                    {"exists": "<worker>", "timeoutMs": 200}],
     "event_read": [{"limit": 5}, {"sources": ["stalls"]}],
     "event_wait": [{"timeoutMs": 100}],
+    "mark_read": [{}, {"names": ["decode.*"], "limit": 5}],
     "model_read": [{"object": "<worker>"}, {"object": "<main>"}],
     "model_locate": [{"object": "<worker>", "row": 0}, {"object": "<main>", "row": 0}],
     "action_list": [{}],

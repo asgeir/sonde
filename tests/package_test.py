@@ -13,6 +13,8 @@ a Release build to check that both configurations can share one, as on Windows. 
     ui_template_list has Sonde::Quick's compiled-in instruments (design 0034)
   * the installed sonde (a program, design 0030) runs, knows its version, and computes the
     same instance key as the application
+  * an application with no Qt builds against Sonde::Embedded (design 0068), without Qt's
+    CMake package when Sonde is static, and `sonde marks` reads its mark
   * a component that doesn't exist, and an older minor version, are refused
 
 Uses only the standard library.
@@ -215,6 +217,33 @@ def main():
         check(status == 0, f"the installed sonde runs a script: {out.strip()}")
         check(os.path.isfile(os.path.join(prefix, "share", "doc", "Sonde", "LICENSE.quickjs")),
               "QuickJS's license is installed")
+
+        print("Sonde::Embedded")
+        if os.path.isfile(os.path.join(prefix, "include", "sonde", "embedded.h")):
+            out_dir = os.path.join(work, "embedded-consumer")
+            shared = cache_value(builds[0], "BUILD_SHARED_LIBS").upper() in ("ON", "1", "TRUE")
+            # Static: Sonde::Core and Qt are inside the library, so Qt's package isn't needed.
+            qt_args = [f"-DQt6_DIR={qt_dir}"] if shared else ["-DCMAKE_DISABLE_FIND_PACKAGE_Qt6=ON"]
+            status, out = run(["cmake", "-S", os.path.join(ROOT, "tests", "package-embedded"), "-B", out_dir,
+                               "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={configs[0]}", f"-DCMAKE_PREFIX_PATH={prefix}",
+                               f"-DSONDE_EXPECTED_VERSION={major}.{minor}", *qt_args])
+            if status == 0:
+                status, out = run(["cmake", "--build", out_dir])
+            check(status == 0, "an application with no Qt builds against Sonde::Embedded"
+                  + ("" if status == 0 else f": {out[-3000:]}"))
+            if status == 0:
+                name = f"sonde-package-embedded-{os.getpid()}"
+                proc = subprocess.Popen([os.path.join(out_dir, "package-embedded" + EXE)],
+                                        env=dict(env, SONDE_LOCAL=name), stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                try:
+                    line = line_reader(proc.stdout)(20) or ""
+                    check(line.strip() == "ready", f"it starts Sonde ({line.strip()!r})")
+                    status, out = run([sonde, "marks", f"local:{name}"], env=env, timeout=60)
+                    check(status == 0 and "package.mark" in out, f"sonde marks reads its mark: {out.strip()}")
+                finally:
+                    proc.stdin.close()
+                    proc.wait(10)
 
         print("refusals")
         is_refused, out = refused(prefix, qt_dir, "REQUIRED COMPONENTS Nope")

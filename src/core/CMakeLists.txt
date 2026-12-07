@@ -53,6 +53,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     sonde/stalleventsource.h
     sonde/instance.h
     sonde/threadport.h
+    sonde/marks.h
     server_p.h
     signalcapture_p.h
     instance_p.h
@@ -74,6 +75,9 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     standin.cpp
     threadport_p.h
     threadport.cpp
+    marks_p.h
+    marks.cpp
+    marktools.cpp
     objectspec_p.h
     jsvalues_p.h
     modelargs.cpp

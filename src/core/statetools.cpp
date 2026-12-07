@@ -3,6 +3,7 @@
 
 #include "freeze_p.h"
 #include "objectspec_p.h"
+#include "marks_p.h"
 #include "server_p.h"
 #include "staterecord_p.h"
 #include "threadport_p.h"
@@ -882,6 +883,7 @@ void installStateTools(Server &server)
     installAppStatus(server);
     installStallArm(server);
     installFreeze(server);
+    Detail::installMarkRead(server);
 }
 
 } // namespace Sonde

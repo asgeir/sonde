@@ -65,6 +65,7 @@ sonde_add_test(sonde_core_tests
     core/test_trust.cpp
     core/test_workerobjects.cpp
     core/test_threadports.cpp
+    core/test_marks.cpp
     core/test_freeze.cpp
 )
 target_include_directories(sonde_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
@@ -79,11 +80,24 @@ if(TARGET sonde_cli)
     target_include_directories(sonde_cli_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 endif()
 
+# Sonde::Embedded (design 0068): a process whose main() has no Qt. Each test runs in a
+# process of its own, since each needs Qt untouched when it starts.
+if(TARGET SondeEmbedded AND TARGET sonde-cli)
+    add_executable(sonde_embedded_tests embedded/test_embedded.cpp)
+    # Qt only to make a QCoreApplication for the refusals; Sonde::Core is inside Embedded.
+    target_link_libraries(sonde_embedded_tests PRIVATE Sonde::Embedded Qt6::Core GTest::gtest_main)
+    target_compile_definitions(sonde_embedded_tests PRIVATE SONDE_CLI="$<TARGET_FILE:sonde-cli>")
+    set_target_properties(sonde_embedded_tests PROPERTIES AUTOMOC OFF)
+    gtest_discover_tests(sonde_embedded_tests
+        PROPERTIES TIMEOUT ${SONDE_TEST_TIMEOUT} DISCOVERY_TIMEOUT 60)
+    add_dependencies(sonde_embedded_tests sonde-cli)
+endif()
+
 # Every public header, compiled the way a strict application compiles it: without Qt's
 # implicit string conversions, and with everything deprecated removed (design 0031). It only
 # has to build; the test runs it so a broken build shows up in ctest too.
 set(_sonde_public_headers)
-foreach(module Core Gui Quick Widgets)
+foreach(module Core Gui Quick Widgets Embedded)
     if(TARGET Sonde${module})
         string(TOLOWER ${module} dir)
         file(GLOB _headers RELATIVE ${PROJECT_SOURCE_DIR}/src/${dir}/sonde
@@ -98,6 +112,11 @@ file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/headers/allheaders.cpp CONTENT
 qt_add_executable(sonde_header_check ${CMAKE_CURRENT_BINARY_DIR}/headers/allheaders.cpp)
 set_target_properties(sonde_header_check PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
 target_link_libraries(sonde_header_check PRIVATE Sonde::Core)
+if(TARGET SondeEmbedded)
+    # Its headers only: its library holds a second Sonde::Core when that is static.
+    target_include_directories(sonde_header_check PRIVATE
+        $<TARGET_PROPERTY:SondeEmbedded,INTERFACE_INCLUDE_DIRECTORIES>)
+endif()
 foreach(module Gui Widgets Quick)
     if(TARGET Sonde${module})
         target_link_libraries(sonde_header_check PRIVATE Sonde::${module})

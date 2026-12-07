@@ -3,6 +3,30 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **Timing marks** (design [0068](docs/design/0068-sonde-in-code-that-isnt-qt.md)):
+  `Sonde::mark(name, id)` (`<sonde/marks.h>`, no Qt types) records a point in time from
+  any thread, without waiting. The new tool `mark_read` reads them; an application lists
+  it only once it has taken a mark. `sonde marks` matches marks by id across applications
+  and times each leg of a round trip, refusing marks from different clocks
+  ([without-qt.md](docs/guide/without-qt.md#timing-marks)).
+- **Sonde::Embedded** (design [0068](docs/design/0068-sonde-in-code-that-isnt-qt.md)):
+  Sonde in a process with no Qt of its own. `Sonde::EmbeddedServer` runs Qt and Sonde's
+  server on a thread of their own, behind headers with no Qt types; the application shows
+  its state through thread ports. New CMake option `SONDE_BUILD_EMBEDDED`, package
+  component `Embedded`, and the example `examples/plain-server`
+  ([without-qt.md](docs/guide/without-qt.md#a-server-with-no-qt-sondeembedded)).
+
+### Changed
+
+- **A `ThreadPort` looks up its thread only once Qt has started,** so a process without
+  Qt can make one before Sonde::Embedded starts. In a Qt application nothing changes.
+- **stream-player** marks each packet its decoders decode (`decode.start`,
+  `decode.done`).
+
 ## 1.11.1 (2026-12-06)
 
 Fixes from the tour's run on Windows: `object_at` no longer answers a point outside the

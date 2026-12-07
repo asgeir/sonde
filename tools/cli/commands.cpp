@@ -223,7 +223,35 @@ void addOtherCommands(QList<CommandDoc> &list)
     completion.positionalOptional = true;
     completion.positionalHelp = QStringLiteral("bash or zsh");
 
+    ArgumentSpec marks = bare(QStringLiteral("marks"));
+    marks.flags.append({ QStringLiteral("--json"),
+                         QStringLiteral("print the legs, and each id's times, as JSON") });
+    marks.positional = QStringLiteral("app");
+    marks.positionalHelp = QStringLiteral(
+            "[LABEL=]WHERE: here (as the options before the command say), local:NAME, url:URL "
+            "or docker:CONTAINER[:SOCKET]; here if none");
+    marks.values.append({ QStringLiteral("--legs"), QStringLiteral("A,B,..."),
+                          QStringLiteral("mark names in order: time each step, and the whole") });
+    marks.values.append({ QStringLiteral("--for"), QStringLiteral("SECONDS"),
+                          QStringLiteral("read the marks taken from now on, for this long"),
+                          true });
+
     const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
+    add({ QStringLiteral("marks"),
+          QStringLiteral("Timing marks (design 0068)"),
+          { { QStringLiteral("marks [APP...] --legs A,B,... [--for SECONDS] [--json]"),
+              QStringLiteral("match timing marks (Sonde::mark) by id across applications, and "
+                             "time each leg: count, p50, p90, p99, max") },
+            { QStringLiteral("marks [APP...]"),
+              QStringLiteral("how many marks of each name each application has") } },
+          marks,
+          Completion::None,
+          { },
+          { },
+          QStringLiteral("Marks are compared only on one clock: processes on one machine, under "
+                         "one kernel, containers included. sonde marks refuses marks from "
+                         "different clocks. Without --for it reads the marks the applications "
+                         "keep now (8192 per thread by default).") });
     add({ QStringLiteral("symbolize"),
           samples,
           { { QStringLiteral("symbolize [FILE] [--json]"),

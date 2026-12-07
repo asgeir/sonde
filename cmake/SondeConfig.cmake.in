@@ -3,7 +3,7 @@
 #     find_package(Sonde 0.5 REQUIRED COMPONENTS Widgets)
 #     target_link_libraries(myapp PRIVATE Sonde::Widgets)
 #
-# Components: Core, Gui, Widgets, Quick (those this install has). Each brings the ones it
+# Components: Core, Gui, Widgets, Quick, Embedded (those this install has). Each brings the ones it
 # depends on. Without COMPONENTS, all of them. Also defines Sonde::sonde-bridge, if
 # installed.
 
@@ -19,10 +19,13 @@ set(_sonde_deps_Core "")
 set(_sonde_deps_Gui Core)
 set(_sonde_deps_Widgets Gui Core)
 set(_sonde_deps_Quick Gui Core)
+# Sonde in code that isn't Qt (design 0068): Sonde::Core inside, or beside it.
+set(_sonde_deps_Embedded "")
 set(_sonde_qt_Core Core Network)
 set(_sonde_qt_Gui Gui)
 set(_sonde_qt_Widgets Widgets)
 set(_sonde_qt_Quick Quick Qml)
+set(_sonde_qt_Embedded "@SONDE_EMBEDDED_QT@")
 
 set(_sonde_wanted ${Sonde_FIND_COMPONENTS})
 if(NOT _sonde_wanted)
@@ -34,7 +37,7 @@ foreach(_sonde_component IN LISTS _sonde_wanted)
     if(NOT _sonde_component IN_LIST _sonde_installed)
         set(Sonde_${_sonde_component}_FOUND FALSE)
         if(NOT DEFINED _sonde_deps_${_sonde_component})
-            set(_sonde_why "there is no such component (Core, Gui, Widgets, Quick)")
+            set(_sonde_why "there is no such component (Core, Gui, Widgets, Quick, Embedded)")
         else()
             set(_sonde_why "this install doesn't have it (it has: ${_sonde_installed})")
         endif()
@@ -55,7 +58,9 @@ if(DEFINED Sonde_FOUND AND NOT Sonde_FOUND)
 endif()
 
 list(REMOVE_DUPLICATES _sonde_qt_modules)
-find_dependency(Qt6 ${_sonde_qt_version} COMPONENTS ${_sonde_qt_modules})
+if(_sonde_qt_modules)
+    find_dependency(Qt6 ${_sonde_qt_version} COMPONENTS ${_sonde_qt_modules})
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/SondeTargets.cmake")
 

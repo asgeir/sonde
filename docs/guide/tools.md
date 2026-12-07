@@ -48,6 +48,7 @@ for the server's instructions:
 | `layout` | 2 | `installWindowTools()` | 250 |
 | `qml` | 2 | `installQmlEvalTool()`, `installQmlBindingTool()` (Sonde::Quick) | 250 |
 | `action` | 1 | `installActionTools()` | 150 |
+| `mark` | 1 | `installStateTools()`; listed only once the application has taken a [timing mark](without-qt.md#timing-marks) | 100 |
 
 `installStandardTools()` calls all of these except the Sonde::Quick ones.
 For those, call `installQmlTools(server)` from `<sonde/qmltools.h>`; it works
@@ -199,6 +200,7 @@ Every tool, in one line each:
 | `ui_template_delete` | Delete a saved template or component |
 | `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events) |
 | `event_wait` | Wait until a matching event happens |
+| `mark_read` | Timing marks (`Sonde::mark`) after a cursor; listed once the application has taken a mark ([timing marks](without-qt.md#timing-marks)) |
 
 ## Object specs
 

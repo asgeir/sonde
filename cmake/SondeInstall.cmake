@@ -7,7 +7,7 @@ set(SONDE_PACKAGE_DIR "${CMAKE_INSTALL_LIBDIR}/cmake/Sonde")
 # The libraries that were built, as component name and target.
 function(_sonde_libraries out_components)
     set(components)
-    foreach(component Core Gui Widgets Quick)
+    foreach(component Core Gui Widgets Quick Embedded)
         if(TARGET Sonde${component})
             list(APPEND components ${component})
         endif()
@@ -121,6 +121,13 @@ function(sonde_install)
     # Read by SondeConfig.cmake.in.
     set(SONDE_INSTALLED_COMPONENTS ${components})
     set(SONDE_QT_VERSION ${Qt6_VERSION})
+    # Sonde::Embedded carries a static Sonde::Core inside, and Qt with it, so its users need
+    # no Qt to build; a shared Sonde::Core is linked beside it, which brings Qt's targets.
+    if(BUILD_SHARED_LIBS)
+        set(SONDE_EMBEDDED_QT "Core;Network")
+    else()
+        set(SONDE_EMBEDDED_QT "")
+    endif()
     configure_package_config_file(
         "${PROJECT_SOURCE_DIR}/cmake/SondeConfig.cmake.in"
         "${PROJECT_BINARY_DIR}/SondeConfig.cmake"

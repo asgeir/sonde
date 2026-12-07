@@ -1,0 +1,144 @@
+# Sonde in code that isn't Qt, and timing marks
+
+Sonde lives inside a Qt application. This guide covers two things that reach beyond one:
+
+- **Timing marks:** a named point in time with an id, taken from any thread of any
+  process with Sonde, Qt or not. `sonde marks` matches them across processes, to time each
+  leg of a round trip: a client's command reaching a server, the server's work, and the
+  update coming back.
+- **Sonde::Embedded:** Sonde in a process with no Qt of its own, such as a server in plain
+  C++ around its own event loop. Qt runs inside the library, on a thread of its own.
+
+Why it is built this way: design [0068](../design/0068-sonde-in-code-that-isnt-qt.md).
+The example is [examples/plain-server/](../../examples/plain-server/): a server in plain
+C++ and its Qt client.
+
+## Timing marks
+
+```cpp
+#include <sonde/marks.h>   // no Qt types
+
+Sonde::mark("client.send", commandId);    // an id as text
+Sonde::mark("decode.done", std::uint64_t{ packet.sequence });   // or as a number
+```
+
+- **What a mark holds:** its name, its id, the time (`std::chrono::steady_clock`, in
+  nanoseconds) and the thread. The thread is named by its thread port, if it has one
+  ([threads without an event loop](extending.md#threads-without-an-event-loop)), else by
+  the system's name for it.
+- **The id is yours.** Carry it in your own messages, so that each process marks the same
+  command with the same id. Sonde knows nothing of your protocol.
+- **Cost:** a few tens of nanoseconds. A mark never waits and never allocates, except once
+  per thread, at its first mark. It is safe in an event loop's callbacks and on a real-time
+  thread.
+- **Room:** each thread keeps its latest 8192 marks (about 800 KB). When the room is full,
+  the oldest go; the reader says how many it lost. `Sonde::setMarkCapacity(n)` changes the
+  room for threads that take their first mark after the call. A name keeps 32 bytes and an
+  id 40; longer ones are cut, and the mark says so.
+- **Off:** define `SONDE_NO_MARKS` when compiling, and `Sonde::mark()` compiles to nothing.
+
+Marks are in Sonde::Core, so a Qt application has them too, and in Sonde::Embedded.
+
+### Reading marks: `mark_read`
+
+`mark_read` gives the marks after a cursor: each as `[ns after baseNs, name, id, thread]`,
+with the next cursor, which clock they are on, and how many were lost. `names` takes
+patterns (`"decode.*"`). An application lists it only once it has taken a mark, so one that
+never marks doesn't pay for it in its tool list; its clients are told when it appears
+(`tools/list_changed`).
+
+### Timing a round trip: `sonde marks`
+
+Matching thousands of marks by id is a job for a program, not for a model. `sonde marks`
+reads the marks of one or more applications, matches them by id, and times each leg:
+
+```text
+$ sonde marks client=local:ps-client server=local:ps-server \
+      --legs client.send,server.received,server.applied,client.update --for 3
+                                    count       p50       p90       p99       max
+client.send → server.received         582     97 µs    158 µs    273 µs    479 µs
+server.received → server.applied      583    3.4 µs    5.7 µs    7.5 µs     16 µs
+server.applied → client.update        582     56 µs    104 µs    180 µs    681 µs
+client.send → client.update           583    157 µs    261 µs    440 µs    865 µs
+```
+
+- **Each application** is `[LABEL=]WHERE`: `here` (as the options before the command say,
+  the default), `local:NAME`, `url:URL` or `docker:CONTAINER[:SOCKET]`.
+- **`--legs`** gives mark names in order. Each pair is a leg, and the last line is the
+  whole. An id is counted in a leg if it has both marks; ids that started and didn't reach
+  the last mark are counted by where they stopped.
+- **`--for SECONDS`** reads the marks taken from now on, for that long. Without it,
+  `sonde marks` reads the marks the applications keep now.
+- **`--json`** gives the legs, and each id's times, for an analysis or a chart of your own.
+- **Without `--legs`** it says how many marks of each name each application has.
+
+**One clock only.** Marks of two processes can be subtracted only if they are on the same
+clock: processes on one machine, under one kernel, containers included (Docker gives
+containers no clock of their own unless asked to). `sonde marks` checks each
+application's clock (on Linux, the kernel's boot id and the container's time namespace)
+and refuses to compare marks from different ones. Docker Desktop on macOS and Windows runs
+containers in a virtual machine with a kernel, and a clock, of its own: a client on the
+host and a server in such a container can't be compared.
+
+## A server with no Qt: Sonde::Embedded
+
+```cmake
+find_package(Sonde REQUIRED COMPONENTS Embedded)
+target_link_libraries(my-server PRIVATE Sonde::Embedded)   # no Qt in your build
+```
+
+```cpp
+#include <sonde/embedded.h>
+
+int main()
+{
+    Sonde::EmbeddedServer sonde("order-server", "1.4.0");
+    if (!sonde.start())                         // as SONDE_LOCAL or SONDE_HTTP say
+        std::fprintf(stderr, "%s\n", sonde.lastError().c_str());
+    runServer();                                // yours, unchanged
+}                                               // stops Sonde's thread and joins it
+```
+
+- **What it is:** a shared library with Qt (Core and Network) and Sonde::Core inside. Its
+  headers, `<sonde/embedded.h>`, `<sonde/marks.h>` and `<sonde/threadport.h>`, use no Qt
+  type, so your build needs no Qt headers. The process needs Qt's libraries at run time.
+- **`start()`** starts a thread that runs Qt and Sonde's server, and listens where
+  `SONDE_LOCAL` or `SONDE_HTTP` say, or where `setLocalName()` and `setHttp()` say.
+  Without either, it does nothing, as a Qt application with Sonde does.
+- **Start Sonde before anything else uses Qt.** Qt takes the first thread it meets as its
+  main thread, and that must be Sonde's. Thread ports and marks don't touch Qt before
+  Sonde starts, so the order of those doesn't matter. `start()` refuses, saying why, if
+  something else got there first, or in a process that is a Qt application (link
+  Sonde::Core there instead).
+- **Stop it before `main()` returns** (the destructor does): Qt's static destructors must
+  not run while its thread does. A process that exits with Sonde still running says so.
+- **What the agent sees:** the tools of Sonde::Core, and the state your threads show
+  through thread ports and snapshots. Stall detection is off: Qt's main thread here is
+  Sonde's own, which is never busy.
+- **Building it:** `SONDE_BUILD_EMBEDDED` (on by default). On Windows it needs
+  `BUILD_SHARED_LIBS=ON`.
+
+### Showing the loop's state
+
+A server's event loop is a thread without a Qt event loop: give it a
+[thread port](extending.md#threads-without-an-event-loop), pump it at a point where the
+loop's state is consistent, and wake the loop when Sonde has work for it. The plain
+server waits in `select()`, so its wake sends a datagram to a socket of its own:
+
+```cpp
+Sonde::ThreadPort loop("server-loop");
+loop.setWake([wakePort] { sendDatagramTo(wakePort); });  // select() returns, the loop pumps
+loop.addObject({ "Stats", "stats",
+                 [&] { return Sonde::Values{ { "applied", applied }, { "applyUs", applyUs } }; },
+                 [&](const std::string &name, const Sonde::Value &v) { return set(name, v); } });
+for (;;) {
+    select(...);
+    loop.pump();   // Sonde reads and writes the loop's objects here, on its thread
+    ...
+}
+```
+
+An agent can then read and write the loop's state: `object_set` on `stats.applyUs` makes
+the example's server slower, and `sonde marks` shows it in the server's own leg. A
+completion queue of gRPC's async API will get an adapter of its own (design 0068's second
+phase).

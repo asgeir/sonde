@@ -38,6 +38,7 @@ export default defineConfig({
 						{ label: 'Repro scripts', slug: 'docs/guide/repro-scripts' },
 						{ label: 'The agent loop', slug: 'docs/guide/agent-loop' },
 						{ label: 'Containers', slug: 'docs/guide/containers' },
+						{ label: 'Without Qt', slug: 'docs/guide/without-qt' },
 						{ label: 'Release builds', slug: 'docs/guide/release' },
 						{ label: 'Extending', slug: 'docs/guide/extending' },
 						{ label: 'Ticket triage', slug: 'docs/guide/ticket-triage' },

@@ -102,6 +102,9 @@ for [the tour](using.md#the-tour).
 - **Threads without an event loop:** a `ThreadPort` the thread pumps, and a
   `Snapshot` it publishes
   ([extending.md](extending.md#threads-without-an-event-loop))
+- **Timing marks:** a named point in time with an id, from any thread, matched
+  across processes to time each leg of a round trip (`Sonde::mark`, `mark_read`,
+  `sonde marks`; [timing marks](without-qt.md#timing-marks))
 - **A stall that lasts, reported while it lasts,** with every thread's stack,
   so both halves of a deadlock show
   ([every thread](tools.md#a-stall-that-lasts-and-every-thread))
@@ -222,6 +225,9 @@ for [the tour](using.md#the-tour).
   ([toolkits](extending.md#teaching-the-tools-a-toolkit-of-your-own))
 - **Only the tool groups you want,** and what each costs an agent
   ([groups](tools.md#groups-and-what-they-cost))
+- **Code that isn't Qt:** Sonde in a process with no Qt of its own, such as a
+  server around its own event loop (Sonde::Embedded, `SONDE_BUILD_EMBEDDED`;
+  [without Qt](without-qt.md#a-server-with-no-qt-sondeembedded))
 
 ## Building and packaging
 

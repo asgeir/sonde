@@ -50,7 +50,12 @@ public:
     void refreshSoon();
 
     std::string name; ///< The port's name.
-    QThread *thread = nullptr; ///< The thread that made it.
+    /// @brief The thread that made it, as Qt knows it. Looked up only once a
+    ///        QCoreApplication exists (design 0068): asking Qt sooner, on a thread of a
+    ///        process without Qt, would make that thread Qt's main one. Until then, null.
+    std::atomic<QThread *> thread{ nullptr };
+    /// @brief Looks up thread, if it isn't yet and Qt has started. On the port's thread.
+    void findThread();
     std::atomic<int> pending{ 0 }; ///< Requests queued: pump()'s quick check.
 
     std::mutex mutex; ///< Guards what follows.

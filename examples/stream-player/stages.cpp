@@ -3,6 +3,7 @@
 
 #include "stages.h"
 
+#include <sonde/marks.h>
 #include <sonde/threadport.h>
 
 #include <QtCore/QElapsedTimer>
@@ -147,6 +148,7 @@ protected:
                              decoder->m_extraCostUs = *us;
                              return true;
                          } });
+        const std::string prefix = objectName().toStdString() + ':';
         for (;;) {
             port.pump(); // between packets, where the decoder's state is whole
             bool poked = false;
@@ -155,7 +157,11 @@ protected:
                 continue;
             if (!packet)
                 break;
+            // Timing marks (design 0068): how long each packet takes to decode, by packet.
+            const std::string id = prefix + std::to_string(packet->sequence);
+            Sonde::mark("decode.start", id);
             m_decoder->decode(*packet);
+            Sonde::mark("decode.done", id);
         }
         ThreadCount::leave();
     }

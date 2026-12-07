@@ -1,0 +1,211 @@
+// Timing marks (design 0068): taken from many threads without waiting, read in order with
+// their thread's name, cut when too long, and the oldest lost, and counted, when a
+// thread's ring is full.
+
+#include <sonde/introspectiontools.h>
+#include <sonde/marks.h>
+#include <sonde/server.h>
+#include <sonde/threadport.h>
+
+#include "marks_p.h"
+#include "testsupport.h"
+
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDeadlineTimer>
+#include <QtCore/QJsonArray>
+
+#include <gtest/gtest.h>
+
+#include <atomic>
+#include <limits>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace Sonde;
+using namespace SondeTest;
+using Detail::readMarks;
+
+namespace {
+
+/// @brief The number the next mark will have.
+std::uint64_t nextMark()
+{
+    return readMarks(std::numeric_limits<std::uint64_t>::max()).complete;
+}
+
+TEST(Marks, AreReadInOrderWithTheirThread)
+{
+    const std::uint64_t from = nextMark();
+    std::thread([] {
+        const ThreadPort port("marking-thread");
+        mark("command.sent", "c-1");
+        mark("command.sent", std::uint64_t{ 42 });
+        mark("command.applied", "c-1");
+    }).join();
+
+    const Detail::MarkBatch batch = readMarks(from);
+    ASSERT_EQ(batch.marks.size(), 3U);
+    EXPECT_EQ(batch.complete, from + 3);
+    EXPECT_EQ(batch.marks.at(0).name, "command.sent");
+    EXPECT_EQ(batch.marks.at(0).id, "c-1");
+    EXPECT_EQ(batch.marks.at(1).id, "42");
+    EXPECT_EQ(batch.marks.at(2).name, "command.applied");
+    for (const auto &m : batch.marks) {
+        EXPECT_EQ(m.thread, "marking-thread");
+        EXPECT_FALSE(m.cut);
+    }
+    EXPECT_LE(batch.marks.at(0).ns, batch.marks.at(1).ns);
+    EXPECT_LE(batch.marks.at(1).ns, batch.marks.at(2).ns);
+    EXPECT_EQ(batch.marks.at(1).number, batch.marks.at(0).number + 1);
+}
+
+TEST(Marks, LongNamesAndIdsAreCutAndSaySo)
+{
+    const std::uint64_t from = nextMark();
+    const std::string name(50, 'n');
+    const std::string id(60, 'i');
+    std::thread([&] { mark(name, id); }).join();
+
+    const Detail::MarkBatch batch = readMarks(from);
+    ASSERT_EQ(batch.marks.size(), 1U);
+    EXPECT_EQ(batch.marks.at(0).name, std::string(32, 'n'));
+    EXPECT_EQ(batch.marks.at(0).id, std::string(40, 'i'));
+    EXPECT_TRUE(batch.marks.at(0).cut);
+}
+
+TEST(Marks, AFullRingLosesTheOldest)
+{
+    const std::uint64_t from = nextMark();
+    setMarkCapacity(64);
+    std::thread([] {
+        for (std::uint64_t i = 0; i < 200; ++i)
+            mark("tick", i);
+    }).join();
+    setMarkCapacity(8192);
+
+    const Detail::MarkBatch batch = readMarks(from);
+    EXPECT_EQ(batch.complete, from + 200);
+    ASSERT_EQ(batch.marks.size(), 64U);
+    EXPECT_EQ(batch.marks.front().id, "136");
+    EXPECT_EQ(batch.marks.back().id, "199");
+}
+
+// Many threads mark while a reader reads: every mark is read whole or counted as lost,
+// and none is read twice or torn (its id names its thread and its place).
+TEST(Marks, AreReadWholeWhileManyThreadsMark)
+{
+    constexpr int kThreads = 8;
+    constexpr int kEach = 20000; // more than a ring holds, so some are lost
+    std::uint64_t cursor = nextMark();
+    const std::uint64_t first = cursor;
+    std::atomic<int> running{ kThreads };
+    std::vector<std::thread> threads;
+    threads.reserve(kThreads);
+    for (int t = 0; t < kThreads; ++t) {
+        threads.emplace_back([t, &running] {
+            const std::string name = "writer." + std::to_string(t);
+            for (int i = 0; i < kEach; ++i)
+                mark(name, std::to_string(t) + ":" + std::to_string(i));
+            --running;
+        });
+    }
+
+    std::set<std::uint64_t> seen;
+    std::uint64_t read = 0;
+    const auto check = [&](const Detail::MarkBatch &batch) {
+        for (const auto &m : batch.marks) {
+            ASSERT_TRUE(seen.insert(m.number).second) << "read twice: " << m.number;
+            const std::string t = m.name.substr(std::string("writer.").size());
+            ASSERT_EQ(m.id.substr(0, m.id.find(':')), t) << m.name << " " << m.id;
+            ++read;
+        }
+        cursor = batch.complete;
+    };
+    while (running > 0)
+        check(readMarks(cursor));
+    for (auto &thread : threads)
+        thread.join();
+    check(readMarks(cursor));
+
+    const std::uint64_t total = std::uint64_t{ kThreads } * kEach;
+    EXPECT_EQ(cursor, first + total);
+    EXPECT_LE(read, total);
+    EXPECT_GT(read, 0U);
+}
+
+TEST(Marks, SayWhichClockTheyAreOn)
+{
+    const std::string clock = Detail::markClock();
+#if defined(__linux__)
+    EXPECT_EQ(clock.rfind("linux boot=", 0), 0U) << clock;
+    EXPECT_NE(clock.find(" timens="), std::string::npos) << clock;
+#elif defined(__APPLE__)
+    EXPECT_EQ(clock.rfind("macos boot=", 0), 0U) << clock;
+#elif defined(_WIN32)
+    EXPECT_EQ(clock.rfind("windows boot=", 0), 0U) << clock;
+#endif
+    EXPECT_EQ(clock.find("unknown"), std::string::npos) << clock;
+}
+
+// mark_read is listed once the process has taken a mark (marks are per process, so in
+// this test binary there may be some already), and reads after a cursor, by name.
+TEST(Marks, MarkReadReadsAfterACursorByName)
+{
+    Server server;
+    installIntrospectionTools(server);
+    const QString name = uniqueName(QStringLiteral("marks"));
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient client(name);
+    client.initialize();
+
+    const std::uint64_t from = nextMark();
+    std::thread([] {
+        const ThreadPort port("reader-test");
+        mark("client.send", "a");
+        mark("server.received", "a");
+        mark("client.send", "b");
+    }).join();
+    const QDeadlineTimer deadline(5000);
+    while (!server.hasTool(QStringLiteral("mark_read")) && !deadline.hasExpired())
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    ASSERT_TRUE(server.hasTool(QStringLiteral("mark_read")));
+
+    const auto after = static_cast<qint64>(from - 1);
+    QJsonObject r =
+            client.callTool(QStringLiteral("mark_read"), { { QStringLiteral("after"), after } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    QJsonArray marks = r.value(QStringLiteral("marks")).toArray();
+    ASSERT_EQ(marks.size(), 3);
+    EXPECT_EQ(marks.at(0).toArray(), (QJsonArray{ 0, "client.send", "a", "reader-test" }));
+    EXPECT_EQ(marks.at(1).toArray().at(1).toString(), QStringLiteral("server.received"));
+    EXPECT_GE(marks.at(1).toArray().at(0).toInteger(), 0);
+    EXPECT_EQ(r.value(QStringLiteral("next")).toInteger(), after + 3);
+    EXPECT_FALSE(r.contains(QStringLiteral("lost")));
+    EXPECT_FALSE(r.value(QStringLiteral("baseNs")).toString().isEmpty());
+    EXPECT_FALSE(r.value(QStringLiteral("clock")).toString().isEmpty());
+
+    // By name, one at a time: the cursor stops after the mark returned.
+    r = client.callTool(QStringLiteral("mark_read"),
+                        { { QStringLiteral("after"), after },
+                          { QStringLiteral("names"), QJsonArray{ "client.*" } },
+                          { QStringLiteral("limit"), 1 } })
+                .value(QStringLiteral("structuredContent"))
+                .toObject();
+    marks = r.value(QStringLiteral("marks")).toArray();
+    ASSERT_EQ(marks.size(), 1);
+    EXPECT_EQ(marks.at(0).toArray().at(2).toString(), QStringLiteral("a"));
+    EXPECT_EQ(r.value(QStringLiteral("next")).toInteger(), after + 1);
+    r = client.callTool(QStringLiteral("mark_read"),
+                        { { QStringLiteral("after"), after + 1 },
+                          { QStringLiteral("names"), QJsonArray{ "client.*" } } })
+                .value(QStringLiteral("structuredContent"))
+                .toObject();
+    marks = r.value(QStringLiteral("marks")).toArray();
+    ASSERT_EQ(marks.size(), 1);
+    EXPECT_EQ(marks.at(0).toArray().at(2).toString(), QStringLiteral("b"));
+}
+
+} // namespace

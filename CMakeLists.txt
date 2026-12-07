@@ -14,6 +14,7 @@ option(SONDE_BUILD_WIDGETS  "Build the Sonde::Widgets integration (if Qt6::Widge
 option(SONDE_BUILD_QUICK    "Build the Sonde::Quick integration (if Qt6::Quick is available)" ON)
 option(SONDE_BUILD_BRIDGE   "Build sonde-bridge (stdio <-> QLocalSocket)" ON)
 option(SONDE_BUILD_CLI      "Build the sonde command (at the top of the build directory)" ON)
+option(SONDE_BUILD_EMBEDDED "Build Sonde::Embedded, for code that isn't Qt (design 0068; on Windows only with BUILD_SHARED_LIBS)" ON)
 option(SONDE_BUILD_EXAMPLES "Build the example applications" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_BUILD_TESTS    "Build the GoogleTest unit tests" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_COVERAGE       "Instrument for source-based code coverage (Clang) and add a 'coverage' target" OFF)
@@ -43,6 +44,14 @@ include(SondeTooling)
 include(SondeWarnings)
 
 add_subdirectory(src/core)
+if(SONDE_BUILD_EMBEDDED)
+    if(WIN32 AND NOT BUILD_SHARED_LIBS)
+        # A DLL exports only what is marked for it, and a static Sonde::Core marks nothing.
+        message(STATUS "Sonde::Embedded needs BUILD_SHARED_LIBS=ON on Windows; not built")
+    else()
+        add_subdirectory(src/embedded)
+    endif()
+endif()
 
 if(SONDE_BUILD_GUI)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Gui)

@@ -212,6 +212,7 @@ an application can leave out what it doesn't use (see
 | `state` | `state_wait`, `state_snapshot`, `state_diff`, `state_record` |
 | `signal` | `signal_watch`, `signal_unwatch`, `signal_trace_start`, `signal_trace_stop` |
 | `event` | `event_read`, `event_wait` |
+| `mark` | `mark_read` |
 | `qml` | `qml_eval`, `qml_binding` |
 | `ui` | `ui_open`, `ui_close`, `ui_template_list`, `ui_template_save`, `ui_template_delete` |
 
@@ -263,6 +264,7 @@ Markdown file, most needed first.
 - [Letting an agent build, restart and check your app](docs/guide/agent-loop.md)
   (with VS Code and CLion templates)
 - [Applications in Docker containers](docs/guide/containers.md)
+- [Code that isn't Qt, and timing marks across processes](docs/guide/without-qt.md)
 - [An agent that triages bug tickets](docs/guide/ticket-triage.md)
 - [An MCP interface in release builds](docs/guide/release.md)
 - [How it works](docs/guide/architecture.md),

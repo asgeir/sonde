@@ -564,6 +564,7 @@ static const QStringList &sondeToolOrder()
         QStringLiteral("state_wait"),
         QStringLiteral("event_read"),
         QStringLiteral("event_wait"),
+        QStringLiteral("mark_read"),
         // Data and commands
         QStringLiteral("model_read"),
         QStringLiteral("model_locate"),

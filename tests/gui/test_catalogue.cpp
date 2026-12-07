@@ -124,7 +124,8 @@ QStringList listedNames(LocalClient &client)
 TEST_F(GuiTest, ToolsAreListedAsATypicalSessionGoes)
 {
     // Design 0041. A new tool of Sonde's must be placed here too: one it doesn't rank is
-    // taken for an application's and listed first, which this test catches.
+    // taken for an application's and listed first, which this test catches. mark_read,
+    // listed after event_wait, appears only once the process has taken a mark (design 0068).
     const QStringList expected{
         "window_list",        "window_screenshot", "object_tree",        "object_inspect",
         "object_at",          "input_click",       "input_text",         "input_keys",
@@ -161,8 +162,8 @@ TEST_F(GuiTest, ToolNamesFollowTheRule)
 {
     // <group>_<verb>, in the groups of design 0027.
     static const QRegularExpression rule(
-            QStringLiteral("^(app|window|object|layout|model|action|input|state|signal|event|qml|"
-                           "ui)(_[a-z]+)+$"));
+            QStringLiteral("^(app|window|object|layout|model|action|input|state|signal|event|mark|"
+                           "qml|ui)(_[a-z]+)+$"));
     const QJsonArray tools = client->request(QStringLiteral("tools/list"))
                                      .value(QStringLiteral("result"))
                                      .toObject()
@@ -193,6 +194,8 @@ TEST_F(GuiTest, DocsListEveryToolAndNoOther)
     QSet<QString> registered;
     for (const auto &t : tools)
         registered.insert(t.toObject().value(QStringLiteral("name")).toString());
+    // Listed only once the process has taken a timing mark, which this one hasn't (0068).
+    registered.insert(QStringLiteral("mark_read"));
 
     /// @brief A tool table: its file, its header line, and the column of tool names.
     struct Table
