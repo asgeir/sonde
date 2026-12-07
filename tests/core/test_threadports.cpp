@@ -358,25 +358,52 @@ TEST(ThreadPorts, ASnapshotShowsItsValuesAndTheirAge)
 
 TEST(ThreadPorts, PublishingNeverWaitsForAReader)
 {
-    std::atomic<bool> done{ false };
+    // While a reader holds the snapshot's lock, publish() returns at once and drops the
+    // values; once the lock is free, it publishes again.
+    std::atomic<bool> holding{ false };
+    std::atomic<bool> release{ false };
+    std::atomic<bool> published{ false };
+    std::atomic<bool> checked{ false };
+    std::shared_ptr<Detail::SnapshotState> shared;
     std::thread publisher([&] {
         Snapshot state("never-waits", "Device");
-        // Hold the lock as a reader would, from here, while the thread publishes.
-        const auto shared = Detail::snapshotNamed("never-waits");
-        ASSERT_NE(shared, nullptr);
-        std::thread reader([&shared, &done] {
+        shared = Detail::snapshotNamed("never-waits");
+        state.publish({ { "i", -1 } }); // nobody holds the lock: published
+        std::thread reader([&] {
             const std::scoped_lock lock(shared->mutex);
-            while (!done)
+            holding = true;
+            while (!release)
                 std::this_thread::sleep_for(1ms);
         });
-        std::this_thread::sleep_for(20ms); // the reader holds it by now, or soon will
+        while (!holding)
+            std::this_thread::yield();
         for (int i = 0; i < 1000; ++i)
-            state.publish({ { "i", i } }); // never waits: dropped while the lock is held
-        done = true;
+            state.publish({ { "i", i } });
+        published = true;
         reader.join();
+        while (!checked)
+            std::this_thread::yield();
+        state.publish({ { "i", 1000 } }); // the lock is free again
     });
+    // A publish() that waited for the lock would wait for the reader, which waits for this:
+    // give it ample time, then let the reader go, so a failure fails rather than hangs.
+    const auto until = std::chrono::steady_clock::now() + 5s;
+    while (!published && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(1ms);
+    const bool returned = published;
+    release = true;
+    while (!published)
+        std::this_thread::sleep_for(1ms);
+    const auto valueOf = [&shared] {
+        const std::scoped_lock lock(shared->mutex);
+        return std::get<std::int64_t>(shared->values.at("i").variant());
+    };
+    const std::int64_t afterHeld = valueOf(); // the reader has let go; the publisher waits
+    checked = true;
     publisher.join();
-    SUCCEED();
+    ASSERT_TRUE(returned) << "publish() waited for the reader's lock";
+    EXPECT_EQ(afterHeld, -1) << "values published while the lock was held were kept";
+    EXPECT_EQ(valueOf(), 1000);
 }
 
 TEST_F(ThreadPortTest, AQObjectOnAPumpedQThreadIsReachedThroughThePort)
