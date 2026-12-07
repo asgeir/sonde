@@ -12,6 +12,8 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <string>
 #include <thread>
@@ -51,17 +53,17 @@ TEST(Embedded, RunsOnAThreadOfItsOwnAndStops)
     EXPECT_TRUE(server.isRunning());
 
     // The call is answered while this thread pumps its port, as a loop would.
-    int status = -1;
-    std::thread call([&] { status = sonde(name, R"(object_inspect '{"object":"loop"}')"); });
+    std::atomic<int> status{ -1 };
+    std::thread call([&] { status.store(sonde(name, R"(object_inspect '{"object":"loop"}')")); });
     while (call.joinable()) {
         port.pump();
-        if (status != -1) {
+        if (status.load() != -1) {
             call.join();
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    EXPECT_EQ(status, 0);
+    EXPECT_EQ(status.load(), 0);
 
     Sonde::mark("test.mark", "1");
     EXPECT_EQ(sonde(name, "marks"), 0);

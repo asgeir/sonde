@@ -24,6 +24,9 @@
 #include <vector>
 
 #if defined(_WIN32)
+#  ifndef NOMINMAX
+#    define NOMINMAX // windows.h's min and max macros would break std::min and std::max
+#  endif
 #  include <winsock2.h>
 #  include <ws2tcpip.h>
 using Socket = SOCKET;
