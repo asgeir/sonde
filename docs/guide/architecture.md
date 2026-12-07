@@ -120,7 +120,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/gui/recorder.cpp` | The recorder behind `sonde/recordStart` and `sonde/recordStop`: an application event filter that turns the person's input into steps, leaving out the input tools' own (`Input::Injecting`) |
 | `src/core/objectspec_p.h` | `ObjectTree::uniqueSpecFor()`: the shortest spec that finds an object and no other, for the recorder |
 | `tools/cli/types.h`, `types.cpp` | `sonde types`: TypeScript declarations of the tools (from their input schemas) and the helpers, for editors |
-| `cmake/SondeQuickJS.cmake` | QuickJS (quickjs-ng) for `sonde run`: `find_package(qjs)`, or a pinned release fetched, built as a static library with its header as a system header |
+| `cmake/SondeQuickJS.cmake` | QuickJS (quickjs-ng) for `sonde run`: `find_package(qjs)` of the pinned minor version, or the pinned release fetched, built as a static library with its header as a system header |
 | `tools/cli/completion.h`, `completion.cpp` | `sonde completion bash\|zsh`, and the hidden `sonde __complete`, which the scripts ask for tool, template and container names |
 | `cmake/SondeShellFiles.cmake` | Runs `sonde` at build time to write a man page or a completion script into `build/share/` |
 | `tools/cli/symbolize.h`, `symbolize.cpp` | `sonde symbolize`: names frames with `addr2line`, `llvm-symbolizer` or `atos`, after checking build IDs |

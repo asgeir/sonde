@@ -50,6 +50,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -294,11 +295,15 @@ SMOKE_TIMEOUT = int(os.environ.get("SONDE_SMOKE_TIMEOUT", "300"))
 
 
 def kill_tree(process):
-    """Ends process and everything it started."""
+    """Ends process and everything it started: on Windows its tree, elsewhere its session's
+    process group (run_watched starts it in a session of its own)."""
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
     else:
-        process.kill()
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # all of it has ended
 
 
 def run_watched(command, env=None, timeout=SMOKE_TIMEOUT):
@@ -310,8 +315,10 @@ def run_watched(command, env=None, timeout=SMOKE_TIMEOUT):
     """
     live = os.environ.get("GITHUB_ACTIONS") == "true"
     env = dict(env or program_env(), PYTHONUNBUFFERED="1")  # lines as they come, not at exit
+    # A session of its own, so that kill_tree() reaches the applications it starts too.
     process = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, text=True, errors="replace")
+                               stderr=subprocess.STDOUT, text=True, errors="replace",
+                               start_new_session=os.name != "nt")
     lines = []
 
     def read():
@@ -328,9 +335,13 @@ def run_watched(command, env=None, timeout=SMOKE_TIMEOUT):
         process.wait()
         reader.join(5)
         return False, lines + [f"timed out after {timeout} s, and was ended"]
+    except KeyboardInterrupt:
+        kill_tree(process)  # in its own session, Ctrl-C at the terminal doesn't reach it
+        raise
     reader.join(10)
     if reader.is_alive():
-        return False, lines + ["exited, but a process it started still holds its output open"]
+        kill_tree(process)
+        return False, lines + ["exited, but a process it started still held its output open; it was ended"]
     return status == 0, lines
 
 

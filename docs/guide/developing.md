@@ -95,7 +95,7 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `SONDE_BUILD_EXAMPLES` | ON when top-level | Build the demos |
 | `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |
 | `SONDE_STRICT_WARNINGS` | ON when top-level | Build Sonde's own targets with a strict warning set, as errors (see [Warnings](#warnings)) |
-| `SONDE_BUILD_SCRIPTING` | ON | Build `sonde run`, with QuickJS: an installed `qjs` package if there is one, otherwise a pinned release, fetched (offline: set `FETCHCONTENT_SOURCE_DIR_QJS` to an unpacked copy) |
+| `SONDE_BUILD_SCRIPTING` | ON | Build `sonde run`, with QuickJS: an installed `qjs` package if there is one, otherwise a pinned release, fetched (offline: set `FETCHCONTENT_SOURCE_DIR_QJS` to an unpacked copy). An installed one must have the pinned release's minor version; to use the pinned release instead, set `CMAKE_DISABLE_FIND_PACKAGE_qjs=ON` |
 | `SONDE_CLANG_TIDY_CACHE` | ON | Skip clang-tidy for a file whose last check was clean and whose input is unchanged ([clang-tidy](#static-analysis-with-clang-tidy)) |
 | `SONDE_INSTALL_SHELL_FILES` | ON | Install the man pages and the bash and zsh completions (written at build time; never on Windows or when cross-compiling) |
 | `SONDE_COVERAGE` | OFF | Instrument for coverage and add the `coverage` target (Clang only) |
@@ -783,7 +783,7 @@ hooks. Open a pull request for a branch to have it checked.
 
 | Job | Runs | Where |
 |-----|------|-------|
-| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1` | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1`, then the package test (`tests/package_test.py`), again with a shared build on Linux and Windows | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
 | lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
@@ -941,7 +941,8 @@ Releases are made from `master`, once its CI is green:
    README, and a row in [examples/README.md](../../examples/README.md).
 4. **Check the fetched dependencies:** a newer QuickJS release
    ([quickjs-ng](https://github.com/quickjs-ng/quickjs/releases)) than the
-   one pinned in `cmake/SondeQuickJS.cmake`, and its changelog for security
+   one pinned in `cmake/SondeQuickJS.cmake` (`SONDE_QUICKJS_VERSION`, and the
+   hash), and its changelog for security
    fixes. Dependabot doesn't watch FetchContent. Update the URL and hash in
    a change of their own, before the release commit.
 5. **Read the latest [Qt next](#qts-next-release-weekly) run.** A failure

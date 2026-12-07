@@ -84,6 +84,12 @@ function(sonde_apply_warnings)
         message(STATUS "Sonde: no strict warning set for ${CMAKE_CXX_COMPILER_ID}")
         return()
     endif()
+    # clang-cl takes MSVC's options: its -Wall is /Wall, which is -Weverything, and that as
+    # errors stops the build in Windows' own headers. It gets MSVC's defaults, as MSVC does.
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        message(STATUS "Sonde: no strict warning set for clang-cl")
+        return()
+    endif()
     _sonde_collect_targets("${PROJECT_SOURCE_DIR}" targets)
     foreach(target IN LISTS targets)
         get_target_property(type ${target} TYPE)

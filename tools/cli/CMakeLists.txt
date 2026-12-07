@@ -69,6 +69,14 @@ endif()
 
 # Named sonde-cli, so it can't clash with an application's own sonde target; the program is
 # sonde, at the top of the build directory, where templates find it (design 0030).
+# `add_subdirectory(sonde)` gives Sonde's own build that path, so say how to avoid it here:
+# otherwise the link fails, saying only that the program's path is a directory.
+if(PROJECT_BINARY_DIR STREQUAL "${CMAKE_BINARY_DIR}/sonde")
+    message(FATAL_ERROR
+        "Sonde's build directory is ${PROJECT_BINARY_DIR}, where the sonde program goes. "
+        "Give it another one, as in add_subdirectory(sonde sonde-build), or keep Sonde in "
+        "another folder, such as third_party/sonde.")
+endif()
 qt_add_executable(sonde-cli main.cpp)
 target_link_libraries(sonde-cli PRIVATE sonde_cli)
 target_compile_definitions(sonde-cli PRIVATE SONDE_VERSION_STRING="${PROJECT_VERSION}")
