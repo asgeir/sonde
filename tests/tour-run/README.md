@@ -87,7 +87,7 @@ Everything goes in `build-tour-run/<time>/`:
 | `screenshots/` | Every screenshot the user took |
 | `workspace/` | The guide's tour folder afterwards, `.sonde/state/app.log` included |
 | `feedback-guide.md`, `feedback-user.md` | What each says hindered and helped |
-| `run.json` | How it ended, exchanges, minutes, and each agent's turns, tokens and cost in US dollars |
+| `run.json` | How it ended, exchanges, minutes, each agent's turns, tokens and cost in US dollars, and `terminalNotActive`: each time the terminal wasn't the active window after a guide turn or at a hand-over, which should never happen ([0078](../../docs/design/0078-acting-on-an-inactive-window.md)) |
 
 The transcripts may hold the maintainer's account details. Keep them in the
 private field-test folder, and write up only summaries, in

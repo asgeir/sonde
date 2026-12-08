@@ -548,11 +548,12 @@ versions don't get it; they keep the log notifications and `event_wait`.
 ## Limitations
 
 - Input is sent inside Qt, not through the platform. It doesn't bring the
-  application to the front or make it active (the keyboard tools ask for
-  their window to be activated, which the platform may refuse while the
-  user works elsewhere), it doesn't open an input method, and it doesn't
-  change the platform's focus. An input tool's reply says when its window
-  wasn't active, and what that changes.
+  application to the front or make it active (the keyboard tools activate
+  a window only when another of the application's windows is active), it
+  doesn't open an input method, and it doesn't change the platform's focus.
+  An input tool's reply says when its window wasn't active, and what that
+  changed, such as a shortcut that didn't fire
+  ([When the window isn't active](tools.md#when-the-window-isnt-active)).
 - Native drag and drop (`QDrag::exec()`) can't be driven: it runs a platform
   event loop that waits for the real mouse.
 - In Qt Quick, `object_at` returns the topmost visible item, which can be a

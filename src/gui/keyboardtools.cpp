@@ -16,6 +16,7 @@
 #include <sonde/schema.h>
 
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
@@ -25,6 +26,8 @@
 #include <array>
 #include <climits>
 #include <cmath>
+#include <optional>
+#include <utility>
 
 QT_BEGIN_NAMESPACE
 /// @brief QtGui entry point used by QtTest: delivers a mouse event synchronously through QGuiApplication.
@@ -152,10 +155,14 @@ QWindow *keyboardTarget(const QJsonObject &args, QString *error)
 constexpr int kActivationTimeoutMs = 500;
 
 /// @brief Runs @p action once @p window is active (or the activation timeout passed).
+///
+/// Only between the application's own windows: from the background, activation would take
+/// the keyboard from whatever the person is typing in (on X11), or be refused (on macOS),
+/// so the keys are sent at once and the reply says what that changed (design 0078).
 void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
                 const std::function<void()> &action)
 {
-    if (!window || window->isActive()) {
+    if (!window || window->isActive() || applicationInBackground()) {
         action();
         return;
     }
@@ -184,6 +191,32 @@ std::optional<QKeySequence> parseKeys(const QString &keys)
             return std::nullopt;
     }
     return seq;
+}
+
+/// @brief The first combination of @p seq that is an action's shortcut, said as a sentence
+///        for the inactive-window note, and as a `missedShortcut` field (design 0078).
+std::optional<std::pair<QString, QJsonObject>> missedShortcut(const QKeySequence &seq,
+                                                              const QWindow *w)
+{
+    for (int i = 0; i < seq.count(); ++i) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): QKeySequence has no at(); i < count()
+        const QKeyCombination kc = seq[static_cast<uint>(i)];
+        const QObject *action = actionWithShortcut(kc, w);
+        if (!action)
+            continue;
+        const QString keys = QKeySequence(kc).toString(QKeySequence::PortableText);
+        const QObject *receiver = w->focusObject();
+        const QString went =
+                receiver && receiver != w ? describeBrief(receiver) : QStringLiteral("the window");
+        const QString text = QStringLiteral("%1 is the shortcut of %2, but it didn't fire: "
+                                            "shortcuts need an active window. The key went "
+                                            "to %3.")
+                                     .arg(keys, describeBrief(action), went);
+        return std::pair{ text,
+                          QJsonObject{ { QStringLiteral("keys"), keys },
+                                       { QStringLiteral("action"), describeBrief(action) } } };
+    }
+    return std::nullopt;
 }
 
 /// @brief Presses every combination of @p seq, @p repeat times.
@@ -218,20 +251,30 @@ void keyPress(const ToolCall &call)
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
     whenActive(call, w, [call, w, seq = *seq, repeat] {
         QString delivery;
+        bool shortcutFired = false;
         {
             const DeliveryRecorder recorder;
             pressSequence(w, seq, repeat);
             delivery = recorder.report();
+            shortcutFired = recorder.sawShortcut();
         }
-        const QString inactive = inactiveNote(w);
+        QString missed;
+        QJsonObject fields;
+        if (w && !w->isActive() && !shortcutFired) {
+            if (const auto found = missedShortcut(seq, w)) {
+                missed = found->first;
+                fields.insert(QStringLiteral("missedShortcut"), found->second);
+            }
+        }
+        const Inactive inactive = inactiveNote(call, w, missed, fields);
         finishAfterSettle(
                 call,
                 [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
-                 delivery] {
+                 delivery, w] {
                     const QString times =
                             repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
                     return QStringLiteral("Pressed %1%2 in %3. %4")
-                                   .arg(pressed, times, where, focusSummary())
+                                   .arg(pressed, times, where, focusSummary(w))
                             + delivery;
                 },
                 inactive);
@@ -286,13 +329,13 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
         }
         delivery = recorder.report();
     }
-    const QString inactive = inactiveNote(w);
+    const Inactive inactive = inactiveNote(call, w);
     finishAfterSettle(
             call,
-            [typed, where = windowText(w), delivery] {
+            [typed, where = windowText(w), delivery, w = QPointer<QWindow>(w)] {
                 return QStringLiteral("Typed %1 character(s) in %2. %3")
                                .arg(typed)
-                               .arg(where, focusSummary())
+                               .arg(where, focusSummary(w))
                         + delivery;
             },
             inactive);
