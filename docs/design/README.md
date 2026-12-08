@@ -89,6 +89,7 @@ supersedes it.
 | [0074](0074-protocol-limits.md) | Limits in the protocol layer | Implemented | |
 | [0075](0075-the-events-extension.md) | The Events extension | Accepted | |
 | [0076](0076-the-tour-with-an-agent-as-the-user.md) | The tour with an agent as the user | Accepted | |
+| [0078](0078-acting-on-an-inactive-window.md) | Acting on an inactive window | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
