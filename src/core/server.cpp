@@ -485,6 +485,33 @@ void ServerPrivate::notify(Session &session, const QString &method, const QJsonO
         session.notify(JsonRpc::notification(method, params));
 }
 
+bool ServerPrivate::aboveWriteMark(qint64 pending) const
+{
+    return limits.maxPendingWriteBytes > 0 && pending > limits.maxPendingWriteBytes;
+}
+
+bool ServerPrivate::belowResumeMark(qint64 pending) const
+{
+    return limits.maxPendingWriteBytes <= 0 || pending <= limits.maxPendingWriteBytes / 2;
+}
+
+QJsonObject ServerPrivate::droppedNotice(const QString &id, qint64 dropped) const
+{
+    const SessionPtr s = sessions.value(id);
+    if (!s || s->admission != Session::Admission::Admitted || LogLevel::Warning < s->logLevel)
+        return { };
+    return JsonRpc::notification(
+            QStringLiteral("notifications/message"),
+            QJsonObject{
+                    { QStringLiteral("level"), logLevelName(LogLevel::Warning) },
+                    { QStringLiteral("logger"), QStringLiteral("sonde") },
+                    { QStringLiteral("data"),
+                      QStringLiteral("%1 notifications were dropped: this client wasn't reading "
+                                     "what was sent to it (ServerLimits::maxPendingWriteBytes)")
+                              .arg(dropped) },
+            });
+}
+
 void ServerPrivate::broadcast(const QString &method, const QJsonObject &params)
 {
     const auto all = sessions;
@@ -924,7 +951,11 @@ int Server::sessionCount() const
 void Server::setLimits(const ServerLimits &limits)
 {
     SONDE_CHECK_THREAD(this);
-    d->runOnIo([&] { d->limits = limits; });
+    d->runOnIo([&] {
+        d->limits = limits;
+        if (d->http)
+            d->http->applyLimits();
+    });
 }
 ServerLimits Server::limits() const
 {

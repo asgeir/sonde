@@ -38,13 +38,27 @@ enum class ParseStatus {
     Error, ///< The data is malformed or too large; respond with the given status and close.
 };
 
+/// @brief How far a request that hasn't arrived whole was parsed, so that the next read
+///        resumes there instead of starting again (design 0074). One per connection.
+struct ParseState
+{
+    qsizetype scanned = 0; ///< Bytes searched for the end of the head so far.
+    qsizetype bodyStart = -1; ///< Where the body starts, once the head was parsed.
+    Request request; ///< The head, once parsed, and a chunked body decoded so far.
+    bool chunked = false; ///< Whether the body is chunked.
+    qsizetype nextChunk = 0; ///< Where the next chunk's size line starts, when chunked.
+};
+
 /// @brief Parses one request from the front of @p buffer, and removes it when complete.
 /// @param buffer Received bytes.
 /// @param limits Size limits.
 /// @param request Receives the request.
 /// @param errorStatus Receives the HTTP status to respond with on ParseStatus::Error.
+/// @param state Where an earlier call on the same buffer left off, or null to parse from
+///        the start. Reset when the call returns Complete or Error. Only bytes appended to
+///        @p buffer since that call may differ.
 ParseStatus parseRequest(QByteArray *buffer, const ParseLimits &limits, Request *request,
-                         int *errorStatus);
+                         int *errorStatus, ParseState *state = nullptr);
 
 /// @brief Parses the request line and headers. @return False if the request line is malformed.
 bool parseHead(const QByteArray &head, Request *request);
@@ -54,6 +68,12 @@ bool parseHead(const QByteArray &head, Request *request);
 ///         needed, or -1 if the body is malformed or larger than @p maxBody.
 qsizetype decodeChunked(const QByteArray &buffer, qsizetype from, qsizetype maxBody,
                         QByteArray *out);
+
+/// @brief Decodes the chunks of a chunked body that are complete in @p buffer, from
+///        @p *pos, appending their data to @p out and moving @p *pos past them.
+/// @return 1 once the last chunk and trailers are read (@p *pos is then after them), 0 if
+///         more data is needed, or -1 if the body is malformed or larger than @p maxBody.
+int decodeChunks(const QByteArray &buffer, qsizetype *pos, qsizetype maxBody, QByteArray *out);
 
 /// @brief The reason phrase of an HTTP status code, e.g. "Not Found".
 QByteArray reasonPhrase(int status);

@@ -199,7 +199,8 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
         trace->request(session->id, message);
         if (untracedReply) {
             reply = [t = trace, id = session->id, untracedReply](const QJsonObject &response) {
-                t->reply(id, response);
+                if (!response.isEmpty()) // empty: cancelled, nothing is sent
+                    t->reply(id, response);
                 untracedReply(response);
             };
         }
@@ -244,15 +245,51 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
         handleToolsCall(session, id, params, reply); // may answer later
         return;
     }
-    if (method == QLatin1StringView("resources/read")) {
-        startResourceRead(id, params, reply); // may answer later
-        return;
-    }
-    if (currentCatalog()->methods.contains(method)) {
-        startMethod(method, id, params, reply); // answers from the server's thread
+    if (method == QLatin1StringView("resources/read")
+        || currentCatalog()->methods.contains(method)) {
+        startCounted(session, method, id, params, reply); // may answer later
         return;
     }
     reply(handleRequest(*session, method, id, params));
+}
+
+namespace {
+
+/// @brief Answers a resource read or one of Sonde's own methods, and takes it off its
+///        session's count of requests in flight (design 0074).
+struct CountedReply
+{
+    std::weak_ptr<Session> session; ///< Whose count it is.
+    ReplyFunction reply; ///< The answer's way out.
+
+    /// @brief Takes the request off the count, then answers it.
+    void operator()(const QJsonObject &response) const
+    {
+        if (const auto s = session.lock())
+            --s->otherRequestsInFlight;
+        reply(response);
+    }
+};
+
+} // namespace
+
+void ServerPrivate::startCounted(const SessionPtr &session, const QString &method,
+                                 const QJsonValue &id, const QJsonObject &params,
+                                 const ReplyFunction &reply)
+{
+    // Both may wait for the server's thread, so they count with the tool calls.
+    if (session->activeCalls.size() + session->otherRequestsInFlight
+        >= limits.maxConcurrentToolCalls) {
+        reply(JsonRpc::error(id, JsonRpc::InternalError, tooManyInFlight()));
+        return;
+    }
+    ++session->otherRequestsInFlight;
+    const ReplyFunction counted = CountedReply{ session, reply };
+    if (method == QLatin1StringView("resources/read")) {
+        startResourceRead(id, params, counted);
+    } else {
+        startMethod(method, id, params, counted); // answers from the server's thread
+    }
 }
 
 void ServerPrivate::addMethod(const QString &methodName, MethodHandler handler)
@@ -261,10 +298,37 @@ void ServerPrivate::addMethod(const QString &methodName, MethodHandler handler)
     publishCatalog();
 }
 
+QString ServerPrivate::tooManyInFlight() const
+{
+    return QStringLiteral("Too many tool calls in progress (limit %1, resource reads included); "
+                          "wait for some to finish")
+            .arg(limits.maxConcurrentToolCalls);
+}
+
 void ServerPrivate::startMethod(const QString &method, const QJsonValue &id,
                                 const QJsonObject &params, const ReplyFunction &reply)
 {
-    homeLink->run([this, method, id, params, reply, io = ioLink] {
+    // Exactly one of the handler (0 -> 1) and the start timeout (0 -> 2) answers, as for
+    // resource reads: a blocked server's thread doesn't hold the request for ever (0074).
+    const auto state = std::make_shared<std::atomic<int>>(0);
+    if (ioThread && limits.guiResponseTimeout > std::chrono::milliseconds::zero()) {
+        QTimer::singleShot(limits.guiResponseTimeout, ioObject(), [this, id, method, reply, state] {
+            int waiting = 0;
+            if (state->compare_exchange_strong(waiting, 2)) {
+                reply(JsonRpc::error(
+                        id, JsonRpc::InternalError,
+                        notRespondingMessage(QStringLiteral("running %1").arg(method))));
+            }
+        });
+    }
+    // The analyzer loses track of a std::function inside another (libc++'s __f_), here the
+    // counted reply (design 0074) inside the posted call.
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
+    homeLink->run([this, method, id, params, reply, state, io = ioLink] {
+        int waiting = 0;
+        if (!state->compare_exchange_strong(waiting, 1)) {
+            return; // answered by the start timeout
+        }
         const auto handler = ownMethods.constFind(method);
         const QJsonObject response = handler == ownMethods.cend()
                 ? JsonRpc::error(id, JsonRpc::MethodNotFound,
@@ -277,6 +341,7 @@ void ServerPrivate::startMethod(const QString &method, const QJsonValue &id,
                   }();
         io->run([reply, response] { reply(response); });
     });
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
 }
 
 void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &params,
@@ -299,6 +364,8 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
     const QString uri = params.value(QStringLiteral("uri")).toString();
     if (ioThread)
         readsInFlight.append({ state, uri, id, reply, times });
+    // As in startMethod(): a std::function inside another, which the analyzer loses track of.
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
     homeLink->run([this, id, params, reply, state, times, uri, io = ioLink, late = lateCalls] {
         const qint64 began = nowMs();
         times->startedAtMs = began; // before the state, which the early answer reads first
@@ -319,6 +386,7 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
         late->add({ QStringLiteral("reading ") + uri, times->answeredAtMs - began, nowMs() - began,
                     error.isEmpty() ? QStringLiteral("read") : QStringLiteral("error: ") + error });
     });
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     if (ioThread && limits.guiResponseTimeout > std::chrono::milliseconds::zero()) {
         QTimer::singleShot(limits.guiResponseTimeout, ioObject(), [this, id, uri, reply, state] {
             int waiting = 0;
@@ -437,13 +505,9 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
         return;
     }
 
-    if (session->activeCalls.size() >= limits.maxConcurrentToolCalls) {
-        reply(JsonRpc::result(
-                id,
-                ToolResult::error(QStringLiteral("Too many tool calls in progress (limit %1); wait "
-                                                 "for some to finish")
-                                          .arg(limits.maxConcurrentToolCalls))
-                        .toJson()));
+    if (session->activeCalls.size() + session->otherRequestsInFlight
+        >= limits.maxConcurrentToolCalls) {
+        reply(JsonRpc::result(id, ToolResult::error(tooManyInFlight()).toJson()));
         return;
     }
 

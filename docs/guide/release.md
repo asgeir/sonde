@@ -322,10 +322,12 @@ debugging. For a release build, set them deliberately:
 | `maxHttpConnections` | 32 | Open TCP connections | A few more than `maxSessions` |
 | `maxRequestBytes` | 4 MiB | One HTTP body or local-socket line | Just above your largest legitimate request; 64 KiB is plenty for most APIs |
 | `requestTimeout` | 30 s | Time to send a whole HTTP request | Keep, or lower to 10 s |
-| `maxConcurrentToolCalls` | 16 | Tool calls in progress per session | 2 to 4 |
-| `sessionIdleTimeout` | 30 min | Sessions with no activity | Keep, or lower |
+| `maxConcurrentToolCalls` | 16 | Tool calls and resource reads in progress per session | 2 to 4 |
+| `sessionIdleTimeout` | 30 min | Sessions with no activity (0: never expire) | Keep, or lower |
 | `guiResponseTimeout` | 5 s | WorkerThread mode only: time for the main thread to start a call before it fails | Keep |
 | `blockedCallTimeout` | 30 s | WorkerThread mode only: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call | Keep |
+| `approvalTimeout` | 2 min | How long a client waits for the application's approval | Keep |
+| `maxPendingWriteBytes` | 64 MiB | Bytes sent to one connection and not yet read; above it, Sonde reads no more requests from it and drops its notifications | Keep, or lower to a few MiB if your responses are small |
 
 ```cpp
 Sonde::ServerLimits automationLimits()
@@ -346,7 +348,11 @@ on:
   JSON-RPC error on the local socket.
 - An oversized HTTP request gets `413`, and a slow one gets `408`. On the
   local socket, a line over `maxRequestBytes` closes the connection.
-- An extra tool call gets a tool error saying the limit was reached.
+- An extra tool call gets a tool error saying the limit was reached; an extra
+  resource read gets a JSON-RPC error.
+- A client that stops reading is held back once `maxPendingWriteBytes` waits
+  for it: no more of its requests are read, and its notifications are dropped
+  until it catches up.
 
 Limits only protect Sonde's own resources. If a tool starts expensive work
 (rendering, exporting, network requests), limit that in the tool too. For
