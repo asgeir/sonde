@@ -87,6 +87,9 @@ private:
     void readEvents();
     /// @brief Stops copying events once no window is open.
     void maybeStopEvents();
+    /// @brief Emits @p message at @p level from the viewer's own event source, where the
+    ///        windows' sonde.event and recentEvents() see it.
+    void say(LogLevel level, const QString &message);
     /// @brief The windows ui_open made here.
     static QList<QObject *> ownWindows();
 
@@ -98,6 +101,7 @@ private:
     std::unique_ptr<Mirrors> m_mirrors; ///< The application's objects, as the windows see them.
     QHash<QString, QJsonObject> m_ownTools; ///< The tools the viewer may add, by name.
     QStringList m_added; ///< The tools it added to the application's list last time.
+    QPointer<EventSource> m_own; ///< The viewer's own event source, made when first needed.
     QHash<QString, QPointer<EventSource>> m_sources; ///< Copies of the application's sources.
     QStringList m_subscribed; ///< events:// resources subscribed to.
     qint64 m_lastSequence = -1; ///< The last event copied; -1 before the first read.

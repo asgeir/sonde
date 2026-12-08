@@ -29,12 +29,16 @@ class Mirror : public QQmlPropertyMap
 {
     Q_OBJECT
 public:
-    /// @brief A mirror of the object @p spec (its id in the application), read and
-    ///        written through @p client.
-    Mirror(QString spec, DaemonClient *client, QObject *parent);
+    /// @brief A mirror of the object @p spec (its id in the application), which @p origin
+    ///        found there, read and written through @p client.
+    Mirror(QString spec, QString origin, DaemonClient *client, QObject *parent);
 
     /// @brief The object's id in the application.
     QString spec() const { return m_spec; }
+    /// @brief The spec that found the object, to find it again in a restarted application.
+    QString origin() const { return m_origin; }
+    /// @brief The object's id in the application is now @p spec (it was found again).
+    void setSpec(const QString &spec) { m_spec = spec; }
     /// @brief The object's class in the application.
     QString className() const { return m_className; }
 
@@ -69,6 +73,7 @@ private:
     };
 
     QString m_spec; ///< The object's id in the application.
+    QString m_origin; ///< See origin().
     QPointer<DaemonClient> m_client; ///< Reads and writes go through it.
     QString m_className; ///< The object's class.
     QList<QPair<QString, Property>> m_properties; ///< Its properties, in object_inspect's order.
@@ -76,7 +81,7 @@ private:
 };
 
 /// @brief The mirrors the viewer's windows use, each read at the fastest rate a window that
-///        shows it asks for, and dropped when no window shows it.
+///        shows it asks for, and dropped when no window shows it and no ui_open holds it.
 class Mirrors : public QObject
 {
     Q_OBJECT
@@ -84,20 +89,30 @@ public:
     /// @brief Mirrors read and written through @p client.
     explicit Mirrors(DaemonClient *client, QObject *parent = nullptr);
 
-    /// @brief The mirror of @p spec (an object's id in the application), made if needed, and
-    ///        read once now; @p structure is what object_inspect said, to start it with.
-    Mirror *mirror(const QString &spec, const QJsonObject &structure);
+    /// @brief The mirror of @p spec (an object's id in the application, which @p origin
+    ///        found), made if needed; @p structure is what object_inspect said, to start it
+    ///        with. The caller holds it until it calls release(), so it isn't dropped while
+    ///        its window is still being opened.
+    Mirror *mirror(const QString &spec, const QString &origin, const QJsonObject &structure);
 
     /// @brief Window @p window uses @p mirror, wanting it read every @p intervalMs; when the
     ///        window is destroyed, it no longer does.
     void use(Mirror *mirror, QObject *window, int intervalMs);
 
-    /// @brief Drops the mirrors no window uses, such as those made for a window that didn't
-    ///        open.
-    void dropUnused();
+    /// @brief Lets go of @p mirror, which mirror() gave: dropped if no window uses it.
+    void release(Mirror *mirror);
+
+    /// @brief Finds each mirror's object again by the spec that first found it, as after
+    ///        the application restarted: its ids are the old process's.
+    void findAgain();
 
     /// @brief Every mirror, for the tests.
     QList<Mirror *> all() const;
+
+    /// @brief Says that a window's object can't be read: gone from the application, or not
+    ///        found again after a restart. Once per object until it reads again; meanwhile
+    ///        it is looked for by the spec that first found it.
+    std::function<void(const QString &message)> lost;
 
 private:
     /// @brief What one mirror needs to be read.
@@ -105,18 +120,26 @@ private:
     {
         QPointer<Mirror> mirror; ///< The mirror.
         QHash<QObject *, int> users; ///< The windows that show it, with their rates.
+        int holds = 0; ///< mirror() calls not yet released.
         QTimer *timer = nullptr; ///< Reads it.
         bool reading = false; ///< Whether a read is on its way: reads don't pile up.
+        bool finding = false; ///< Whether findAgain() is looking for it: no reads till then.
+        bool lost = false; ///< Whether lost was called for it since it last read.
     };
 
-    /// @brief Reads the mirror of @p spec.
-    void read(const QString &spec);
-    /// @brief Sets the timer of @p spec to its fastest user, or drops it with none.
-    void reschedule(const QString &spec);
+    /// @brief The key of @p mirror's entry, or -1.
+    int keyOf(const Mirror *mirror) const;
+    /// @brief Reads the mirror of entry @p key.
+    void read(int key);
+    /// @brief Sets the timer of entry @p key to its fastest user, or drops it with none.
+    void reschedule(int key);
+    /// @brief Calls lost once for entry @p key, with @p why.
+    void reportLost(int key, const QString &why);
 
     DaemonClient *m_client; ///< Reads go through it.
     QObject *m_root; ///< The mirrors' parent: "sondeMirrors", below the application.
-    QHash<QString, Entry> m_entries; ///< By spec.
+    QHash<int, Entry> m_entries; ///< By a key of their own: an object's id may change.
+    int m_nextKey = 0; ///< The last key given.
 };
 
 } // namespace Sonde::Viewer

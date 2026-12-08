@@ -60,8 +60,11 @@ bool reserved(const QString &name)
 
 } // namespace
 
-Mirror::Mirror(QString spec, DaemonClient *client, QObject *parent)
-    : QQmlPropertyMap(this, parent), m_spec(std::move(spec)), m_client(client)
+Mirror::Mirror(QString spec, QString origin, DaemonClient *client, QObject *parent)
+    : QQmlPropertyMap(this, parent),
+      m_spec(std::move(spec)),
+      m_origin(std::move(origin)),
+      m_client(client)
 {
 }
 
@@ -146,45 +149,100 @@ Mirrors::Mirrors(DaemonClient *client, QObject *parent)
     connect(this, &QObject::destroyed, m_root, &QObject::deleteLater);
 }
 
-Mirror *Mirrors::mirror(const QString &spec, const QJsonObject &structure)
+Mirror *Mirrors::mirror(const QString &spec, const QString &origin, const QJsonObject &structure)
 {
-    auto found = m_entries.find(spec);
-    if (found == m_entries.end())
-        found = m_entries.insert(spec, Entry());
-    Entry &e = *found;
-    if (!e.mirror) {
-        e.mirror = new Mirror(spec, m_client, m_root);
-        e.timer = new QTimer(e.mirror);
-        connect(e.timer, &QTimer::timeout, this, [this, spec] { read(spec); });
+    int key = -1;
+    for (auto it = m_entries.cbegin(); it != m_entries.cend(); ++it) {
+        if (it->mirror && it->mirror->spec() == spec)
+            key = it.key();
     }
-    e.mirror->update(structure);
-    return e.mirror;
+    auto e = m_entries.find(key);
+    if (e == m_entries.end()) {
+        key = ++m_nextKey;
+        e = m_entries.insert(key, Entry());
+        e->mirror = new Mirror(spec, origin, m_client, m_root);
+        e->timer = new QTimer(e->mirror);
+        connect(e->timer, &QTimer::timeout, this, [this, key] { read(key); });
+    }
+    ++e->holds;
+    e->mirror->update(structure);
+    return e->mirror;
+}
+
+int Mirrors::keyOf(const Mirror *mirror) const
+{
+    for (auto it = m_entries.cbegin(); it != m_entries.cend(); ++it) {
+        if (it->mirror == mirror)
+            return it.key();
+    }
+    return -1;
 }
 
 void Mirrors::use(Mirror *mirror, QObject *window, int intervalMs)
 {
-    const QString spec = mirror->spec();
-    const auto it = m_entries.find(spec);
+    const int key = keyOf(mirror);
+    const auto it = m_entries.find(key);
     if (it == m_entries.end())
         return;
     if (!it->users.contains(window)) {
-        connect(window, &QObject::destroyed, this, [this, spec, window] {
-            const auto found = m_entries.find(spec);
+        connect(window, &QObject::destroyed, this, [this, key, window] {
+            const auto found = m_entries.find(key);
             if (found == m_entries.end())
                 return;
             found->users.remove(window);
-            reschedule(spec);
+            reschedule(key);
         });
     }
     it->users.insert(window, std::max(1, intervalMs));
-    reschedule(spec);
+    reschedule(key);
 }
 
-void Mirrors::dropUnused()
+void Mirrors::release(Mirror *mirror)
 {
-    const QStringList specs = m_entries.keys();
-    for (const QString &spec : specs)
-        reschedule(spec);
+    const int key = keyOf(mirror);
+    const auto it = m_entries.find(key);
+    if (it == m_entries.end())
+        return;
+    it->holds = std::max(0, it->holds - 1);
+    reschedule(key);
+}
+
+void Mirrors::findAgain()
+{
+    const QList<int> keys = m_entries.keys();
+    for (const int key : keys) {
+        const auto e = m_entries.find(key);
+        if (e == m_entries.end() || !e->mirror)
+            continue;
+        e->finding = true;
+        m_client->callTool(
+                QStringLiteral("object_inspect"),
+                { { QStringLiteral("object"), e->mirror->origin() } },
+                [this, key](const QJsonObject &response) {
+                    const auto found = m_entries.find(key);
+                    if (found == m_entries.end())
+                        return;
+                    found->finding = false;
+                    if (!found->mirror || response.contains(QStringLiteral("error")))
+                        return; // gone again: the next findAgain() tries
+                    const QJsonObject structure =
+                            response.value(QStringLiteral("result"))
+                                    .toObject()
+                                    .value(QStringLiteral("structuredContent"))
+                                    .toObject();
+                    if (failed(response) || structure.isEmpty()) {
+                        reportLost(key,
+                                   QStringLiteral("not found again after the application "
+                                                  "restarted: %1")
+                                           .arg(answerText(response)));
+                        return;
+                    }
+                    found->mirror->setSpec(structure.value(QStringLiteral("spec")).toString());
+                    found->mirror->update(structure);
+                    found->lost = false;
+                },
+                { { QStringLiteral("sonde/structured"), true } });
+    }
 }
 
 QList<Mirror *> Mirrors::all() const
@@ -197,35 +255,62 @@ QList<Mirror *> Mirrors::all() const
     return out;
 }
 
-void Mirrors::read(const QString &spec)
+void Mirrors::read(int key)
 {
-    const auto it = m_entries.find(spec);
-    if (it == m_entries.end() || it->reading)
+    const auto it = m_entries.find(key);
+    // Not while the application is away: findAgain() comes first when it is back.
+    if (it == m_entries.end() || it->reading || it->finding || !it->mirror || !m_client->isReady())
         return;
     it->reading = true;
-    m_client->callTool(QStringLiteral("object_inspect"), { { QStringLiteral("object"), spec } },
-                       [this, spec](const QJsonObject &response) {
-                           const auto found = m_entries.find(spec);
-                           if (found == m_entries.end())
-                               return;
-                           found->reading = false;
-                           const QJsonObject structure =
-                                   response.value(QStringLiteral("result"))
-                                           .toObject()
-                                           .value(QStringLiteral("structuredContent"))
-                                           .toObject();
-                           if (found->mirror && !failed(response) && !structure.isEmpty())
-                               found->mirror->update(structure);
-                       },
-                       { { QStringLiteral("sonde/structured"), true } });
+    // A lost object is looked for by the spec that first found it: it may be back.
+    const QString object = it->lost ? it->mirror->origin() : it->mirror->spec();
+    m_client->callTool(
+            QStringLiteral("object_inspect"), { { QStringLiteral("object"), object } },
+            [this, key](const QJsonObject &response) {
+                const auto found = m_entries.find(key);
+                if (found == m_entries.end())
+                    return;
+                found->reading = false;
+                if (!found->mirror)
+                    return;
+                if (response.contains(QStringLiteral("error")))
+                    return; // the connection, not the object: see findAgain()
+                const QJsonObject structure = response.value(QStringLiteral("result"))
+                                                      .toObject()
+                                                      .value(QStringLiteral("structuredContent"))
+                                                      .toObject();
+                if (failed(response) || structure.isEmpty()) {
+                    reportLost(key, answerText(response));
+                    return;
+                }
+                found->lost = false;
+                found->mirror->setSpec(structure.value(QStringLiteral("spec")).toString());
+                found->mirror->update(structure);
+            },
+            { { QStringLiteral("sonde/structured"), true } });
 }
 
-void Mirrors::reschedule(const QString &spec)
+void Mirrors::reportLost(int key, const QString &why)
 {
-    const auto it = m_entries.find(spec);
+    const auto it = m_entries.find(key);
+    if (it == m_entries.end() || !it->mirror || std::exchange(it->lost, true))
+        return;
+    if (lost) {
+        lost(QStringLiteral("%1 (%2) can't be read; the window shows its last values: %3")
+                     .arg(it->mirror->origin(), it->mirror->spec(), why));
+    }
+}
+
+void Mirrors::reschedule(int key)
+{
+    const auto it = m_entries.find(key);
     if (it == m_entries.end())
         return;
     if (it->users.isEmpty()) {
+        if (it->holds > 0) {
+            it->timer->stop(); // a ui_open still holds it
+            return;
+        }
         // No window shows it any more.
         if (it->mirror)
             it->mirror->deleteLater();

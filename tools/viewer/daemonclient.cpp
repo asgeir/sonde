@@ -38,6 +38,7 @@ DaemonClient::~DaemonClient()
 void DaemonClient::open()
 {
     close();
+    m_refusal.clear();
     m_up = m_factory ? m_factory() : nullptr;
     if (!m_up)
         return;
@@ -64,7 +65,9 @@ void DaemonClient::request(const QString &method, const QJsonObject &params, Rep
     } else if (!m_up) {
         // Not connected, and not connecting: the relay will open() when it connects.
         const Pending p = m_pending.take(id);
-        p.reply(errorResponse(QStringLiteral("the application isn't connected")));
+        p.reply(errorResponse(m_refusal.isEmpty()
+                                      ? QStringLiteral("the application isn't connected")
+                                      : m_refusal));
     } else {
         m_order << id;
     }
@@ -116,23 +119,8 @@ void DaemonClient::onReadyRead()
         }
         const int id = m.value(QStringLiteral("id")).toInt(-1);
         if (id == m_initializeId) {
-            m_serverName = m.value(QStringLiteral("result"))
-                                   .toObject()
-                                   .value(QStringLiteral("serverInfo"))
-                                   .toObject()
-                                   .value(QStringLiteral("name"))
-                                   .toString();
-            m_up->write(Bridge::jsonLine(
-                    { { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
-                      { QStringLiteral("method"), QStringLiteral("notifications/initialized") } }));
-            m_ready = true;
-            for (const int waiting : std::exchange(m_order, { })) {
-                const auto it = m_pending.constFind(waiting);
-                if (it != m_pending.cend())
-                    send(waiting, it->method, it->params);
-            }
-            if (ready)
-                ready();
+            if (!onInitialized(m))
+                return; // refused: closed
             continue;
         }
         const auto it = m_pending.find(id);
@@ -142,6 +130,41 @@ void DaemonClient::onReadyRead()
         m_pending.erase(it);
         reply(m);
     }
+}
+
+bool DaemonClient::onInitialized(const QJsonObject &response)
+{
+    if (response.contains(QStringLiteral("error"))) {
+        // Refused (design 0033's approval, say): the requests waiting fail with why, and so
+        // do later ones, until the relay connects again.
+        const QString why = response.value(QStringLiteral("error"))
+                                    .toObject()
+                                    .value(QStringLiteral("message"))
+                                    .toString();
+        m_refusal = QStringLiteral("the application refused the viewer's session: ") + why;
+        onClosed(m_refusal);
+        if (refused)
+            refused(why);
+        return false;
+    }
+    m_serverName = response.value(QStringLiteral("result"))
+                           .toObject()
+                           .value(QStringLiteral("serverInfo"))
+                           .toObject()
+                           .value(QStringLiteral("name"))
+                           .toString();
+    m_up->write(Bridge::jsonLine(
+            { { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+              { QStringLiteral("method"), QStringLiteral("notifications/initialized") } }));
+    m_ready = true;
+    for (const int waiting : std::exchange(m_order, { })) {
+        const auto it = m_pending.constFind(waiting);
+        if (it != m_pending.cend())
+            send(waiting, it->method, it->params);
+    }
+    if (ready)
+        ready();
+    return true;
 }
 
 void DaemonClient::onClosed(const QString &why)

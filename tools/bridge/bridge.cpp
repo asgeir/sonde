@@ -44,6 +44,7 @@
 #include <QtCore/QTimer>
 #include <QtNetwork/QLocalSocket>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -219,10 +220,11 @@ public:
     }
 
     /// @brief Forwards one line read from stdin (newline included).
-    void onStdinLine(const QByteArray &line)
+    void onStdinLine(const QByteArray &received)
     {
-        if (takenByExtension(line))
-            return;
+        const QByteArray line = takeExtensionCalls(received);
+        if (line.isEmpty())
+            return; // the extension took all of it
         const QHash<QString, QJsonValue> ids = messageIds(line, true);
         for (auto it = ids.begin(); it != ids.end(); ++it)
             m_outstanding.insert(it.key(), it.value());
@@ -256,8 +258,15 @@ public:
     void onStdinClosed()
     {
         m_stdinClosed = true;
+        QTimer::singleShot(kDrainTimeoutMs, this, [this] {
+            (void)std::fprintf(
+                    stderr, "sonde-bridge: gave up waiting for %lld response(s)\n",
+                    static_cast<long long>(m_outstanding.size() + m_extensionCalls.size()));
+            QCoreApplication::exit(1);
+        });
         if (m_answeredEarly) {
-            QCoreApplication::exit(0); // everything was answered here; the application never came
+            // Everything was answered here; the application never came.
+            exitOnceExtensionAnswered();
             return;
         }
         if (m_everConnected && !m_up->isOpen()) {
@@ -265,14 +274,9 @@ public:
             for (Held &h : m_held)
                 h.deadline = QDeadlineTimer(0);
             expireHeld();
-            QCoreApplication::exit(0);
+            exitOnceExtensionAnswered();
             return;
         }
-        QTimer::singleShot(kDrainTimeoutMs, this, [this] {
-            (void)std::fprintf(stderr, "sonde-bridge: gave up waiting for %lld response(s)\n",
-                               static_cast<long long>(m_outstanding.size()));
-            QCoreApplication::exit(1);
-        });
         finishIfDone();
     }
 
@@ -280,52 +284,190 @@ private:
     /// @brief Starts a connection attempt.
     void connectNow() { m_up->open(); }
 
-    /// @brief Whether @p line is a tools/call the extension takes (design 0071): it answers
-    ///        it here, and the application never sees it.
-    bool takenByExtension(const QByteArray &line)
+    /// @brief A response for the client, in a batch some of whose calls the extension
+    ///        answers: written as one array once every part is in (design 0071).
+    struct Join
+    {
+        QJsonArray responses; ///< The responses so far.
+        int waiting = 0; ///< Responses still to come.
+    };
+
+    /// @brief @p line without the tools/call requests the extension takes (design 0071): it
+    ///        answers them here, and the application never sees them. Empty if it took all.
+    QByteArray takeExtensionCalls(const QByteArray &line)
     {
         if (!m_extension)
-            return false;
+            return line;
         const QJsonDocument doc = QJsonDocument::fromJson(line);
-        const QJsonObject m = doc.object();
-        if (!doc.isObject() || !m.contains(QStringLiteral("id"))
-            || m.value(QStringLiteral("method")).toString() != QLatin1StringView("tools/call")) {
-            return false;
+        if (doc.isObject()) {
+            const QJsonObject m = doc.object();
+            return isToolCall(m) && giveToExtension(m, nullptr) ? QByteArray() : line;
         }
+        if (!doc.isArray())
+            return line;
+        // A batch: the extension's answers and the application's go back as one array.
+        const auto join = std::make_shared<Join>();
+        join->waiting = 1; // until every part is counted
+        QJsonArray rest;
+        bool took = false;
+        for (const auto &v : doc.array()) {
+            const QJsonObject m = v.toObject();
+            ++join->waiting;
+            if (isToolCall(m) && giveToExtension(m, join)) {
+                took = true;
+                continue;
+            }
+            --join->waiting;
+            rest.append(v);
+        }
+        if (!took)
+            return line;
+        for (const auto &v : std::as_const(rest)) {
+            const QJsonObject m = v.toObject();
+            if (m.contains(QStringLiteral("id")) && m.contains(QStringLiteral("method"))) {
+                ++join->waiting;
+                m_joins.insert(idKey(m.value(QStringLiteral("id"))), join);
+            }
+        }
+        joinDone(join);
+        if (rest.isEmpty())
+            return { };
+        return QJsonDocument(rest).toJson(QJsonDocument::Compact) + '\n';
+    }
+
+    /// @brief Whether @p m is a tools/call request.
+    static bool isToolCall(const QJsonObject &m)
+    {
+        return m.contains(QStringLiteral("id"))
+                && m.value(QStringLiteral("method")).toString() == QLatin1StringView("tools/call");
+    }
+
+    /// @brief Offers tools/call @p m to the extension; its answer goes into @p join, or
+    ///        alone to the client without one. @return Whether the extension took it.
+    bool giveToExtension(const QJsonObject &m, const std::shared_ptr<Join> &join)
+    {
         const QJsonValue id = m.value(QStringLiteral("id"));
         const QString key = idKey(id);
         const QPointer<Bridge> self(this);
         m_extensionCalls.insert(key); // before: the answer may come at once
         const bool taken = m_extension->call(
                 m.value(QStringLiteral("params")).toObject(),
-                [self, id, key](const QJsonObject &result) {
+                [self, id, key, join](const QJsonObject &result) {
                     if (!self || !self->m_extensionCalls.remove(key))
                         return; // answered already, or the bridge has ended
-                    writeStdout(jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
-                                           { QStringLiteral("id"), id },
-                                           { QStringLiteral("result"), result } }));
-                    self->finishIfDone();
+                    const QJsonObject response{ { QStringLiteral("jsonrpc"),
+                                                  QStringLiteral("2.0") },
+                                                { QStringLiteral("id"), id },
+                                                { QStringLiteral("result"), result } };
+                    if (join) {
+                        join->responses.append(response);
+                        Bridge::joinDone(join);
+                    } else {
+                        writeStdout(jsonLine(response));
+                    }
+                    self->extensionAnswered();
                 });
         if (!taken)
             m_extensionCalls.remove(key);
         return taken;
     }
 
-    /// @brief @p line, the application's answer to the client's tools/list, with the
-    ///        extension's tools after the application's (design 0071).
-    QByteArray withAddedTools(const QByteArray &line)
+    /// @brief One more part of @p join is in: writes it once all are.
+    static void joinDone(const std::shared_ptr<Join> &join)
     {
-        QJsonObject m = QJsonDocument::fromJson(line).object();
+        if (--join->waiting > 0 || join->responses.isEmpty())
+            return;
+        writeStdout(QJsonDocument(join->responses).toJson(QJsonDocument::Compact) + '\n');
+    }
+
+    /// @brief The extension answered a call: the bridge may be done.
+    void extensionAnswered()
+    {
+        if (m_exitAfterExtension && m_extensionCalls.isEmpty()) {
+            QCoreApplication::exit(0);
+            return;
+        }
+        finishIfDone();
+    }
+
+    /// @brief Exits now, or once the extension has answered the calls it took.
+    void exitOnceExtensionAnswered()
+    {
+        m_exitAfterExtension = true;
+        if (m_extensionCalls.isEmpty())
+            QCoreApplication::exit(0);
+    }
+
+    /// @brief Writes @p data, lines of responses and notifications, to the client; a
+    ///        response that belongs in a Join goes there instead.
+    void toClient(const QByteArray &data)
+    {
+        if (m_joins.isEmpty()) {
+            writeStdout(data);
+            return;
+        }
+        QByteArray out;
+        const auto joined = [this](const QJsonObject &m) {
+            if (!m.contains(QStringLiteral("id")) || m.contains(QStringLiteral("method")))
+                return false;
+            const std::shared_ptr<Join> join = m_joins.take(idKey(m.value(QStringLiteral("id"))));
+            if (!join)
+                return false;
+            join->responses.append(m);
+            joinDone(join);
+            return true;
+        };
+        for (const QByteArray &line : data.split('\n')) {
+            if (line.isEmpty())
+                continue;
+            const QJsonDocument doc = QJsonDocument::fromJson(line);
+            if (doc.isObject() && joined(doc.object()))
+                continue;
+            if (doc.isArray()) {
+                QJsonArray keep;
+                for (const auto &v : doc.array()) {
+                    if (!joined(v.toObject()))
+                        keep.append(v);
+                }
+                if (!keep.isEmpty())
+                    out += QJsonDocument(keep).toJson(QJsonDocument::Compact) + '\n';
+                continue;
+            }
+            out += line + '\n';
+        }
+        writeStdout(out);
+    }
+
+    /// @brief @p m, the application's answer to the client's tools/list, with the
+    ///        extension's tools after the application's (design 0071).
+    QJsonObject withAddedTools(QJsonObject m)
+    {
         QJsonObject result = m.value(QStringLiteral("result")).toObject();
         if (result.isEmpty())
-            return line; // an error
+            return m; // an error
         QJsonArray tools = result.value(QStringLiteral("tools")).toArray();
         const QJsonArray added = m_extension->toolsToAdd(tools);
         for (const auto &tool : added)
             tools.append(tool);
         result.insert(QStringLiteral("tools"), tools);
         m.insert(QStringLiteral("result"), result);
-        return jsonLine(m).chopped(1);
+        return m;
+    }
+
+    /// @brief @p line, a response or a batch of them from the application, with the
+    ///        extension's tools added to its answers to the client's tools/list.
+    QByteArray withAddedTools(const QByteArray &line)
+    {
+        const QJsonDocument doc = QJsonDocument::fromJson(line);
+        const auto add = [this](const QJsonObject &m) {
+            return m_toolLists.remove(idKey(m.value(QStringLiteral("id")))) ? withAddedTools(m) : m;
+        };
+        if (doc.isObject())
+            return jsonLine(add(doc.object())).chopped(1);
+        QJsonArray out;
+        for (const auto &v : doc.array())
+            out.append(add(v.toObject()));
+        return QJsonDocument(out).toJson(QJsonDocument::Compact);
     }
 
     /// @brief Sends what arrived on stdin before the connection; after a reconnection,
@@ -390,7 +532,7 @@ private:
                 out += localAnswer(m);
             }
         }
-        writeStdout(out);
+        toClient(out);
     }
 
     /// @brief The answer to request @p m from a server with no tools, no resources, and
@@ -466,7 +608,7 @@ private:
     {
         if (!m_policy.reconnect || m_stdinClosed) {
             (void)std::fprintf(stderr, "sonde-bridge: server closed the connection\n");
-            QCoreApplication::exit(0);
+            exitOnceExtensionAnswered(); // its answers don't need the application
             return;
         }
         (void)std::fprintf(
@@ -478,7 +620,7 @@ private:
         if (m_extension)
             m_extension->disconnected();
         for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it) {
-            writeStdout(notConnectedError(
+            toClient(notConnectedError(
                     it.value(),
                     QStringLiteral("The application closed the connection before answering (it "
                                    "exited, crashed or is restarting). "
@@ -502,7 +644,7 @@ private:
             }
             for (auto it = h.ids.cbegin(); it != h.ids.cend(); ++it) {
                 m_outstanding.remove(it.key());
-                writeStdout(notConnectedError(
+                toClient(notConnectedError(
                         it.value(),
                         QStringLiteral("The application is not running (it may be restarting or "
                                        "have crashed); waited %1 s for it. "
@@ -539,7 +681,7 @@ private:
         (void)std::fprintf(stderr, "sonde-bridge: %s\n", qPrintable(why));
         // The client hears why, not only that the server went away.
         for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it)
-            writeStdout(notConnectedError(it.value(), why));
+            toClient(notConnectedError(it.value(), why));
         QCoreApplication::exit(1);
     }
 
@@ -564,13 +706,12 @@ private:
             }
             for (auto it = ids.cbegin(); it != ids.cend(); ++it)
                 m_outstanding.remove(it.key());
-            if (ids.size() == 1 && m_toolLists.remove(ids.begin().key())) {
-                out += withAddedTools(line) + '\n';
-                continue;
-            }
-            out += line + '\n';
+            const bool listed = std::any_of(ids.keyBegin(), ids.keyEnd(), [this](const QString &k) {
+                return m_toolLists.contains(k);
+            });
+            out += (listed ? withAddedTools(line) : line) + '\n';
         }
-        writeStdout(out);
+        toClient(out);
         finishIfDone();
     }
 
@@ -611,6 +752,9 @@ private:
     QSet<QString> m_toolLists; ///< With an extension: the client's tools/list requests not
     ///< yet answered, by idKey(), whose answers get its tools.
     QSet<QString> m_extensionCalls; ///< Calls the extension took and hasn't answered, by idKey().
+    QHash<QString, std::shared_ptr<Join>> m_joins; ///< Requests of a batch sent on to the
+    ///< application whose answers wait for the extension's, by idKey().
+    bool m_exitAfterExtension = false; ///< Whether to exit once the extension has answered.
     bool m_everConnected = false; ///< Whether the first connection succeeded.
     bool m_stdinClosed = false; ///< Whether stdin reached end of file.
     bool m_announcedWait = false; ///< Whether "waiting for ..." was printed.

@@ -53,12 +53,17 @@ public:
 
     /// @brief The session became ready.
     std::function<void()> ready;
+    /// @brief The application answered the session's initialize with an error, saying why.
+    std::function<void(const QString &why)> refused;
     /// @brief A notification arrived from the application.
     std::function<void(const QJsonObject &notification)> notified;
 
 private:
     /// @brief The connection opened: initialize.
     void onOpened();
+    /// @brief The application answered the session's initialize with @p response.
+    /// @return Whether the session is ready; false if refused, and closed.
+    bool onInitialized(const QJsonObject &response);
     /// @brief Lines arrived.
     void onReadyRead();
     /// @brief The connection closed or failed.
@@ -84,6 +89,7 @@ private:
     int m_initializeId = -1; ///< The id of the session's initialize.
     bool m_ready = false; ///< See isReady().
     QString m_serverName; ///< See serverName().
+    QString m_refusal; ///< Why the application refused the session, until open() again.
 };
 
 } // namespace Sonde::Viewer

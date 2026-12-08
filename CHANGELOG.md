@@ -12,10 +12,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   adds `ui_open`, `ui_close`, the `ui_template` tools, `window_list` and
   `window_screenshot`; their windows open in `sonde-viewer`, over copies of the
   application's objects that it reads with `object_inspect` and writes with `object_set`,
-  and with the application's events. New CMake option `SONDE_BUILD_VIEWER`
+  and with the application's events. Its windows outlive a restart of the application:
+  the viewer finds their objects again, and says on its event source `sonde-viewer` when
+  it can't. New CMake option `SONDE_BUILD_VIEWER`
   ([without-qt.md](docs/guide/without-qt.md#watching-a-daemon-sonde-view)).
 - **`sonde --local NAME bridge`** relays to that socket, with no project; it used to ignore
   `--local` ([agent-loop.md](docs/guide/agent-loop.md#3-choose-how-the-agent-connects)).
+  So does `sonde --docker CONTAINER [SOCKET] [--user USER] bridge`, which ignored
+  `--docker` before the command.
 - **`object_inspect` as data** (design
   [0071](docs/design/0071-windows-for-a-process-without-any.md)): a request whose `_meta`
   has `"sonde/structured": true` gets the object's properties as structured content, the
