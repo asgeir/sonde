@@ -55,6 +55,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   now added to, after a `start` line with the process id and the time, and images saved
   beside it are numbered on from the last
   ([reference.md](docs/guide/reference.md#environment-variables)).
+- An object that another thread had just moved to the main thread, returned by a roots
+  provider, was read by Sonde with nothing ordering the read after the move: a data race,
+  which ThreadSanitizer found in the chaos test. Sonde now orders itself after a finished
+  move of each provider object before it uses it (design
+  [0077](docs/design/0077-objects-that-move-to-the-main-thread.md),
+  [extending.md](docs/guide/extending.md#objects-on-worker-threads)).
 
 From a trial run of the tour, 2026-12-08:
 - The tour's chapter 10 script called `start()`, which stopped the instance the tour was
