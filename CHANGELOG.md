@@ -3,7 +3,12 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.14.0 (2026-12-08)
+
+Windows for a process without any: `sonde view` relays an agent to a daemon as
+`sonde bridge` does, and opens the windows the agent asks for in a viewer of its own,
+over copies of the daemon's objects (design
+[0071](docs/design/0071-windows-for-a-process-without-any.md), phase 1).
 
 ### Added
 
