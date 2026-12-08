@@ -10,6 +10,8 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
+#include <optional>
+
 namespace Sonde::Cli {
 
 /// @brief The last @p lines lines of the file at @p path, as the Python `sonde`'s tail()
@@ -27,7 +29,8 @@ QStringList runCommand(const QJsonObject &config, const QString &root);
 void start(const QJsonObject &config, const Project &project, bool build);
 
 /// @brief `sonde stop`: stops the copy `sonde` started, saying so unless @p quiet.
-void stop(const Project &project, bool quiet = false);
+/// @return The pid of the copy it stopped, if one was running.
+std::optional<qint64> stop(const Project &project, bool quiet = false);
 
 /// @brief `sonde status`: whether the copy `sonde` started is running, its pid and endpoints.
 void status(const QJsonObject &config, const Project &project);

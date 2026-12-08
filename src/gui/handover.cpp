@@ -97,6 +97,7 @@ void HandoverState::setByAgent(const QString &turn, const QString &message, bool
     m_bug = Bug::None; // a finished bug recording's panel is the agent's again
     m_bugFolder.clear();
     m_turn = turn == QLatin1StringView("user") && question ? QStringLiteral("question") : turn;
+    m_tookBack = false;
     m_message = message;
     m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
     m_folded = false;
@@ -144,6 +145,7 @@ void HandoverState::handTo(const QString &to, const QString &reply)
     if (m_discarded)
         recording = QJsonObject{ { QStringLiteral("discarded"), true } };
     m_turn = toAgent ? QStringLiteral("agent") : QStringLiteral("user");
+    m_tookBack = !toAgent;
     if (toAgent) {
         m_message = QStringLiteral("Your turn ended; the agent is working.");
         // The press activated the window, as a person's click does; make sure, so focus
@@ -349,11 +351,20 @@ bool HandoverState::covers(QWindow *window, const QPointF &pos)
 
 void HandoverState::updateHeldTools()
 {
+    // Say how the user came to have control, and when: an agent that didn't hand it over
+    // otherwise can't tell why its tools are refused.
+    QString how = QStringLiteral("you handed it to them at %1 with app_handover");
+    if (m_bug == Bug::Recording) {
+        how = QStringLiteral("they started recording a bug at %1");
+    } else if (m_tookBack) {
+        how = QStringLiteral("they took it back at %1 with the hand-over panel's button");
+    }
     ServerPrivate::get(m_server)->holdTools(
             userHasControl() && m_panel ? actingTools() : QSet<QString>(),
-            QStringLiteral("The user has control (the hand-over panel), so tools that act on "
-                           "the application are refused. Wait for your turn: event_wait "
-                           "{\"sources\": [\"handover\"]}."));
+            QStringLiteral("The user has control: %1. Tools that act on the application are "
+                           "refused until they hand it back. Wait for your turn: event_wait "
+                           "{\"sources\": [\"handover\"]}.")
+                    .arg(how.arg(m_time)));
 }
 
 namespace {

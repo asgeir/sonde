@@ -41,8 +41,20 @@ documents in [docs/design/](docs/design/README.md) say why.
   because the window wasn't active, is named in the reply and in `missedShortcut`. The
   full note comes once per session and window state, then a short "(Window inactive.)"
   ([tools.md](docs/guide/tools.md#when-the-window-isnt-active)).
+- **Clearer replies** (from the tour's trial run): `sonde start`, `restart` and a script's
+  `start()` say when they stopped a copy that was already running ("stopped pid N, the copy
+  started earlier"; [repro-scripts.md](docs/guide/repro-scripts.md)). A tool refused while
+  the user has control says how they came to have it, and when
+  ([tools.md](docs/guide/tools.md#taking-turns-with-the-user)). The missed-shortcut note
+  no longer names the receiving object twice.
 
 ### Fixed
+
+- **`SONDE_TRACE` keeps what came before a restart:** the trace was started afresh each
+  time the application started, so a run that restarted it lost everything before. It is
+  now added to, after a `start` line with the process id and the time, and images saved
+  beside it are numbered on from the last
+  ([reference.md](docs/guide/reference.md#environment-variables)).
 
 From a trial run of the tour, 2026-12-08:
 - The tour's chapter 10 script called `start()`, which stopped the instance the tour was

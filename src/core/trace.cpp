@@ -3,11 +3,15 @@
 
 #include "trace_p.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMutexLocker>
+
+#include <algorithm>
 
 namespace Sonde::Detail {
 
@@ -18,6 +22,20 @@ QString extensionFor(const QString &mimeType)
 {
     return mimeType == QLatin1StringView("image/jpeg") ? QStringLiteral("jpg")
                                                        : QStringLiteral("png");
+}
+
+/// @brief The highest number among the images already in @p folder ("7.png" is 7), or 0.
+int lastImageNumber(const QString &folder)
+{
+    int last = 0;
+    const QStringList names = QDir(folder).entryList(QDir::Files);
+    for (const QString &name : names) {
+        bool ok = false;
+        const int n = QFileInfo(name).completeBaseName().toInt(&ok);
+        if (ok)
+            last = std::max(last, n);
+    }
+    return last;
 }
 
 } // namespace
@@ -36,14 +54,21 @@ std::unique_ptr<Trace> Trace::fromEnvironment()
 std::unique_ptr<Trace> Trace::open(const QString &path)
 {
     auto file = std::make_unique<QFile>(path);
-    if (!file->open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
+    // Appended to, so that a trace keeps what came before the application started again.
+    if (!file->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
         return nullptr;
     const QFileInfo info(path);
     QString base = info.fileName();
     if (base.endsWith(QLatin1StringView(".jsonl")))
         base.chop(6);
     const QString images = info.dir().filePath(base + QStringLiteral("-images"));
-    return std::unique_ptr<Trace>(new Trace(std::move(file), images));
+    std::unique_ptr<Trace> trace(new Trace(std::move(file), images));
+    trace->m_imageCount = lastImageNumber(images);
+    trace->write(QStringLiteral("start"), QString(),
+                 { { QStringLiteral("pid"), QCoreApplication::applicationPid() },
+                   { QStringLiteral("time"),
+                     QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) } });
+    return trace;
 }
 
 Trace::Trace(std::unique_ptr<QFile> file, QString images)
