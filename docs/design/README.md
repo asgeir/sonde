@@ -88,6 +88,7 @@ supersedes it.
 | [0073](0073-mcp-without-a-handshake.md) | MCP without a handshake (protocol version 2026-07-28) | Accepted | |
 | [0074](0074-protocol-limits.md) | Limits in the protocol layer | Implemented | |
 | [0075](0075-the-events-extension.md) | The Events extension | Accepted | |
+| [0077](0077-objects-that-move-to-the-main-thread.md) | Objects that move to the main thread | Implemented | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

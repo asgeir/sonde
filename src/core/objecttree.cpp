@@ -12,6 +12,7 @@
 #include "threadcheck_p.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QEvent>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QSet>
@@ -98,6 +99,30 @@ QStringList inspectLines(const QObject *object)
     return lines;
 }
 
+namespace {
+
+/// @brief If @p object is this thread's, orders this thread after the move that brought it
+///        here, and after what the thread it left did to it before (design 0077).
+///
+/// An object of a provider may come to this thread from another: that thread moves it with
+/// moveToThread(). QObject::thread() and objectName() load the object's thread data
+/// relaxed, so seeing it here orders nothing, and reading it then races with the move.
+/// QCoreApplication::removePostedEvents() loads the thread data with acquire, which pairs
+/// with moveToThread()'s release, and locks that thread's post-event mutex, which
+/// moveToThread() holds while it moves. Removing an event type nobody posts does nothing else.
+/// An object of another thread needs none of this (objectName() reads it safely from here),
+/// and gets none: removePostedEvents() would read that thread's post-event list, which Qt 6.8
+/// changes there outside the mutex.
+void syncWithMoveHere(QObject *object)
+{
+    if (object->thread() != QThread::currentThread())
+        return;
+    static const int kNeverPosted = QEvent::registerEventType();
+    QCoreApplication::removePostedEvents(object, kNeverPosted);
+}
+
+} // namespace
+
 QObjectList roots()
 {
     SONDE_CHECK_GUI_THREAD();
@@ -105,8 +130,12 @@ QObjectList roots()
     for (const auto &[key, provider] : std::as_const(registry().roots)) {
         Q_UNUSED(key);
         for (QObject *o : provider()) {
-            if (o && !out.contains(o))
+            if (o && !out.contains(o)) {
+                // Only an object without a parent can move, so only a root comes from
+                // another thread.
+                syncWithMoveHere(o);
                 out.append(o);
+            }
         }
     }
     if (QCoreApplication *app = QCoreApplication::instance(); app && !out.contains(app))

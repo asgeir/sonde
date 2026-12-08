@@ -45,6 +45,12 @@ Limits in the protocol layer, from the full review of 2026-12-07 (design
 - Changing `sessionIdleTimeout` with `setLimits()` after `listenHttp()` took up to a
   minute to have effect. A timeout of 0 ended sessions at once; it now means they never
   expire.
+- An object that another thread had just moved to the main thread, returned by a roots
+  provider, was read by Sonde with nothing ordering the read after the move: a data race,
+  which ThreadSanitizer found in the chaos test. Sonde now orders itself after a finished
+  move of each provider object before it uses it (design
+  [0077](docs/design/0077-objects-that-move-to-the-main-thread.md),
+  [extending.md](docs/guide/extending.md#objects-on-worker-threads)).
 
 ## 1.14.0 (2026-12-08)
 

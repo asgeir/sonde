@@ -154,6 +154,37 @@ TEST_F(WorkerObjectsTest, SetLeavesTheNameOfAWorkerObjectAlone)
     EXPECT_EQ(counter.objectName(), QStringLiteral("counter"));
 }
 
+TEST_F(WorkerObjectsTest, AnObjectMovedToTheMainThreadIsReadAfterTheMove)
+{
+    // The worker moves the object here, then sets a relaxed flag, which orders nothing. This
+    // thread sees the object as its own, and reads it: Sonde must order itself after the move
+    // first (design 0077), or ThreadSanitizer reports the read on every run.
+    QThread *const here = QThread::currentThread();
+    QObject anchor; // stays on the worker thread, to wait for it at the end
+    anchor.moveToThread(&thread);
+    std::atomic<bool> moved = false;
+    QMetaObject::invokeMethod(
+            &counter,
+            [&] {
+                counter.moveToThread(here);
+                moved.store(true, std::memory_order_relaxed);
+            },
+            Qt::QueuedConnection);
+    while (!moved.load(std::memory_order_relaxed))
+        QThread::yieldCurrentThread();
+
+    const auto found = ObjectTree::find(QStringLiteral("#counter"));
+    EXPECT_TRUE(found.has_value() && *found == &counter);
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("counter") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("count: int = 0"))) << t.toStdString();
+
+    // Back here from the worker thread, for the test to destroy: waiting for that thread also
+    // orders its write of the flag before the flag goes.
+    QMetaObject::invokeMethod(
+            &anchor, [&] { anchor.moveToThread(here); }, Qt::BlockingQueuedConnection);
+}
+
 TEST_F(WorkerObjectsTest, InvokeCallsTheMethodOnItsThread)
 {
     const QString t = text(QStringLiteral("object_invoke"),
