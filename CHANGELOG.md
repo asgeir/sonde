@@ -7,6 +7,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **MCP 2026-07-28** on the local socket and through the bridge (design
+  [0073](docs/design/0073-mcp-without-a-handshake.md), phase 1): requests without a
+  handshake, `server/discover`, `subscriptions/listen`, approval per connection, and the
+  new error codes. Clients of the earlier versions work as before. `SessionInfo` gains
+  `protocolVersion` ([reference.md](docs/guide/reference.md#mcp-2026-07-28)).
 - **`ServerLimits::maxPendingWriteBytes`** (design
   [0074](docs/design/0074-protocol-limits.md)): a client that stops reading is held back
   once that much sent to it waits unread, 64 MiB by default. Sonde reads no more of its

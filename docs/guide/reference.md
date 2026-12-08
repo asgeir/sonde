@@ -224,7 +224,9 @@ What Sonde does to protect you:
   client calls itself, the transport, and on a local socket the process at
   the other end (`SessionPeer`). One not answered within `approvalTimeout`
   (2 minutes) is refused. `sessions()` lists the clients let in, and
-  `endSession()` disconnects one. Meant for release builds:
+  `endSession()` disconnects one. A client of MCP 2026-07-28 can read the
+  name, version and instructions you give the server before you answer
+  ([MCP 2026-07-28](#mcp-2026-07-28)): put nothing secret in them. Meant for release builds:
   [release.md](release.md#step-2-make-it-an-explicit-opt-in) shows a dialog
   that asks the user.
 - Object ids are checked against the live object tree before use, so a client
@@ -394,8 +396,9 @@ seconds), then exits.
 
 ## Protocol
 
-- Negotiates MCP `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`.
-  The HTTP transport follows the 2025-03-26 and later "Streamable HTTP"
+- Negotiates MCP `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`,
+  and speaks `2026-07-28`, which has no handshake, on the local socket and
+  through the bridge ([below](#mcp-2026-07-28)). The HTTP transport follows the 2025-03-26 and later "Streamable HTTP"
   rules; clients of the older `2024-11-05` HTTP+SSE transport use the local
   socket through the bridge instead.
 - HTTP: `POST /mcp` returns `application/json`. `GET /mcp` with
@@ -403,8 +406,8 @@ seconds), then exits.
   ends the session. Sessions use `Mcp-Session-Id` and expire after 30 minutes
   idle without a stream.
 - The local socket carries newline-delimited JSON-RPC.
-- A request before `initialize` gets JSON-RPC error -32002, as MCP
-  requires, and so does one from a client still waiting for
+- Before 2026-07-28, a request before `initialize` gets JSON-RPC error
+  -32002, as MCP requires, and so does one from a client still waiting for
   [approval](#security). `ping` is always answered.
 - Supports tool `listChanged`, resource `subscribe`/`listChanged`,
   `logging/setLevel`, progress notifications and cancellation. Each event
@@ -415,6 +418,51 @@ seconds), then exits.
   itself. Unlike plain JSON Schema, an argument the schema's `properties`
   doesn't list is refused unless `additionalProperties` allows it, so a
   misspelt argument isn't silently dropped.
+
+### MCP 2026-07-28
+
+A client of MCP 2026-07-28 sends no `initialize`: every request carries the
+protocol version and the client's capabilities in its `_meta`. Sonde answers
+each request in the era it comes in, so older clients work as before
+([design 0073](../design/0073-mcp-without-a-handshake.md)).
+
+- **On the local socket and through the bridge.** Over HTTP, such a request
+  gets `400` without a session, as before, and error `-32600` in a session
+  started with `initialize`; that comes later.
+- **`server/discover`** says the versions, capabilities and instructions. It
+  is answered at once, also to a client still waiting for
+  [approval](#security), so such a client can read the application's name,
+  version and instructions before you let it in.
+- **Approval is per connection:** the first request other than
+  `server/discover` asks your handler. That request, and those after it,
+  wait for the answer; a refusal fails them and closes the connection.
+- **Every result** has `resultType: "complete"` and the server's name and
+  version in `_meta`. Lists and `resources/read` say `ttlMs: 0` and
+  `cacheScope: "private"`: Sonde's tools and resources change while it runs.
+- **`subscriptions/listen`** replaces `resources/subscribe` and the
+  notification stream: it carries the `list_changed` and
+  `resources/updated` notifications it asked for, tagged with its request
+  id. Prompts Sonde has none of, so it doesn't agree to their notifications.
+- **No log notifications:** 2026-07-28 deprecates them. Events stay in
+  `event_read`, `event_wait` and the `events://` resources.
+- **Removed methods** (`ping`, `logging/setLevel`, `resources/subscribe`,
+  `resources/unsubscribe`) get "method not found", `-32601`.
+- **The bridge** relays such a client as it is. While it waits for the
+  application, it answers a 2026-07-28 request with `-31002`, so a client
+  that also speaks the older versions falls back to `initialize`, and one
+  that doesn't hears what to do. When the application restarts, the bridge
+  sends the client's open `subscriptions/listen` requests again, and tells
+  each that its lists may have changed.
+- **Errors** for 2026-07-28 requests:
+
+  | Code | Meaning |
+  |---|---|
+  | `-32602` | A required `_meta` field is missing, or the resource doesn't exist (with `data.uri`) |
+  | `-32022` | The protocol version isn't one Sonde speaks (with `data.supported` and `data.requested`) |
+  | `-31001` | Your approval handler refused the client |
+  | `-31002` | The bridge isn't connected to the application |
+  | `-31003` | The application's Sonde is older than the bridge's, and speaks only earlier versions |
+  | `-31004` | Cancelled, over HTTP ([above](#a-cancelled-http-request-is-answered-with-error--31004)) |
 
 ## Limitations
 

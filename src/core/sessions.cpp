@@ -155,30 +155,47 @@ void ServerPrivate::handleInitializeRequest(const SessionPtr &session, const QJs
     }
 
     // Ask the application, on its thread; answer here, on the sessions' thread.
+    askApproval(
+            session,
+            [this, id, result, reply](const SessionPtr &s, bool approved, const QString &reason) {
+                if (approved) {
+                    admit(*s);
+                    reply(JsonRpc::result(id, result));
+                    settleWaiting(s, { }); // 2026-07-28 requests sent meanwhile
+                    return;
+                }
+                reply(JsonRpc::error(id, JsonRpc::NotAdmitted, reason));
+                settleWaiting(s, reason);
+                closeSession(s->id);
+            });
+}
+
+void ServerPrivate::askApproval(
+        const SessionPtr &session,
+        std::function<void(const SessionPtr &, bool approved, const QString &reason)> answered)
+{
     session->admission = Session::Admission::Waiting;
     const auto request = std::make_shared<SessionRequestPrivate>();
     request->clientInfo = session->clientInfo;
     request->transport = session->transport;
     request->peer = session->peer;
     session->pendingApproval = request;
+    // As in startMethod(): a std::function inside another, which the analyzer loses track of.
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
     request->arm(
-            [this, weak = std::weak_ptr<Session>(session), id, result, reply,
+            [this, weak = std::weak_ptr<Session>(session), answered = std::move(answered),
              io = ioLink](bool approved, const QString &reason) {
-                io->run([this, weak, id, result, reply, approved, reason] {
+                io->run([this, weak, answered, approved, reason] {
                     const SessionPtr s = weak.lock();
                     if (!s || !sessions.contains(s->id))
                         return; // it went away meanwhile
-                    if (approved) {
-                        admit(*s);
-                        reply(JsonRpc::result(id, result));
-                        return;
-                    }
-                    s->pendingApproval.reset();
-                    reply(JsonRpc::error(id, JsonRpc::NotAdmitted, reason));
-                    closeSession(s->id);
+                    if (!approved)
+                        s->pendingApproval.reset();
+                    answered(s, approved, reason);
                 });
             },
             homeLink);
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     homeLink->run([this, request] {
         if (approval) {
             approval(SessionRequestPrivate::handle(request));
@@ -223,8 +240,10 @@ QList<SessionInfo> Server::sessions() const
     QList<SessionInfo> list;
     d->runOnIo([&] {
         for (const SessionPtr &s : std::as_const(d->sessions)) {
-            if (s->admission == Session::Admission::Admitted)
-                list.append({ s->id, s->transport, s->clientInfo, s->peer, s->started });
+            if (s->admission == Session::Admission::Admitted) {
+                list.append({ s->id, s->transport, s->clientInfo, s->peer, s->started,
+                              s->protocolVersion });
+            }
         }
     });
     std::sort(list.begin(), list.end(),

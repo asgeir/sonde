@@ -460,6 +460,7 @@ void ServerPrivate::endSession(const QString &id)
     if (!s)
         return;
     sessionCounter = static_cast<int>(sessions.size());
+    endListens(*s);
     s->notify = nullptr;
     const auto calls = s->activeCalls;
     for (const auto &weak : calls) {
@@ -498,7 +499,8 @@ bool ServerPrivate::belowResumeMark(qint64 pending) const
 QJsonObject ServerPrivate::droppedNotice(const QString &id, qint64 dropped) const
 {
     const SessionPtr s = sessions.value(id);
-    if (!s || s->admission != Session::Admission::Admitted || LogLevel::Warning < s->logLevel)
+    if (!s || s->admission != Session::Admission::Admitted || s->isModern()
+        || LogLevel::Warning < s->logLevel)
         return { };
     return JsonRpc::notification(
             QStringLiteral("notifications/message"),
@@ -510,15 +512,6 @@ QJsonObject ServerPrivate::droppedNotice(const QString &id, qint64 dropped) cons
                                      "what was sent to it (ServerLimits::maxPendingWriteBytes)")
                               .arg(dropped) },
             });
-}
-
-void ServerPrivate::broadcast(const QString &method, const QJsonObject &params)
-{
-    const auto all = sessions;
-    for (const SessionPtr &s : all) {
-        if (s->admission == Session::Admission::Admitted)
-            notify(*s, method, params);
-    }
 }
 
 void ServerPrivate::scheduleListChanged(const QString &method)
@@ -537,7 +530,7 @@ void ServerPrivate::scheduleListChanged(const QString &method)
             ioLink->run([this] {
                 const auto methods = std::exchange(pendingListChanged, { });
                 for (const QString &m : methods)
-                    broadcast(m, { });
+                    notifyListChanged(m);
             });
         });
     });
@@ -906,20 +899,6 @@ void Server::notifyResourceUpdated(const QString &uri)
     d->notifyResourceUpdated(uri);
 }
 
-void ServerPrivate::notifyResourceUpdated(const QString &uri)
-{
-    // Sessions belong to their own thread: posted there (inline in ServerThread mode).
-    ioLink->run([d = this, uri] {
-        const auto all = d->sessions;
-        for (const SessionPtr &s : all) {
-            if (s->subscriptions.contains(uri)) {
-                d->notify(*s, QStringLiteral("notifications/resources/updated"),
-                          QJsonObject{ { QStringLiteral("uri"), uri } });
-            }
-        }
-    });
-}
-
 void Server::sendLogMessage(LogLevel level, const QString &logger, const QJsonValue &data)
 {
     SONDE_CHECK_THREAD(this);
@@ -936,7 +915,9 @@ void ServerPrivate::sendLogMessage(LogLevel level, const QString &logger, const 
     ioLink->run([d = this, level, params] {
         const auto all = d->sessions;
         for (const SessionPtr &s : all) {
-            if (s->admission == Session::Admission::Admitted && level >= s->logLevel)
+            // 2026-07-28 clients get none: the Events extension is theirs (0073, decision 4).
+            if (s->admission == Session::Admission::Admitted && !s->isModern()
+                && level >= s->logLevel)
                 d->notify(*s, QStringLiteral("notifications/message"), params);
         }
     });

@@ -42,9 +42,14 @@ struct SessionInfo
 {
     QString id; ///< The session's id, for Server::endSession().
     QString transport; ///< "local" or "http".
-    QJsonObject clientInfo; ///< The clientInfo it sent with initialize: what it says it is.
+    /// @brief The clientInfo it sent with initialize, or with its first 2026-07-28 request
+    ///        that had one: what it says it is.
+    QJsonObject clientInfo;
     SessionPeer peer; ///< What the operating system says about it.
     QDateTime started; ///< When it was let in.
+    /// @brief The MCP version it speaks: the one negotiated by initialize, or "2026-07-28"
+    ///        for a client without the handshake (design 0073). Since 1.15.
+    QString protocolVersion;
 };
 
 class SessionRequestPrivate;

@@ -372,3 +372,24 @@ TEST_F(HttpTest, HugeChunkSizeIsRejectedWithoutOverflow)
     ASSERT_EQ(r.size(), 1);
     EXPECT_EQ(r.constFirst().status, 400);
 }
+
+TEST_F(HttpTest, AModernRequestIsNotServedOverHttpYet)
+{
+    const QJsonObject meta{
+        { QStringLiteral("_meta"),
+          QJsonObject{ { QStringLiteral("io.modelcontextprotocol/protocolVersion"),
+                         QStringLiteral("2026-07-28") },
+                       { QStringLiteral("io.modelcontextprotocol/clientCapabilities"),
+                         QJsonObject() } } }
+    };
+    // Without a session: refused as any request without one (design 0073, phase 2).
+    EXPECT_EQ(
+            http(port, "POST", "/mcp", { }, rpc(1, QStringLiteral("server/discover"), meta)).status,
+            400);
+    // In a session started with initialize: an error, not a POST held for ever.
+    HttpClient c(port);
+    c.initialize();
+    const QJsonObject r = c.request(QStringLiteral("subscriptions/listen"), meta);
+    EXPECT_EQ(r.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
+              -32600);
+}

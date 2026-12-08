@@ -196,6 +196,9 @@ for [the tour](using.md#the-tour).
 - **Commands of your own:** `sonde NAME` runs `sonde-NAME`
   ([the sonde command](reference.md#the-sonde-command-man-pages-and-completions))
 - **The MCP versions and features supported** ([protocol](reference.md#protocol))
+- **MCP 2026-07-28,** with no handshake, on the local socket and through the
+  bridge, alongside the earlier versions
+  ([MCP 2026-07-28](reference.md#mcp-2026-07-28))
 
 ## Security and sessions
 
