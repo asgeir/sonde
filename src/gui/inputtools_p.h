@@ -16,6 +16,7 @@
 #include <QtCore/QList>
 #include <QtCore/QObject>
 #include <QtCore/QString>
+#include <QtGui/QKeySequence>
 #include <QtGui/QMouseEvent>
 
 #include <functional>
@@ -226,9 +227,14 @@ public:
         return { };
     }
 
+    /// @brief Whether a key became a shortcut while recording.
+    bool sawShortcut() const { return m_sawShortcut; }
+
     /// @brief Records @p receiver if @p event is one of the recorded types.
     bool eventFilter(QObject *receiver, QEvent *event) override
     {
+        if (event->type() == QEvent::Shortcut)
+            m_sawShortcut = true;
         const QString label = labelFor(event->type());
         if (label.isEmpty() || m_chains.isEmpty() || m_count >= kMaxDeliveries
             || receiver->isWindowType())
@@ -305,6 +311,18 @@ private:
     const QObject *m_target = nullptr; ///< Compared by address only, never dereferenced.
     QList<Chain> m_chains; ///< One per injected event.
     qsizetype m_count = 0; ///< Deliveries recorded so far.
+    bool m_sawShortcut = false; ///< Whether a QEvent::Shortcut was sent.
+};
+
+/// @brief What an inactive window changed in one call: the note for the reply's text,
+///        and the fields for its structured content (design 0078). Empty if the window
+///        was active.
+struct Inactive
+{
+    QString text; ///< The note, starting with a line break.
+    QJsonObject structured; ///< `windowActive: false`, and anything more the note found.
+    /// @brief Whether the window was active, so there is nothing to say.
+    bool isEmpty() const { return text.isEmpty(); }
 };
 
 /// @brief The argument schema of a keyboard tool: @p main (required), window, object, settleMs, plus @p extra.
@@ -323,15 +341,34 @@ QString windowText(QWindow *w);
 /// @param call The call to finish.
 /// @param summary The reply's text.
 /// @param inactive inactiveNote() for the window the events went to, when they were sent:
-///        if not empty, it is added to the text and the result gets `windowActive: false`.
+///        if not empty, its text is added to the reply's, and its fields are the structured
+///        content.
 void finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
-                       const QString &inactive = QString());
+                       const Inactive &inactive = { });
 
-/// @brief A note that @p w isn't active, and what that changes; empty if it is (design 0047).
-QString inactiveNote(QWindow *w);
+/// @brief Whether the application is in the background: no window of it is active. On
+///        offscreen, Qt keeps the application state active with no focus window, so
+///        both are checked (design 0078).
+bool applicationInBackground();
 
-/// @brief "Focus: <object>" for the current focus object.
-QString focusSummary();
+/// @brief A note that @p w isn't active, and what that changes; empty if it is (designs
+///        0047, 0078). The full note comes once in @p call's session, then a short line,
+///        until the window is active again or @p specific says something changed.
+/// @param call The tool call, for its session.
+/// @param w The window the events went to.
+/// @param specific What the inactive window changed in this call, as sentences; it brings
+///        the full note back.
+/// @param fields More structured fields for what @p specific says.
+Inactive inactiveNote(const ToolCall &call, QWindow *w, const QString &specific = QString(),
+                      const QJsonObject &fields = { });
+
+/// @brief "Focus: <object>" for the current focus object. With no focus object and an
+///        inactive @p window, names the object its keys go to (design 0078).
+QString focusSummary(const QWindow *window = nullptr);
+
+/// @brief The enabled action whose shortcut is @p combination: one shown in @p window
+///        first, then any other (actiontools.cpp); nullptr if none.
+QObject *actionWithShortcut(QKeyCombination combination, const QWindow *window);
 
 /// @brief Registers an asynchronous tool from its parts.
 void addTool(Server &server, const char *name, const char *title, const QString &description,
