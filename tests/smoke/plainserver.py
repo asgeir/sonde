@@ -80,7 +80,7 @@ def run_plain_server(env):
         status, out, err = marks(env, apps, 2)
         applied = leg(out, "server.received", "server.applied")
         check(applied.get("count", 0) > 0 and applied.get("p50Ns", 0) >= 2_000_000,
-              f"plain-server: the slower server shows in its own leg ({applied})")
+              f"plain-server: the slower server shows in its own leg ({applied or (status, out, err.strip()[:300])})")
     finally:
         for p in (client, server):
             if p is not None:

@@ -278,8 +278,9 @@ TEST_F(ModernTest, AListenCarriesOnlyWhatItAskedFor)
                                       { QStringLiteral("resourceSubscriptions"),
                                         QJsonArray{ QStringLiteral("app://state") } } } } }));
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/subscriptions/acknowledged")));
+    // A resources/updated for the subscription may follow it at once.
     const QJsonObject ack =
-            c.notifications().constLast().value(QStringLiteral("params")).toObject();
+            c.notificationParams(QStringLiteral("notifications/subscriptions/acknowledged"));
     EXPECT_EQ(ack.value(QStringLiteral("_meta")).toObject().value(kSubscriptionId).toInt(), listen);
     const QJsonObject agreed = ack.value(QStringLiteral("notifications")).toObject();
     EXPECT_TRUE(agreed.value(QStringLiteral("toolsListChanged")).toBool());
@@ -292,10 +293,7 @@ TEST_F(ModernTest, AListenCarriesOnlyWhatItAskedFor)
     server.addTool(def, [](const QJsonObject &) { return ToolResult::text("more"); });
     ASSERT_TRUE(
             c.waitForNotification(QStringLiteral("notifications/tools/list_changed"), 3000, from));
-    EXPECT_EQ(c.notifications()
-                      .constLast()
-                      .value(QStringLiteral("params"))
-                      .toObject()
+    EXPECT_EQ(c.notificationParams(QStringLiteral("notifications/tools/list_changed"), from)
                       .value(QStringLiteral("_meta"))
                       .toObject()
                       .value(kSubscriptionId)
@@ -307,7 +305,7 @@ TEST_F(ModernTest, AListenCarriesOnlyWhatItAskedFor)
     ASSERT_TRUE(
             c.waitForNotification(QStringLiteral("notifications/resources/updated"), 3000, from));
     const QJsonObject updated =
-            c.notifications().constLast().value(QStringLiteral("params")).toObject();
+            c.notificationParams(QStringLiteral("notifications/resources/updated"), from);
     EXPECT_EQ(updated.value(QStringLiteral("uri")).toString(), QStringLiteral("app://state"));
     EXPECT_EQ(updated.value(QStringLiteral("_meta")).toObject().value(kSubscriptionId).toInt(),
               listen);
@@ -390,10 +388,7 @@ TEST_F(ModernTest, TheServerEndsAListenWithAResultAndACancellation)
     EXPECT_EQ(done.value(QStringLiteral("_meta")).toObject().value(kSubscriptionId).toInt(),
               listen);
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/cancelled"), 3000, from));
-    EXPECT_EQ(c.notifications()
-                      .constLast()
-                      .value(QStringLiteral("params"))
-                      .toObject()
+    EXPECT_EQ(c.notificationParams(QStringLiteral("notifications/cancelled"), from)
                       .value(QStringLiteral("requestId"))
                       .toInt(),
               listen);
