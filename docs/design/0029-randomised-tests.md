@@ -107,7 +107,8 @@ places relative to the next step.
 1. No crash, and nothing the sanitizers report.
 2. Every request gets exactly one response, within its timeout, unless it
    was cancelled or its connection closed. Nothing is sent for a cancelled
-   request.
+   request, except over HTTP, where one alone in its POST gets error `-31004`
+   (design [0074](0074-protocol-limits.md)).
 3. Every response is well-formed JSON-RPC. A tool's failure (a stale id, a
    closed window) is a tool result with `isError`, not a protocol error.
    Protocol errors are only for what dispatch refuses: an unknown tool, or
