@@ -449,6 +449,10 @@ instead. `sonde` starts local processes only.
   the application starts the client gets `tools/list_changed` and then the
   application's tools. A unit test checks that a Sonde server speaks every
   protocol version the bridge may answer with.
+- **A client of MCP 2026-07-28,** which has no handshake, is covered by the
+  end-to-end test too: before the application it gets `-31002`; then its
+  requests go through, and its `subscriptions/listen` lives on across a
+  restart of the application.
 - **`sonde`** is covered by the end-to-end test (`tests/smoke_test.py`).
   The test checks:
   - start;

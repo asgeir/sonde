@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (nothing implemented yet) |
+| **Status** | Accepted; phase 1 implemented |
 | **Created** | 2026-12-08 |
 | **Updated** | 2026-12-08 |
 | **Related** | [0002](0002-core-server.md) (the server), [0005](0005-events.md) (events), [0015](0015-threaded-transport.md) (the sessions' thread), [0031](0031-public-api-for-1-0.md) (the 1.0 API), [0033](0033-approving-clients.md) (approving clients), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`) |
@@ -421,6 +421,42 @@ Each with a recommendation first.
    applications move to a new Sonde (`sonde` comes from one install, the application pins
    its own Sonde), and starting the agent first is the workflow 0038 exists for, so it
    would break dual-era clients that work today.
+
+## Implementation notes
+
+Phase 1, "Speak MCP 2026-07-28 on the local socket and through the bridge (0073)"
+(2026-12-08):
+- The library's side is in `src/core/modern.cpp`. A modern request is told apart in
+  `handleMessage()` before the admission check, and goes through the same `route()` as a
+  legacy one once admitted; a `ModernReply` around its reply function adds `resultType`,
+  `serverInfo` and the caching hints, and turns `-32002` into `-32602` for
+  `resources/read` and `-31001` for anything else. The approval code moved out of
+  `handleInitializeRequest()` into `askApproval()`, which both eras use.
+- The bridge's own `server/discover` holds the client's lines on each connection until it
+  is answered, so that no 2026-07-28 request reaches an application that can't answer it.
+  It carries no `clientInfo`, so the application's list of sessions shows the client's.
+- **Decision 8, changed in effect:** the bridge answers for the application only before
+  its first connection (0038); after one, it holds requests until the application is
+  back. So "once it has seen the application speak 2026-07-28, answer `server/discover`
+  itself while waiting" can't arise in one bridge process, and wasn't built: the bridge
+  answers every 2026-07-28 request with `-31002` while it waits. Remembering the
+  application's era across bridge processes would need a place to keep it, such as the
+  project directory; not proposed.
+- With `subscriptions/listen` answered while waiting gone with it, a listen sent before the
+  application's first connection gets `-31002` too.
+- Over HTTP, a modern request in a legacy session (one with `Mcp-Session-Id`) gets
+  `-32600` until phase 2: a `subscriptions/listen` there would hold its POST for ever.
+- The application ends a listen (completion result, then `notifications/cancelled`) only
+  as it closes the session, in `endSession()`. A process ended by a signal sends nothing;
+  the bridge drops both anyway, keeping the listen (decision 5).
+- `Server::sendLogMessage()` and the dropped-notifications notice skip modern sessions;
+  `scheduleListChanged()` sends through `notifyListChanged()`, which tags each listen's
+  notification, and `broadcast()` went.
+- Tests: `tests/core/test_modern.cpp` (a test for each row of the table that needed a
+  change, in both threading modes), `run_modern_bridge()` in the smoke test (waiting,
+  reconnecting, cancelling a listen, an application with an older Sonde), a second sweep of
+  stream-player through the bridge as a modern client, and a modern call of `sonde view`'s
+  own tools.
 
 ## Alternatives considered
 

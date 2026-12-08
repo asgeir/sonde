@@ -27,6 +27,12 @@
 // has waited --answer-after seconds (2) for its initialize answers the client itself, with
 // no tools (design 0038). When the application comes, it replays the handshake as after a
 // restart, and the client fetches the application's tools on tools/list_changed.
+//
+// A client of MCP 2026-07-28 has no handshake (design 0073): the bridge relays its requests
+// as they are, re-sends its open subscriptions/listen requests when the application comes
+// back, and learns the application's era from a server/discover of its own on each
+// connection. While waiting it answers 2026-07-28 requests with -31002, so a client that
+// speaks both eras falls back to initialize.
 
 #include "bridge.h"
 #include "upstream.h"
@@ -65,6 +71,18 @@ constexpr int kRetryIntervalMs = 500;
 constexpr int kDrainTimeoutMs = 30000;
 /// @brief JSON-RPC error code for "the application is not connected" (server-defined range).
 constexpr int kNotConnectedCode = -32000;
+/// @brief For a 2026-07-28 request: the application isn't connected (design 0073, decision 7).
+constexpr int kNotConnectedModernCode = -31002;
+/// @brief For a 2026-07-28 request: the application speaks only earlier versions.
+constexpr int kLegacyApplicationCode = -31003;
+/// @brief The protocol version without a handshake.
+constexpr QLatin1StringView kModernVersion("2026-07-28");
+/// @brief The _meta key of a 2026-07-28 request's protocol version.
+constexpr QLatin1StringView kVersionKey("io.modelcontextprotocol/protocolVersion");
+/// @brief The _meta key that tags a notification with its subscriptions/listen request.
+constexpr QLatin1StringView kSubscriptionIdKey("io.modelcontextprotocol/subscriptionId");
+/// @brief The _meta key of a 2026-07-28 result's server name and version.
+constexpr QLatin1StringView kServerInfoKey("io.modelcontextprotocol/serverInfo");
 /// @brief Prefix of the ids the bridge uses for its own (replayed) requests.
 constexpr QLatin1StringView kOwnIdPrefix("sonde-bridge:");
 
@@ -108,14 +126,78 @@ QHash<QString, QJsonValue> messageIds(const QByteArray &line, bool requests)
     return ids;
 }
 
-/// @brief A JSON-RPC error response to @p id saying the application is not connected.
-QByteArray notConnectedError(const QJsonValue &id, const QString &message)
+/// @brief A JSON-RPC error response line.
+QByteArray errorLine(const QJsonValue &id, int code, const QString &message,
+                     const QJsonValue &data = QJsonValue(QJsonValue::Undefined))
 {
+    QJsonObject error{ { QStringLiteral("code"), code }, { QStringLiteral("message"), message } };
+    if (!data.isUndefined())
+        error.insert(QStringLiteral("data"), data);
     return jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
                       { QStringLiteral("id"), id },
-                      { QStringLiteral("error"),
-                        QJsonObject{ { QStringLiteral("code"), kNotConnectedCode },
-                                     { QStringLiteral("message"), message } } } });
+                      { QStringLiteral("error"), error } });
+}
+
+/// @brief A JSON-RPC error response to @p id saying the application is not connected, with
+///        the code of the client's era (@p modern: 2026-07-28).
+QByteArray notConnectedError(const QJsonValue &id, const QString &message, bool modern)
+{
+    return errorLine(id, modern ? kNotConnectedModernCode : kNotConnectedCode, message);
+}
+
+/// @brief A notification line.
+QByteArray notificationLine(const QString &method, const QJsonObject &params = { })
+{
+    QJsonObject m{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                   { QStringLiteral("method"), method } };
+    if (!params.isEmpty())
+        m.insert(QStringLiteral("params"), params);
+    return jsonLine(m);
+}
+
+/// @brief Whether @p m is a 2026-07-28 request: server/discover, or one whose _meta names a
+///        protocol version (initialize selects the earlier era, whatever its _meta says).
+bool isModernRequest(const QJsonObject &m)
+{
+    const QString method = m.value(QStringLiteral("method")).toString();
+    if (method == QLatin1StringView("server/discover"))
+        return true;
+    if (method.isEmpty() || method == QLatin1StringView("initialize"))
+        return false;
+    return m.value(QStringLiteral("params"))
+            .toObject()
+            .value(QStringLiteral("_meta"))
+            .toObject()
+            .contains(kVersionKey);
+}
+
+/// @brief _meta tagging a notification with the subscription @p id.
+QJsonObject subscriptionMeta(const QJsonValue &id)
+{
+    return { { kSubscriptionIdKey, id } };
+}
+
+/// @brief What the library agrees to of a subscriptions/listen request @p m: both
+///        list_changed kinds and resource subscriptions, no prompts (Sonde has none).
+QJsonObject agreedNotifications(const QJsonObject &m)
+{
+    const QJsonObject asked = m.value(QStringLiteral("params"))
+                                      .toObject()
+                                      .value(QStringLiteral("notifications"))
+                                      .toObject();
+    QJsonObject agreed;
+    for (const char *key : { "toolsListChanged", "resourcesListChanged" }) {
+        if (asked.value(QLatin1StringView(key)).toBool())
+            agreed.insert(QLatin1StringView(key), true);
+    }
+    QJsonArray uris;
+    for (const auto &uri : asked.value(QStringLiteral("resourceSubscriptions")).toArray()) {
+        if (uri.isString() && !uris.contains(uri))
+            uris.append(uri);
+    }
+    if (!uris.isEmpty())
+        agreed.insert(QStringLiteral("resourceSubscriptions"), uris);
+    return agreed;
 }
 
 /// @brief What the client set up on its connection, so it can be replayed to a restarted application.
@@ -231,17 +313,21 @@ public:
         bool initialize = false;
         for (const QJsonObject &m : messagesIn(line)) {
             m_handshake.observe(m);
+            observeModern(m);
             if (m_extension && m.contains(QStringLiteral("id"))
                 && m.value(QStringLiteral("method")).toString()
                         == QLatin1StringView("tools/list")) {
                 m_toolLists.insert(idKey(m.value(QStringLiteral("id"))));
             }
-            initialize = initialize
+            // The client's first request, in either era, starts the answer timer.
+            initialize = initialize || isModernRequest(m)
                     || m.value(QStringLiteral("method")).toString()
                             == QLatin1StringView("initialize");
         }
-        if (m_up->isOpen()) {
-            m_up->write(line);
+        if (m_up->isOpen() && m_probing) {
+            m_pending += line; // until the application's era is known
+        } else if (m_up->isOpen()) {
+            toApplication(line);
         } else if (m_answeredEarly) {
             answerLocally(line); // the application isn't there yet (design 0038)
         } else if (m_everConnected) {
@@ -283,6 +369,179 @@ public:
 private:
     /// @brief Starts a connection attempt.
     void connectNow() { m_up->open(); }
+
+    /// @brief Notes what client message @p m says of its era and its subscriptions.
+    void observeModern(const QJsonObject &m)
+    {
+        const QString method = m.value(QStringLiteral("method")).toString();
+        if (method == QLatin1StringView("initialize")) {
+            m_clientModern = false; // a client that speaks both eras fell back
+            return;
+        }
+        if (method == QLatin1StringView("notifications/cancelled")) {
+            const QString key = idKey(m.value(QStringLiteral("params"))
+                                              .toObject()
+                                              .value(QStringLiteral("requestId")));
+            m_listens.remove(key);
+            m_resentListens.remove(key);
+            return;
+        }
+        if (!isModernRequest(m))
+            return;
+        m_clientModern = true;
+        if (method == QLatin1StringView("subscriptions/listen")
+            && m.contains(QStringLiteral("id"))) {
+            // Open until the client cancels it: not outstanding, and not ended when the
+            // application goes away (0073, decision 5).
+            const QString key = idKey(m.value(QStringLiteral("id")));
+            m_outstanding.remove(key);
+            m_listens.insert(key, m);
+        }
+    }
+
+    /// @brief Writes @p line to the application, or, for a 2026-07-28 client and an
+    ///        application that speaks only earlier versions, answers it here.
+    void toApplication(const QByteArray &line)
+    {
+        if (m_appModern || !m_clientModern) {
+            m_up->write(line);
+            return;
+        }
+        QByteArray out;
+        for (const QJsonObject &m : messagesIn(line)) {
+            if (!isModernRequest(m)) {
+                m_up->write(jsonLine(m));
+                continue;
+            }
+            if (!m.contains(QStringLiteral("id")))
+                continue;
+            const QString key = idKey(m.value(QStringLiteral("id")));
+            m_outstanding.remove(key);
+            m_listens.remove(key);
+            out += errorLine(m.value(QStringLiteral("id")), kLegacyApplicationCode,
+                             QStringLiteral("The application speaks only MCP versions before "
+                                            "%1: its Sonde is older than this bridge's. "
+                                            "Connect with an earlier protocol version.")
+                                     .arg(kModernVersion));
+        }
+        toClient(out);
+    }
+
+    /// @brief @p result, of a call the extension answered, with the fields every 2026-07-28
+    ///        result has.
+    QJsonObject modernResult(QJsonObject result) const
+    {
+        result.insert(QStringLiteral("resultType"), QStringLiteral("complete"));
+        QJsonObject meta = result.value(QStringLiteral("_meta")).toObject();
+        meta.insert(
+                kServerInfoKey,
+                m_appServerInfo.isEmpty()
+                        ? QJsonObject{ { QStringLiteral("name"), QStringLiteral("sonde-bridge") },
+                                       { QStringLiteral("version"),
+                                         QStringLiteral(SONDE_BRIDGE_VERSION) } }
+                        : m_appServerInfo);
+        result.insert(QStringLiteral("_meta"), meta);
+        return result;
+    }
+
+    /// @brief Sends the bridge's own server/discover, which tells it the application's era.
+    void probeEra()
+    {
+        m_probing = true;
+        m_appModern = false;
+        const QString id =
+                kOwnIdPrefix + QStringLiteral("discover-") + QString::number(++m_probeCount);
+        m_probeKey = idKey(id);
+        m_ownIds.insert(m_probeKey);
+        // No clientInfo: the application's list of sessions shows the client's own.
+        m_up->write(
+                jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                           { QStringLiteral("id"), id },
+                           { QStringLiteral("method"), QStringLiteral("server/discover") },
+                           { QStringLiteral("params"),
+                             QJsonObject{ { QStringLiteral("_meta"),
+                                            QJsonObject{ { kVersionKey, kModernVersion },
+                                                         { QStringLiteral("io.modelcontextprotocol/"
+                                                                          "clientCapabilities"),
+                                                           QJsonObject() } } } } } }));
+    }
+
+    /// @brief Re-sends the client's open subscriptions/listen requests to the application,
+    ///        with the client's ids, and tells each stream that its lists may have changed.
+    void resendListens()
+    {
+        if (m_listens.isEmpty())
+            return;
+        if (!m_appModern) {
+            QByteArray out;
+            for (const QJsonObject &m : std::as_const(m_listens)) {
+                out += errorLine(m.value(QStringLiteral("id")), kLegacyApplicationCode,
+                                 QStringLiteral("The application speaks only MCP versions "
+                                                "before %1: its Sonde is older than this "
+                                                "bridge's.")
+                                         .arg(kModernVersion));
+            }
+            m_listens.clear();
+            toClient(out);
+            return;
+        }
+        // A listen sent while the application was away goes with the held lines.
+        QSet<QString> queued;
+        for (const Held &h : std::as_const(m_held)) {
+            for (auto it = h.ids.cbegin(); it != h.ids.cend(); ++it)
+                queued.insert(it.key());
+        }
+        const auto pending = messageIds(m_pending, true);
+        for (auto it = pending.cbegin(); it != pending.cend(); ++it)
+            queued.insert(it.key());
+        QByteArray out;
+        for (auto it = m_listens.cbegin(); it != m_listens.cend(); ++it) {
+            if (queued.contains(it.key()))
+                continue;
+            m_resentListens.insert(it.key()); // its second acknowledgement is dropped
+            m_up->write(jsonLine(it.value()));
+            const QJsonValue id = it.value().value(QStringLiteral("id"));
+            const QJsonObject agreed = agreedNotifications(it.value());
+            if (agreed.value(QStringLiteral("toolsListChanged")).toBool()) {
+                out += notificationLine(QStringLiteral("notifications/tools/list_changed"),
+                                        { { QStringLiteral("_meta"), subscriptionMeta(id) } });
+            }
+            if (agreed.value(QStringLiteral("resourcesListChanged")).toBool()) {
+                out += notificationLine(QStringLiteral("notifications/resources/list_changed"),
+                                        { { QStringLiteral("_meta"), subscriptionMeta(id) } });
+            }
+        }
+        toClient(out);
+    }
+
+    /// @brief Whether @p line from the application is one the client mustn't see: the
+    ///        acknowledgement of a re-sent listen (the client has one), or the end of a
+    ///        listen, which the application sends only as it closes the connection; the
+    ///        bridge keeps the listen and re-sends it (decision 5).
+    bool isListenNoise(const QByteArray &line)
+    {
+        if (m_listens.isEmpty())
+            return false;
+        const QJsonObject m = QJsonDocument::fromJson(line).object();
+        const QString method = m.value(QStringLiteral("method")).toString();
+        const QJsonObject params = m.value(QStringLiteral("params")).toObject();
+        if (method == QLatin1StringView("notifications/subscriptions/acknowledged")) {
+            return m_resentListens.remove(idKey(
+                    params.value(QStringLiteral("_meta")).toObject().value(kSubscriptionIdKey)));
+        }
+        if (method == QLatin1StringView("notifications/cancelled"))
+            return m_listens.contains(idKey(params.value(QStringLiteral("requestId"))));
+        if (!method.isEmpty() || !m.contains(QStringLiteral("id")))
+            return false;
+        const QString key = idKey(m.value(QStringLiteral("id")));
+        if (!m_listens.contains(key))
+            return false;
+        if (m.contains(QStringLiteral("result")))
+            return true;
+        m_listens.remove(key); // refused: the client hears why, and it has ended
+        m_resentListens.remove(key);
+        return false;
+    }
 
     /// @brief A response for the client, in a batch some of whose calls the extension
     ///        answers: written as one array once every part is in (design 0071).
@@ -349,16 +608,18 @@ private:
         const QJsonValue id = m.value(QStringLiteral("id"));
         const QString key = idKey(id);
         const QPointer<Bridge> self(this);
+        const bool modern = isModernRequest(m);
         m_extensionCalls.insert(key); // before: the answer may come at once
         const bool taken = m_extension->call(
                 m.value(QStringLiteral("params")).toObject(),
-                [self, id, key, join](const QJsonObject &result) {
+                [self, id, key, join, modern](const QJsonObject &result) {
                     if (!self || !self->m_extensionCalls.remove(key))
                         return; // answered already, or the bridge has ended
-                    const QJsonObject response{ { QStringLiteral("jsonrpc"),
-                                                  QStringLiteral("2.0") },
-                                                { QStringLiteral("id"), id },
-                                                { QStringLiteral("result"), result } };
+                    const QJsonObject response{
+                        { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                        { QStringLiteral("id"), id },
+                        { QStringLiteral("result"), modern ? self->modernResult(result) : result }
+                    };
                     if (join) {
                         join->responses.append(response);
                         Bridge::joinDone(join);
@@ -478,28 +739,46 @@ private:
                            m_everConnected ? "reconnected to" : "connected to",
                            qPrintable(m_up->name()));
         // After answering the client itself, the application is set up as after a restart.
-        const bool reconnected = m_everConnected || m_answeredEarly;
+        m_reconnected = m_everConnected || m_answeredEarly;
         m_everConnected = true;
         m_answeredEarly = false;
         m_answerTimer.stop();
         m_waited.invalidate();
-        if (reconnected) {
+        // The client's lines wait for the application's era (design 0073).
+        probeEra();
+    }
+
+    /// @brief The application answered the bridge's server/discover, @p answer: sends what
+    ///        waited for it, after a reconnection the handshake or the listens first.
+    void onProbed(const QJsonObject &answer)
+    {
+        m_probing = false;
+        const QJsonObject result = answer.value(QStringLiteral("result")).toObject();
+        m_appModern = result.value(QStringLiteral("supportedVersions"))
+                              .toArray()
+                              .contains(QJsonValue(kModernVersion));
+        if (m_appModern) {
+            m_appServerInfo = result.value(QStringLiteral("_meta"))
+                                      .toObject()
+                                      .value(kServerInfoKey)
+                                      .toObject();
+        }
+        if (m_reconnected) {
             m_holdCheck.stop();
             if (!m_handshake.isEmpty())
                 m_up->write(m_handshake.replay(&m_ownIds));
+            resendListens();
             for (const Held &h : std::exchange(m_held, { }))
-                m_up->write(h.line);
+                toApplication(h.line);
             if (!m_handshake.isEmpty()) {
                 for (const char *list : { "notifications/tools/list_changed",
                                           "notifications/resources/list_changed" }) {
-                    writeStdout(
-                            jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
-                                       { QStringLiteral("method"), QString::fromLatin1(list) } }));
+                    writeStdout(notificationLine(QString::fromLatin1(list)));
                 }
             }
         }
         if (!m_pending.isEmpty())
-            m_up->write(std::exchange(m_pending, { }));
+            toApplication(std::exchange(m_pending, { }));
         if (m_extension)
             m_extension->connected();
         finishIfDone();
@@ -539,6 +818,8 @@ private:
     ///        instructions saying why.
     QByteArray localAnswer(const QJsonObject &m)
     {
+        if (isModernRequest(m))
+            return modernLocalAnswer(m);
         const QJsonValue id = m.value(QStringLiteral("id"));
         const QString method = m.value(QStringLiteral("method")).toString();
         QJsonObject result;
@@ -574,11 +855,38 @@ private:
             return notConnectedError(id,
                                      QStringLiteral("The application isn't running yet; start "
                                                     "it, and its tools appear in this server's "
-                                                    "list."));
+                                                    "list."),
+                                     false);
         }
         return jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
                           { QStringLiteral("id"), id },
                           { QStringLiteral("result"), result } });
+    }
+
+    /// @brief The answer to 2026-07-28 request @p m while the application isn't there:
+    ///        -31002, so a client that speaks both eras falls back to initialize, and one
+    ///        that speaks only 2026-07-28 hears what to do (0073, decision 8). The bridge
+    ///        answers for the application only before it first connects, so it can't have
+    ///        seen the application's era yet.
+    QByteArray modernLocalAnswer(const QJsonObject &m)
+    {
+        const QJsonValue id = m.value(QStringLiteral("id"));
+        m_listens.remove(idKey(id));
+        const QJsonValue version = m.value(QStringLiteral("params"))
+                                           .toObject()
+                                           .value(QStringLiteral("_meta"))
+                                           .toObject()
+                                           .value(kVersionKey);
+        if (!version.isString())
+            return errorLine(id, -32602, QStringLiteral("Missing _meta.%1").arg(kVersionKey));
+        if (version.toString() != kModernVersion) {
+            return errorLine(
+                    id, -32022, QStringLiteral("Unsupported protocol version"),
+                    QJsonObject{ { QStringLiteral("supported"), QJsonArray{ kModernVersion } },
+                                 { QStringLiteral("requested"), version } });
+        }
+        return errorLine(id, kNotConnectedModernCode,
+                         QStringLiteral("The application isn't connected; start it."));
     }
 
     /// @brief Says on stderr if the application answered the replayed initialize, @p line,
@@ -617,6 +925,16 @@ private:
         m_buffer.clear();
         m_ownIds.clear();
         m_toolLists.clear();
+        m_resentListens.clear();
+        m_appModern = false;
+        if (std::exchange(m_probing, false) && !m_pending.isEmpty()) {
+            // Never sent: held for the next connection, like what comes while it's away.
+            const QHash<QString, QJsonValue> ids = messageIds(m_pending, true);
+            for (auto it = ids.cbegin(); it != ids.cend(); ++it)
+                m_outstanding.remove(it.key());
+            m_held.append({ std::exchange(m_pending, { }), ids,
+                            QDeadlineTimer(qint64{ m_policy.holdSeconds } * 1000) });
+        }
         if (m_extension)
             m_extension->disconnected();
         for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it) {
@@ -625,7 +943,8 @@ private:
                     QStringLiteral("The application closed the connection before answering (it "
                                    "exited, crashed or is restarting). "
                                    "sonde-bridge reconnects when it is back; send the request "
-                                   "again then.")));
+                                   "again then."),
+                    m_clientModern));
         }
         m_outstanding.clear();
         m_holdCheck.start();
@@ -649,7 +968,8 @@ private:
                         QStringLiteral("The application is not running (it may be restarting or "
                                        "have crashed); waited %1 s for it. "
                                        "Try again once it is back.")
-                                .arg(m_policy.holdSeconds)));
+                                .arg(m_policy.holdSeconds),
+                        m_clientModern));
             }
         }
         m_held = std::move(keep);
@@ -681,7 +1001,7 @@ private:
         (void)std::fprintf(stderr, "sonde-bridge: %s\n", qPrintable(why));
         // The client hears why, not only that the server went away.
         for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it)
-            toClient(notConnectedError(it.value(), why));
+            toClient(notConnectedError(it.value(), why, m_clientModern));
         QCoreApplication::exit(1);
     }
 
@@ -699,6 +1019,13 @@ private:
             if (line.isEmpty())
                 continue;
             const QHash<QString, QJsonValue> ids = messageIds(line, false);
+            if (ids.size() == 1 && ids.begin().key() == m_probeKey && m_ownIds.remove(m_probeKey)) {
+                toClient(std::exchange(out, { })); // what came before goes first
+                onProbed(QJsonDocument::fromJson(line).object());
+                continue;
+            }
+            if (isListenNoise(line))
+                continue;
             if (ids.size() == 1 && m_ownIds.remove(ids.begin().key())) {
                 if (ids.begin().key() == m_handshake.initializeKey())
                     checkVersion(line);
@@ -762,6 +1089,19 @@ private:
     ///< application connects (design 0038).
     QString m_answeredVersion; ///< The protocol version the bridge gave the client, until the
     ///< application's answer to the replayed initialize is checked.
+    bool m_reconnected = false; ///< Whether this connection replays the client's setup.
+    bool m_probing = false; ///< Whether the bridge's server/discover is unanswered: the
+    ///< client's lines wait for it.
+    QString m_probeKey; ///< idKey() of the bridge's last server/discover.
+    int m_probeCount = 0; ///< Counter for its ids.
+    bool m_appModern = false; ///< Whether the application speaks 2026-07-28 (this connection).
+    QJsonObject m_appServerInfo; ///< The application's name and version, for the answers
+    ///< the bridge makes in its name.
+    bool m_clientModern = false; ///< Whether the client's last request was 2026-07-28.
+    QHash<QString, QJsonObject> m_listens; ///< The client's open subscriptions/listen
+    ///< requests, by idKey().
+    QSet<QString> m_resentListens; ///< Listens re-sent on this connection whose
+    ///< acknowledgement hasn't come yet, by idKey().
     QTimer m_answerTimer; ///< Fires when the client has waited long enough for initialize.
     QTimer m_retry; ///< Delays connection retries.
     QTimer m_holdCheck; ///< Expires held lines while reconnecting.

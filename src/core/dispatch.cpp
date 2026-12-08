@@ -72,8 +72,7 @@ bool expectsResponse(const QJsonObject &message)
 
 } // namespace JsonRpc
 
-/// @brief A JSON-RPC id serialized for use as a hash key.
-static QString requestKey(const QJsonValue &id)
+QString requestKey(const QJsonValue &id)
 {
     return QString::fromUtf8(QJsonDocument(QJsonArray{ id }).toJson(QJsonDocument::Compact));
 }
@@ -225,6 +224,11 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
                              QStringLiteral("Invalid JSON-RPC message")));
         return;
     }
+    // MCP 2026-07-28 has no handshake: its requests carry their version (design 0073).
+    if (isModernRequest(method, params)) {
+        handleModernRequest(session, method, id, params, reply);
+        return;
+    }
     // MCP requires initialize first, and a client waiting for approval gets nothing else
     // either (design 0033).
     if (session->admission != Session::Admission::Admitted
@@ -241,6 +245,12 @@ void ServerPrivate::handleMessage(const SessionPtr &session, const QJsonObject &
         handleInitializeRequest(session, id, params, reply); // may answer later
         return;
     }
+    route(session, method, id, params, reply);
+}
+
+void ServerPrivate::route(const SessionPtr &session, const QString &method, const QJsonValue &id,
+                          const QJsonObject &params, const ReplyFunction &reply)
+{
     if (method == QLatin1StringView("tools/call")) {
         handleToolsCall(session, id, params, reply); // may answer later
         return;
@@ -407,6 +417,9 @@ void ServerPrivate::handleNotification(Session &session, const QString &method,
         const QString key = requestKey(params.value(QStringLiteral("requestId")));
         if (const auto call = session.activeCalls.value(key).lock())
             call->cancel();
+        // The client ends a subscriptions/listen this way; it gets no answer.
+        if (const auto listen = session.listens.take(key); listen.reply)
+            listen.reply(QJsonObject());
     }
 }
 

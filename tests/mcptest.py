@@ -17,6 +17,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE = ".exe" if os.name == "nt" else ""
 PROTOCOL = "2025-06-18"
+MODERN = "2026-07-28"  # MCP without a handshake (design 0073)
 
 _failures = 0
 
@@ -235,3 +236,30 @@ class StdioClient:
         except subprocess.TimeoutExpired:
             self.proc.kill()
             return self.proc.wait()
+
+
+def modern_meta(client="smoke", protocol=MODERN):
+    """The _meta a client of MCP 2026-07-28 puts in every request."""
+    return {"io.modelcontextprotocol/protocolVersion": protocol,
+            "io.modelcontextprotocol/clientCapabilities": {},
+            "io.modelcontextprotocol/clientInfo": {"name": client, "version": "1"}}
+
+
+def modern(method, params=None, msg_id=1, client="smoke"):
+    """A 2026-07-28 request: params with the _meta every request carries."""
+    return {"jsonrpc": "2.0", "id": msg_id, "method": method,
+            "params": dict(params or {}, _meta=modern_meta(client))}
+
+
+class ModernStdioClient(StdioClient):
+    """A client of MCP 2026-07-28, which has no handshake (design 0073), through a command
+    such as sonde-bridge."""
+
+    def request(self, method, params=None, timeout=30):
+        """The response to a request; raises TimeoutError if none comes in time."""
+        self.next_id += 1
+        self.send(modern(method, params, self.next_id))
+        response = self.wait(self.next_id, timeout)
+        if response is None:
+            raise TimeoutError(f"{method}: no answer in {timeout} s")
+        return response

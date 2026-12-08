@@ -48,6 +48,7 @@ sonde_add_test(sonde_core_tests
     core/test_types.cpp
     core/test_expected.cpp
     core/test_sessions.cpp
+    core/test_modern.cpp
     core/test_server.cpp
     core/test_toolcall.cpp
     core/test_http.cpp

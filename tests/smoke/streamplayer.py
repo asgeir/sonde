@@ -7,8 +7,8 @@ import subprocess
 import tempfile
 import time
 
-from mcptest import EXE, HttpClient, check, initialize, wait_for_port
-from smoke.common import BUILD, PORT, program
+from mcptest import EXE, HttpClient, ModernStdioClient, check, initialize, wait_for_port
+from smoke.common import BRIDGE, BUILD, LOCAL, PORT, program
 from smoke.sweep import run_sweep
 
 PLAYER = "examples/stream-player/stream-player"
@@ -75,8 +75,9 @@ def run_stream_player(env):
     log_path = os.path.join(work.name, "player.log")
     log = open(log_path, "wb")
     # The sweep saves a template: into a library of its own, not the checkout's.
-    player_env = dict(env, SONDE_HTTP=str(port), SONDE_QML_LIBRARY=os.path.join(work.name, "qml"))
-    player_env.pop("SONDE_LOCAL", None)
+    local = LOCAL + "-player"
+    player_env = dict(env, SONDE_HTTP=str(port), SONDE_LOCAL=local,
+                      SONDE_QML_LIBRARY=os.path.join(work.name, "qml"))
     player = subprocess.Popen([program(PLAYER), "--sessions", "2", "--loss", "0", "--jitter", "0"],
                               env=player_env, stdout=log, stderr=subprocess.STDOUT)
     try:
@@ -170,6 +171,13 @@ def run_stream_player(env):
 
         run_sweep(client, log_path)
         check(player.poll() is None, "stream-player: still running after the sweep")
+        # Once more as a client of MCP 2026-07-28, with no handshake (design 0073).
+        bridge = ModernStdioClient([program(BRIDGE), local], stderr=subprocess.DEVNULL)
+        try:
+            run_sweep(bridge, log_path, label="sweep (2026-07-28)")
+        finally:
+            check(bridge.close() == 0, "stream-player: the bridge exits cleanly after the sweep")
+        check(player.poll() is None, "stream-player: still running after the second sweep")
     finally:
         player.terminate()
         try:

@@ -62,6 +62,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     httpparser.cpp
     server.cpp
     dispatch.cpp
+    modern.cpp
     toolcall.cpp
     types.cpp
     events.cpp

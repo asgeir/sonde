@@ -64,6 +64,12 @@ enum ErrorCode {
     /// Sonde's own (design 0074): the request was cancelled, answered only where a response
     /// is required anyway (an HTTP POST holding that one request).
     Cancelled = -31004,
+    /// Sonde's own, for 2026-07-28 requests (design 0073): not approved, or refused by the
+    /// user. Legacy requests keep NotAdmitted.
+    Refused = -31001,
+    /// MCP 2026-07-28's UnsupportedProtocolVersionError, with data.supported and
+    /// data.requested.
+    UnsupportedProtocolVersion = -32022,
 };
 /// @brief A success response.
 QJsonObject result(const QJsonValue &id, const QJsonValue &result);
@@ -82,6 +88,9 @@ bool expectsResponse(const QJsonObject &message);
 /// @brief Delivers the response to one request. An empty response means the request was
 ///        cancelled and gets no answer; the transport only counts it as done (design 0074).
 using ReplyFunction = std::function<void(const QJsonObject &response)>;
+
+/// @brief A JSON-RPC id serialized for use as a hash key.
+QString requestKey(const QJsonValue &id);
 /// @brief Delivers a server-to-client message on a session's stream.
 using NotifyFunction = std::function<void(const QJsonObject &message)>;
 
@@ -155,6 +164,33 @@ struct Session
     QDateTime started; ///< When it was admitted.
     /// @brief The application's decision while admission is Waiting (design 0033).
     std::shared_ptr<SessionRequestPrivate> pendingApproval;
+
+    /// @brief A 2026-07-28 request that arrived while the application was asked about the
+    ///        client: answered once it decides (design 0073, decision 2).
+    struct WaitingRequest
+    {
+        QString method; ///< The request's method.
+        QJsonValue id; ///< Its id.
+        QJsonObject params; ///< Its parameters.
+        ReplyFunction reply; ///< Where its answer goes (2026-07-28 shape already).
+    };
+    QList<WaitingRequest> waiting; ///< Waiting for the application's decision, in order.
+
+    /// @brief An open subscriptions/listen request (design 0073, decision 5).
+    struct Listen
+    {
+        QJsonValue id; ///< The request's id, which is the subscription id.
+        bool toolsListChanged = false; ///< Sends notifications/tools/list_changed.
+        bool resourcesListChanged = false; ///< Sends notifications/resources/list_changed.
+        QSet<QString> resourceSubscriptions; ///< Sends notifications/resources/updated for these.
+        ReplyFunction reply; ///< Ends it, with a completion result.
+    };
+    QHash<QString, Listen> listens; ///< Open subscriptions/listen requests, by request key.
+
+    /// @brief Whether this session speaks 2026-07-28: its first request was a modern one
+    ///        rather than initialize. It gets no log notifications, and hears of changes
+    ///        only through subscriptions/listen.
+    bool isModern() const;
 };
 /// @brief Sessions are shared between the registry and in-flight calls.
 using SessionPtr = std::shared_ptr<Session>;
@@ -520,6 +556,10 @@ public:
     using MethodHandler = std::function<Expected<QJsonObject>(const QJsonObject &params)>;
     /// @brief Registers @p handler as method @p methodName. Call on the server's thread.
     SONDE_CORE_EXPORT void addMethod(const QString &methodName, MethodHandler handler);
+    /// @brief Routes a request of an admitted session by method, in either era: tools/call,
+    ///        resources/read, Sonde's own methods, and those answered at once.
+    void route(const SessionPtr &session, const QString &method, const QJsonValue &id,
+               const QJsonObject &params, const ReplyFunction &reply);
     /// @brief Starts a resource read or one of Sonde's own methods, counted with the
     ///        session's tool calls against ServerLimits::maxConcurrentToolCalls (design 0074).
     void startCounted(const SessionPtr &session, const QString &method, const QJsonValue &id,
@@ -588,6 +628,39 @@ public:
     /// @brief Lets @p session in: its requests are answered from now on, and
     ///        sessionStarted is emitted. Sessions' thread.
     void admit(Session &session) const;
+    /// @brief Asks the application whether to let @p session in, and calls @p answered with
+    ///        its decision on the sessions' thread, unless the session has gone meanwhile.
+    ///        Sets the session Waiting. Sessions' thread.
+    void askApproval(
+            const SessionPtr &session,
+            std::function<void(const SessionPtr &, bool approved, const QString &reason)> answered);
+
+    // --- MCP 2026-07-28 (modern.cpp, design 0073)
+
+    /// @brief Whether @p method with @p params is a 2026-07-28 request: server/discover, or
+    ///        any request but initialize whose _meta names a protocol version.
+    static bool isModernRequest(const QString &method, const QJsonObject &params);
+    /// @brief Answers a 2026-07-28 request: checks its _meta, answers server/discover at
+    ///        once, and the rest once the client is approved, in the 2026-07-28 shape.
+    void handleModernRequest(const SessionPtr &session, const QString &method, const QJsonValue &id,
+                             const QJsonObject &params, const ReplyFunction &reply);
+    /// @brief Answers an approved 2026-07-28 request whose reply already has its shape.
+    void routeModern(const SessionPtr &session, const QString &method, const QJsonValue &id,
+                     const QJsonObject &params, const ReplyFunction &reply);
+    /// @brief The result of server/discover (without the fields every result gets).
+    QJsonObject discoverResult() const;
+    /// @brief Opens a subscriptions/listen stream: acknowledges what it agrees to.
+    void handleListen(const SessionPtr &session, const QJsonValue &id, const QJsonObject &params,
+                      const ReplyFunction &reply);
+    /// @brief Ends @p session's subscriptions/listen streams: a completion result and
+    ///        notifications/cancelled for each, as the server ends them.
+    void endListens(Session &session);
+    /// @brief Sends @p method (a list_changed) to legacy sessions, and on the listen streams
+    ///        of modern ones that asked for it.
+    void notifyListChanged(const QString &method);
+    /// @brief Answers each request waiting for approval on @p session with @p refusal, or
+    ///        handles them all if @p refusal is empty.
+    void settleWaiting(const SessionPtr &session, const QString &refusal);
 
     SessionApproval approval; ///< Asked before a client is let in (server's thread).
     std::atomic<bool> hasApproval{ false }; ///< Whether approval is set (any thread).
@@ -607,8 +680,6 @@ public:
     /// @brief The log notification telling session @p id that @p dropped notifications were
     ///        dropped, or an empty object if it doesn't receive warnings.
     QJsonObject droppedNotice(const QString &id, qint64 dropped) const;
-    /// @brief Sends a notification to every initialized session.
-    void broadcast(const QString &method, const QJsonObject &params);
     /// @brief Queues a list_changed notification, coalescing bursts of changes.
     void scheduleListChanged(const QString &method);
     QSet<QString>

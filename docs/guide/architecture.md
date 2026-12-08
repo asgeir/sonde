@@ -77,6 +77,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/stacksampler_p.h`, `stacksampler.cpp` | `StackSampler`: a thread that watches the stall source's tick and samples the stalled thread's stack; arming (design 0016) |
 | `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal and `backtrace()` on Linux; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |
 | `src/core/sessions.cpp` | Letting clients in (design 0033): `initialize`, the application's approval, and ending sessions |
+| `src/core/modern.cpp` | MCP 2026-07-28 (design 0073): telling the eras apart, `server/discover`, the fields of its results, approval per connection, `subscriptions/listen` |
 | `src/core/peer_p.h`, `peer.cpp` | Which process is at the other end of a local socket, for each platform |
 | `src/core/threadcheck_p.h`, `threadcheck.cpp` | The checks that a method is called on the thread that owns its object |
 | `src/core/sonde/global.h`, `global.cpp` | `Sonde::version()`, the export macros, and what `Sonde::Expected` does when it is misused |
@@ -295,6 +296,17 @@ the server disconnects, unless it was started with `--reconnect`:
 - An `Extension` (`sonde view`'s, design 0071) adds tools: the bridge appends
   them to the application's answer to the client's `tools/list`, and passes it
   the client's `tools/call` of those tools instead of the application.
+- A client of MCP 2026-07-28 (design 0073) has no handshake to replay. On
+  each connection the bridge first sends a `server/discover` of its own and
+  holds the client's lines until it is answered: an error means the
+  application's Sonde is older, and the bridge answers the client's
+  2026-07-28 requests itself with `-31003`. The bridge keeps the client's
+  open `subscriptions/listen` requests, and on reconnection sends them again
+  with the client's ids, drops their second acknowledgement, and sends each
+  a `list_changed` tagged with its id. It drops a listen's completion
+  result and `notifications/cancelled` from the application, which sends
+  them only as it closes the connection: to the client, the listen goes on.
+  Before the first connection it answers 2026-07-28 requests with `-31002`.
 
 ### The viewer (`tools/viewer/`)
 
@@ -330,7 +342,9 @@ session.
 ### `Session` (`server_p.h`)
 
 One connected client: its id, transport, negotiated protocol version, client
-info, log level, resource subscriptions, active tool calls, and `notify`, the
+info, log level, resource subscriptions, active tool calls, and, for a client of
+MCP 2026-07-28, its open `subscriptions/listen` requests (`listens`) and the
+requests waiting for approval (`waiting`); and `notify`, the
 function that sends server-to-client messages. `notify` is empty when there is
 nowhere to send them, for example an HTTP session with no open GET stream; such
 messages are dropped. Sessions are held in `ServerPrivate::sessions` as
@@ -357,6 +371,13 @@ an entry to that table. Rules:
 - Responses from the client (to requests the server never sends) are ignored.
 - Requests before `initialize` are allowed. The server is deliberately
   lenient.
+- A request of MCP 2026-07-28 (`isModernRequest()`: `server/discover`, or a
+  `_meta` with a protocol version) goes to `handleModernRequest()` in
+  `modern.cpp` before the admission check. It checks the `_meta`, answers
+  `server/discover`, and asks for approval per connection, queueing the
+  requests in `Session::waiting` meanwhile. Its reply function is a
+  `ModernReply`, which adds the fields every 2026-07-28 result has and maps
+  the error codes; then `route()` dispatches it as any other request.
 - `createSession` returns null when `maxSessions` sessions exist, and
   `handleToolsCall` answers with a tool error when the session already has
   `maxConcurrentToolCalls` calls and resource reads in progress

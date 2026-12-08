@@ -7,7 +7,7 @@ import re
 import subprocess
 import time
 
-from mcptest import EXE, StdioClient, check, initialize, line_reader, local_listening, text_of
+from mcptest import EXE, StdioClient, check, initialize, line_reader, local_listening, modern, text_of
 from smoke.common import BUILD, LOCAL, program
 
 SERVER = "examples/plain-server/plain-server"
@@ -109,6 +109,19 @@ def run_viewer(env):
         ids = sorted(m.get("id") for m in batch or [])
         check(ids == [801, 802] and all("result" in m for m in batch),
               f"sonde view: a batch with a viewer tool gets one array back ({batch})")
+
+        # A request of MCP 2026-07-28 (design 0073): the viewer's answer has the fields such
+        # a result has, and its tools are added to the server's list with the caching hints.
+        viewer.send(modern("tools/call", {"name": "window_list", "arguments": {}}, 803))
+        r = (viewer.wait(803) or {}).get("result", {})
+        check(r.get("resultType") == "complete"
+              and r.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {}).get("name")
+              == "plain-server", f"sonde view: a 2026-07-28 call of a viewer tool ({r.get('_meta')})")
+        viewer.send(modern("tools/list", msg_id=804))
+        r = (viewer.wait(804) or {}).get("result", {})
+        names = [t["name"] for t in r.get("tools", [])]
+        check(names[-len(ADDED):] == ADDED and r.get("ttlMs") == 0,
+              f"sonde view: a 2026-07-28 tools/list has the window tools ({names[-len(ADDED):]})")
 
         # The server goes, a call the viewer answers comes, and the client closes stdin at
         # once: the viewer's answer still reaches it before sonde view exits.

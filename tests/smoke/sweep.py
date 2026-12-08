@@ -95,14 +95,15 @@ def fill(value, found):
     return value
 
 
-def run_sweep(client, log_path):
+def run_sweep(client, log_path, label="sweep"):
     """Calls every tool as CALLS says, and checks each call is answered. log_path is the
-    application's output, checked for Qt's warnings about threads."""
+    application's output, checked for Qt's warnings about threads. label starts each check's
+    name."""
     listed = [t["name"] for t in client.request("tools/list")["result"]["tools"]]
     missing = [t for t in listed if t not in CALLS and t not in LEFT_OUT]
-    check(not missing, f"sweep: every tool is in the sweep (missing: {', '.join(missing) or 'none'})")
+    check(not missing, f"{label}: every tool is in the sweep (missing: {', '.join(missing) or 'none'})")
     stale = [t for t in CALLS if t not in listed]
-    check(not stale, f"sweep: every tool in the sweep is served (not served: {', '.join(stale) or 'none'})")
+    check(not stale, f"{label}: every tool in the sweep is served (not served: {', '.join(stale) or 'none'})")
 
     found = {}
     for tool, calls in CALLS.items():
@@ -123,10 +124,10 @@ def run_sweep(client, log_path):
             for key in ("snapshot", "trace"):
                 if key in structured:
                     found[key] = structured[key]
-        check(not unanswered, f"sweep: {tool}, {len(calls)} call(s) answered"
+        check(not unanswered, f"{label}: {tool}, {len(calls)} call(s) answered"
               + ("" if not unanswered else ": " + "; ".join(unanswered)))
 
     with open(log_path, encoding="utf-8", errors="replace") as f:
         complaints = [line.strip() for line in f if WRONG_THREAD.search(line)]
-    check(not complaints, "sweep: no warnings about objects used from another thread"
+    check(not complaints, f"{label}: no warnings about objects used from another thread"
           + ("" if not complaints else ": " + " | ".join(complaints[:5])))

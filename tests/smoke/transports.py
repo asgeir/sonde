@@ -7,12 +7,13 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import threading
 import time
 
-from mcptest import HttpClient, StdioClient, check, initialize, sse_listener, text_of
+from mcptest import HttpClient, StdioClient, check, initialize, modern, sse_listener, text_of
 from smoke.common import BRIDGE, DEMO, LOCAL, PORT, SHOT, program
 
 
@@ -465,3 +466,149 @@ esac
     check(r is not None and status in (0, 1),
           f"a client that leaves while the container's bridge starts: a clean exit (status {status})")
 
+
+def subscription_id(message):
+    """The subscriptions/listen request a notification belongs to (design 0073)."""
+    return message.get("params", {}).get("_meta", {}).get("io.modelcontextprotocol/subscriptionId")
+
+
+def run_modern_bridge(env):
+    """A client of MCP 2026-07-28, which has no handshake, through sonde-bridge --reconnect
+    (design 0073): before the application it hears -31002, so a client that speaks both eras
+    falls back to initialize; then its requests are relayed as they are, and its
+    subscriptions/listen lives on across restarts of the application."""
+    print("sonde-bridge --reconnect with a 2026-07-28 client")
+    local = LOCAL + "-modern"
+    bridge = StdioClient([program(BRIDGE), "--reconnect", "--answer-after", "0", local],
+                         stderr=subprocess.DEVNULL)
+    send, receive = bridge.send, bridge.receive
+
+    def start_demo():
+        return subprocess.Popen([program(DEMO), "--local", local], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def restart(demo, msg_id):
+        """Ends demo as a user would, starts it again, and sends a call that is held until it
+        is back: (the call's answer, every message received on the way)."""
+        demo.terminate()
+        demo.wait(5)
+        send(modern("tools/call", {"name": "app_info", "arguments": {}}, msg_id))
+        return start_demo(), receive(lambda m: m.get("id") == msg_id, timeout=30)
+
+    demo = None
+    try:
+        send(modern("server/discover"))
+        r, _ = receive(lambda m: m.get("id") == 1)
+        check(r is not None and r.get("error", {}).get("code") == -31002,
+              f"before the application, server/discover gets -31002 ({r})")
+
+        demo = start_demo()
+        discovered, msg_id = None, 1
+        deadline = time.time() + 30
+        while discovered is None and time.time() < deadline:  # -31002 until it connects
+            msg_id += 1
+            send(modern("server/discover", msg_id=msg_id))
+            r, _ = receive(lambda m, i=msg_id: m.get("id") == i)
+            if r is not None and "result" in r:
+                discovered = r["result"]
+            else:
+                time.sleep(0.2)
+        discovered = discovered or {}
+        server = discovered.get("_meta", {}).get("io.modelcontextprotocol/serverInfo", {})
+        check(discovered.get("supportedVersions") == ["2026-07-28"]
+              and discovered.get("resultType") == "complete"
+              and server.get("name") not in (None, "sonde-bridge"),
+              f"then the application answers server/discover ({server})")
+
+        send(modern("subscriptions/listen", {"notifications": {"toolsListChanged": True,
+                                                                "resourcesListChanged": True}},
+                    "listen-1"))
+        r, _ = receive(lambda m: m.get("method") == "notifications/subscriptions/acknowledged")
+        check(r is not None and subscription_id(r) == "listen-1",
+              f"subscriptions/listen is acknowledged, tagged with its id ({r})")
+        send(modern("tools/list", msg_id=100))
+        r, _ = receive(lambda m: m.get("id") == 100)
+        result = (r or {}).get("result", {})
+        check("window_list" in {t.get("name") for t in result.get("tools", [])}
+              and result.get("ttlMs") == 0 and result.get("cacheScope") == "private",
+              "tools/list needs no handshake, and has the caching hints")
+        send(modern("tools/call", {"name": "window_list", "arguments": {}}, 101))
+        r, _ = receive(lambda m: m.get("id") == 101)
+        check(r is not None and r.get("result", {}).get("resultType") == "complete"
+              and "Sonde Widgets Demo" in json.dumps(r), "tools/call works")
+
+        demo, (r, seen) = restart(demo, 102)
+        check(r is not None and "sonde-widgets-demo" in json.dumps(r),
+              "a call held while the application restarts is answered")
+        changed = [m for m in seen if m.get("method", "").endswith("/list_changed")]
+        check(len(changed) == 2 and all(subscription_id(m) == "listen-1" for m in changed),
+              f"the listen is told both lists may have changed, tagged ({changed})")
+        check(not any(m.get("id") == "listen-1" or m.get("method") == "notifications/cancelled"
+                      or m.get("method") == "notifications/subscriptions/acknowledged"
+                      for m in seen),
+              "the listen isn't ended by the restart, nor acknowledged twice")
+        check(not any(str(m.get("id", "")).startswith("sonde-bridge:") for m in seen),
+              "answers to the bridge's own requests are not passed to the client")
+
+        send({"jsonrpc": "2.0", "method": "notifications/cancelled",
+              "params": {"requestId": "listen-1"}})
+        demo, (r, seen) = restart(demo, 103)
+        check(r is not None and not any(m.get("method", "").endswith("/list_changed") for m in seen),
+              "a cancelled listen isn't sent again")
+    finally:
+        status = bridge.close()
+        if demo:
+            demo.terminate()
+            demo.wait(5)
+    check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
+
+    piped = subprocess.run([program(BRIDGE), "--wait", "--answer-after", "0", local + "-never"],
+                           input=(json.dumps(modern("server/discover")) + "\n").encode(),
+                           capture_output=True, timeout=30)
+    answered = [json.loads(l) for l in piped.stdout.decode().splitlines() if l.strip()]
+    check(piped.returncode == 0 and len(answered) == 1
+          and answered[0].get("error", {}).get("code") == -31002,
+          f"a 2026-07-28 client that leaves before the application comes gets -31002 "
+          f"(status {piped.returncode}, {answered})")
+    run_legacy_application()
+
+
+def run_legacy_application():
+    """An application with a Sonde older than the bridge's speaks only the earlier era: a
+    2026-07-28 client gets -31003, and a client that speaks both falls back to initialize."""
+    if os.name == "nt":
+        return  # the stand-in is a Unix domain socket
+    work = tempfile.mkdtemp()
+    path = os.path.join(work, "old.sock")
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(path)
+    listener.listen(1)
+
+    def serve():
+        # server/discover is an unknown method, as in Sonde 1.14; anything else is answered.
+        conn, _ = listener.accept()
+        with conn, conn.makefile("rw", encoding="utf-8") as f:
+            for line in f:
+                m = json.loads(line)
+                if "id" not in m or "method" not in m:
+                    continue
+                answer = ({"error": {"code": -32601, "message": "Method not found"}}
+                          if m["method"] == "server/discover" else {"result": {"old": True}})
+                f.write(json.dumps(dict(answer, jsonrpc="2.0", id=m["id"])) + "\n")
+                f.flush()
+
+    threading.Thread(target=serve, daemon=True).start()
+    bridge = StdioClient([program(BRIDGE), path], stderr=subprocess.DEVNULL)
+    try:
+        bridge.send(modern("tools/list"))
+        r = bridge.wait(1, timeout=10)
+        check(r is not None and r.get("error", {}).get("code") == -31003,
+              f"an application with an older Sonde: a 2026-07-28 request gets -31003 ({r})")
+        bridge.send(initialize("smoke", msg_id=2))
+        r = bridge.wait(2, timeout=10)
+        check(r is not None and r.get("result", {}).get("old") is True,
+              "and initialize, the fallback, goes to the application")
+    finally:
+        bridge.close()
+        listener.close()
+        shutil.rmtree(work, ignore_errors=True)
