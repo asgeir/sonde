@@ -18,6 +18,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   that resume after a reconnection or a restart of the application, and a schema for the
   data of Sonde's own sources. While the extension is Beta its wire shape follows it
   ([reference.md](docs/guide/reference.md#the-events-extension)).
+- **MCP 2026-07-28 over HTTP**, with the Events extension (designs
+  [0073](docs/design/0073-mcp-without-a-handshake.md) and
+  [0075](docs/design/0075-the-events-extension.md), phase 2): a `POST` without a session,
+  its headers checked against its body, and an answer streamed as server-sent events when
+  it has progress, a `subscriptions/listen` or an `events/stream` to send; closing the
+  connection cancels it. These clients aren't shown to the application, and share one
+  `maxConcurrentToolCalls`. With an approval handler set, they must use a session
+  ([reference.md](docs/guide/reference.md#over-http)).
 - **`ServerLimits::maxPendingWriteBytes`** (design
   [0074](docs/design/0074-protocol-limits.md)): a client that stops reading is held back
   once that much sent to it waits unread, 64 MiB by default. Sonde reads no more of its

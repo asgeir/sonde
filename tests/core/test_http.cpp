@@ -373,8 +373,10 @@ TEST_F(HttpTest, HugeChunkSizeIsRejectedWithoutOverflow)
     EXPECT_EQ(r.constFirst().status, 400);
 }
 
-TEST_F(HttpTest, AModernRequestIsNotServedOverHttpYet)
+TEST_F(HttpTest, AModernRequestInABatchIsRefused)
 {
+    // 2026-07-28 has no batches; one inside a legacy session's batch gets an error, not a POST
+    // held for ever by a subscriptions/listen (design 0073). Served alone, see test_modernhttp.
     const QJsonObject meta{
         { QStringLiteral("_meta"),
           QJsonObject{ { QStringLiteral("io.modelcontextprotocol/protocolVersion"),
@@ -382,14 +384,22 @@ TEST_F(HttpTest, AModernRequestIsNotServedOverHttpYet)
                        { QStringLiteral("io.modelcontextprotocol/clientCapabilities"),
                          QJsonObject() } } }
     };
-    // Without a session: refused as any request without one (design 0073, phase 2).
-    EXPECT_EQ(
-            http(port, "POST", "/mcp", { }, rpc(1, QStringLiteral("server/discover"), meta)).status,
-            400);
-    // In a session started with initialize: an error, not a POST held for ever.
     HttpClient c(port);
     c.initialize();
-    const QJsonObject r = c.request(QStringLiteral("subscriptions/listen"), meta);
-    EXPECT_EQ(r.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(),
+    const auto object = [](const QByteArray &json) {
+        return QJsonDocument::fromJson(json).object();
+    };
+    const HttpResponse r =
+            c.post(QJsonArray{ object(rpc(7, QStringLiteral("subscriptions/listen"), meta)),
+                               object(rpc(8, QStringLiteral("tools/list"))) });
+    ASSERT_EQ(r.status, 200);
+    const QJsonArray answers = QJsonDocument::fromJson(r.body).array();
+    ASSERT_EQ(answers.size(), 2);
+    EXPECT_EQ(answers.at(0)
+                      .toObject()
+                      .value(QStringLiteral("error"))
+                      .toObject()
+                      .value(QStringLiteral("code"))
+                      .toInt(),
               -32600);
 }
