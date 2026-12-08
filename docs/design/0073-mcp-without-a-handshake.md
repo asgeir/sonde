@@ -1,0 +1,367 @@
+# 0073: MCP without a handshake (protocol version 2026-07-28)
+
+| | |
+|---|---|
+| **Status** | Draft |
+| **Created** | 2026-12-08 |
+| **Updated** | 2026-12-08 |
+| **Related** | [0002](0002-core-server.md) (the server), [0005](0005-events.md) (events), [0015](0015-threaded-transport.md) (the sessions' thread), [0031](0031-public-api-for-1-0.md) (the 1.0 API), [0033](0033-approving-clients.md) (approving clients), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`) |
+
+## Summary
+
+MCP's 2026-07-28 revision has no `initialize` handshake and no sessions. Every request
+carries its protocol version and the client's capabilities in `_meta`, and a new method,
+`server/discover`, which every server must answer, says what a server supports. The
+revision calls the handshake versions "legacy". Sonde speaks only those today, so a client
+that speaks only 2026-07-28 fails against it, and a client that speaks both falls back to
+the handshake. This document proposes that Sonde speak both eras ("dual-era", in the
+specification's words): the library answers each request by the era it comes in, the bridge
+and `sonde view` answer `server/discover` while they wait for the application, and Sonde's
+own clients learn to probe. It also says how Sonde's sessions, which 0033's approval, the
+resource subscriptions and the event notifications hang on, map onto a protocol without
+them. Nothing in the C++ API is renamed or removed.
+
+## Motivation
+
+### What 2026-07-28 changes, as far as Sonde is concerned
+
+From the [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog),
+read against Sonde's code. Each item is a change Sonde has to make for modern clients, or
+says why none is needed.
+
+| Change | Today in Sonde | What it needs |
+|---|---|---|
+| No `initialize`; every request carries `io.modelcontextprotocol/protocolVersion` and `clientCapabilities` in `_meta`, optionally `clientInfo`. A request missing a required field gets `-32602`. | `initialize` sets the session's version, client info and capabilities (`handleInitialize()`); other requests before it get an error (0033). | Read the version per request; answer modern requests without a handshake. |
+| `server/discover`, a **MUST**: supported versions, capabilities, `instructions`, server info. On stdio a client that speaks both eras sends it first, and falls back to `initialize` on any error that isn't a modern one, or on no answer. | Unknown method: "Method not found". This is why dual-era clients fall back today. | Answer it, in the library and wherever the bridge answers for the application. |
+| An unsupported version gets `UnsupportedProtocolVersionError` (`-32022`) with `data.supported` and `data.requested`. | `initialize` with an unknown version is answered with the newest Sonde knows. | The error, for modern requests. |
+| Every result has `resultType`: `"complete"`, or `"input_required"` for multi round-trip requests. | No such field. | Add `"complete"` to modern results. Sonde never asks the client anything, so never `"input_required"`. |
+| `ttlMs` and `cacheScope` are required on `server/discover`, `tools/list`, `resources/list`, `resources/templates/list` and `resources/read`. | No such fields. | Add them (decision 6). |
+| `io.modelcontextprotocol/serverInfo` in every result's `_meta` (a SHOULD). | Server info only in `initialize`'s result. | Add it. |
+| `resources/subscribe`, `resources/unsubscribe` and the HTTP GET stream are replaced by `subscriptions/listen`: a long-lived request whose stream carries only the notification types it asked for, each tagged with `io.modelcontextprotocol/subscriptionId`. | Subscriptions and `list_changed` are per session; over HTTP, notifications go to the GET stream. | `subscriptions/listen` on both transports (decision 5). |
+| `ping`, `logging/setLevel` and `notifications/roots/list_changed` are removed. The log level is per request (`io.modelcontextprotocol/logLevel`), and a server **MUST NOT** send `notifications/message` for a request that didn't set it. Logging, Roots and Sampling are deprecated. | Every event goes to every session as `notifications/message`, filtered by its `logging/setLevel` (`sendLogMessage()`). | No event broadcast to modern clients (decision 4). |
+| Progress and `notifications/message` go only on the stream of the request they belong to. Over HTTP, closing a request's response stream cancels it. | Over HTTP, progress goes to the session's GET stream; POST answers are plain JSON. | POST answers as event streams when there is something to stream (phase 2). |
+| Streamable HTTP: no `Mcp-Session-Id`, no resumable streams; `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers are required and must match the body (`HeaderMismatch`, `-32020`); an unknown method is `404`. | Sessions by `Mcp-Session-Id`, a GET stream, DELETE. | A second, sessionless way through the HTTP transport (phase 2). |
+| Error codes: `-32002` must no longer be sent; resource not found is `-32602`. `-32000` to `-32019` is legacy, `-32020` to `-32099` is the specification's. | Resource not found is `-32002`, and so is "not admitted" (`JsonRpc::NotAdmitted`). | Other codes for modern requests (decision 7). |
+| The server **MUST NOT** send requests to the client (multi round-trip results replace them). | Sonde never sends any. | Nothing. |
+| `tools/list` **SHOULD** be in a deterministic order. | It is (0041). | Nothing. |
+| List results no longer vary per connection. | The catalogue is the server's, not a session's. | Nothing. |
+| Looser `inputSchema`, `outputSchema` and `structuredContent`; tasks move to an extension; OpenTelemetry keys in `_meta`; authorization changes. | Sonde uses none of these. | Nothing. |
+
+### Who is affected
+
+The [compatibility matrix](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning#compatibility-matrix)
+gives the cases. A legacy client against Sonde works, and keeps working. A dual-era client
+works too, by falling back to `initialize`: that is today's behaviour, and it costs a probe
+per process. A client that speaks only 2026-07-28 **fails**: on stdio, `server/discover`
+gets "Method not found", and the client has nothing to fall back to. Nobody can say when
+the first agent drops the handshake, but nothing in the specification keeps them from it,
+and once one does, Sonde is unusable from it.
+
+Goals:
+- a client that speaks only 2026-07-28 works with Sonde, over the bridge, `sonde view` and
+  HTTP, with every tool, resource and notification it has today;
+- every legacy client works as now;
+- 0033's approval keeps its guarantee: no request from a client the user hasn't approved
+  is answered, except the ones that reveal nothing about the application;
+- 1.x stays source compatible.
+
+Non-goals:
+- dropping the handshake (that is a 2.0 question, and the specification still allows
+  dual-era servers);
+- multi round-trip requests, the tasks extension, elicitation, or any other new feature:
+  Sonde has nothing to ask the client;
+- the HTTP+SSE transport of 2024-11-05, which Sonde never had.
+
+## Design
+
+### Two eras, chosen per request
+
+Sonde becomes a dual-era server. The rule is the specification's: a request whose `_meta`
+has `io.modelcontextprotocol/protocolVersion` is **modern**, and is answered statelessly,
+by that version. Anything else follows today's rules: **legacy**, needing `initialize`
+first. The two can mix on one connection (the specification allows it), but in practice a
+client is one or the other.
+
+`supportedProtocolVersions()` gets `2026-07-28` at the front. `initialize` keeps its own
+list (the four legacy versions), and a modern request with a legacy version, or any version
+Sonde doesn't know, gets `UnsupportedProtocolVersionError` with all five.
+
+A modern request missing `clientCapabilities` gets `-32602`, as the specification asks.
+Sonde reads nothing from the client's capabilities today, so nothing else depends on them.
+
+### `server/discover`
+
+Answered at once, on the sessions' thread, from the published catalogue (as `tools/list`
+is):
+
+```json
+{
+  "resultType": "complete",
+  "supportedVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"],
+  "capabilities": {
+    "tools": { "listChanged": true },
+    "resources": { "subscribe": true, "listChanged": true }
+  },
+  "instructions": "…the application's instructions…",
+  "ttlMs": 0,
+  "cacheScope": "private",
+  "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "orders", "version": "1.4.0" } }
+}
+```
+
+No `logging` capability for modern clients (decision 4). The instructions matter more than
+they look: a modern client that never sends `server/discover` never sees them. The
+specification recommends the probe on stdio, so most will; Sonde can't do more.
+
+### What a modern request gets that a legacy one doesn't
+
+- `resultType: "complete"` in every result;
+- `io.modelcontextprotocol/serverInfo` in every result's `_meta`;
+- `ttlMs` and `cacheScope` on the five cacheable results;
+- the modern error codes (decision 7).
+
+Legacy results stay byte for byte as they are. The dispatch code passes the era down with
+the request; the reply helpers (`JsonRpc::result()`) add the fields.
+
+### Sessions, without the handshake
+
+Today a session is a connection on the local socket, or an `Mcp-Session-Id` over HTTP, and
+it holds the negotiated version, the client's info, the approval, the subscriptions, the
+log level, the notification stream and the calls in flight. Under 2026-07-28:
+
+| Held by a session today | Modern |
+|---|---|
+| Protocol version, client info, capabilities | Per request, from `_meta`. Client info is remembered from the first request that has it, for `sessions()` and the approval prompt. |
+| Approval (0033) | Per connection on the local socket; see decision 2 for HTTP. |
+| Resource subscriptions, `list_changed` | Per `subscriptions/listen` request, which lives on its connection (decision 5). |
+| Log level and event notifications | Gone (decision 4). |
+| Calls in flight, cancellation | As now on the local socket: `notifications/cancelled` by request id. Over HTTP, a closed response stream. |
+| Progress | Already per request (`progressToken`); over HTTP, on the request's own stream. |
+
+The specification forbids treating a connection as a conversation: a server must not rely
+on earlier requests on a connection for context. Sonde doesn't: no tool keeps state per
+session (`ToolCall::sessionId()` is public, but nothing in Sonde reads it), and state that
+spans calls, such as marks, recordings and watches, is the application's and is named in
+the tool arguments. What stays per connection is what really belongs to the connection:
+who is at the other end (the approval is about the peer process), its open subscription
+streams, and its calls in flight.
+
+So, on the local socket, a modern connection **is** a session for the C++ API: it appears
+in `sessions()`, `sessionStarted` and `sessionEnded` are emitted, and `endSession()` closes
+it, as today. Over HTTP, modern requests belong to no session (decision 3).
+
+### The bridge and `sonde view`
+
+The bridge relays lines, so a modern client reaches a dual-era application through it
+unchanged. It is era-aware only where it speaks for the application itself:
+
+- **Waiting for the application (0038).** The answer timer starts at the client's first
+  request, `server/discover` or `initialize`, not only at `initialize`. When it fires, a
+  modern request is answered in the modern way: `server/discover` with the bridge's
+  versions, its own instructions and `ttlMs: 0`; `tools/list` and the other lists empty,
+  with `ttlMs: 0`; anything else an error. `ttlMs: 0` tells the client not to keep the
+  empty list.
+- **Connecting, and connecting again.** The legacy handshake is replayed as now. For modern
+  clients there is no handshake; instead, the bridge re-sends each open
+  `subscriptions/listen` with the client's own id (the subscription id is the request id,
+  so the client's notifications stay tagged correctly) and drops the second
+  acknowledgement. It then sends `tools/list_changed` and `resources/list_changed` on the
+  streams that asked for them, tagged with their subscription id, and on no others.
+- **An application older than the bridge.** On each connection the bridge sends its own
+  `server/discover` (with its own id, as the replayed `initialize` has today) to learn the
+  application's era. If the bridge answered a modern `server/discover` itself while waiting
+  and the application turns out to be legacy, the client is in the wrong era: the bridge
+  answers its modern requests with an error that says so (decision 8).
+- **Answers the bridge makes for an extension** (`sonde view`'s tools, 0071) get
+  `resultType` and `serverInfo` when the request was modern, and the bridge keeps the
+  application's `ttlMs` and `cacheScope` when it appends the extension's tools to
+  `tools/list`.
+
+`sonde view` needs nothing of its own: it is the bridge with an extension. Its client of
+the daemon (`DaemonClient`), and the `sonde` command, stay legacy clients until phase 3.
+
+### Phases
+
+1. **The library on the local socket, and the bridge.** Era per request, `server/discover`,
+   the result fields, the errors, `subscriptions/listen`, approval per connection, the
+   bridge as above. Every stdio client reaches Sonde through the bridge, so this is
+   the phase that makes Sonde work for a modern-only agent. Tests: unit tests for each
+   row of the table above, against raw JSON-RPC; the smoke test and `tests/smoke/sweep.py`
+   once more as a modern client; the bridge's waiting and reconnecting with a modern
+   client. Proposed for 1.15.0, not to delay `sonde view` in 1.14.0.
+2. **HTTP.** A POST without `Mcp-Session-Id` whose body is modern is served without a
+   session: the three headers checked against the body, `404` for an unknown method, the
+   answer as an event stream when the request asked for progress or is a
+   `subscriptions/listen`, a closed stream cancelling the request. Legacy HTTP is
+   unchanged, GET and DELETE included.
+3. **Sonde's own clients.** The `sonde` command and `DaemonClient` probe with
+   `server/discover` and use 2026-07-28 when the application offers it, falling back to
+   `initialize` when it doesn't. They must keep working with older applications, and a
+   later Sonde that drops the handshake would need them modern.
+
+## Decisions to make
+
+Each with a recommendation first.
+
+### 1. Where 2026-07-28 is implemented
+
+- **Recommended: in the library, dual-era,** with the bridge era-aware only where it
+  answers for the application. HTTP clients reach the library directly, so it has to speak
+  2026-07-28 sooner or later anyway, and one implementation is easier to keep right than
+  two.
+- *In the bridge only, translating.* The bridge does the `initialize` with the application
+  itself and turns modern requests into legacy ones: adds the result fields, maps
+  `subscriptions/listen` onto `resources/subscribe`. Quick, and it would also cover an
+  application with an older Sonde. But it does nothing for HTTP, it makes the bridge a
+  second implementation of the protocol, and it is work that phase 1 would throw away.
+- *Wait* until a client drops the handshake. Dual-era clients work today, at the cost of a
+  probe. But the first modern-only agent would find Sonde unusable, with no notice.
+
+### 2. Approving a modern client (0033)
+
+- **Recommended:**
+  - *Local socket:* per connection, as now. The first request on a connection asks the
+    application. `server/discover` is answered at once, approved or not: it reveals the
+    application's name, version and instructions, and nothing of its state, and a client
+    probing with it times out if the user takes a while. Every other request **waits**
+    for the answer, instead of getting an error as before `initialize` today: a modern
+    client has no `initialize` to wait on. `limits().approvalTimeout` bounds the wait; a
+    refusal fails the waiting requests (decision 7) and closes the connection.
+  - *HTTP with an approval handler set:* modern requests are answered as a legacy server
+    answers them today (`400`, "Missing Mcp-Session-Id header", no JSON-RPC body). A
+    dual-era client then falls back to `initialize` and is approved in a session, as
+    today. A modern-only client can't be approved over HTTP; the `400`'s text says why.
+    Without a handler, modern HTTP requests are served.
+- *Approve HTTP clients by their `clientInfo` and address,* remembered until `endSession()`
+  or the server stops. But `clientInfo` is the client's own claim, and the specification
+  says not to base security on it. Another process with the token could claim the name and
+  skip the prompt; today's session id is a secret it would not have.
+- *Answer `server/discover` only after approval too.* Simpler, but a probe that waits for a
+  person times out, and the client falls back to `initialize`, or gives up.
+- *Errors instead of waiting* on the local socket. That needs the client to retry, and no
+  modern client knows what to retry on.
+
+### 3. Modern HTTP requests and the session API
+
+- **Recommended:** they belong to no session. They don't appear in `sessions()` or
+  `sessionCount()`, emit no `sessionStarted`, and `ToolCall::sessionId()` is empty for
+  them. `ServerLimits::maxConcurrentToolCalls` applies to them together, as if they were
+  one session; `maxSessions` and `sessionIdleTimeout` don't apply. Nothing in the API
+  changes, and nothing about it is untrue.
+- *A synthetic session per client,* keyed by address and `clientInfo`: the same weakness as
+  decision 2's alternative, and the session would never end, since nothing says the client
+  has gone.
+- Later, if an application wants to see its modern HTTP clients, an addition such as a
+  signal per request can come in its own document.
+
+### 4. Events, which go to every session as log notifications today
+
+- **Recommended: none to modern clients.** No `logging` capability in `server/discover`,
+  `io.modelcontextprotocol/logLevel` ignored, no `notifications/message`. The events stay
+  readable as they are for agents now: the events resources, with
+  `notifications/resources/updated` through `subscriptions/listen`, and `event_read` and
+  `event_wait`.
+  Logging is deprecated in 2026-07-28, so building on it now would be built to be removed.
+- *Honour `logLevel` per request:* send the events that happen while a request with it is
+  in flight, on that request's stream. It fits the letter of the specification, but an
+  event that happens between requests reaches no one, so it is not what the broadcast does
+  today, and it is work for a deprecated feature.
+
+### 5. Subscriptions
+
+- **Recommended: `subscriptions/listen`** with all four notification types:
+  `toolsListChanged` and `resourcesListChanged` from the catalogue's changes,
+  `resourceSubscriptions` from `notifyResourceUpdated()`, and `promptsListChanged`
+  acknowledged as not supported (Sonde has no prompts). A session keeps a list of its open
+  listen requests, each with its filter; `notifications/cancelled` for one, or the
+  connection closing, ends it; `Server::close()` answers each with a completion result
+  first, as the specification asks for a graceful end. Legacy sessions keep
+  `resources/subscribe` and the session-wide `list_changed`.
+- There is no real alternative: a modern client has no other way to hear of changes,
+  except polling, which `ttlMs: 0` invites anyway.
+
+### 6. Caching hints
+
+- **Recommended: `ttlMs: 0` and `cacheScope: "private"` everywhere.** Sonde's tool list
+  changes while the application runs (tools are added and removed at run time, and the
+  bridge's empty list is replaced when the application arrives), and resources are live
+  state. `0` keeps every client correct, and `list_changed` already says when to fetch
+  again. `"private"`, because an application's tools and state are no business of a
+  shared proxy, and it costs nothing when nothing is kept anyway.
+- *A long TTL on `tools/list`* (minutes), relying on `list_changed` to invalidate it.
+  Fewer `tools/list` requests, but only clients with an open `subscriptions/listen` hear
+  of a change, and the bridge's empty list would stick.
+- *`"public"` lists.* Allowed, since the lists don't depend on who asks, but it gains
+  nothing at `ttlMs: 0`.
+
+### 7. Error codes
+
+- **Recommended, for modern requests only:**
+  - resource not found: `-32602`, as the specification now requires;
+  - not approved, or refused by the user: a new code outside the JSON-RPC range, `-31001`
+    ("not admitted"), since `-32002` must not be sent and `-32020` to `-32099` belong to
+    the specification;
+  - unsupported version: `-32022`, with `data.supported` and `data.requested`.
+
+  Legacy requests keep `-32002` for both, as today: changing them would break a client
+  that checks the code.
+- *Change the legacy codes too,* for one set of codes. A behaviour change for no gain to
+  anyone already working.
+
+### 8. A modern client, a bridge that answered for the application, and an older application
+
+- **Recommended: say so, and stop.** The bridge answers the client's modern requests with
+  an error: "the application speaks MCP only up to 2025-11-25; restart the client to
+  connect with that version". It happens only when the bridge was newer than the
+  application *and* had to answer before it arrived; restarting the client sends the
+  probe to the application itself, which answers "Method not found", and the client falls
+  back. A note on stderr says the same.
+- *Translate modern to legacy* in the bridge for such an application: decision 1's
+  alternative, for one rare case.
+- *Never answer `server/discover` while waiting,* so a client always learns the era from the
+  application. But the client would time out and fall back to `initialize`, and stay
+  legacy for the life of the process even with a modern application.
+
+## Alternatives considered
+
+The alternatives of each decision are listed with it. Two wider ones:
+
+- **Modern only, dropping the handshake.** Every client that hasn't moved, which today is
+  every client, would fail, and 1.x promises not to break them.
+- **A Sonde extension instead of the core changes** (an `extensions` entry for, say,
+  event streaming). Extensions sit on top of whichever era the client speaks; they don't
+  replace `server/discover` or the per-request `_meta`, which are core.
+
+## Open questions
+
+- **Which modern clients to test against.** The unit and smoke tests can send raw
+  JSON-RPC. Whether an official SDK release (TypeScript or Python) already speaks
+  2026-07-28 as a client, for an end-to-end test as the smoke test does with a real agent,
+  is not known yet; phase 1 should check.
+- **`supportedVersions` with legacy versions in it.** The specification's own example of
+  `UnsupportedProtocolVersionError` lists `2025-11-25` beside `2026-07-28`, so listing the
+  legacy versions looks intended, but a modern client can't use one without `initialize`.
+  Listing only `2026-07-28` in `server/discover` is the other reading.
+- **`SessionInfo`'s era.** Should `SessionInfo` gain a `protocolVersion` field, so an
+  application's "connected clients" view can show it? Adding a member at the end of the
+  struct is source compatible.
+
+## References
+
+- The 2026-07-28 specification: [changelog](https://modelcontextprotocol.io/specification/2026-07-28/changelog),
+  [versioning](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning),
+  [`server/discover`](https://modelcontextprotocol.io/specification/2026-07-28/server/discover),
+  [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio),
+  [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http),
+  [subscriptions](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/subscriptions),
+  [caching](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching).
+- `src/core/dispatch.cpp`: `supportedProtocolVersions()`, `handleMessage()`,
+  `handleInitialize()`, `handleRequest()`.
+- `src/core/sessions.cpp`: `handleInitializeRequest()` and the approval.
+- `src/core/server_p.h`: `Session`, `JsonRpc::NotAdmitted`.
+- `src/core/server.cpp`: `sendLogMessage()`, `notifyResourceUpdated()`,
+  `scheduleListChanged()`.
+- `src/core/httptransport.cpp`, `src/core/localtransport.cpp`: the transports.
+- `tools/bridge/bridge.cpp`: `Handshake`, the answers while waiting, `protocolVersions()`.
+- `tools/viewer/daemonclient.cpp`, `tools/cli/client.cpp`: Sonde's own clients.
+- `src/core/sonde/session.h`, `src/core/sonde/server.h`: the session API.
