@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Active |
 | **Created** | 2026-11-29 |
-| **Updated** | 2026-11-29 |
+| **Updated** | 2026-12-08 |
 | **Related** | Every document in [this directory](README.md) |
 
 ## Summary
@@ -65,15 +65,39 @@ a reviewer or an AI agent can find out why before changing something.
 - **Sections**, in this order. Leave out the ones that don't apply.
   1. **Summary:** a paragraph.
   2. **Motivation:** the problem, and the goals and non-goals.
-  3. **Design:** what was decided. Concrete: APIs, data, rules.
-  4. **Alternatives considered:** what was rejected, and why.
-  5. **Implementation notes:** what changed while it was being implemented,
+  3. **The MCP specification:** what MCP already offers for this, and what
+     Sonde takes from it (see [below](#the-mcp-specification)).
+  4. **Design:** what was decided. Concrete: APIs, data, rules.
+  5. **Alternatives considered:** what was rejected, and why.
+  6. **Implementation notes:** what changed while it was being implemented,
      and afterwards (review findings, test discoveries), each with its commit
      (subject line and date, as in the header).
      This is the part RFCs usually lack, and the most useful one later.
-  6. **Open questions** or **Decisions:** questions still open, or how they
+  7. **Open questions** or **Decisions:** questions still open, or how they
      were settled.
-  7. **References:** the code, tests and guides involved.
+  8. **References:** the code, tests and guides involved.
+
+## The MCP specification
+
+Sonde is an MCP server, so a feature it needs may already exist in MCP, or be on
+its way. Before designing a new feature, or changing one, look for it in:
+- the current specification revision and its changelog;
+- the official extensions (`io.modelcontextprotocol/...`);
+- SEPs that are accepted or final, and those in progress in a working group;
+- rejected SEPs, only where one explains why something doesn't exist.
+
+Use what fits, rather than inventing a shape of Sonde's own. The section lists
+what was checked, each with a link and a verdict: used, not suitable and why,
+or watched, for a draft that may change. A change too small for a design
+document says the same in its pull request.
+
+Why: twice in one week Sonde found the specification had moved without it.
+The 2026-07-28 revision dropped the handshake (0073), and the tool groups we
+hoped for had been rejected (the survey in
+`docs/research/mcp-seps-2026-12.md`). Earlier,
+0040 found Sonde had misread how text and structured content relate.
+
+Documents written before 2026-12-08 don't have this section.
 
 ## Statuses
 
@@ -126,3 +150,6 @@ update the document too.
 - Until 2026-11-29 the documents named commits by short hash. That changed
   with the last phase of 0015, which left one commit too many each time (see
   "Naming commits"). The hashes were converted to subjects and dates then.
+- On 2026-12-08 the maintainer added the rule in "The MCP specification": check
+  the specification, its extensions and its SEPs before designing a feature,
+  and add the section that says what was checked.

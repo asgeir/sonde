@@ -44,6 +44,14 @@ are errors, in the compiler, clang-tidy and Doxygen alike.
   discusses it decision by decision, with your recommendation first; code
   waits until it is accepted. [0001](docs/design/0001-design-documents.md)
   says how.
+- **Check the MCP specification first.** Before designing a new feature, or
+  changing one, look for something in MCP that already targets it: the current
+  specification revision, its official extensions, and SEPs that are accepted,
+  final, or in progress in a working group. Use what fits rather than
+  inventing; record what you checked, with links and a verdict for each, in
+  the design document's "The MCP specification" section, or in the pull
+  request when there is no design document. The survey in
+  `docs/research/mcp-seps-2026-12.md` is a starting point, not a substitute.
 - **1.x stays source compatible:** add and deprecate, never rename or
   remove, in the C++ API, the tools and their arguments, and `sonde`'s
   commands and options ([Stability](docs/guide/reference.md#stability)).
