@@ -449,6 +449,10 @@ Phase 1, "Speak MCP 2026-07-28 on the local socket and through the bridge (0073)
 - The application ends a listen (completion result, then `notifications/cancelled`) only
   as it closes the session, in `endSession()`. A process ended by a signal sends nothing;
   the bridge drops both anyway, keeping the listen (decision 5).
+- Closing the local transport waits up to 200 ms, for all connections together, for what
+  ending their sessions wrote, before `abort()`: on Windows a named pipe has one write in
+  flight at a time, and `abort()` threw away the queued `notifications/cancelled`. CI's
+  Windows job found this on the first push.
 - `Server::sendLogMessage()` and the dropped-notifications notice skip modern sessions;
   `scheduleListChanged()` sends through `notifyListChanged()`, which tags each listen's
   notification, and `broadcast()` went.
