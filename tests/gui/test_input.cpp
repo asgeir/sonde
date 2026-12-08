@@ -448,8 +448,118 @@ void putInBackground()
     ASSERT_EQ(QGuiApplication::focusWindow(), nullptr);
 }
 
-TEST_F(GuiTest, KeysFromTheBackgroundDontActivateTheWindowAndSayWhatTheyMissed)
+/// @brief Sets an environment variable for a test's scope.
+class ScopedEnv
 {
+public:
+    /// @brief Sets @p name to @p value until the end of the scope.
+    ScopedEnv(const char *name, const QByteArray &value) : m_name(name) { qputenv(m_name, value); }
+    /// @brief Unsets it.
+    ~ScopedEnv() { qunsetenv(m_name); }
+    ScopedEnv(const ScopedEnv &) = delete;
+    ScopedEnv &operator=(const ScopedEnv &) = delete;
+    ScopedEnv(ScopedEnv &&) = delete;
+    ScopedEnv &operator=(ScopedEnv &&) = delete;
+
+private:
+    const char *m_name; ///< The variable.
+};
+
+TEST_F(GuiTest, KeysFromTheBackgroundActInsideQtOnly)
+{
+    ASSERT_EQ(call(QStringLiteral("app_info"))
+                      .value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("activateInsideQt"))
+                      .toString(),
+              QStringLiteral("on"));
+    auto *save = new QAction(QStringLiteral("Save"), form.get());
+    save->setObjectName(QStringLiteral("saveAction"));
+    save->setShortcut(QKeySequence(QStringLiteral("Ctrl+J")));
+    form->addAction(save);
+    int saves = 0;
+    QObject::connect(save, &QAction::triggered, [&] { ++saves; });
+    int focusChanges = 0;
+    QObject::connect(qGuiApp, &QGuiApplication::focusWindowChanged, form.get(),
+                     [&] { ++focusChanges; });
+    putInBackground();
+    focusChanges = 0;
+
+    // The shortcut fires, as in an active window, and the window is inactive again after
+    // the call (design 0079).
+    const QJsonObject r = call(QStringLiteral("input_keys"),
+                               { { QStringLiteral("object"), QStringLiteral("edit") },
+                                 { QStringLiteral("keys"), QStringLiteral("Ctrl+J") },
+                                 { QStringLiteral("settleMs"), 0 } });
+    QString t = resultText(r);
+    EXPECT_EQ(saves, 1) << t.toStdString();
+    EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
+    EXPECT_EQ(focusChanges, 2);
+    EXPECT_TRUE(t.contains(QStringLiteral("Note: the application is in the background, so "
+                                          "Sonde made")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Focus: ") + ObjectTree::idFor(edit))) << t.toStdString();
+    const QJsonObject structured = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(structured.value(QStringLiteral("activatedInQt")), QJsonValue(true));
+    EXPECT_EQ(structured.value(QStringLiteral("windowActive")), QJsonValue(false));
+
+    // Typed text reaches the focus widget; the note is short now.
+    edit->clear();
+    t = text(QStringLiteral("input_text"),
+             { { QStringLiteral("text"), QStringLiteral("Kiwi") },
+               { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(edit->text(), QStringLiteral("Kiwi"));
+    EXPECT_TRUE(t.contains(QStringLiteral("\n(Active inside Qt for this call.)")))
+            << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+    EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
+
+    // The mouse tools leave the window as it is, with 0078's note.
+    t = text(QStringLiteral("input_move"),
+             { { QStringLiteral("object"), QStringLiteral("button") },
+               { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
+}
+
+TEST_F(GuiTest, KeysFromTheBackgroundReachAQuickItemWithActiveFocus)
+{
+    // A Qt Quick item gets active focus only in an active window: inside Qt is enough
+    // (design 0079), for a Shortcut and for typed text.
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick\n"
+                      "Shortcut { sequence: 'Ctrl+J'; property int fired: 0; "
+                      "onActivated: fired++ }",
+                      QUrl());
+    const std::unique_ptr<QObject> shortcut(component.create());
+    ASSERT_TRUE(shortcut) << component.errorString().toStdString();
+    shortcut->setParent(quick->contentItem());
+    putInBackground();
+
+    QString t = text(QStringLiteral("input_text"),
+                     { { QStringLiteral("object"), QStringLiteral("input") },
+                       { QStringLiteral("text"), QStringLiteral("Fig") },
+                       { QStringLiteral("settleMs"), 0 } });
+    auto *input = quick->findChild<QQuickItem *>(QStringLiteral("input"));
+    ASSERT_TRUE(input);
+    EXPECT_EQ(input->property("text").toString(), QStringLiteral("Fig")) << t.toStdString();
+    t = text(QStringLiteral("input_keys"),
+             { { QStringLiteral("window"), QStringLiteral("Quick Window") },
+               { QStringLiteral("keys"), QStringLiteral("Ctrl+J") },
+               { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(shortcut->property("fired").toInt(), 1) << t.toStdString();
+    EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
+}
+
+TEST_F(GuiTest, KeysFromTheBackgroundWithoutActivationInsideQtSayWhatTheyMissed)
+{
+    // Turned off, Sonde acts on the inactive window as design 0078 says.
+    const ScopedEnv off("SONDE_ACTIVATE_INSIDE_QT", "0");
+    ASSERT_EQ(call(QStringLiteral("app_info"))
+                      .value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("activateInsideQt"))
+                      .toString(),
+              QStringLiteral("off"));
     auto *save = new QAction(QStringLiteral("Save"), form.get());
     save->setObjectName(QStringLiteral("saveAction"));
     save->setShortcut(QKeySequence(QStringLiteral("Ctrl+J")));

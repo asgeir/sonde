@@ -47,6 +47,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   the user has control says how they came to have it, and when
   ([tools.md](docs/guide/tools.md#taking-turns-with-the-user)). The missed-shortcut note
   no longer names the receiving object twice.
+- **Keys from the background act as in an active window** (design
+  [0079](docs/design/0079-activating-a-window-inside-qt.md)): when the application is in
+  the background, `input_keys` and `input_text` make the window active inside Qt only, for
+  the call, so shortcuts fire and Qt Quick items get key focus, and the keyboard stays with
+  the user's application. The application sees its window gain and lose focus. `app_info`
+  says whether it is on (`activateInsideQt`), and `SONDE_ACTIVATE_INSIDE_QT=0` turns it
+  off ([tools.md](docs/guide/tools.md#when-the-window-isnt-active)).
 
 ### Fixed
 

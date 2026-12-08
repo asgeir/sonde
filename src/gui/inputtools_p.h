@@ -15,6 +15,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QList>
 #include <QtCore/QObject>
+#include <QtCore/QPointer>
 #include <QtCore/QString>
 #include <QtGui/QKeySequence>
 #include <QtGui/QMouseEvent>
@@ -361,6 +362,40 @@ bool applicationInBackground();
 /// @param fields More structured fields for what @p specific says.
 Inactive inactiveNote(const ToolCall &call, QWindow *w, const QString &specific = QString(),
                       const QJsonObject &fields = { });
+
+/// @brief Whether the keyboard tools may make a window active inside Qt only (design
+///        0079): Qt's function for it was found, and `SONDE_ACTIVATE_INSIDE_QT` isn't 0.
+/// @return "on", "off" (turned off) or "unavailable" (not found in this Qt).
+QString activateInsideQtState();
+
+/// @brief A window made active inside Qt only, for one call, while the application is in
+///        the background (design 0079). The platform isn't told, so the keyboard stays
+///        with the application the person is using.
+///
+/// Gives Qt's focus back when released or destroyed, unless something else has changed it
+/// meanwhile.
+class InsideQtActivation
+{
+public:
+    /// @brief Makes @p window active inside Qt.
+    explicit InsideQtActivation(QWindow *window);
+    ~InsideQtActivation();
+    InsideQtActivation(const InsideQtActivation &) = delete;
+    InsideQtActivation &operator=(const InsideQtActivation &) = delete;
+    InsideQtActivation(InsideQtActivation &&) = delete;
+    InsideQtActivation &operator=(InsideQtActivation &&) = delete;
+
+    /// @brief Gives Qt's focus back now, once the reply has said where it was; the
+    ///        destructor does nothing after this.
+    void release();
+
+private:
+    QPointer<QWindow> m_window; ///< The window made active.
+};
+
+/// @brief The note that @p w was made active inside Qt for @p call (design 0079): in full
+///        once in the call's session, then a short line.
+Inactive insideQtNote(const ToolCall &call, QWindow *w);
 
 /// @brief "Focus: <object>" for the current focus object. With no focus object and an
 ///        inactive @p window, names the object its keys go to (design 0078).

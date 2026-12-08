@@ -5,6 +5,7 @@
 #include "focuseventsource_p.h"
 #include "guiintegration_p.h"
 #include "handover_p.h"
+#include "inputtools_p.h"
 #include "instance_p.h"
 #include "overflowtools_p.h"
 
@@ -134,6 +135,8 @@ ToolResult appInfo(const Server &server)
         { QStringLiteral("qtVersion"), QString::fromLatin1(qVersion()) },
         { QStringLiteral("platform"), QGuiApplication::platformName() },
         { QStringLiteral("applicationState"), enumKey(QGuiApplication::applicationState()) },
+        // Whether the keyboard tools can act in the background as in an active window (0079).
+        { QStringLiteral("activateInsideQt"), Input::activateInsideQtState() },
         { QStringLiteral("arguments"), QJsonArray::fromStringList(QCoreApplication::arguments()) },
         // Which build this is, for telling the copies of several checkouts apart (design 0018).
         { QStringLiteral("executable"), Instance::executablePath() },

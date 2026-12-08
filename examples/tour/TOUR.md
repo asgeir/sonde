@@ -15,9 +15,6 @@ instead, and leave this file aside.
   through `sonde bridge`), or else through `sonde`:
   `../../build/sonde object_tree '{"root": "tourWindow", "depth": 3}'`. `sonde describe
   TOOL` gives a tool's arguments.
-- **Ask the user to click the tour's window once** when you start it, so it is the active
-  window: while they type to you, it isn't, and shortcuts don't fire in an inactive window.
-  If they don't, go on; the input tools' answers say what being inactive changed.
 - **Offer the chapters once,** at the start, as a short list with their numbers, and let
   the user choose. Take a chapter by name or by number, or a tool or feature that isn't
   one: show that, and stop.
@@ -90,9 +87,9 @@ waiting for the result rather than sleeping.
 - The click's answer says which object it reached ("Delivered to"). When a click
   doesn't do what it should, that line says where it went instead.
 - `state_wait` returns as soon as the field is empty, which is when the item is added.
-- `Ctrl+N` adds an item too: shortcuts go through Qt as a user's keys do. If the window
-  isn't active, it doesn't, and the answer names the shortcut that didn't fire and where
-  the key went instead.
+- `Ctrl+N` adds an item too: shortcuts go through Qt as a user's keys do. While the user
+  types to you, the window isn't active, so Sonde makes it active inside Qt for the call,
+  and the keyboard stays with the user's terminal; the answer says so the first time.
   `action_list` lists every command with its shortcut and menu, closed menus included.
 - Hovering names the object under the pointer, and what reacted to it.
 

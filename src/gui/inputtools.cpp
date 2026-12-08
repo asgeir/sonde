@@ -29,6 +29,11 @@
 #include <QtGui/QWindow>
 
 #include <array>
+#if defined(Q_OS_WIN)
+#  include <qt_windows.h>
+#else
+#  include <dlfcn.h>
+#endif
 #include <climits>
 #include <cmath>
 #include <utility>
@@ -807,6 +812,106 @@ Inactive Input::inactiveNote(const ToolCall &call, QWindow *w, const QString &sp
                            "ask the user to click the window once, or hand it over with "
                            "app_handover.");
     return { text, structured };
+}
+
+namespace {
+
+/// @brief QWindowSystemInterface::handleFocusWindowChanged<SynchronousDelivery>: how a
+///        platform plugin tells Qt which window is active (design 0079).
+using FocusWindowChanged = void (*)(QWindow *window, Qt::FocusReason reason);
+
+/// @brief Finds Qt's function by its symbol name, as exported from QtGui; nullptr if this
+///        Qt doesn't export it under that name.
+///
+/// Its header is private (Qt6::GuiPrivate), which Sonde doesn't use, and a link-time
+/// reference would stop the application starting if a Qt renamed it. Not found, the
+/// keyboard tools act on the inactive window as design 0078 says.
+FocusWindowChanged lookUpFocusWindowChanged()
+{
+#if defined(Q_OS_WIN)
+    // MSVC's name, for x64. Unchecked on Windows so far: if it is wrong, the lookup fails.
+    HMODULE gui = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&QGuiApplication::focusWindow), &gui)) {
+        return nullptr;
+    }
+    return reinterpret_cast<FocusWindowChanged>(GetProcAddress(
+            gui,
+            "??$handleFocusWindowChanged@USynchronousDelivery@QWindowSystemInterface@@@"
+            "QWindowSystemInterface@@SAXPEAVQWindow@@W4FocusReason@Qt@@@Z"));
+#else
+    // The Itanium C++ ABI's name, on Linux and macOS (dlsym() adds macOS's underscore).
+    return reinterpret_cast<FocusWindowChanged>(
+            dlsym(RTLD_DEFAULT,
+                  "_ZN22QWindowSystemInterface24handleFocusWindowChangedINS_"
+                  "19SynchronousDeliveryEEEvP7QWindowN2Qt11FocusReasonE"));
+#endif
+}
+
+/// @brief Qt's function, looked up once; nullptr if not found.
+FocusWindowChanged focusWindowChanged()
+{
+    static const FocusWindowChanged found = lookUpFocusWindowChanged();
+    return found;
+}
+
+/// @brief Sessions told the full note about activation inside Qt (design 0079).
+QSet<QString> &toldInsideQt()
+{
+    static QSet<QString> told;
+    return told;
+}
+
+} // namespace
+
+QString Input::activateInsideQtState()
+{
+    if (!focusWindowChanged())
+        return QStringLiteral("unavailable");
+    // Read on each call, so a test (or a debugger) can change it.
+    if (qEnvironmentVariable("SONDE_ACTIVATE_INSIDE_QT").trimmed() == QLatin1StringView("0"))
+        return QStringLiteral("off");
+    return QStringLiteral("on");
+}
+
+Input::InsideQtActivation::InsideQtActivation(QWindow *window) : m_window(window)
+{
+    if (const FocusWindowChanged change = focusWindowChanged(); change && window)
+        change(window, Qt::ActiveWindowFocusReason);
+}
+
+Input::InsideQtActivation::~InsideQtActivation()
+{
+    release();
+}
+
+void Input::InsideQtActivation::release()
+{
+    // Back to what the platform last said: no window of the application is active. If
+    // focus moved meanwhile (the person clicked a window), that wins.
+    const FocusWindowChanged change = focusWindowChanged();
+    if (change && m_window && QGuiApplication::focusWindow() == m_window)
+        change(nullptr, Qt::ActiveWindowFocusReason);
+    m_window.clear();
+}
+
+Inactive Input::insideQtNote(const ToolCall &call, QWindow *w)
+{
+    const QJsonObject structured{ { QStringLiteral("windowActive"), false },
+                                  { QStringLiteral("activatedInQt"), true } };
+    QSet<QString> &told = toldInsideQt();
+    if (told.contains(call.sessionId()))
+        return { QStringLiteral("\n(Active inside Qt for this call.)"), structured };
+    if (told.size() >= kMaxToldSessions)
+        told.clear();
+    told.insert(call.sessionId());
+    return { QStringLiteral("\nNote: the application is in the background, so Sonde made %1 "
+                            "active inside Qt for this call: shortcuts and focus work as in an "
+                            "active window, and the keyboard stayed with the other "
+                            "application. The application saw its window gain and lose focus.")
+                     .arg(windowText(w)),
+             structured };
 }
 
 QString Input::focusSummary(const QWindow *window)

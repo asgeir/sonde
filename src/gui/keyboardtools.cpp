@@ -25,6 +25,7 @@
 
 #include <array>
 #include <climits>
+#include <memory>
 #include <cmath>
 #include <optional>
 #include <utility>
@@ -154,16 +155,27 @@ QWindow *keyboardTarget(const QJsonObject &args, QString *error)
 ///        and the platform gets this long to do it.
 constexpr int kActivationTimeoutMs = 500;
 
+/// @brief A window made active inside Qt for one call, shared by the call's steps; null
+///        when it wasn't (design 0079).
+using Activation = std::shared_ptr<InsideQtActivation>;
+
 /// @brief Runs @p action once @p window is active (or the activation timeout passed).
 ///
-/// Only between the application's own windows: from the background, activation would take
-/// the keyboard from whatever the person is typing in (on X11), or be refused (on macOS),
-/// so the keys are sent at once and the reply says what that changed (design 0078).
+/// Asks the platform only between the application's own windows: from the background,
+/// that would take the keyboard from whatever the person is typing in (on X11), or be
+/// refused (on macOS). From the background the window is made active inside Qt only, for
+/// the call (design 0079); if that can't be done, the keys are sent at once and the reply
+/// says what that changed (design 0078).
 void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
-                const std::function<void()> &action)
+                const std::function<void(const Activation &)> &action)
 {
+    if (window && !window->isActive() && applicationInBackground()
+        && activateInsideQtState() == QLatin1StringView("on")) {
+        action(std::make_shared<InsideQtActivation>(window));
+        return;
+    }
     if (!window || window->isActive() || applicationInBackground()) {
-        action();
+        action(nullptr);
         return;
     }
     window->requestActivate();
@@ -174,7 +186,7 @@ void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
         if (window && !window->isActive() && !elapsed->hasExpired(kActivationTimeoutMs))
             return;
         poll->stop();
-        action();
+        action(nullptr);
     });
     poll->start(5);
 }
@@ -246,7 +258,7 @@ void keyPress(const ToolCall &call)
         return;
     }
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
-    whenActive(call, w, [call, w, seq = *seq, repeat] {
+    whenActive(call, w, [call, w, seq = *seq, repeat](const Activation &activation) {
         QString delivery;
         bool shortcutFired = false;
         {
@@ -263,16 +275,20 @@ void keyPress(const ToolCall &call)
                 fields.insert(QStringLiteral("missedShortcut"), found->second);
             }
         }
-        const Inactive inactive = inactiveNote(call, w, missed, fields);
+        const Inactive inactive =
+                activation ? insideQtNote(call, w) : inactiveNote(call, w, missed, fields);
         finishAfterSettle(
                 call,
                 [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
-                 delivery, w] {
+                 delivery, w, activation] {
                     const QString times =
                             repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-                    return QStringLiteral("Pressed %1%2 in %3. %4")
-                                   .arg(pressed, times, where, focusSummary(w))
+                    const QString reply = QStringLiteral("Pressed %1%2 in %3. %4")
+                                                  .arg(pressed, times, where, focusSummary(w))
                             + delivery;
+                    if (activation)
+                        activation->release();
+                    return reply;
                 },
                 inactive);
     });
@@ -309,7 +325,8 @@ TypedKey keyForCharacter(const QString &chunk)
 }
 
 /// @brief Sends @p text as key events and finishes the call after settling.
-void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &text)
+void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &text,
+              const Activation &activation)
 {
     int typed = 0;
     QString delivery;
@@ -326,14 +343,17 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
         }
         delivery = recorder.report();
     }
-    const Inactive inactive = inactiveNote(call, w);
+    const Inactive inactive = activation ? insideQtNote(call, w) : inactiveNote(call, w);
     finishAfterSettle(
             call,
-            [typed, where = windowText(w), delivery, w = QPointer<QWindow>(w)] {
-                return QStringLiteral("Typed %1 character(s) in %2. %3")
-                               .arg(typed)
-                               .arg(where, focusSummary(w))
+            [typed, where = windowText(w), delivery, w = QPointer<QWindow>(w), activation] {
+                const QString reply = QStringLiteral("Typed %1 character(s) in %2. %3")
+                                              .arg(typed)
+                                              .arg(where, focusSummary(w))
                         + delivery;
+                if (activation)
+                    activation->release();
+                return reply;
             },
             inactive);
 }
@@ -348,9 +368,9 @@ void typeTextTool(const ToolCall &call)
         call.fail(error);
         return;
     }
-    whenActive(call, w, [call, w, text = args.value(QStringLiteral("text")).toString()] {
-        typeText(call, w, text);
-    });
+    whenActive(call, w,
+               [call, w, text = args.value(QStringLiteral("text")).toString()](
+                       const Activation &activation) { typeText(call, w, text, activation); });
 }
 
 } // namespace

@@ -198,6 +198,10 @@ Each with a recommendation first. All five recommendations were accepted on 2026
 
 ### 2. Activation inside Qt only
 
+Revisited after the tour's fourth run: design
+[0079](0079-activating-a-window-inside-qt.md) makes the keyboard tools
+activate inside Qt, for one call.
+
 Qt can be told a window is active without the platform:
 `QWindowSystemInterface::handleFocusWindowChanged()`, part of Qt's platform
 interface (QPA).
