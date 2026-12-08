@@ -3,6 +3,8 @@
 
 #include <sonde/logeventsource.h>
 
+#include "eventsource_p.h"
+
 #include <QtCore/QHash>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QMutex>
@@ -252,6 +254,26 @@ void messageHandler(QtMsgType type, const QMessageLogContext &context, const QSt
         previous(type, context, message);
 }
 
+/// @brief The schema of the events' data: what eventFor() and post() put in it.
+QJsonObject dataSchema()
+{
+    using Schema::property;
+    return Detail::closedObject({
+            { QStringLiteral("file"),
+              property(JsonType::String,
+                       QStringLiteral("Source file of the log call, when the build records it.")) },
+            { QStringLiteral("line"),
+              property(JsonType::Integer, QStringLiteral("Line of the log call in file.")) },
+            { QStringLiteral("function"),
+              property(JsonType::String, QStringLiteral("Function that logged.")) },
+            { QStringLiteral("thread"),
+              property(JsonType::String,
+                       QStringLiteral("Thread that logged, by objectName or id; only for "
+                                      "another thread than the source's (usually the main "
+                                      "thread).")) },
+    });
+}
+
 /// @brief Makes @p source the active instance unless one exists. @return Whether it did.
 bool claimInstance(LogEventSource *source)
 {
@@ -279,6 +301,7 @@ LogEventSource::LogEventSource(QObject *parent)
                   parent),
       d(new LogEventSourcePrivate{ claimInstance(this) })
 {
+    Detail::setEventDataSchema(this, dataSchema());
     if (!d->active) {
         qWarning("Sonde: only one LogEventSource can be active at a time");
         return;

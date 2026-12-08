@@ -42,6 +42,8 @@ bool EventFilter::matches(const Event &e) const
     if (!regex.pattern().isEmpty() && !regex.match(e.message).hasMatch()
         && !regex.match(e.category).hasMatch())
         return false;
+    if (!category.isEmpty() && e.category != category)
+        return false;
     return true;
 }
 
@@ -103,6 +105,36 @@ QList<Event> EventBuffer::queryLocked(const EventFilter &filter, int limit, bool
             if (filter.matches(*it))
                 out.append(*it);
         }
+    }
+    return out;
+}
+
+EventBuffer::Scan EventBuffer::scan(const EventFilter &filter, int limit,
+                                    const QDateTime &notBefore) const
+{
+    const std::scoped_lock lock(m_mutex);
+    Scan out;
+    const quint64 last = m_nextSequence - 1;
+    const quint64 first = m_events.empty() ? last + 1 : m_events.front().sequence;
+    EventFilter f = filter;
+    f.since = qMin(f.since, last); // later than any yet: from now
+    out.lost = f.since + 1 < first;
+    out.cursor = qMax(f.since, first - 1);
+    // Sequence numbers are consecutive in the buffer, so the start is an index.
+    for (auto it =
+                 std::next(m_events.cbegin(), static_cast<std::ptrdiff_t>(out.cursor + 1 - first));
+         it != m_events.cend(); ++it) {
+        const Event &e = *it;
+        const bool match = f.matches(e);
+        if (match && notBefore.isValid() && e.timestamp < notBefore) {
+            out.aged = true;
+        } else if (match && out.events.size() >= limit) {
+            out.hasMore = true;
+            break;
+        } else if (match) {
+            out.events.append(e);
+        }
+        out.cursor = e.sequence;
     }
     return out;
 }
@@ -248,6 +280,8 @@ void ServerPrivate::flushEvents()
             sendLogMessage(e.level, e.source, e.toJson());
             dirtyEventResources.insert(resourceUriFor(e.source));
         }
+        if (!pending.events.isEmpty())
+            deliverEventStreams(); // from the buffer, so none is missed (design 0075)
         for (const EventBuffer::Match &m : pending.matches) {
             m.call.finish(ToolResult::structured(
                     QJsonObject{ { QStringLiteral("matched"), true },
@@ -468,6 +502,7 @@ void Server::addEventSource(EventSource *source)
         d->updateStackSampling();
         removeResource(resourceUriFor(name));
         d->registerEventTools();
+        d->eventTypesChanged();
     });
 
     ResourceDefinition res;
@@ -485,6 +520,7 @@ void Server::addEventSource(EventSource *source)
     });
 
     d->registerEventTools();
+    d->eventTypesChanged();
 }
 
 QList<EventSource *> Server::eventSources() const

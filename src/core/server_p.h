@@ -70,6 +70,10 @@ enum ErrorCode {
     /// MCP 2026-07-28's UnsupportedProtocolVersionError, with data.supported and
     /// data.requested.
     UnsupportedProtocolVersion = -32022,
+    /// The Events extension's NotFound (design 0075): no such event type, with data.kind.
+    NotFound = -32023,
+    /// The Events extension's ResourceExhausted: data.limit names the limit, data.max it.
+    ResourceExhausted = -32025,
 };
 /// @brief A success response.
 QJsonObject result(const QJsonValue &id, const QJsonValue &result);
@@ -91,8 +95,9 @@ using ReplyFunction = std::function<void(const QJsonObject &response)>;
 
 /// @brief A JSON-RPC id serialized for use as a hash key.
 QString requestKey(const QJsonValue &id);
-/// @brief Delivers a server-to-client message on a session's stream.
-using NotifyFunction = std::function<void(const QJsonObject &message)>;
+/// @brief Delivers a server-to-client message on a session's stream. @return Whether it was
+///        written: false while the connection is above its write mark (design 0074).
+using NotifyFunction = std::function<bool(const QJsonObject &message)>;
 
 class ToolCallPrivate;
 class HomeLink;
@@ -132,6 +137,23 @@ private:
     Continuation m_continuation; ///< What the answer does.
     std::shared_ptr<HomeLink> m_home; ///< Where cancel callbacks run.
     QList<std::function<void()>> m_cancelHandlers; ///< Run when it ends without an answer.
+};
+
+/// @brief Filter shared by event_read and event_wait.
+struct EventFilter
+{
+    QStringList sources; ///< Accepted source names; empty accepts all.
+    LogLevel minLevel = LogLevel::Debug; ///< Minimum severity.
+    QString contains; ///< Case-insensitive substring of message or category.
+    QRegularExpression regex; ///< Pattern matched against message or category.
+    QString category; ///< The exact category; empty accepts all (the Events extension).
+    quint64 since = 0; ///< Only events with a greater sequence number.
+
+    /// @brief Whether @p event passes the filter.
+    bool matches(const Event &event) const;
+    /// @brief Parses the common filter arguments of event_read/event_wait.
+    /// @return The filter, or std::nullopt with @p error set.
+    static std::optional<EventFilter> fromArguments(const QJsonObject &args, QString *error);
 };
 
 /// @brief State of one MCP session (one local connection, or one HTTP Mcp-Session-Id).
@@ -183,9 +205,24 @@ struct Session
         bool toolsListChanged = false; ///< Sends notifications/tools/list_changed.
         bool resourcesListChanged = false; ///< Sends notifications/resources/list_changed.
         QSet<QString> resourceSubscriptions; ///< Sends notifications/resources/updated for these.
+        bool eventsListChanged = false; ///< Sends notifications/events/list_changed (0075).
         ReplyFunction reply; ///< Ends it, with a completion result.
     };
     QHash<QString, Listen> listens; ///< Open subscriptions/listen requests, by request key.
+
+    /// @brief An open events/stream request (design 0075).
+    struct EventStream
+    {
+        QJsonValue id; ///< The request's id, which is the subscription id.
+        QString name; ///< The event type, which is the source's name.
+        EventFilter filter; ///< Its arguments; `since` unused.
+        quint64 cursor = 0; ///< The newest event looked at for it.
+        int heartbeatMs = 0; ///< The granted heartbeat interval.
+        std::shared_ptr<QTimer> heartbeat; ///< Fires when it has been quiet that long.
+        bool gap = false; ///< Events were skipped above the write mark (design 0074).
+        ReplyFunction reply; ///< Ends it, with a completion result.
+    };
+    QHash<QString, EventStream> streams; ///< Open events/stream requests, by request key.
 
     /// @brief Whether this session speaks 2026-07-28: its first request was a modern one
     ///        rather than initialize. It gets no log notifications, and hears of changes
@@ -340,22 +377,6 @@ public:
     QStringList matchNotes; ///< Notes on specs that matched several objects (design 0037).
 };
 
-/// @brief Filter shared by event_read and event_wait.
-struct EventFilter
-{
-    QStringList sources; ///< Accepted source names; empty accepts all.
-    LogLevel minLevel = LogLevel::Debug; ///< Minimum severity.
-    QString contains; ///< Case-insensitive substring of message or category.
-    QRegularExpression regex; ///< Pattern matched against message or category.
-    quint64 since = 0; ///< Only events with a greater sequence number.
-
-    /// @brief Whether @p event passes the filter.
-    bool matches(const Event &event) const;
-    /// @brief Parses the common filter arguments of event_read/event_wait.
-    /// @return The filter, or std::nullopt with @p error set.
-    static std::optional<EventFilter> fromArguments(const QJsonObject &args, QString *error);
-};
-
 /// @brief The event buffer and the event_wait waiters. Thread-safe.
 ///
 /// Events are recorded on the thread that emits them, so they reach the buffer,
@@ -391,6 +412,19 @@ public:
     /// @brief Buffers @p incoming with the next sequence number, matches waiters,
     ///        and posts the flush if none is pending. Safe from any thread.
     void record(const Event &incoming);
+    /// @brief What scan() found.
+    struct Scan
+    {
+        QList<Event> events; ///< The matching events, oldest first.
+        quint64 cursor = 0; ///< The newest event looked at, matched or not.
+        bool hasMore = false; ///< More matching events follow the limit.
+        bool lost = false; ///< Events after the filter's `since` left the buffer unread.
+        bool aged = false; ///< Matching events older than `notBefore` were skipped.
+    };
+    /// @brief Up to @p limit events after @p filter's `since` that match it, for the Events
+    ///        extension (design 0075). A `since` later than the newest event is taken as
+    ///        the newest. Matching events older than @p notBefore (if valid) are skipped.
+    Scan scan(const EventFilter &filter, int limit, const QDateTime &notBefore) const;
     /// @brief Matching events (see ServerPrivate::queryEvents()).
     SONDE_CORE_EXPORT QList<Event> query(const EventFilter &filter, int limit, bool newest) const;
     /// @brief The matching events after @p waiter's filter, or, if there are none,
@@ -456,6 +490,8 @@ struct Catalog
     QHash<QString, std::pair<ResourceDefinition, ResourceReader>> threadSafeResources;
     /// @brief The names of Sonde's own JSON-RPC methods (see ServerPrivate::addMethod()).
     QSet<QString> methods;
+    QJsonArray eventsList; ///< events/list entries, one per event source (design 0075).
+    QSet<QString> eventTypes; ///< Their names.
 };
 
 /// @brief Implementation of Server: registries, sessions, dispatch and events.
@@ -658,6 +694,45 @@ public:
     /// @brief Sends @p method (a list_changed) to legacy sessions, and on the listen streams
     ///        of modern ones that asked for it.
     void notifyListChanged(const QString &method);
+
+    // --- the Events extension (design 0075), in eventsextension.cpp
+    /// @brief The extension's events/list, events/poll and events/stream; false for any
+    ///        other method.
+    bool handleEventsRequest(const SessionPtr &session, const QString &method, const QJsonValue &id,
+                             const QJsonObject &params, const ReplyFunction &reply);
+    /// @brief The events/list result.
+    QJsonObject eventsListResult() const;
+    /// @brief @p source as an events/list entry.
+    static QJsonObject eventTypeJson(const EventSource &source);
+    /// @brief The events/poll answer.
+    QJsonObject eventsPoll(const QJsonValue &id, const QJsonObject &params) const;
+    /// @brief Opens an events/stream: `active`, then the buffered events from its cursor.
+    void openEventStream(const SessionPtr &session, const QJsonValue &id, const QJsonObject &params,
+                         const ReplyFunction &reply);
+    /// @brief Sends each open stream the events recorded since its cursor.
+    void deliverEventStreams();
+    /// @brief Sends the stream @p key of @p session the events recorded since its cursor.
+    ///        Writing may end the session (a failed write closes a local socket at once), so
+    ///        it looks the stream up again after each message.
+    void deliverEventStream(const SessionPtr &session, const QString &key);
+    /// @brief Sends @p params as @p method on @p stream, tagged with its id, and restarts its
+    ///        heartbeat. @return Whether it was written.
+    bool notifyStream(Session &session, const Session::EventStream &stream, const QString &method,
+                      QJsonObject params);
+    /// @brief After a connection above its write mark drained: each of its streams that
+    ///        skipped events says so with `active` and `truncated`, and carries on.
+    void resumeEventStreams(const QString &sessionId);
+    /// @brief Ends @p session's streams as the server closes: a completion result and
+    ///        notifications/cancelled for each.
+    void endEventStreams(Session &session);
+    /// @brief Ends the streams whose event type has gone, with `terminated`.
+    void terminateGoneEventStreams();
+    /// @brief The event sources changed: the list changed, and streams of a gone type end.
+    void eventTypesChanged();
+    /// @brief This server's part of every cursor and event id: random, so a cursor from
+    ///        an earlier run of the application is told apart (design 0075, decision 2).
+    QString eventsInstance;
+
     /// @brief Answers each request waiting for approval on @p session with @p refusal, or
     ///        handles them all if @p refusal is empty.
     void settleWaiting(const SessionPtr &session, const QString &refusal);

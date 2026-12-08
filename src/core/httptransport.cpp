@@ -523,13 +523,14 @@ void HttpTransport::handleGet(QTcpSocket *socket, const Request &req)
     const std::weak_ptr<Connection> weak = m_connections.value(socket);
     session->notify = [this, sock, weak](const QJsonObject &message) {
         if (!sock)
-            return;
+            return false;
         if (d->aboveWriteMark(sock->bytesToWrite())) {
             if (const auto conn = weak.lock())
                 ++conn->dropped; // the client isn't reading (design 0074)
-            return;
+            return false;
         }
         writeEvent(sock, message);
+        return true;
     };
 }
 

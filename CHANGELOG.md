@@ -12,6 +12,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   handshake, `server/discover`, `subscriptions/listen`, approval per connection, and the
   new error codes. Clients of the earlier versions work as before. `SessionInfo` gains
   `protocolVersion` ([reference.md](docs/guide/reference.md#mcp-2026-07-28)).
+- **MCP's Events extension** for 2026-07-28 clients on the local socket and through the
+  bridge (design [0075](docs/design/0075-the-events-extension.md), phase 1): each event
+  source is an event type, with `events/list`, `events/poll` and `events/stream`, cursors
+  that resume after a reconnection or a restart of the application, and a schema for the
+  data of Sonde's own sources. While the extension is Beta its wire shape follows it
+  ([reference.md](docs/guide/reference.md#the-events-extension)).
 - **`ServerLimits::maxPendingWriteBytes`** (design
   [0074](docs/design/0074-protocol-limits.md)): a client that stops reading is held back
   once that much sent to it waits unread, 64 MiB by default. Sonde reads no more of its

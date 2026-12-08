@@ -420,6 +420,9 @@ void ServerPrivate::handleNotification(Session &session, const QString &method,
         // The client ends a subscriptions/listen this way; it gets no answer.
         if (const auto listen = session.listens.take(key); listen.reply)
             listen.reply(QJsonObject());
+        // And an events/stream (design 0075): delivery stops, and its heartbeat with it.
+        if (const auto stream = session.streams.take(key); stream.reply)
+            stream.reply(QJsonObject());
     }
 }
 
@@ -717,6 +720,12 @@ void ServerPrivate::publishCatalog()
     }
     for (auto it = ownMethods.cbegin(); it != ownMethods.cend(); ++it)
         c->methods.insert(it.key());
+    for (const auto &source : std::as_const(sources)) {
+        if (source && !c->eventTypes.contains(source->name())) {
+            c->eventsList.append(eventTypeJson(*source));
+            c->eventTypes.insert(source->name());
+        }
+    }
     const std::scoped_lock lock(catalogMutex);
     catalog = std::move(c);
 }

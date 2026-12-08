@@ -275,6 +275,10 @@ a test, without starting another process:
 | `SseStream` | Open `GET /mcp` and collect the server-sent events. |
 | `resultText(result)` | The text blocks of a tool result, joined. |
 
+`tests/support/jsonschema.h` checks JSON against the subset of JSON Schema
+Sonde's own schemas use; the event-schema tests hold each built-in source's
+events to the schema it advertises (design 0075).
+
 `tests/support/testobject.h` defines `TestObject`, a `QObject` with
 properties of many types, an enum, a flags type, slots and invokable methods,
 for introspection and conversion tests.

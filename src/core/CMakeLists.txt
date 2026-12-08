@@ -66,7 +66,9 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     toolcall.cpp
     types.cpp
     events.cpp
+    eventsource_p.h
     eventsource.cpp
+    eventsextension.cpp
     logeventsource.cpp
     httptransport.cpp
     localtransport.cpp

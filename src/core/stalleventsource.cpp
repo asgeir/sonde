@@ -3,6 +3,7 @@
 
 #include <sonde/stalleventsource.h>
 
+#include "eventsource_p.h"
 #include "freeze_p.h"
 #include "stackcapture_p.h"
 #include "stalleventsource_p.h"
@@ -15,6 +16,122 @@ namespace {
 
 /// @brief Interval of the tick.
 constexpr std::chrono::milliseconds kTick = Detail::StackSampler::kTick;
+
+/// @brief The schema of a stack's frames: FrameNamer::frames(), after foldLibraryFrames().
+QJsonObject framesSchema()
+{
+    using Schema::property;
+    const QJsonObject frame = Detail::closedObject(
+            {
+                    { QStringLiteral("module"),
+                      property(JsonType::Integer, QStringLiteral("Index into modules.")) },
+                    { QStringLiteral("offset"),
+                      property(JsonType::Integer, QStringLiteral("Offset into the module.")) },
+                    { QStringLiteral("name"),
+                      property(JsonType::String, QStringLiteral("Function, when known.")) },
+                    { QStringLiteral("file"),
+                      property(JsonType::String, QStringLiteral("Source file, when known.")) },
+                    { QStringLiteral("line"),
+                      property(JsonType::Integer, QStringLiteral("Line in file.")) },
+                    { QStringLiteral("address"),
+                      property(JsonType::String,
+                               QStringLiteral("Address in hex, for a frame in no known module.")) },
+                    { QStringLiteral("folded"),
+                      property(JsonType::Integer,
+                               QStringLiteral("A run of this many library frames, folded.")) },
+                    { QStringLiteral("modules"),
+                      Schema::arrayProperty(property(JsonType::String, { }),
+                                            QStringLiteral("The folded frames' modules.")) },
+            },
+            { }, QStringLiteral("A frame: in a module, at an address, or folded library frames."));
+    return Schema::arrayProperty(frame, QStringLiteral("Frames, innermost first."));
+}
+
+/// @brief The schema of the events' data: what stallOf(), takeReady() and ongoingEvent() put
+///        in it, for a stall that ended and one that still lasts (design 0061).
+QJsonObject dataSchema()
+{
+    using Schema::property;
+    const QJsonObject sample = Detail::closedObject(
+            { { QStringLiteral("atMs"),
+                property(JsonType::Integer, QStringLiteral("When it was taken, into the stall.")) },
+              { QStringLiteral("frames"), framesSchema() } },
+            { QStringLiteral("atMs"), QStringLiteral("frames") });
+    const QJsonObject module = Detail::closedObject(
+            { { QStringLiteral("name"), property(JsonType::String, QStringLiteral("File name.")) },
+              { QStringLiteral("path"), property(JsonType::String, QStringLiteral("Full path.")) },
+              { QStringLiteral("base"),
+                property(JsonType::String, QStringLiteral("Load address, in hex.")) },
+              { QStringLiteral("buildId"),
+                property(JsonType::String,
+                         QStringLiteral(
+                                 "Build ID, Mach-O UUID or PDB signature; may be empty.")) } },
+            { QStringLiteral("name"), QStringLiteral("path"), QStringLiteral("base"),
+              QStringLiteral("buildId") });
+    const QJsonObject thread = Detail::closedObject(
+            { { QStringLiteral("id"),
+                property(JsonType::Integer, QStringLiteral("The system's thread id.")) },
+              { QStringLiteral("name"), property(JsonType::String, QStringLiteral("Its name.")) },
+              { QStringLiteral("idle"),
+                Schema::enumProperty({ QStringLiteral("event loop"), QStringLiteral("thread pool"),
+                                       QStringLiteral("system") },
+                                     QStringLiteral("Waiting for work, and where.")) },
+              { QStringLiteral("notSampled"),
+                property(JsonType::String, QStringLiteral("Why there are no frames.")) },
+              { QStringLiteral("frames"), framesSchema() } },
+            { QStringLiteral("id"), QStringLiteral("name") });
+    const QJsonObject call = Detail::closedObject(
+            { { QStringLiteral("call"),
+                property(JsonType::String, QStringLiteral("Tool name, or \"reading <uri>\".")) },
+              { QStringLiteral("answeredAfterMs"),
+                property(JsonType::Integer, QStringLiteral("From its start to Sonde's answer.")) },
+              { QStringLiteral("tookMs"),
+                property(JsonType::Integer, QStringLiteral("From its start to its end.")) },
+              { QStringLiteral("outcome"),
+                property(JsonType::String,
+                         QStringLiteral("First line of its result, or \"error: \" and why.")) } },
+            { QStringLiteral("call"), QStringLiteral("answeredAfterMs"), QStringLiteral("tookMs"),
+              QStringLiteral("outcome") });
+    return Detail::closedObject(
+            {
+                    { QStringLiteral("ongoing"),
+                      property(JsonType::Boolean,
+                               QStringLiteral("True on the event sent while the stall still "
+                                              "lasts; absent on the one sent when it ends.")) },
+                    { QStringLiteral("blockedMs"),
+                      property(JsonType::Integer,
+                               QStringLiteral("How long the main thread was blocked (so far, "
+                                              "if ongoing).")) },
+                    { QStringLiteral("beganAt"),
+                      property(JsonType::String,
+                               QStringLiteral("When it began: local ISO 8601 time, to the ms.")) },
+                    { QStringLiteral("background"),
+                      property(JsonType::Boolean,
+                               QStringLiteral("Ended stalls: the application was in the "
+                                              "background, where timers may be delayed.")) },
+                    { QStringLiteral("cause"),
+                      property(JsonType::String,
+                               QStringLiteral("What blocked it on purpose, e.g. app_freeze.")) },
+                    { QStringLiteral("reportedAt"),
+                      property(JsonType::Integer,
+                               QStringLiteral("Ms into the stall when the ongoing event was "
+                                              "sent; that event has the other threads.")) },
+                    { QStringLiteral("samples"),
+                      Schema::arrayProperty(sample,
+                                            QStringLiteral("Stack samples of the main thread.")) },
+                    { QStringLiteral("modules"),
+                      Schema::arrayProperty(module, QStringLiteral("The modules frames index.")) },
+                    { QStringLiteral("threads"),
+                      Schema::arrayProperty(
+                              thread,
+                              QStringLiteral("Ongoing: every other thread, sampled once.")) },
+                    { QStringLiteral("calls"),
+                      Schema::arrayProperty(call,
+                                            QStringLiteral("Calls Sonde answered during the "
+                                                           "stall that finished after it.")) },
+            },
+            { QStringLiteral("blockedMs"), QStringLiteral("beganAt") });
+}
 
 } // namespace
 
@@ -161,6 +278,7 @@ StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject 
                   parent),
       d(new StallEventSourcePrivate)
 {
+    Detail::setEventDataSchema(this, dataSchema());
     d->q = this;
     d->threshold = qMax(std::chrono::milliseconds(1), threshold);
     d->timer.setTimerType(Qt::PreciseTimer);

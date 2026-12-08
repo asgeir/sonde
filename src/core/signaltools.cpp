@@ -2,6 +2,7 @@
 /// @brief The signal_watch / signal_unwatch tools: signal emissions as events.
 ///        Also the argument capture they share with signal_trace_start (signaltrace.cpp).
 
+#include "eventsource_p.h"
 #include "objectspec_p.h"
 #include "server_p.h"
 #include "signalcapture_p.h"
@@ -101,6 +102,80 @@ struct Sink
     EventSource *events = nullptr; ///< The source; nullptr once it is being destroyed.
 };
 
+/// @brief The schema of the events' data, for each of its categories: an emission of a
+///        watched signal (the signal's name), "destroyed", "trace" and "trace_end"
+///        (signaltrace.cpp).
+QJsonObject signalsDataSchema()
+{
+    using Schema::property;
+    const QJsonObject row = Detail::closedObject(
+            { { QStringLiteral("object"), property(JsonType::String, QStringLiteral("Its id.")) },
+              { QStringLiteral("description"),
+                property(JsonType::String, QStringLiteral("The object, briefly.")) },
+              { QStringLiteral("signal"),
+                property(JsonType::String, QStringLiteral("Signature.")) },
+              { QStringLiteral("count"),
+                property(JsonType::Integer, QStringLiteral("Emissions.")) },
+              { QStringLiteral("first"),
+                property(JsonType::Integer, QStringLiteral("Number of the first.")) },
+              { QStringLiteral("last"),
+                property(JsonType::Integer, QStringLiteral("Number of the last.")) },
+              { QStringLiteral("recorded"),
+                property(JsonType::Integer, QStringLiteral("How many became events.")) },
+              { QStringLiteral("capped"),
+                property(JsonType::Boolean,
+                         QStringLiteral("More were emitted than its share of events.")) } },
+            { QStringLiteral("object"), QStringLiteral("description"), QStringLiteral("signal"),
+              QStringLiteral("count"), QStringLiteral("first"), QStringLiteral("last"),
+              QStringLiteral("recorded"), QStringLiteral("capped") });
+    return Detail::closedObject(
+            {
+                    { QStringLiteral("watch"),
+                      property(JsonType::Integer,
+                               QStringLiteral("signal_watch's id: its emissions, and "
+                                              "\"destroyed\" when its object goes.")) },
+                    { QStringLiteral("trace"),
+                      property(JsonType::Integer,
+                               QStringLiteral("signal_trace_start's id: \"trace\" and "
+                                              "\"trace_end\".")) },
+                    { QStringLiteral("emission"),
+                      property(JsonType::Integer,
+                               QStringLiteral("\"trace\": the emission's number in the "
+                                              "trace.")) },
+                    { QStringLiteral("object"),
+                      property(JsonType::String,
+                               QStringLiteral("Id of the object that emitted.")) },
+                    { QStringLiteral("signal"),
+                      property(JsonType::String, QStringLiteral("The signal's signature.")) },
+                    { QStringLiteral("arguments"),
+                      Schema::arrayProperty({ }, QStringLiteral("Its arguments, as JSON.")) },
+                    { QStringLiteral("reason"),
+                      property(JsonType::String,
+                               QStringLiteral("\"trace_end\": why the trace ended.")) },
+                    { QStringLiteral("emissions"),
+                      property(JsonType::Integer,
+                               QStringLiteral("\"trace_end\": emissions counted.")) },
+                    { QStringLiteral("recorded"),
+                      property(JsonType::Integer,
+                               QStringLiteral("\"trace_end\": emissions recorded as events.")) },
+                    { QStringLiteral("notRecorded"),
+                      property(JsonType::Integer,
+                               QStringLiteral("\"trace_end\": emissions over the limits.")) },
+                    { QStringLiteral("signals"),
+                      Schema::arrayProperty(row,
+                                            QStringLiteral("\"trace_end\": counts by object "
+                                                           "and signal; at most 200.")) },
+                    { QStringLiteral("destroyed"),
+                      Schema::arrayProperty(
+                              property(JsonType::String, { }),
+                              QStringLiteral("\"trace_end\": objects destroyed during it.")) },
+            },
+            { },
+            QStringLiteral("By category: a watched signal's name (watch, object, signal, "
+                           "arguments), \"destroyed\" (watch), \"trace\" (trace, emission, "
+                           "object, signal, arguments), \"trace_end\" (the trace's summary)."));
+}
+
 /// @brief The "signals" source: lets go of its sink before anything of it goes.
 class SignalsSource : public EventSource
 {
@@ -111,6 +186,7 @@ public:
                       QStringLiteral("emissions of signals watched with signal_watch")),
           m_sink(std::move(sink))
     {
+        Detail::setEventDataSchema(this, signalsDataSchema());
         m_sink->events = this;
     }
     Q_DISABLE_COPY_MOVE(SignalsSource)

@@ -384,6 +384,8 @@ private:
                                               .value(QStringLiteral("requestId")));
             m_listens.remove(key);
             m_resentListens.remove(key);
+            m_streams.remove(key);
+            m_resentStreams.remove(key);
             return;
         }
         if (!isModernRequest(m))
@@ -396,6 +398,18 @@ private:
             const QString key = idKey(m.value(QStringLiteral("id")));
             m_outstanding.remove(key);
             m_listens.insert(key, m);
+        }
+        if (method == QLatin1StringView("events/stream") && m.contains(QStringLiteral("id"))) {
+            // The same for an event stream (design 0075), with where it has got to.
+            const QString key = idKey(m.value(QStringLiteral("id")));
+            m_outstanding.remove(key);
+            Stream stream;
+            stream.request = m;
+            stream.cursor = m.value(QStringLiteral("params"))
+                                    .toObject()
+                                    .value(QStringLiteral("cursor"))
+                                    .toString();
+            m_streams.insert(key, stream);
         }
     }
 
@@ -418,6 +432,7 @@ private:
             const QString key = idKey(m.value(QStringLiteral("id")));
             m_outstanding.remove(key);
             m_listens.remove(key);
+            m_streams.remove(key);
             out += errorLine(m.value(QStringLiteral("id")), kLegacyApplicationCode,
                              QStringLiteral("The application speaks only MCP versions before "
                                             "%1: its Sonde is older than this bridge's. "
@@ -512,6 +527,122 @@ private:
             }
         }
         toClient(out);
+    }
+
+    /// @brief Re-sends the client's open events/stream requests to the application, from
+    ///        the last cursor relayed, so the client misses nothing the application still has
+    ///        (design 0075); its heartbeats stop, the application's take over.
+    void resendStreams()
+    {
+        if (m_streams.isEmpty())
+            return;
+        for (Stream &stream : m_streams)
+            stream.beat.reset();
+        if (!m_appModern) {
+            QByteArray out;
+            for (const Stream &stream : std::as_const(m_streams)) {
+                out += errorLine(stream.request.value(QStringLiteral("id")), kLegacyApplicationCode,
+                                 QStringLiteral("The application speaks only MCP versions "
+                                                "before %1: its Sonde is older than this "
+                                                "bridge's.")
+                                         .arg(kModernVersion));
+            }
+            m_streams.clear();
+            toClient(out);
+            return;
+        }
+        QSet<QString> queued; // sent while the application was away: they go as they are
+        for (const Held &h : std::as_const(m_held)) {
+            for (auto it = h.ids.cbegin(); it != h.ids.cend(); ++it)
+                queued.insert(it.key());
+        }
+        const auto pending = messageIds(m_pending, true);
+        for (auto it = pending.cbegin(); it != pending.cend(); ++it)
+            queued.insert(it.key());
+        for (auto it = m_streams.cbegin(); it != m_streams.cend(); ++it) {
+            if (queued.contains(it.key()))
+                continue;
+            QJsonObject request = it->request;
+            QJsonObject params = request.value(QStringLiteral("params")).toObject();
+            if (!it->cursor.isEmpty())
+                params.insert(QStringLiteral("cursor"), it->cursor);
+            request.insert(QStringLiteral("params"), params);
+            m_resentStreams.insert(it.key()); // its `active` is dropped, unless truncated
+            m_up->write(jsonLine(request));
+        }
+    }
+
+    /// @brief While the application is away, a heartbeat on each of the client's streams at
+    ///        its granted interval, with the last cursor, so the client doesn't take them for
+    ///        dead (design 0075).
+    void beatStreams()
+    {
+        for (auto it = m_streams.begin(); it != m_streams.end(); ++it) {
+            auto beat = std::make_shared<QTimer>();
+            beat->setInterval(it->heartbeatMs);
+            const QString &key = it.key();
+            connect(beat.get(), &QTimer::timeout, this, [this, key] {
+                const auto s = m_streams.constFind(key);
+                if (s == m_streams.cend())
+                    return;
+                const QJsonValue cursor =
+                        s->cursor.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(s->cursor);
+                toClient(notificationLine(
+                        QStringLiteral("notifications/events/heartbeat"),
+                        { { QStringLiteral("cursor"), cursor },
+                          { QStringLiteral("_meta"),
+                            subscriptionMeta(s->request.value(QStringLiteral("id"))) } }));
+            });
+            beat->start();
+            it->beat = std::move(beat);
+        }
+    }
+
+    /// @brief Whether @p line from the application is one the client mustn't see of its event
+    ///        streams: the `active` of a re-sent stream (unless it says events were lost), and
+    ///        the end of a stream as the application closes the connection. Notes each
+    ///        stream's cursor and heartbeat on the way (design 0075).
+    bool isStreamNoise(const QByteArray &line)
+    {
+        if (m_streams.isEmpty())
+            return false;
+        const QJsonObject m = QJsonDocument::fromJson(line).object();
+        const QString method = m.value(QStringLiteral("method")).toString();
+        const QJsonObject params = m.value(QStringLiteral("params")).toObject();
+        if (method.startsWith(QLatin1StringView("notifications/events/"))) {
+            const QString key = idKey(
+                    params.value(QStringLiteral("_meta")).toObject().value(kSubscriptionIdKey));
+            const auto stream = m_streams.find(key);
+            if (stream == m_streams.end())
+                return false;
+            if (method == QLatin1StringView("notifications/events/terminated")) {
+                m_streams.erase(stream); // ended by the application: the client hears it
+                m_resentStreams.remove(key);
+                return false;
+            }
+            if (const QJsonValue cursor = params.value(QStringLiteral("cursor"));
+                cursor.isString()) {
+                stream->cursor = cursor.toString();
+            }
+            if (method != QLatin1StringView("notifications/events/active"))
+                return false;
+            stream->heartbeatMs =
+                    params.value(QStringLiteral("heartbeatMs")).toInt(stream->heartbeatMs);
+            return m_resentStreams.remove(key)
+                    && !params.value(QStringLiteral("truncated")).toBool();
+        }
+        if (method == QLatin1StringView("notifications/cancelled"))
+            return m_streams.contains(idKey(params.value(QStringLiteral("requestId"))));
+        if (!method.isEmpty() || !m.contains(QStringLiteral("id")))
+            return false;
+        const QString key = idKey(m.value(QStringLiteral("id")));
+        if (!m_streams.contains(key))
+            return false;
+        if (m.contains(QStringLiteral("result")))
+            return true; // the application is closing; the bridge keeps the stream
+        m_streams.remove(key); // refused: the client hears why, and it has ended
+        m_resentStreams.remove(key);
+        return false;
     }
 
     /// @brief Whether @p line from the application is one the client mustn't see: the
@@ -768,6 +899,7 @@ private:
             if (!m_handshake.isEmpty())
                 m_up->write(m_handshake.replay(&m_ownIds));
             resendListens();
+            resendStreams();
             for (const Held &h : std::exchange(m_held, { }))
                 toApplication(h.line);
             if (!m_handshake.isEmpty()) {
@@ -872,6 +1004,7 @@ private:
     {
         const QJsonValue id = m.value(QStringLiteral("id"));
         m_listens.remove(idKey(id));
+        m_streams.remove(idKey(id));
         const QJsonValue version = m.value(QStringLiteral("params"))
                                            .toObject()
                                            .value(QStringLiteral("_meta"))
@@ -926,6 +1059,8 @@ private:
         m_ownIds.clear();
         m_toolLists.clear();
         m_resentListens.clear();
+        m_resentStreams.clear();
+        beatStreams();
         m_appModern = false;
         if (std::exchange(m_probing, false) && !m_pending.isEmpty()) {
             // Never sent: held for the next connection, like what comes while it's away.
@@ -1024,7 +1159,7 @@ private:
                 onProbed(QJsonDocument::fromJson(line).object());
                 continue;
             }
-            if (isListenNoise(line))
+            if (isListenNoise(line) || isStreamNoise(line))
                 continue;
             if (ids.size() == 1 && m_ownIds.remove(ids.begin().key())) {
                 if (ids.begin().key() == m_handshake.initializeKey())
@@ -1102,6 +1237,18 @@ private:
     ///< requests, by idKey().
     QSet<QString> m_resentListens; ///< Listens re-sent on this connection whose
     ///< acknowledgement hasn't come yet, by idKey().
+
+    /// @brief One of the client's open events/stream requests (design 0075).
+    struct Stream
+    {
+        QJsonObject request; ///< The request as the client sent it.
+        QString cursor; ///< The last cursor relayed to the client; empty if none yet.
+        int heartbeatMs = 30000; ///< The interval the application granted.
+        std::shared_ptr<QTimer> beat; ///< The bridge's own heartbeat while it is away.
+    };
+    QHash<QString, Stream> m_streams; ///< The client's open streams, by idKey().
+    QSet<QString> m_resentStreams; ///< Streams re-sent on this connection whose `active`
+    ///< hasn't come yet, by idKey().
     QTimer m_answerTimer; ///< Fires when the client has waited long enough for initialize.
     QTimer m_retry; ///< Delays connection retries.
     QTimer m_holdCheck; ///< Expires held lines while reconnecting.

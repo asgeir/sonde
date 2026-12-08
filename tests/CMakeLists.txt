@@ -17,6 +17,7 @@ add_library(sonde_test_support STATIC
     support/testsupport.cpp
     support/testobject.h
     support/workerobject.h
+    support/jsonschema.h
 )
 target_include_directories(sonde_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
@@ -49,11 +50,13 @@ sonde_add_test(sonde_core_tests
     core/test_expected.cpp
     core/test_sessions.cpp
     core/test_modern.cpp
+    core/test_eventsextension.cpp
     core/test_server.cpp
     core/test_toolcall.cpp
     core/test_http.cpp
     core/test_local.cpp
     core/test_events.cpp
+    core/test_eventschemas.cpp
     core/test_objecttree.cpp
     core/test_introspection.cpp
     core/test_httpparser.cpp
@@ -172,6 +175,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_windows.cpp
         gui/test_input.cpp
         gui/test_handover.cpp
+        gui/test_eventschemas.cpp
         gui/test_statediff_popups.cpp
         gui/test_graphicsview.cpp
         gui/test_focushover.cpp
