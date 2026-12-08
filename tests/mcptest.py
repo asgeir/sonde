@@ -4,6 +4,7 @@ Imported by smoke_test.py, package_test.py and docker_test.py, which run as scri
 this directory. Uses only the Python standard library.
 """
 
+import base64
 import http.client
 import json
 import os
@@ -249,6 +250,58 @@ def modern(method, params=None, msg_id=1, client="smoke"):
     """A 2026-07-28 request: params with the _meta every request carries."""
     return {"jsonrpc": "2.0", "id": msg_id, "method": method,
             "params": dict(params or {}, _meta=modern_meta(client))}
+
+
+class ModernHttpClient:
+    """A client of MCP 2026-07-28 over Streamable HTTP (design 0073, phase 2): no session,
+    the request's headers, and an answer that may come as a server-sent-event stream."""
+
+    def __init__(self, port, client="smoke"):
+        self.port = port
+        self.client = client
+        self.next_id = 0
+        self.notifications = []  # what came on the answers' streams, in order
+
+    @staticmethod
+    def header_value(value):
+        """A header value as 2026-07-28 sends it: Base64 if it isn't plain ASCII."""
+        if value.isascii() and value.isprintable() and value == value.strip():
+            return value
+        return "=?base64?" + base64.b64encode(value.encode()).decode() + "?="
+
+    def request(self, method, params=None, timeout=30):
+        """The response to a request. A stream's notifications go to self.notifications."""
+        self.next_id += 1
+        payload = modern(method, params, self.next_id, self.client)
+        headers = {"Content-Type": "application/json",
+                   "Accept": "application/json, text/event-stream",
+                   "MCP-Protocol-Version": MODERN, "Mcp-Method": method}
+        name = (params or {}).get("uri" if method == "resources/read" else "name")
+        if method in ("tools/call", "resources/read", "prompts/get") and name is not None:
+            headers["Mcp-Name"] = self.header_value(name)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
+        try:
+            conn.request("POST", "/mcp", json.dumps(payload), headers)
+            resp = conn.getresponse()
+            if not (resp.getheader("Content-Type") or "").startswith("text/event-stream"):
+                body = resp.read()
+                return json.loads(body) if body else {"status": resp.status}
+            for line in resp:
+                if not line.startswith(b"data: "):
+                    continue
+                message = json.loads(line[6:])
+                if "method" in message:
+                    self.notifications.append(message)
+                elif message.get("id") == self.next_id:
+                    return message
+            raise ConnectionError(f"{method}: the stream ended without an answer")
+        finally:
+            conn.close()
+
+    def call(self, name, **arguments):
+        """(the tool's result, its text)."""
+        result = self.request("tools/call", {"name": name, "arguments": arguments})["result"]
+        return result, text_of(result)
 
 
 class ModernStdioClient(StdioClient):

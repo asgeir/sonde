@@ -240,7 +240,7 @@ QList<SessionInfo> Server::sessions() const
     QList<SessionInfo> list;
     d->runOnIo([&] {
         for (const SessionPtr &s : std::as_const(d->sessions)) {
-            if (s->admission == Session::Admission::Admitted) {
+            if (s->admission == Session::Admission::Admitted && !s->sessionless) {
                 list.append({ s->id, s->transport, s->clientInfo, s->peer, s->started,
                               s->protocolVersion });
             }

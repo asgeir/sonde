@@ -70,6 +70,9 @@ enum ErrorCode {
     /// MCP 2026-07-28's UnsupportedProtocolVersionError, with data.supported and
     /// data.requested.
     UnsupportedProtocolVersion = -32022,
+    /// MCP 2026-07-28's HeaderMismatch, over HTTP: a required header is missing, or doesn't
+    /// match the body (design 0073, phase 2).
+    HeaderMismatch = -32020,
     /// The Events extension's NotFound (design 0075): no such event type, with data.kind.
     NotFound = -32023,
     /// The Events extension's ResourceExhausted: data.limit names the limit, data.max it.
@@ -169,6 +172,10 @@ struct Session
     QString id; ///< Session id (a UUID).
     Admission admission = Admission::New; ///< Whether its requests are answered.
     QString transport; ///< "http" or "local".
+    /// @brief A 2026-07-28 HTTP request's own, for as long as it is answered: no session to
+    ///        the application, which doesn't see it in sessions() or the session signals
+    ///        (design 0073, decision 3).
+    bool sessionless = false;
     QString protocolVersion; ///< Negotiated version; empty until initialize.
     QJsonObject clientInfo; ///< clientInfo from initialize.
     QJsonObject clientCapabilities; ///< capabilities from initialize.
@@ -652,6 +659,18 @@ public:
     /// @brief Creates and registers a session for @p transport.
     /// @return The session, or nullptr if limits.maxSessions has been reached.
     SessionPtr createSession(const QString &transport);
+    /// @brief Creates and registers the session of one 2026-07-28 HTTP request, already
+    ///        admitted: not counted against limits.maxSessions, and never shown to the
+    ///        application (design 0073, decision 3).
+    SessionPtr createSessionless(const QString &transport);
+    /// @brief The tool calls, resource reads and Sonde's own methods in flight that count
+    ///        against limits.maxConcurrentToolCalls with @p session's: its own, or those of
+    ///        every sessionless session together (design 0073, decision 3).
+    qsizetype requestsInFlight(const Session &session) const;
+    /// @brief The open events/stream requests that count with @p session's, in the same way.
+    qsizetype eventStreamsOpen(const Session &session) const;
+    /// @brief The number of sessions the application sees (not the sessionless ones).
+    int visibleSessionCount() const;
     /// @brief Ends a session: cancels its calls, closes its stream, emits sessionEnded.
     void endSession(const QString &id);
     /// @brief endSession(), and closes its connection: for a session the server ends
@@ -676,6 +695,11 @@ public:
     /// @brief Whether @p method with @p params is a 2026-07-28 request: server/discover, or
     ///        any request but initialize whose _meta names a protocol version.
     static bool isModernRequest(const QString &method, const QJsonObject &params);
+    /// @brief The one 2026-07-28 version Sonde speaks.
+    static const QString &modernProtocolVersion();
+    /// @brief The error for a 2026-07-28 request whose _meta is wrong (missing version or
+    ///        capabilities, unsupported version), or an empty object if it is fine.
+    static QJsonObject modernMetaError(const QJsonValue &id, const QJsonObject &params);
     /// @brief Answers a 2026-07-28 request: checks its _meta, answers server/discover at
     ///        once, and the rest once the client is approved, in the 2026-07-28 shape.
     void handleModernRequest(const SessionPtr &session, const QString &method, const QJsonValue &id,
@@ -880,6 +904,9 @@ private:
     struct Connection;
     /// @brief Accepts pending connections.
     void onNewConnection();
+    /// @brief Forgets a closed connection: cancels its 2026-07-28 request, and ends the GET
+    ///        streams it carried.
+    void onDisconnected(QTcpSocket *socket);
     /// @brief Parses buffered requests on @p socket and dispatches complete ones.
     void onReadyRead(QTcpSocket *socket);
     /// @brief Goes on with a connection held above the write mark, once it has drained, and
@@ -891,6 +918,19 @@ private:
     void handleRequest(QTcpSocket *socket, const Request &request);
     /// @brief Handles POST: JSON-RPC messages, answered when all requests complete.
     void handlePost(QTcpSocket *socket, const Request &request);
+    /// @brief Handles a 2026-07-28 POST: one message, no session (design 0073, phase 2).
+    void handleModernPost(QTcpSocket *socket, const Request &request, const QJsonObject &message);
+    /// @brief The HeaderMismatch error for a 2026-07-28 request whose MCP-Protocol-Version,
+    ///        Mcp-Method or Mcp-Name header is missing or differs from @p message, or an
+    ///        empty object.
+    static QJsonObject headerMismatch(const Request &request, const QJsonObject &message);
+    /// @brief Writes the answer to a 2026-07-28 request: the last event of its stream, or a
+    ///        plain response if it never streamed; then ends its sessionless session.
+    void finishModern(QTcpSocket *socket, const Request &request, const QString &sessionId,
+                      const QJsonObject &response);
+    /// @brief Turns the response to @p socket's 2026-07-28 request into a server-sent-event
+    ///        stream, if it isn't one yet: called at its first notification.
+    void startModernStream(QTcpSocket *socket, const Request &request);
     /// @brief The messages in a POST body (@p batch set if it was an array), or std::nullopt after writing an error.
     std::optional<QList<QJsonObject>> parseMessages(QTcpSocket *socket, const Request &request,
                                                     bool *batch);
@@ -902,7 +942,7 @@ private:
                       const QList<QJsonObject> &messages, bool batch, bool isInitialize);
     /// @brief Writes the response to a POST whose requests are all answered, then resumes reading.
     void finishPost(QTcpSocket *socket, const Request &request, const QByteArray &body,
-                    const QList<QPair<QByteArray, QByteArray>> &headers);
+                    const QList<QPair<QByteArray, QByteArray>> &headers, int status = 200);
     /// @brief Handles GET: opens the session's server-sent-events stream.
     void handleGet(QTcpSocket *socket, const Request &request);
     /// @brief Writes a complete HTTP response (with CORS headers for allowed origins).

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phase 1 implemented |
+| **Status** | Accepted; phases 1 and 2 implemented |
 | **Created** | 2026-12-08 |
 | **Updated** | 2026-12-08 |
 | **Related** | [0002](0002-core-server.md) (the server), [0005](0005-events.md) (events), [0015](0015-threaded-transport.md) (the sessions' thread), [0031](0031-public-api-for-1-0.md) (the 1.0 API), [0033](0033-approving-clients.md) (approving clients), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`) |
@@ -461,6 +461,46 @@ Phase 1, "Speak MCP 2026-07-28 on the local socket and through the bridge (0073)
   reconnecting, cancelling a listen, an application with an older Sonde), a second sweep of
   stream-player through the bridge as a modern client, and a modern call of `sonde view`'s
   own tools.
+
+Phase 2, "Speak MCP 2026-07-28 over HTTP (0073, 0075)" (2026-12-08), checked against the
+specification's Streamable HTTP and cancellation pages:
+- **A 2026-07-28 body is served without a session even with `Mcp-Session-Id`,** not only
+  without one as the phase said: the specification has a server ignore the header. Sonde
+  tells such a POST apart by its body (as on the local socket) or by an
+  `MCP-Protocol-Version: 2026-07-28` header, before it looks for a session. One inside a
+  legacy session's batch still gets `-32600`, since it couldn't be streamed.
+- **Each request gets a session of its own, `sessionless`,** registered with the others
+  so that the list changes, resource updates and event flushes reach it, but admitted at
+  once and kept from the application (decision 3): not in `sessions()`, `sessionCount()`
+  or the health report, no session signals, an empty `ToolCall::sessionId()`, not against
+  `maxSessions` (`maxHttpConnections` bounds them) and never idle-expired. The calls and
+  event streams of all of them count against one `maxConcurrentToolCalls`.
+- **Header checks** (`headerMismatch()`): `MCP-Protocol-Version`, `Mcp-Method`, and
+  `Mcp-Name` for `tools/call`, `resources/read` and `prompts/get`, decoded from
+  `=?base64?…?=`. They and `modernMetaError()` (the `_meta` checks, shared with the local
+  socket) are answered with `400`, so that a dual-era client can tell them from a legacy
+  server's errors; `-32020` has no `data`, as the specification shows none.
+- **The answer streams when there is something to stream,** not by a rule on the method:
+  the first notification for the request starts the event stream. That covers progress,
+  `subscriptions/listen` and `events/stream` alike, and leaves every other answer plain
+  JSON, which is also where `404` for an unknown method can still be sent. The stream
+  ends with `Connection: close` rather than chunked encoding: nothing can follow it on
+  the connection anyway.
+- **Closing the connection cancels the request** and ends its session; nothing more is
+  written to it. A `notifications/cancelled` POSTed by the client gets `202` and is
+  ignored: the specification says HTTP has none, and there is no session to look the
+  request up in.
+- **Closing the server** ends these sessions before the connections close, and waits up
+  to 200 ms for what that wrote, as the local transport does, so that a listen or a stream
+  gets its completion result. The first run of the tests found this.
+- **With an approval handler,** a 2026-07-28 POST gets `400` with `-32600`, as one without
+  `Mcp-Session-Id` did before (decision 2), with a message that says why.
+- Tests: `tests/core/test_modernhttp.cpp` (no session and nothing shown to the
+  application, `Mcp-Session-Id` ignored, `404`, each header check, an encoded name, the
+  version and `_meta` errors, batches, responses and notifications, approval, progress
+  streamed, closing cancelling, the shared limit, a listen until the server closes, and the
+  Events extension), and a third sweep of the stream player in the smoke test, over HTTP
+  with `ModernHttpClient` (`tests/mcptest.py`).
 
 ## Alternatives considered
 

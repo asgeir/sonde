@@ -151,7 +151,7 @@ ToolResult ServerPrivate::appStatus() const
                         { QStringLiteral("mainThreadUnresponsiveMs"), unresponsive },
                         { QStringLiteral("callsWaitingToStart"), waiting },
                         { QStringLiteral("oldestWaitingMs"), oldest },
-                        { QStringLiteral("sessions"), static_cast<int>(sessions.size()) },
+                        { QStringLiteral("sessions"), visibleSessionCount() },
                         { QStringLiteral("guiResponseTimeoutMs"),
                           static_cast<qint64>(limits.guiResponseTimeout.count()) },
                         { QStringLiteral("recentStalls"), recentStalls },
@@ -446,15 +446,61 @@ void ServerPrivate::stopIoThread()
 
 SessionPtr ServerPrivate::createSession(const QString &transport)
 {
-    if (sessions.size() >= limits.maxSessions)
+    if (visibleSessionCount() >= limits.maxSessions)
         return nullptr;
     auto s = std::make_shared<Session>();
     s->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     s->transport = transport;
     s->lastActivity.start();
     sessions.insert(s->id, s);
-    sessionCounter = static_cast<int>(sessions.size());
+    sessionCounter = visibleSessionCount();
     return s;
+}
+
+SessionPtr ServerPrivate::createSessionless(const QString &transport)
+{
+    // Bounded by the transport's connections instead: one request each (decision 3).
+    auto s = std::make_shared<Session>();
+    s->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    s->transport = transport;
+    s->sessionless = true;
+    s->protocolVersion = modernProtocolVersion();
+    s->admission = Session::Admission::Admitted; // without admit(): no sessionStarted
+    s->started = QDateTime::currentDateTime();
+    s->lastActivity.start();
+    sessions.insert(s->id, s);
+    return s;
+}
+
+int ServerPrivate::visibleSessionCount() const
+{
+    return static_cast<int>(std::count_if(sessions.cbegin(), sessions.cend(),
+                                          [](const SessionPtr &s) { return !s->sessionless; }));
+}
+
+qsizetype ServerPrivate::requestsInFlight(const Session &session) const
+{
+    if (!session.sessionless)
+        return session.activeCalls.size() + session.otherRequestsInFlight;
+    // Together, as if they were one session (decision 3).
+    qsizetype n = 0;
+    for (const SessionPtr &s : sessions) {
+        if (s->sessionless)
+            n += s->activeCalls.size() + s->otherRequestsInFlight;
+    }
+    return n;
+}
+
+qsizetype ServerPrivate::eventStreamsOpen(const Session &session) const
+{
+    if (!session.sessionless)
+        return session.streams.size();
+    qsizetype n = 0;
+    for (const SessionPtr &s : sessions) {
+        if (s->sessionless)
+            n += s->streams.size();
+    }
+    return n;
 }
 
 void ServerPrivate::endSession(const QString &id)
@@ -462,7 +508,7 @@ void ServerPrivate::endSession(const QString &id)
     const SessionPtr s = sessions.take(id);
     if (!s)
         return;
-    sessionCounter = static_cast<int>(sessions.size());
+    sessionCounter = visibleSessionCount();
     endListens(*s);
     endEventStreams(*s);
     s->notify = nullptr;
@@ -475,7 +521,7 @@ void ServerPrivate::endSession(const QString &id)
         http->sessionEnded(id);
     if (s->pendingApproval) // the client went away while the application was asked
         s->pendingApproval->settle(false, QStringLiteral("The client went away"), false);
-    if (s->admission == Session::Admission::Admitted) {
+    if (s->admission == Session::Admission::Admitted && !s->sessionless) {
         // Signals are emitted on the server's thread, whichever thread the session lived on.
         homeLink->run([server = QPointer<Server>(q), id] {
             if (server)

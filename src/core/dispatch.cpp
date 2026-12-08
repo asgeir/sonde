@@ -288,8 +288,7 @@ void ServerPrivate::startCounted(const SessionPtr &session, const QString &metho
                                  const ReplyFunction &reply)
 {
     // Both may wait for the server's thread, so they count with the tool calls.
-    if (session->activeCalls.size() + session->otherRequestsInFlight
-        >= limits.maxConcurrentToolCalls) {
+    if (requestsInFlight(*session) >= limits.maxConcurrentToolCalls) {
         reply(JsonRpc::error(id, JsonRpc::InternalError, tooManyInFlight()));
         return;
     }
@@ -521,8 +520,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
         return;
     }
 
-    if (session->activeCalls.size() + session->otherRequestsInFlight
-        >= limits.maxConcurrentToolCalls) {
+    if (requestsInFlight(*session) >= limits.maxConcurrentToolCalls) {
         reply(JsonRpc::result(id, ToolResult::error(tooManyInFlight()).toJson()));
         return;
     }
@@ -560,7 +558,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->link = ioLink;
     call->guiLink = homeLink;
     call->session = session;
-    call->sessionId = session->id;
+    call->sessionId = session->sessionless ? QString() : session->id; // decision 3 of 0073
     call->toolName = toolName;
     call->arguments = args;
     call->requestId = id;

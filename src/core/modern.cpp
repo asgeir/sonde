@@ -14,8 +14,7 @@ namespace {
 /// @brief The one 2026-07-28 version Sonde speaks.
 const QString &modernVersion()
 {
-    static const QString v = QStringLiteral("2026-07-28");
-    return v;
+    return ServerPrivate::modernProtocolVersion();
 }
 
 /// @brief The _meta keys of a 2026-07-28 request and result.
@@ -96,6 +95,36 @@ struct ModernReply
 
 } // namespace
 
+const QString &ServerPrivate::modernProtocolVersion()
+{
+    static const QString v = QStringLiteral("2026-07-28");
+    return v;
+}
+
+QJsonObject ServerPrivate::modernMetaError(const QJsonValue &id, const QJsonObject &params)
+{
+    const QJsonObject meta = params.value(QStringLiteral("_meta")).toObject();
+    const QJsonValue requested = meta.value(Meta::protocolVersion);
+    if (!requested.isString()) {
+        return JsonRpc::error(id, JsonRpc::InvalidParams,
+                              QStringLiteral("Missing _meta.%1").arg(Meta::protocolVersion));
+    }
+    if (requested.toString() != modernVersion()) {
+        // Only 2026-07-28: a legacy version listed here would invite requests without the
+        // handshake that the legacy era needs (0073, open questions).
+        return JsonRpc::error(
+                id, JsonRpc::UnsupportedProtocolVersion,
+                QStringLiteral("Unsupported protocol version"),
+                QJsonObject{ { QStringLiteral("supported"), QJsonArray{ modernVersion() } },
+                             { QStringLiteral("requested"), requested } });
+    }
+    if (!meta.value(Meta::clientCapabilities).isObject()) {
+        return JsonRpc::error(id, JsonRpc::InvalidParams,
+                              QStringLiteral("Missing _meta.%1").arg(Meta::clientCapabilities));
+    }
+    return { };
+}
+
 bool Session::isModern() const
 {
     return protocolVersion == modernVersion();
@@ -121,33 +150,16 @@ void ServerPrivate::handleModernRequest(const SessionPtr &session, const QString
                                       { QStringLiteral("version"), c->version } },
                          reply };
     const QJsonObject meta = params.value(QStringLiteral("_meta")).toObject();
-    const QJsonValue requested = meta.value(Meta::protocolVersion);
-    if (!requested.isString()) {
-        modern(JsonRpc::error(id, JsonRpc::InvalidParams,
-                              QStringLiteral("Missing _meta.%1").arg(Meta::protocolVersion)));
+    if (const QJsonObject error = modernMetaError(id, params); !error.isEmpty()) {
+        modern(error);
         return;
     }
-    if (requested.toString() != modernVersion()) {
-        // Only 2026-07-28: a legacy version listed here would invite requests without the
-        // handshake that the legacy era needs (0073, open questions).
-        modern(JsonRpc::error(
-                id, JsonRpc::UnsupportedProtocolVersion,
-                QStringLiteral("Unsupported protocol version"),
-                QJsonObject{ { QStringLiteral("supported"), QJsonArray{ modernVersion() } },
-                             { QStringLiteral("requested"), requested } }));
-        return;
-    }
-    if (!meta.value(Meta::clientCapabilities).isObject()) {
-        modern(JsonRpc::error(id, JsonRpc::InvalidParams,
-                              QStringLiteral("Missing _meta.%1").arg(Meta::clientCapabilities)));
-        return;
-    }
-    if (session->transport == QLatin1StringView("http")) {
-        // Over HTTP, 2026-07-28 has no sessions and streams each answer (design 0073,
-        // phase 2); in a legacy session, a subscriptions/listen would hold its POST for ever.
+    if (session->transport == QLatin1StringView("http") && !session->sessionless) {
+        // The transport serves a 2026-07-28 POST without a session; one can reach a legacy
+        // session only inside a batch, where its answer couldn't be streamed (design 0073).
         modern(JsonRpc::error(id, JsonRpc::InvalidRequest,
-                              QStringLiteral("MCP %1 isn't served over HTTP yet; use the local "
-                                             "socket, or initialize with an earlier version")
+                              QStringLiteral("MCP %1 requests can't be part of a batch; send "
+                                             "each in a POST of its own")
                                       .arg(modernVersion())));
         return;
     }

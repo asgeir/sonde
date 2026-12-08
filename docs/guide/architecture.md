@@ -62,7 +62,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/dispatch.cpp` | JSON-RPC dispatch (`ServerPrivate::handleMessage`), `initialize`, `tools/call` with argument validation, resources, Sonde's own methods (`addMethod()`, design 0035), the published catalog, and the `JsonRpc` helpers |
 | `src/core/toolcall.cpp` | `ToolCall` and `ToolCallPrivate`: one call's result, progress and cancellation |
 | `src/core/httpparser_p.h`, `httpparser.cpp` | `Sonde::Http`: the HTTP/1.1 request parser, chunked decoding and the constant-time token check. Pure functions with no sockets, so they can be unit-tested and fuzzed directly |
-| `src/core/httptransport.cpp` | The Streamable HTTP rules: connections, sessions, SSE streams, connection limits and timeouts |
+| `src/core/httptransport.cpp` | The Streamable HTTP rules: connections, sessions, SSE streams, connection limits and timeouts; 2026-07-28 requests without a session |
 | `src/core/localtransport.cpp` | The local socket transport |
 | `src/core/sonde/eventsource.h`, `eventsource.cpp`, `eventsource_p.h` | `EventSource`; its private part holds the schema of its events' `data`, which Sonde's own sources set (design 0075) |
 | `src/core/eventsextension.cpp` | MCP's Events extension (design 0075): `events/list`, `events/poll`, `events/stream`, cursors, heartbeats, and the streams' catching up after back-pressure |
@@ -223,6 +223,19 @@ The MCP "Streamable HTTP" transport, on a hand-written HTTP/1.1 server
   object, or as an array for a batch. Requests that arrive on the same
   connection meanwhile wait in the buffer, and are processed afterwards in
   order.
+- **A 2026-07-28 POST** (`handleModernPost()`; design 0073, phase 2) is told
+  apart by its body or its `MCP-Protocol-Version` header, before any session
+  lookup. Its headers are checked against the body (`headerMismatch()`), and
+  its `_meta` by `ServerPrivate::modernMetaError()`, both answered with `400`.
+  Then it gets a session of its own, `createSessionless()`, which lives as long
+  as the request: `Connection::sessionless` holds its id. The session's
+  `notify` turns the answer into an SSE stream at the first notification
+  (`startModernStream()`, `Connection: close`); `finishModern()` writes the
+  response, as the last event or as plain JSON (`404` for an unknown method),
+  and ends the session. The connection closing ends the session first, which
+  cancels the request. Above the write mark `notify` drops, and
+  `onBytesWritten` resumes the session's event streams once the client has
+  read enough.
 - **GET** with `Accept: text/event-stream` turns the connection into a
   server-sent-events stream for that session. The session's `notify` function
   then writes `event: message` / `data: {json}` blocks to it. A new GET
@@ -352,7 +365,11 @@ One connected client: its id, transport, negotiated protocol version, client
 info, log level, resource subscriptions, active tool calls, and, for a client of
 MCP 2026-07-28, its open `subscriptions/listen` requests (`listens`), its open
 `events/stream` requests (`streams`, each with its cursor and heartbeat timer) and
-the requests waiting for approval (`waiting`); and `notify`, the
+the requests waiting for approval (`waiting`). A `sessionless` session is a
+2026-07-28 HTTP request's own: it is admitted at once, isn't counted against
+`maxSessions` or shown in `sessions()` and the session signals, and its calls
+and event streams count against one limit with every other such session's
+(`requestsInFlight()`, `eventStreamsOpen()`). And `notify`, the
 function that sends server-to-client messages, which says whether it wrote the
 message or dropped it above the write mark (design 0074). `notify` is empty when there is
 nowhere to send them, for example an HTTP session with no open GET stream; such

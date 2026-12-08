@@ -196,12 +196,14 @@ for [the tour](using.md#the-tour).
 - **Commands of your own:** `sonde NAME` runs `sonde-NAME`
   ([the sonde command](reference.md#the-sonde-command-man-pages-and-completions))
 - **The MCP versions and features supported** ([protocol](reference.md#protocol))
-- **MCP 2026-07-28,** with no handshake, on the local socket and through the
-  bridge, alongside the earlier versions
-  ([MCP 2026-07-28](reference.md#mcp-2026-07-28))
+- **MCP 2026-07-28,** with no handshake, on the local socket, through the
+  bridge and over HTTP without a session, alongside the earlier versions
+  ([MCP 2026-07-28](reference.md#mcp-2026-07-28),
+  [over HTTP](reference.md#over-http))
 - **Events by MCP's Events extension** for 2026-07-28 clients: each event
   source an event type, polled or streamed from a cursor, across restarts
-  through the bridge ([the Events extension](reference.md#the-events-extension))
+  through the bridge, and over HTTP
+  ([the Events extension](reference.md#the-events-extension))
 
 ## Security and sessions
 

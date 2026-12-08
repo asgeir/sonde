@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phase 1 implemented |
+| **Status** | Accepted; phases 1 and 2 implemented |
 | **Created** | 2026-12-08 |
 | **Updated** | 2026-12-08 |
 | **Related** | [0005](0005-events.md) (events), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [0048](0048-handing-control-between-user-and-agent.md) (handing control), [0061](0061-stalls-while-they-last-and-every-thread.md) (stalls), [0073](0073-mcp-without-a-handshake.md) (MCP without a handshake), [0074](0074-protocol-limits.md) (limits in the protocol layer) |
@@ -362,6 +362,20 @@ Phase 1, "Add MCP's Events extension (0075)" (2026-12-08):
   with and without the buffer dropping events), the bridge's part of the smoke test
   (a stream across a restart of the demo), and the 2026-07-28 sweep, which polls every
   event type of the stream player.
+
+Phase 2, with 0073's phase 2, "Speak MCP 2026-07-28 over HTTP (0073, 0075)" (2026-12-08):
+- Nothing in the extension's code changed for HTTP: a stream's notifications go through
+  its request's sessionless session, whose `notify` turns the POST's answer into a
+  server-sent-event stream at the first one (`active`). The HTTP transport resumes a
+  stream's gap from `onBytesWritten`, as the local one does.
+- The stream limit counts every 2026-07-28 HTTP client's streams together, as their calls
+  are (0073, decision 3), and its error says "over HTTP" rather than "on this connection".
+- A client ends a stream by closing its connection; HTTP has no `notifications/cancelled`
+  from the client. Closing the server writes each stream's completion result before the
+  connections close, as for a listen.
+- Tests: the Events case in `tests/core/test_modernhttp.cpp` (list, a stream with its
+  `active` and an event, a poll, the shared limit, closing ending the stream), and a third
+  sweep of the stream player in the smoke test, over HTTP, which polls every type.
 
 ## References
 

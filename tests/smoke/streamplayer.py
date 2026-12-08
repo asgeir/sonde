@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import time
 
-from mcptest import EXE, HttpClient, ModernStdioClient, check, initialize, wait_for_port
+from mcptest import EXE, HttpClient, ModernHttpClient, ModernStdioClient, check, initialize, wait_for_port
 from smoke.common import BRIDGE, BUILD, LOCAL, PORT, program
 from smoke.sweep import run_sweep
 
@@ -178,6 +178,9 @@ def run_stream_player(env):
         finally:
             check(bridge.close() == 0, "stream-player: the bridge exits cleanly after the sweep")
         check(player.poll() is None, "stream-player: still running after the second sweep")
+        # And as a client of MCP 2026-07-28 over HTTP, without a session (0073, phase 2).
+        run_sweep(ModernHttpClient(port), log_path, label="sweep (2026-07-28, HTTP)", events=True)
+        check(player.poll() is None, "stream-player: still running after the HTTP sweep")
     finally:
         player.terminate()
         try:
