@@ -131,7 +131,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/cli/client.h`, `client.cpp`, `http.h`, `http.cpp`, `describe.h`, `describe.cpp` | Calling tools over HTTP (`sonde TOOL`, `tools`, `describe`, `session`), one request at a time |
 | `tools/cli/stream.h`, `stream.cpp` | The same over a local socket (`--local`) or a container's `sonde-bridge` (`--docker`), in a session of its own per command (design 0047) |
 | `tools/cli/migrate.h`, `migrate.cpp`, `trustcommand.h`, `trustcommand.cpp`, `common.h`, `common.cpp` | `sonde migrate`, `sonde trust`, and what every command shares: stopping with an exit status, printing |
-| `tools/bridge/` | The bridge between stdio and a local socket (`bridge.h`, `bridge.cpp`), and `sonde-bridge` (`main.cpp`), which runs it on its own: QtCore and QtNetwork only, for containers (designs 0010, 0030) |
+| `tools/bridge/` | The bridge between stdio and a local socket (`bridge.h`, `bridge.cpp`), what it talks to (`upstream.h`: a local socket, or a child process such as `docker exec`), and `sonde-bridge` (`main.cpp`), which runs it on its own: QtCore and QtNetwork only, for containers (designs 0010, 0030) |
+| `tools/viewer/` | `sonde-viewer`, which `sonde view` runs (design 0071): `viewer.cpp` (the bridge's `Extension`: the window tools it adds, answered by a Sonde server of its own), `mirrors.cpp` (copies of the application's objects), `daemonclient.cpp` (its own MCP session with the application), `main.cpp` |
 | `tools/cli/` | The `sonde` command (C++ with QtCore and QtNetwork, linking Sonde::Core for its private code; designs 0028, 0030), built at the top of the build directory as `sonde`. It builds, (re)starts and stops an application for an agent and waits until Sonde listens (`run.cpp`, with the platform code in `process*.cpp`); runs the bridge for this checkout, in its own process, or into a container (`bridgecommand.cpp`); calls tools by hand (`client.cpp`, `stream.cpp`, `describe.cpp`); trusts templates (`trustcommand.cpp`); and runs `migrate`. See [agent-loop.md](agent-loop.md) |
 | `templates/` | Files for users to copy: `sonde-config.json` (for `.sonde/config.json`), VS Code tasks and launch configurations, CLion run configurations, agent instructions |
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests Sonde, runs `acme-orders` |
@@ -285,6 +286,38 @@ the server disconnects, unless it was started with `--reconnect`:
   protocol version the bridge chose.
 - Retrying after a disconnection ignores `--wait-timeout`: the bridge waits
   for as long as the client is connected.
+- An `Extension` (`sonde view`'s, design 0071) adds tools: the bridge appends
+  them to the application's answer to the client's `tools/list`, and passes it
+  the client's `tools/call` of those tools instead of the application.
+
+### The viewer (`tools/viewer/`)
+
+`sonde-viewer` is the bridge with an `Extension`, in a `QGuiApplication`. It
+runs a Sonde server of its own, with Sonde::Quick's window tools, on a local
+socket whose file it removes once its own session has connected: nothing else
+can connect to it. The tools it adds are that server's, called through that
+session.
+
+- **`ui_open`** first finds each object in the application, with
+  `object_inspect` and `"sonde/structured": true` in the request's `_meta`
+  (a template's own objects too, from `ui_template_list`). Each becomes a
+  `Mirror`, a `QQmlPropertyMap` below the `sondeMirrors` object, and the call
+  goes on to the viewer's server with the mirrors' ids in `objects`. The reply
+  names the application's objects again.
+- **`Mirrors`** reads each mirror with `object_inspect` on a timer, at the
+  fastest `intervalMs` of the windows that show it, one read at a time, and
+  drops it when the last of them closes. A window's assignment comes to
+  `Mirror::updateValue()`, which calls `object_set`; if that fails, the mirror
+  takes the old value back. `sonde.describe()` calls the mirror's
+  `sondeDescribe()`, so it names the application's classes.
+- **Events:** while a window is open, the viewer subscribes to the
+  application's `events://` resources. Each update makes it call `event_read`
+  from the last sequence it copied, and emit the events from event sources of
+  the same names on its own server, where `sonde.event` and
+  `sonde.recentEvents()` find them.
+- **Its own session** (`DaemonClient`) is a second connection to the
+  application, opened when the relay connects, so its reads and subscriptions
+  never mix with the agent's session.
 
 ## Dispatch, sessions and tool calls
 

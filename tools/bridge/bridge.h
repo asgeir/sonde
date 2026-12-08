@@ -5,11 +5,14 @@
 ///        and so does `sonde bridge`, in its own process (design 0030). QtCore and QtNetwork
 ///        only, so `sonde-bridge` stays small enough for a container.
 
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonObject>
 #include <QtCore/QList>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
 #include <functional>
+#include <memory>
 
 #include <optional>
 #include <utility>
@@ -76,18 +79,61 @@ struct FoundCommand
 /// @brief Gives the command to run, each time the bridge tries to connect.
 using FindCommand = std::function<FoundCommand()>;
 
+class Upstream;
+
+/// @brief Makes a new connection to what the relay talks to, not yet opened.
+using UpstreamFactory = std::function<std::unique_ptr<Upstream>()>;
+
+/// @brief What a program that relays as the bridge does adds to it: tools of its own,
+///        answered in its own process (design 0071). sonde-viewer is one.
+class Extension
+{
+public:
+    Extension() = default;
+    Extension(const Extension &) = delete; ///< Not copyable.
+    Extension &operator=(const Extension &) = delete; ///< Not copyable.
+    Extension(Extension &&) = delete; ///< Not movable.
+    Extension &operator=(Extension &&) = delete; ///< Not movable.
+    virtual ~Extension() = default;
+
+    /// @brief The tools to list after the application's @p tools, in the answer to the
+    ///        client's tools/list.
+    virtual QJsonArray toolsToAdd(const QJsonArray &tools) = 0;
+    /// @brief Takes the client's tools/call with @p params if it is for a tool this added,
+    ///        and gives its result to @p answer once, now or later.
+    /// @return Whether it took the call; if not, the call goes to the application.
+    virtual bool call(const QJsonObject &params,
+                      std::function<void(const QJsonObject &result)> answer) = 0;
+    /// @brief The relay connected to the application, or connected again.
+    virtual void connected() { }
+    /// @brief The relay's connection to the application closed.
+    virtual void disconnected() { }
+
+    /// @brief Sets how the extension opens a session of its own with the application: run()
+    ///        sets it before the relay connects.
+    void setUpstreamFactory(UpstreamFactory factory) { m_factory = std::move(factory); }
+
+protected:
+    /// @brief A new connection to the application, for a session of the extension's own.
+    std::unique_ptr<Upstream> newUpstream() const;
+
+private:
+    UpstreamFactory m_factory; ///< See setUpstreamFactory().
+};
+
 /// @brief Connects to the local server @p name and copies lines between it and stdin and
 ///        stdout, as @p policy says, until it is done.
 ///
 /// Needs a QCoreApplication, and runs its event loop. A thread stays blocked reading stdin,
 /// so the caller ends the process with std::_Exit() afterwards.
 /// @return The exit status: 0 when done, 1 if the connection failed.
-int run(const QString &name, const RetryPolicy &policy);
+/// @param extension What the relay adds, or null; it must outlive the call.
+int run(const QString &name, const RetryPolicy &policy, Extension *extension = nullptr);
 
 /// @brief Like run(name, policy), but the server is reached through a child process, the
 ///        command @p find gives (design 0051). It counts as connected once the server
 ///        answers through it, and when the child ends, it is found and started again, as
 ///        @p policy says.
-int run(FindCommand find, const RetryPolicy &policy);
+int run(FindCommand find, const RetryPolicy &policy, Extension *extension = nullptr);
 
 } // namespace Sonde::Bridge

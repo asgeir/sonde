@@ -306,6 +306,17 @@ QJsonObject LocalClient::callTool(const QString &name, const QJsonObject &argume
     return r.value(QStringLiteral("result")).toObject();
 }
 
+QJsonObject LocalClient::callToolWithMeta(const QString &name, const QJsonObject &arguments,
+                                          const QJsonObject &meta, int timeoutMs)
+{
+    const QJsonObject r = request(QStringLiteral("tools/call"),
+                                  { { QStringLiteral("name"), name },
+                                    { QStringLiteral("arguments"), arguments },
+                                    { QStringLiteral("_meta"), meta } },
+                                  timeoutMs);
+    return r.value(QStringLiteral("result")).toObject();
+}
+
 QString LocalClient::callToolText(const QString &name, const QJsonObject &arguments, int timeoutMs)
 {
     return resultText(callTool(name, arguments, timeoutMs));

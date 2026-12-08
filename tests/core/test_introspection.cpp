@@ -8,6 +8,7 @@
 #include "testsupport.h"
 
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QProperty>
 
 #include <gtest/gtest.h>
@@ -213,6 +214,98 @@ TEST_F(IntrospectionTest, Inspect)
     EXPECT_FALSE(noMethods.contains(QStringLiteral("signals:")));
     EXPECT_TRUE(fails(QStringLiteral("object_inspect"),
                       { { QStringLiteral("object"), QStringLiteral("nothing-here") } }));
+}
+
+namespace {
+
+/// @brief The request _meta that asks for structured content (design 0071).
+QJsonObject structuredMeta()
+{
+    return { { QStringLiteral("sonde/structured"), true } };
+}
+
+/// @brief The entry named @p name in a structured inspect's properties, or an empty object.
+QJsonObject propertyNamed(const QJsonObject &structure, const QString &name)
+{
+    const QJsonArray properties = structure.value(QStringLiteral("properties")).toArray();
+    for (const auto &p : properties) {
+        if (p.toObject().value(QStringLiteral("name")).toString() == name)
+            return p.toObject();
+    }
+    return { };
+}
+
+} // namespace
+
+TEST_F(IntrospectionTest, InspectAnswersWithStructureWhenTheRequestAsks)
+{
+    target->setProperty("dyn", 5);
+    target->setProperty("_q_hidden", 1);
+    target->m_point = QPoint(3, 4);
+    target->m_mode = TestObject::Busy;
+    const QJsonObject r = client->callToolWithMeta(
+            QStringLiteral("object_inspect"),
+            { { QStringLiteral("object"), QStringLiteral("target") } }, structuredMeta());
+    const QJsonObject s = r.value(QStringLiteral("structuredContent")).toObject();
+    ASSERT_FALSE(s.isEmpty()) << QJsonDocument(r).toJson().toStdString();
+    EXPECT_EQ(s.value(QStringLiteral("spec")).toString(), ObjectTree::idFor(target));
+    EXPECT_EQ(s.value(QStringLiteral("class")).toString(), QStringLiteral("SondeTest::TestObject"));
+    EXPECT_EQ(s.value(QStringLiteral("name")).toString(), QStringLiteral("target"));
+
+    EXPECT_EQ(propertyNamed(s, QStringLiteral("number")),
+              (QJsonObject{ { QStringLiteral("name"), QStringLiteral("number") },
+                            { QStringLiteral("type"), QStringLiteral("int") },
+                            { QStringLiteral("class"), QStringLiteral("SondeTest::TestObject") },
+                            { QStringLiteral("value"), 0 },
+                            { QStringLiteral("writable"), true },
+                            { QStringLiteral("dynamic"), false } }));
+    EXPECT_EQ(propertyNamed(s, QStringLiteral("objectName")).value(QStringLiteral("class")),
+              QStringLiteral("QObject"));
+    EXPECT_EQ(propertyNamed(s, QStringLiteral("point")).value(QStringLiteral("value")),
+              (QJsonObject{ { QStringLiteral("x"), 3 }, { QStringLiteral("y"), 4 } }));
+    EXPECT_EQ(propertyNamed(s, QStringLiteral("mode")).value(QStringLiteral("value")),
+              QStringLiteral("Busy"));
+    EXPECT_FALSE(propertyNamed(s, QStringLiteral("readOnly"))
+                         .value(QStringLiteral("writable"))
+                         .toBool(true));
+    const QJsonObject dyn = propertyNamed(s, QStringLiteral("dyn"));
+    EXPECT_TRUE(dyn.value(QStringLiteral("dynamic")).toBool())
+            << QJsonDocument(dyn).toJson().toStdString();
+    EXPECT_EQ(dyn.value(QStringLiteral("value")), 5);
+    EXPECT_EQ(dyn.value(QStringLiteral("type")), QStringLiteral("int"));
+    EXPECT_TRUE(propertyNamed(s, QStringLiteral("_q_hidden")).isEmpty());
+
+    const QJsonObject filtered =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("target") },
+                                       { QStringLiteral("filter"), QStringLiteral("NUM") } },
+                                     structuredMeta());
+    const QJsonArray kept = filtered.value(QStringLiteral("structuredContent"))
+                                    .toObject()
+                                    .value(QStringLiteral("properties"))
+                                    .toArray();
+    ASSERT_EQ(kept.size(), 1) << QJsonDocument(filtered).toJson().toStdString();
+    EXPECT_EQ(kept.first().toObject().value(QStringLiteral("name")), QStringLiteral("number"));
+}
+
+TEST_F(IntrospectionTest, InspectAnswersWithTextUnlessTheRequestAsks)
+{
+    const QJsonObject r =
+            client->callTool(QStringLiteral("object_inspect"),
+                             { { QStringLiteral("object"), QStringLiteral("target") } });
+    EXPECT_FALSE(r.contains(QStringLiteral("structuredContent")));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("number: int = 0")));
+
+    const QJsonObject other =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("target") } },
+                                     { { QStringLiteral("sonde/structured"), false } });
+    EXPECT_FALSE(other.contains(QStringLiteral("structuredContent")));
+
+    const QJsonObject missing = client->callToolWithMeta(
+            QStringLiteral("object_inspect"),
+            { { QStringLiteral("object"), QStringLiteral("nothing-here") } }, structuredMeta());
+    EXPECT_TRUE(missing.value(QStringLiteral("isError")).toBool());
 }
 
 TEST_F(IntrospectionTest, InspectFilterKeepsOnlyMatchingNames)

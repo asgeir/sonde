@@ -85,6 +85,10 @@ public:
     QJsonObject callTool(const QString &name, const QJsonObject &arguments = { },
                          int timeoutMs = 5000);
 
+    /// @brief Calls a tool with @p meta as the request's _meta; returns its result object.
+    QJsonObject callToolWithMeta(const QString &name, const QJsonObject &arguments,
+                                 const QJsonObject &meta, int timeoutMs = 5000);
+
     /// @brief Calls a tool and returns the concatenated text of its result.
     QString callToolText(const QString &name, const QJsonObject &arguments = { },
                          int timeoutMs = 5000);

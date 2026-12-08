@@ -297,6 +297,30 @@ thing whichever part its client shows it (design
 message first, then the other fields; `sonde call TOOL --json` prints the
 object as it is.
 
+### `object_inspect` as data
+
+A program that reads objects, rather than a model, can ask `object_inspect`
+for structured content: it puts `"sonde/structured": true` in the request's
+`_meta`, MCP's place for such extensions. `sonde view` does this to keep its
+windows' values current (design
+[0071](../design/0071-windows-for-a-process-without-any.md)). The answer is
+the object, without its methods:
+
+```json
+{"spec": "@0x6000...", "class": "Counter", "name": "counter",
+ "properties": [
+   {"name": "objectName", "type": "QString", "class": "QObject",
+    "value": "counter", "writable": true, "dynamic": false},
+   {"name": "count", "type": "int", "class": "Counter",
+    "value": 7, "writable": true, "dynamic": false}]}
+```
+
+`class` in a property is the class that declares it. Values are JSON in the
+form `object_set` takes back: numbers, strings and booleans as themselves,
+enums by name, points, sizes and rects as objects, objects by their id.
+`filter` keeps only the properties whose names contain it. Without the
+flag, `object_inspect` answers in text as before.
+
 ## What a typical agent session looks like
 
 1. `window_list` and `window_screenshot` to see what is on screen.

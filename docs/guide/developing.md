@@ -92,6 +92,7 @@ Build options (pass as `-D<option>=ON|OFF`):
 | `SONDE_BUILD_QUICK` | ON | Build `Sonde::Quick` if Qt Quick is found |
 | `SONDE_BUILD_BRIDGE` | ON | Build `sonde-bridge` |
 | `SONDE_BUILD_CLI` | ON | Build the `sonde` command, at the top of the build directory |
+| `SONDE_BUILD_VIEWER` | ON | Build `sonde-viewer`, which `sonde view` runs, beside `sonde`; needs `Sonde::Quick` and the `sonde` command ([without-qt.md](without-qt.md#watching-a-daemon-sonde-view)) |
 | `SONDE_BUILD_EXAMPLES` | ON when top-level | Build the demos |
 | `SONDE_BUILD_GRPC_EXAMPLE` | OFF | Build the gRPC example and the tests of `<sonde/grpc.h>`; needs gRPC ([without-qt.md](without-qt.md#a-grpc-servers-completion-queue)). CI turns it on for Linux |
 | `SONDE_BUILD_TESTS` | ON when top-level | Build the unit tests |

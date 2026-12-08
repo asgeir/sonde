@@ -4,6 +4,7 @@
 /// @brief `sonde bridge`: an MCP client's stdio connection to this checkout's application,
 ///        or to one in a container (`--docker`).
 
+#include "bridge.h"
 #include "client.h"
 
 #include <QtCore/QDeadlineTimer>
@@ -23,6 +24,8 @@ QString waitForContainer(const QString &target, const QString &socket,
 /// @brief `sonde bridge` with the arguments after it in @p rest, on the project of
 ///        @p options. Doesn't return: the bridge runs until its client or the application
 ///        is done, and then `sonde` exits.
-[[noreturn]] void bridgeCommand(const Options &options, const QStringList &rest);
+/// @param extension What the relay adds, as `sonde view` does (design 0071); null for none.
+[[noreturn]] void bridgeCommand(const Options &options, const QStringList &rest,
+                                Bridge::Extension *extension = nullptr);
 
 } // namespace Sonde::Cli

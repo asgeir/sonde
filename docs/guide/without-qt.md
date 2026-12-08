@@ -189,3 +189,42 @@ settings served over gRPC's generic async API, with a plain gRPC client. It buil
 CMake finds gRPC, with `-DSONDE_BUILD_GRPC_EXAMPLE=ON` (off by default; CI builds it on
 Linux). On Debian and Ubuntu that needs `libgrpc++-dev`, `libprotobuf-dev` and
 `protobuf-compiler-grpc`, since their gRPC CMake package uses all three.
+
+## Watching a daemon: `sonde view`
+
+A process with no windows has no `ui_open`: an agent can't open a strip chart or an
+inspector over its objects. `sonde view` gives it one. It is `sonde bridge` that can draw:
+the MCP client starts it instead of the bridge, and it relays in the same way, with the same
+options (`--docker`, `--hold`, `--answer-after`):
+
+```json
+{ "mcpServers": { "server": { "command": "build/sonde", "args": ["view"] } } }
+```
+
+- **It adds the window tools the application lacks:** `ui_open`, `ui_close`, the
+  `ui_template` tools, `window_list` and `window_screenshot`, after the application's own.
+  Their windows open in the viewer, a Qt Quick program (`sonde-viewer`) beside `sonde`. An
+  application that lists `ui_open` already gets nothing added, so a project can use
+  `sonde view` for every application it has.
+- **Objects are mirrors.** `ui_open`'s `objects` are found in the application, as specs
+  always are. The window gets a copy of each, which QML reads as it would the object:
+  `target.applied`, `target.geometry.width`. The viewer reads them with `object_inspect`
+  every `intervalMs`: a template's own setting (the instruments' is 100 ms), or `ui_open`'s
+  `intervalMs` for a window of your own (250 ms by default). Assigning a property writes it
+  with `object_set`; if the application refuses, the copy goes back to its value.
+- **Events are the application's.** `sonde.event` and `sonde.recentEvents()` give its
+  events, so `timeline` shows its log, signals and stalls.
+- **What it can't do yet:** `sonde.model()` is null in the viewer, so `model-table` has
+  nothing to show; and the windows take no input from the agent.
+
+With the plain server running (`SONDE_LOCAL=ps-server`), an agent's call such as:
+
+```json
+{"template": "strip-chart", "objects": {"target": "stats"}, "params": {"series": ["target.applied"]}}
+```
+
+opens a chart of the server's applied commands in the viewer, and `window_screenshot`
+shows it. `build/sonde --local ps-server view` runs the viewer on that socket, without a
+project. `SONDE_BUILD_VIEWER` (on by default) builds `sonde-viewer` where Sonde::Quick and
+the `sonde` command are built (design
+[0071](../design/0071-windows-for-a-process-without-any.md)).

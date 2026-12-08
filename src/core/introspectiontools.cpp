@@ -476,6 +476,72 @@ QStringList inspectBody(QObject *o, const QJsonObject &args, QStringList out)
     return out;
 }
 
+/// @brief Whether @p call's request asked for structured content (design 0071).
+bool wantsStructure(const ToolCall &call)
+{
+    const ToolCallPrivate *state = ServerPrivate::state(call);
+    return state && state->meta.value(QStringLiteral("sonde/structured")).toBool();
+}
+
+/// @brief The class of @p o's meta-object (or its superclasses) that declares property
+///        @p index.
+QString declaringClass(const QMetaObject *mo, int index)
+{
+    while (mo->superClass() && index < mo->propertyOffset())
+        mo = mo->superClass();
+    return QString::fromLatin1(mo->className());
+}
+
+/// @brief object_inspect's structured content (design 0071): @p spec, @p className and
+///        the name of @p o, and its properties whose names contain @p filter (ignoring
+///        case). Read on @p o's thread; it doesn't touch the object tree.
+ToolResult inspectStructure(const QObject *o, const QString &spec, const QString &className,
+                            const QString &filter)
+{
+    const auto wanted = [&filter](const char *name) {
+        return QLatin1StringView(name).contains(filter, Qt::CaseInsensitive);
+    };
+    QJsonArray properties;
+    const QMetaObject *mo = o->metaObject();
+    for (int i = 0; i < mo->propertyCount(); ++i) {
+        const QMetaProperty p = mo->property(i);
+        if (!wanted(p.name()))
+            continue;
+        properties.append(
+                QJsonObject{ { QStringLiteral("name"), QString::fromLatin1(p.name()) },
+                             { QStringLiteral("type"), QString::fromLatin1(p.typeName()) },
+                             { QStringLiteral("class"), declaringClass(mo, i) },
+                             { QStringLiteral("value"), variantToJson(p.read(o)) },
+                             { QStringLiteral("writable"), p.isWritable() },
+                             { QStringLiteral("dynamic"), false } });
+    }
+    const auto dynamicNames = o->dynamicPropertyNames();
+    for (const QByteArray &name : dynamicNames) {
+        if (name.startsWith("_q_") || !wanted(name.constData()))
+            continue;
+        const QVariant value = o->property(name.constData());
+        properties.append(QJsonObject{
+                { QStringLiteral("name"), QString::fromLatin1(name) },
+                { QStringLiteral("type"), QString::fromLatin1(value.metaType().name()) },
+                { QStringLiteral("class"), className },
+                { QStringLiteral("value"), variantToJson(value) },
+                { QStringLiteral("writable"), true },
+                { QStringLiteral("dynamic"), true } });
+    }
+    return ToolResult::structured(QJsonObject{ { QStringLiteral("spec"), spec },
+                                               { QStringLiteral("class"), className },
+                                               { QStringLiteral("name"), o->objectName() },
+                                               { QStringLiteral("properties"), properties } });
+}
+
+/// @brief The class @p o says it is: a stand-in's, else its meta-object's.
+QString classOf(const QObject *o)
+{
+    if (const auto *stand = Detail::asStandIn(o))
+        return stand->facts().className;
+    return QString::fromLatin1(o->metaObject()->className());
+}
+
 /// @brief What object_inspect says about @p o, an object of this thread.
 ToolResult inspectHere(QObject *o, const QJsonObject &args)
 {
@@ -508,6 +574,25 @@ void objectInspect(const ToolCall &call, const Server &server)
     QObject *o = argumentObject(args, &error);
     if (!o) {
         call.finish(ToolResult::error(error));
+        return;
+    }
+    if (wantsStructure(call)) {
+        // The same object, as data (design 0071); its methods aren't included.
+        const QString spec = idFor(o);
+        const QString className = classOf(o);
+        const QString filter = args.value(QStringLiteral("filter")).toString();
+        const auto portObject = threadOf(o).isEmpty() ? Detail::portObjectOf(o)
+                                                      : decltype(Detail::portObjectOf(o)){ };
+        if (portObject) {
+            onPortObject(call, server, o, portObject->first, portObject->second, { }, std::nullopt,
+                         [call, o, spec, className, filter](bool) {
+                             call.finish(inspectStructure(o, spec, className, filter));
+                         });
+            return;
+        }
+        runOnObjectThread(call, server, o, [o, spec, className, filter] {
+            return inspectStructure(o, spec, className, filter);
+        });
         return;
     }
     if (const QString thread = threadOf(o); !thread.isEmpty()) {

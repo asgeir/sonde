@@ -14,6 +14,7 @@ option(SONDE_BUILD_WIDGETS  "Build the Sonde::Widgets integration (if Qt6::Widge
 option(SONDE_BUILD_QUICK    "Build the Sonde::Quick integration (if Qt6::Quick is available)" ON)
 option(SONDE_BUILD_BRIDGE   "Build sonde-bridge (stdio <-> QLocalSocket)" ON)
 option(SONDE_BUILD_CLI      "Build the sonde command (at the top of the build directory)" ON)
+option(SONDE_BUILD_VIEWER   "Build sonde-viewer, which `sonde view` runs (design 0071; needs the sonde command and Sonde::Quick)" ON)
 option(SONDE_BUILD_EMBEDDED "Build Sonde::Embedded, for code that isn't Qt (design 0068; on Windows only with BUILD_SHARED_LIBS)" ON)
 option(SONDE_BUILD_EXAMPLES "Build the example applications" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_BUILD_GRPC_EXAMPLE "Build the gRPC example and the tests of <sonde/grpc.h> (design 0068; needs gRPC)" OFF)
@@ -86,6 +87,10 @@ endif()
 
 if(SONDE_BUILD_CLI)
     add_subdirectory(tools/cli)
+endif()
+
+if(SONDE_BUILD_VIEWER AND SONDE_BUILD_CLI AND TARGET SondeQuick)
+    add_subdirectory(tools/viewer)
 endif()
 
 if(SONDE_BUILD_EXAMPLES)

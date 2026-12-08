@@ -105,7 +105,8 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
 ///        it restarts. Waits for the first one up to @p timeout seconds (0: for ever), as
 ///        @p user if not empty, holding requests @p hold seconds (empty: the default).
 [[noreturn]] void dockerBridge(const QString &target, const QString &socket, const QString &user,
-                               int timeout, const QString &hold, const QString &answerAfter)
+                               int timeout, const QString &hold, const QString &answerAfter,
+                               Bridge::Extension *extension)
 {
     if (QStandardPaths::findExecutable(QStringLiteral("docker")).isEmpty())
         fail(QStringLiteral("docker is not on PATH"), 1);
@@ -149,7 +150,7 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
                       << QString::number(kInsideAnswerAfterSeconds) << socket;
         return found;
     };
-    const int status = Bridge::run(find, policy);
+    const int status = Bridge::run(find, policy, extension);
     static_cast<void>(std::fflush(stdout));
     std::_Exit(status); // the thread reading stdin may still be blocked
 }
@@ -159,10 +160,12 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
 ///        initialize itself after @p answerAfter seconds (empty: the default) while it
 ///        isn't there yet: the program in "bridge", if set, otherwise in this process.
 [[noreturn]] void runBridge(const QJsonObject &config, const Project &project, const QString &local,
-                            const QString &hold, const QString &answerAfter)
+                            const QString &hold, const QString &answerAfter,
+                            Bridge::Extension *extension)
 {
+    // A bridge program of the project's own can't run an extension: it is only a bridge.
     const QJsonValue program = config.value(QStringLiteral("bridge"));
-    if (program.isString() && !program.toString().isEmpty()) {
+    if (!extension && program.isString() && !program.toString().isEmpty()) {
         QStringList args{ QStringLiteral("--reconnect") };
         if (!hold.isEmpty())
             args << QStringLiteral("--hold") << hold;
@@ -177,7 +180,7 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
         policy.holdSeconds = secondsOption(QStringLiteral("--hold"), hold);
     if (!answerAfter.isEmpty())
         policy.answerAfterSeconds = secondsOption(QStringLiteral("--answer-after"), answerAfter);
-    const int status = Bridge::run(local, policy);
+    const int status = Bridge::run(local, policy, extension);
     static_cast<void>(std::fflush(stdout));
     std::_Exit(status); // the thread reading stdin may still be blocked
 }
@@ -218,7 +221,7 @@ QString waitForContainer(const QString &target, const QString &socket,
     return found.first();
 }
 
-void bridgeCommand(const Options &options, const QStringList &rest)
+void bridgeCommand(const Options &options, const QStringList &rest, Bridge::Extension *extension)
 {
     const Arguments arguments = parseArguments(command(QStringLiteral("bridge"))->spec, rest);
     const QString docker = arguments.values.value(QStringLiteral("--docker"));
@@ -236,7 +239,12 @@ void bridgeCommand(const Options &options, const QStringList &rest)
                              .trimmed()
                              .toInt(),
                      arguments.values.value(QStringLiteral("--hold")),
-                     arguments.values.value(QStringLiteral("--answer-after")));
+                     arguments.values.value(QStringLiteral("--answer-after")), extension);
+    }
+    if (options.local) {
+        // `sonde --local NAME bridge`: that socket, with no project.
+        runBridge({ }, Project(), *options.local, arguments.values.value(QStringLiteral("--hold")),
+                  arguments.values.value(QStringLiteral("--answer-after")), extension);
     }
     const Project project = findProject(options.config);
     const QJsonObject config = loadConfig(project);
@@ -250,7 +258,7 @@ void bridgeCommand(const Options &options, const QStringList &rest)
     project.makeState();
     ends.write(project.endpointFile());
     runBridge(config, project, ends.local(), arguments.values.value(QStringLiteral("--hold")),
-              arguments.values.value(QStringLiteral("--answer-after")));
+              arguments.values.value(QStringLiteral("--answer-after")), extension);
 }
 
 } // namespace Sonde::Cli

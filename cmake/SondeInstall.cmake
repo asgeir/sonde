@@ -93,6 +93,11 @@ function(sonde_install)
         set_target_properties(sonde-cli PROPERTIES INSTALL_RPATH "${rpath}" INSTALL_RPATH_USE_LINK_PATH ON)
         install(TARGETS sonde-cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
+    # sonde-viewer, which `sonde view` looks for beside sonde (design 0071).
+    if(TARGET sonde-viewer)
+        set_target_properties(sonde-viewer PROPERTIES INSTALL_RPATH "${rpath}" INSTALL_RPATH_USE_LINK_PATH ON)
+        install(TARGETS sonde-viewer RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    endif()
     # Man pages and shell completions (design 0036), where man, bash-completion and zsh look
     # under the prefix; SONDE_INSTALL_SHELL_FILES=OFF for a packager who places them.
     if(SONDE_INSTALL_SHELL_FILES AND TARGET sonde_shell_files)

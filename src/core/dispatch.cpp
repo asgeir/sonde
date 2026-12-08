@@ -485,8 +485,8 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->arguments = args;
     call->requestId = id;
     call->requestKey = requestKey(id);
-    call->progressToken =
-            params.value(QStringLiteral("_meta")).toObject().value(QStringLiteral("progressToken"));
+    call->meta = params.value(QStringLiteral("_meta")).toObject();
+    call->progressToken = call->meta.value(QStringLiteral("progressToken"));
     call->reply = reply;
     call->lateLog = lateCalls;
     session->activeCalls.insert(call->requestKey, call);

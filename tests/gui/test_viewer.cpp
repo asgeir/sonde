@@ -1,0 +1,261 @@
+// sonde-viewer's extension (design 0071): the window tools it adds, mirrors of the
+// application's objects, writes through them, and the application's events. The
+// "application" is a Server in this process, with Sonde::Core's tools only.
+
+#include "daemonclient.h"
+#include "mirrors.h"
+#include "upstream.h"
+#include "viewer.h"
+
+#include <sonde/eventsource.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/objecttree.h>
+#include <sonde/server.h>
+
+#include "testobject.h"
+#include "testsupport.h"
+
+#include <QtCore/QDeadlineTimer>
+#include <QtCore/QEventLoop>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QTimer>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QWindow>
+
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <optional>
+
+using namespace Sonde;
+using namespace SondeTest;
+
+namespace {
+
+/// @brief How long a test waits for the viewer: a deadline, not a measurement.
+constexpr int kDeadlineMs = 10000;
+
+/// @brief Runs the event loop until @p done or the deadline. @return Whether it was done.
+template <typename Done>
+bool waitFor(Done done)
+{
+    const QDeadlineTimer deadline(kDeadlineMs);
+    while (!done()) {
+        if (deadline.hasExpired())
+            return false;
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    }
+    return true;
+}
+
+/// @brief The text of tool result @p result.
+QString textOf(const QJsonObject &result)
+{
+    QString text;
+    for (const auto &c : result.value(QStringLiteral("content")).toArray())
+        text += c.toObject().value(QStringLiteral("text")).toString();
+    return text;
+}
+
+/// @brief The titles of the windows ui_open made.
+QStringList ownTitles()
+{
+    QStringList titles;
+    for (const QWindow *w : QGuiApplication::allWindows()) {
+        if (w->property("sondeCreatedWindow").toBool())
+            titles << w->title();
+    }
+    return titles;
+}
+
+/// @brief A daemon (a Server with Core's tools, an event source and a TestObject) and a
+///        viewer connected to it.
+class ViewerTest : public ::testing::Test
+{
+protected:
+    /// @brief Starts the daemon and the viewer, and connects them.
+    void SetUp() override
+    {
+        name = uniqueName(QStringLiteral("viewer"));
+        installIntrospectionTools(daemon);
+        feed = new EventSource(QStringLiteral("feed"), QStringLiteral("Test events"), &daemon);
+        daemon.addEventSource(feed);
+        ASSERT_TRUE(daemon.listenLocal(name));
+        target = new TestObject(QCoreApplication::instance(), QStringLiteral("vtarget"));
+
+        QString error;
+        ASSERT_TRUE(viewer.start(&error)) << error.toStdString();
+        viewer.setUpstreamFactory(
+                [n = name] { return std::make_unique<Bridge::LocalUpstream>(n); });
+        viewer.connected();
+        // What a client's tools/list of an application without windows gives.
+        added = viewer.toolsToAdd(QJsonArray{
+                QJsonObject{ { QStringLiteral("name"), QStringLiteral("object_inspect") } } });
+    }
+
+    /// @brief Closes the viewer's windows and deletes the target.
+    void TearDown() override
+    {
+        call(QStringLiteral("ui_close"), { { QStringLiteral("all"), true } });
+        delete target;
+    }
+
+    /// @brief Calls tool @p tool through the viewer and waits for its result; empty if the
+    ///        viewer didn't take it or didn't answer.
+    QJsonObject call(const QString &tool, const QJsonObject &args)
+    {
+        std::optional<QJsonObject> result;
+        const bool taken = viewer.call(
+                { { QStringLiteral("name"), tool }, { QStringLiteral("arguments"), args } },
+                [&result](const QJsonObject &r) { result = r; });
+        if (!taken || !waitFor([&] { return result.has_value(); }))
+            return { };
+        return result.value_or(QJsonObject());
+    }
+
+    /// @brief Opens a window of @p qml over the objects @p objects.
+    QJsonObject open(const QString &qml, const QJsonObject &objects, int intervalMs = 50)
+    {
+        return call(QStringLiteral("ui_open"),
+                    { { QStringLiteral("qml"), qml },
+                      { QStringLiteral("objects"), objects },
+                      { QStringLiteral("intervalMs"), intervalMs } });
+    }
+
+    Server daemon; ///< The application.
+    QString name; ///< Its socket.
+    EventSource *feed = nullptr; ///< Its events.
+    TestObject *target = nullptr; ///< "vtarget", an object of the application.
+    Viewer::ViewerExtension viewer; ///< Under test.
+    QJsonArray added; ///< The tools it added.
+};
+
+} // namespace
+
+TEST_F(ViewerTest, AddsTheWindowToolsTheApplicationLacks)
+{
+    QStringList names;
+    QJsonObject openSchema;
+    for (const auto &t : std::as_const(added)) {
+        names << t.toObject().value(QStringLiteral("name")).toString();
+        if (names.constLast() == QLatin1StringView("ui_open"))
+            openSchema = t.toObject().value(QStringLiteral("inputSchema")).toObject();
+    }
+    EXPECT_EQ(names,
+              (QStringList{ QStringLiteral("ui_open"), QStringLiteral("ui_close"),
+                            QStringLiteral("ui_template_list"), QStringLiteral("ui_template_save"),
+                            QStringLiteral("ui_template_delete"), QStringLiteral("window_list"),
+                            QStringLiteral("window_screenshot") }));
+    EXPECT_TRUE(openSchema.value(QStringLiteral("properties"))
+                        .toObject()
+                        .contains(QStringLiteral("intervalMs")));
+    // The application's own tools stay the application's.
+    EXPECT_FALSE(viewer.call({ { QStringLiteral("name"), QStringLiteral("object_inspect") } },
+                             [](const QJsonObject &) { }));
+}
+
+TEST_F(ViewerTest, AnApplicationWithWindowsGetsNothingAdded)
+{
+    const QJsonArray none = viewer.toolsToAdd(
+            QJsonArray{ QJsonObject{ { QStringLiteral("name"), QStringLiteral("ui_open") } },
+                        QJsonObject{ { QStringLiteral("name"), QStringLiteral("window_list") } } });
+    EXPECT_TRUE(none.isEmpty());
+    EXPECT_FALSE(viewer.call({ { QStringLiteral("name"), QStringLiteral("ui_open") } },
+                             [](const QJsonObject &) { }));
+}
+
+TEST_F(ViewerTest, AWindowShowsTheApplicationsValuesAsTheyChange)
+{
+    const QJsonObject r = open(QStringLiteral("import QtQuick\nWindow { visible: true; title: "
+                                              "'number ' + target.number + ' ' + "
+                                              "target.point.x }"),
+                               { { QStringLiteral("target"), QStringLiteral("vtarget") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    // The reply names the application's object, not the viewer's mirror.
+    EXPECT_TRUE(textOf(r).contains(ObjectTree::idFor(target)
+                                   + QStringLiteral(" SondeTest::TestObject#vtarget")))
+            << textOf(r).toStdString();
+    EXPECT_FALSE(textOf(r).contains(QStringLiteral("Mirror"))) << textOf(r).toStdString();
+
+    target->m_number = 7;
+    target->m_point = QPoint(3, 4);
+    EXPECT_TRUE(waitFor([] { return ownTitles() == QStringList{ QStringLiteral("number 7 3") }; }))
+            << ownTitles().join(QLatin1Char('|')).toStdString();
+}
+
+TEST_F(ViewerTest, AMirrorNoWindowShowsIsDropped)
+{
+    const QJsonObject r = open(QStringLiteral("import QtQuick\nWindow { visible: true }"),
+                               { { QStringLiteral("target"), QStringLiteral("vtarget") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    ASSERT_EQ(viewer.mirrors()->all().size(), 1);
+    call(QStringLiteral("ui_close"), { { QStringLiteral("all"), true } });
+    EXPECT_TRUE(waitFor([this] { return viewer.mirrors()->all().isEmpty(); }));
+}
+
+TEST_F(ViewerTest, AWindowWritesThroughToTheApplication)
+{
+    const QJsonObject r = open(QStringLiteral("import QtQuick\nWindow { visible: true; "
+                                              "Component.onCompleted: target.text = 'written' }"),
+                               { { QStringLiteral("target"), QStringLiteral("vtarget") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    EXPECT_TRUE(waitFor([this] { return target->m_text == QLatin1StringView("written"); }))
+            << target->m_text.toStdString();
+}
+
+TEST_F(ViewerTest, AFailedWriteLeavesTheApplicationsValue)
+{
+    const QJsonObject r = open(QStringLiteral("import QtQuick\nWindow { visible: true; "
+                                              "Component.onCompleted: target.readOnly = 5 }"),
+                               { { QStringLiteral("target"), QStringLiteral("vtarget") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    ASSERT_EQ(viewer.mirrors()->all().size(), 1);
+    const Viewer::Mirror *mirror = viewer.mirrors()->all().constFirst();
+    EXPECT_TRUE(waitFor([mirror] { return !mirror->failedWrites().isEmpty(); }));
+    EXPECT_EQ(mirror->value(QStringLiteral("readOnly")).toInt(), 42);
+}
+
+TEST_F(ViewerTest, DescribeGivesTheApplicationsClass)
+{
+    const QJsonObject r = open(QStringLiteral("import QtQuick\nWindow { visible: true; "
+                                              "title: sonde.describe(target).className + ' ' + "
+                                              "sonde.describe(target).classes[0].name }"),
+                               { { QStringLiteral("target"), QStringLiteral("vtarget") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    EXPECT_EQ(ownTitles(),
+              QStringList{ QStringLiteral("SondeTest::TestObject SondeTest::TestObject") });
+}
+
+TEST_F(ViewerTest, AnObjectTheApplicationLacksFailsTheCall)
+{
+    const QJsonObject r = open(QStringLiteral("import QtQuick\nWindow { visible: true }"),
+                               { { QStringLiteral("target"), QStringLiteral("nothing-here") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << textOf(r).toStdString();
+    EXPECT_TRUE(textOf(r).contains(QStringLiteral("in the application")))
+            << textOf(r).toStdString();
+    EXPECT_TRUE(ownTitles().isEmpty());
+    EXPECT_TRUE(viewer.mirrors()->all().isEmpty());
+}
+
+TEST_F(ViewerTest, TheApplicationsEventsReachTheWindowInOrder)
+{
+    const QJsonObject r = open(
+            QStringLiteral("import QtQuick\nWindow { id: w; visible: true; Timer { interval: 20; "
+                           "repeat: true; running: true; onTriggered: w.title = "
+                           "sonde.recentEvents(600).filter(e => e.source === 'feed')"
+                           ".map(e => e.message).join(',') } }"),
+            { });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    for (const char *message : { "one", "two", "three" })
+        feed->emitEvent(LogLevel::Info, QString::fromLatin1(message));
+    EXPECT_TRUE(waitFor([] {
+        return ownTitles() == QStringList{ QStringLiteral("one,two,three") };
+    })) << ownTitles().join(QLatin1Char('|')).toStdString();
+}

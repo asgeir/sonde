@@ -3,6 +3,25 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **`sonde view`** (design [0071](docs/design/0071-windows-for-a-process-without-any.md)):
+  `sonde bridge` that can draw. For an application without windows, such as a daemon, it
+  adds `ui_open`, `ui_close`, the `ui_template` tools, `window_list` and
+  `window_screenshot`; their windows open in `sonde-viewer`, over copies of the
+  application's objects that it reads with `object_inspect` and writes with `object_set`,
+  and with the application's events. New CMake option `SONDE_BUILD_VIEWER`
+  ([without-qt.md](docs/guide/without-qt.md#watching-a-daemon-sonde-view)).
+- **`sonde --local NAME bridge`** relays to that socket, with no project; it used to ignore
+  `--local` ([agent-loop.md](docs/guide/agent-loop.md#3-choose-how-the-agent-connects)).
+- **`object_inspect` as data** (design
+  [0071](docs/design/0071-windows-for-a-process-without-any.md)): a request whose `_meta`
+  has `"sonde/structured": true` gets the object's properties as structured content, the
+  values in the form `object_set` takes back. Without it nothing changes
+  ([tools.md](docs/guide/tools.md#object_inspect-as-data)).
+
 ## 1.13.0 (2026-12-08)
 
 A gRPC server's loop: Sonde reaches a thread that waits in a gRPC completion queue's

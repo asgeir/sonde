@@ -111,6 +111,27 @@ TEST_F(WorkerObjectsTest, InspectReadsTheObjectOnItsThread)
     EXPECT_EQ(counter.lastThread.load(), &thread);
 }
 
+TEST_F(WorkerObjectsTest, AStructuredInspectReadsTheObjectOnItsThread)
+{
+    const QJsonObject r =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("counter") } },
+                                     { { QStringLiteral("sonde/structured"), true } });
+    const QJsonArray properties = r.value(QStringLiteral("structuredContent"))
+                                          .toObject()
+                                          .value(QStringLiteral("properties"))
+                                          .toArray();
+    bool found = false;
+    for (const auto &p : properties) {
+        if (p.toObject().value(QStringLiteral("name")) == QStringLiteral("count")) {
+            found = true;
+            EXPECT_EQ(p.toObject().value(QStringLiteral("value")), 0);
+        }
+    }
+    EXPECT_TRUE(found) << resultText(r).toStdString();
+    EXPECT_EQ(counter.lastThread.load(), &thread);
+}
+
 TEST_F(WorkerObjectsTest, SetWritesTheObjectOnItsThread)
 {
     const QString t = text(QStringLiteral("object_set"),

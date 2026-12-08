@@ -17,6 +17,7 @@
 #include "symbolize.h"
 #include "trustcommand.h"
 #include "record.h"
+#include "replaceprocess.h"
 #include "types.h"
 
 #ifdef SONDE_SCRIPTING
@@ -83,6 +84,25 @@ void applicationCommand(const Options &options, const QString &command, const QS
     }
 }
 
+/// @brief `sonde view` (design 0071): becomes sonde-viewer, beside sonde or on PATH, with
+///        the same arguments, the options before "view" included; @p after of them follow it.
+[[noreturn]] void viewCommand(qsizetype after)
+{
+    QStringList args = QCoreApplication::arguments().mid(1);
+    args.removeAt(args.size() - after - 1); // "view"
+    const QString beside = QCoreApplication::applicationDirPath() + QStringLiteral("/sonde-viewer");
+    QString program = QStandardPaths::findExecutable(QStringLiteral("sonde-viewer"),
+                                                     { QCoreApplication::applicationDirPath() });
+    if (program.isEmpty())
+        program = QStandardPaths::findExecutable(QStringLiteral("sonde-viewer"));
+    if (program.isEmpty()) {
+        fail(QStringLiteral("`sonde view` needs sonde-viewer, beside %1 or on PATH: build Sonde "
+                            "with Sonde::Quick and SONDE_BUILD_VIEWER")
+                     .arg(beside));
+    }
+    replaceProcess(program, args);
+}
+
 /// @brief Runs the command in @p args (the arguments after the program's name).
 int run(QStringList args)
 {
@@ -137,6 +157,8 @@ int run(QStringList args)
         applicationCommand(options, command, rest);
     } else if (command == QLatin1StringView("bridge")) {
         bridgeCommand(options, rest);
+    } else if (command == QLatin1StringView("view")) {
+        viewCommand(rest.size());
     } else {
         return runExternal(command, rest);
     }

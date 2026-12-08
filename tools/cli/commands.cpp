@@ -116,6 +116,9 @@ void addToolCommands(QList<CommandDoc> &list)
         QStringLiteral("with --docker: the socket name")
     };
 
+    ArgumentSpec view = bridge;
+    view.prog = QStringLiteral("sonde view");
+
     ArgumentSpec describe = bare(QStringLiteral("describe"));
     describe.positional = QStringLiteral("tools");
     describe.positionalHelp = QStringLiteral("the tools to describe; all if none");
@@ -148,6 +151,26 @@ void addToolCommands(QList<CommandDoc> &list)
                          "is away (--hold seconds). With --docker it runs sonde-bridge inside "
                          "the container with docker exec, answers the client while there is "
                          "no container, and finds it again when it restarts.") });
+
+    add({ QStringLiteral("view"),
+          connect,
+          { { QStringLiteral("view"),
+              QStringLiteral("sonde bridge that can draw: adds the window tools (ui_open and the "
+                             "rest) an application without windows lacks") },
+            { QStringLiteral("view --docker CONTAINER [SOCKET] [--user USER] [--timeout SECONDS]"),
+              QStringLiteral("the same, to an application in a container") } },
+          view,
+          Completion::None,
+          { },
+          { { QStringLiteral("--docker"), Completion::Container } },
+          QStringLiteral("Runs sonde-viewer, a Qt Quick program that relays as `sonde bridge` "
+                         "does. If the application lists no ui_open (a daemon, a service), "
+                         "it adds ui_open, ui_close, the ui_template tools, window_list and "
+                         "window_screenshot: their windows open in sonde-viewer, over copies "
+                         "of the application's objects read with object_inspect every intervalMs "
+                         "and written with object_set, and with the application's events. An "
+                         "application with windows of its own gets nothing added (design "
+                         "0071).") });
 
     add({ QStringLiteral("tools"),
           tools,
