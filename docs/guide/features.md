@@ -199,6 +199,9 @@ for [the tour](using.md#the-tour).
 - **MCP 2026-07-28,** with no handshake, on the local socket and through the
   bridge, alongside the earlier versions
   ([MCP 2026-07-28](reference.md#mcp-2026-07-28))
+- **Events by MCP's Events extension** for 2026-07-28 clients: each event
+  source an event type, polled or streamed from a cursor, across restarts
+  through the bridge ([the Events extension](reference.md#the-events-extension))
 
 ## Security and sessions
 

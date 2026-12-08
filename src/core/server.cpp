@@ -10,6 +10,7 @@
 #include "threadcheck_p.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QRandomGenerator>
 #include <QtCore/QThreadPool>
 #include <QtCore/QUuid>
 
@@ -45,6 +46,8 @@ ServerPrivate::ServerPrivate(Server *server)
     version = QCoreApplication::applicationVersion();
     if (version.isEmpty())
         version = QStringLiteral("0.0.0");
+    eventsInstance = QString::number(QRandomGenerator::system()->generate64(), 16)
+                             .rightJustified(16, QLatin1Char('0'));
     publishCatalog();
     // Until the worker starts, the sessions' thread is this one.
     eventBuffer->setFlush(ioLink, [this] { flushEvents(); });
@@ -461,6 +464,7 @@ void ServerPrivate::endSession(const QString &id)
         return;
     sessionCounter = static_cast<int>(sessions.size());
     endListens(*s);
+    endEventStreams(*s);
     s->notify = nullptr;
     const auto calls = s->activeCalls;
     for (const auto &weak : calls) {

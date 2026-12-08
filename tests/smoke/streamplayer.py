@@ -174,7 +174,7 @@ def run_stream_player(env):
         # Once more as a client of MCP 2026-07-28, with no handshake (design 0073).
         bridge = ModernStdioClient([program(BRIDGE), local], stderr=subprocess.DEVNULL)
         try:
-            run_sweep(bridge, log_path, label="sweep (2026-07-28)")
+            run_sweep(bridge, log_path, label="sweep (2026-07-28)", events=True)
         finally:
             check(bridge.close() == 0, "stream-player: the bridge exits cleanly after the sweep")
         check(player.poll() is None, "stream-player: still running after the second sweep")

@@ -11,6 +11,9 @@
 namespace Sonde {
 
 class EventSourcePrivate;
+namespace Detail {
+struct EventSourceAccess;
+} // namespace Detail
 
 /// @brief Base class for anything that produces a stream of events for MCP clients.
 ///
@@ -59,6 +62,7 @@ Q_SIGNALS:
     void eventOccurred(const Sonde::Event &event);
 
 private:
+    friend struct Detail::EventSourceAccess; // Sonde's own sources' data schemas (0075)
     PrivatePtr<EventSourcePrivate> d; ///< Implementation.
 };
 

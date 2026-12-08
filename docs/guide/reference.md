@@ -167,7 +167,10 @@ could change anything; the changelog says how to move from each to the next.
 - **Not promised:** the wording of human-readable text (such as
   `ObjectTree::describe()` and `Event::toLine()`), anything in a `_p.h`
   header or a `*Private` class, and the wire protocol beyond what MCP
-  specifies.
+  specifies. Nor the methods and fields of an MCP extension that is still
+  Beta, such as the [Events extension](#the-events-extension): they follow the
+  extension, and may change in a minor release when it does. The guides name
+  the date of the extension's text that Sonde implements.
 
 `<sonde/version.h>` has the version the headers are: `SONDE_VERSION_STR`,
 and `SONDE_VERSION`, to compare with `SONDE_VERSION_CHECK(major, minor,
@@ -443,7 +446,8 @@ each request in the era it comes in, so older clients work as before
   notification stream: it carries the `list_changed` and
   `resources/updated` notifications it asked for, tagged with its request
   id. Prompts Sonde has none of, so it doesn't agree to their notifications.
-- **No log notifications:** 2026-07-28 deprecates them. Events stay in
+- **No log notifications:** 2026-07-28 deprecates them. Events come through
+  the [Events extension](#the-events-extension) instead, and stay in
   `event_read`, `event_wait` and the `events://` resources.
 - **Removed methods** (`ping`, `logging/setLevel`, `resources/subscribe`,
   `resources/unsubscribe`) get "method not found", `-32601`.
@@ -452,7 +456,8 @@ each request in the era it comes in, so older clients work as before
   that also speaks the older versions falls back to `initialize`, and one
   that doesn't hears what to do. When the application restarts, the bridge
   sends the client's open `subscriptions/listen` requests again, and tells
-  each that its lists may have changed.
+  each that its lists may have changed. It keeps
+  [event streams](#the-events-extension) open the same way.
 - **Errors** for 2026-07-28 requests:
 
   | Code | Meaning |
@@ -463,6 +468,49 @@ each request in the era it comes in, so older clients work as before
   | `-31002` | The bridge isn't connected to the application |
   | `-31003` | The application's Sonde is older than the bridge's, and speaks only earlier versions |
   | `-31004` | Cancelled, over HTTP ([above](#a-cancelled-http-request-is-answered-with-error--31004)) |
+  | `-32023` | No such event type (with `data.kind: "event"`): see [below](#the-events-extension) |
+  | `-32025` | Too many event streams open on this connection (with `data.limit` and `data.max`) |
+
+### The Events extension
+
+A client of MCP 2026-07-28 can read Sonde's events through MCP's
+[Events extension](https://modelcontextprotocol.io/extensions/events/overview)
+(`io.modelcontextprotocol/events`), which `server/discover` declares. Sonde
+implements the extension's text as it stood on 2026-12-08, while the extension
+is still Beta ([design 0075](../design/0075-the-events-extension.md);
+[Stability](#stability) says what that means for you). Clients of the earlier
+versions don't get it; they keep the log notifications and `event_wait`.
+
+- **Each event source is an event type**, named as the source: `log`,
+  `stalls`, `focus`, `signals`, `handover`, and each source you add with
+  `Server::addEventSource()`. `events/list` lists them. A type's arguments are
+  the filters `minLevel`, `category` (exact), `contains` and `regex`. Its
+  payload is the event as `event_read` shows it, without the source and the
+  time, which the extension carries itself. Sonde's own sources describe their
+  `data` field by field; yours say only that it is an object.
+- **`events/poll`** answers at once from the event buffer: at most
+  `maxEvents` (100 by default, 1,000 at most), with `hasMore` when more
+  follow, and `nextPollMs`.
+- **`events/stream`** sends `notifications/events/active`, then the
+  buffered events from its cursor, then each new one, and a heartbeat when it
+  has been quiet for its interval: what the client asks, between 5 and 60
+  seconds, 30 by default. Each connection may hold as many streams as
+  `ServerLimits::maxConcurrentToolCalls`, apart from its calls.
+- **Cursors** say where a client got to, so it can carry on without missing
+  anything the buffer still has. No cursor means "from now". A cursor older
+  than the buffer, or from an earlier run of the application, starts at the
+  oldest event still buffered, and the answer says `truncated: true`, the
+  extension's sign that some events were lost.
+- **A client that stops reading** loses nothing the buffer still holds: once
+  it catches up, its streams carry on from where they stopped, and say
+  `truncated` only if the buffer dropped some events meanwhile.
+- **Sources come and go:** a `subscriptions/listen` that asks for
+  `eventsListChanged` hears when they do, and a stream whose source is
+  destroyed ends with `notifications/events/terminated`.
+- **Through the bridge,** a stream lives on while the application restarts:
+  the bridge sends heartbeats meanwhile, then asks the new run for the events
+  after the last cursor it relayed. The client sees one `active` with
+  `truncated: true`, the new run, and then its events.
 
 ## Limitations
 

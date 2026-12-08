@@ -64,7 +64,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/httpparser_p.h`, `httpparser.cpp` | `Sonde::Http`: the HTTP/1.1 request parser, chunked decoding and the constant-time token check. Pure functions with no sockets, so they can be unit-tested and fuzzed directly |
 | `src/core/httptransport.cpp` | The Streamable HTTP rules: connections, sessions, SSE streams, connection limits and timeouts |
 | `src/core/localtransport.cpp` | The local socket transport |
-| `src/core/sonde/eventsource.h`, `eventsource.cpp` | `EventSource` |
+| `src/core/sonde/eventsource.h`, `eventsource.cpp`, `eventsource_p.h` | `EventSource`; its private part holds the schema of its events' `data`, which Sonde's own sources set (design 0075) |
+| `src/core/eventsextension.cpp` | MCP's Events extension (design 0075): `events/list`, `events/poll`, `events/stream`, cursors, heartbeats, and the streams' catching up after back-pressure |
 | `src/core/sonde/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler, and the category filter behind `captureCategory()` |
 | `src/core/events.cpp` | The event ring buffer, `event_read`, `event_wait`, `events://` resources, `Server::addEventSource` |
 | `src/core/sonde/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
@@ -307,6 +308,12 @@ the server disconnects, unless it was started with `--reconnect`:
   result and `notifications/cancelled` from the application, which sends
   them only as it closes the connection: to the client, the listen goes on.
   Before the first connection it answers 2026-07-28 requests with `-31002`.
+- It keeps the client's open `events/stream` requests too (design 0075),
+  with the last cursor and heartbeat interval each carried. While the
+  application is away it sends their heartbeats itself; on reconnection it
+  sends each again with that cursor, and drops the new `active` unless it
+  says `truncated`. It drops a stream's completion result and
+  `notifications/cancelled` from the application as it does a listen's.
 
 ### The viewer (`tools/viewer/`)
 
@@ -343,9 +350,11 @@ session.
 
 One connected client: its id, transport, negotiated protocol version, client
 info, log level, resource subscriptions, active tool calls, and, for a client of
-MCP 2026-07-28, its open `subscriptions/listen` requests (`listens`) and the
-requests waiting for approval (`waiting`); and `notify`, the
-function that sends server-to-client messages. `notify` is empty when there is
+MCP 2026-07-28, its open `subscriptions/listen` requests (`listens`), its open
+`events/stream` requests (`streams`, each with its cursor and heartbeat timer) and
+the requests waiting for approval (`waiting`); and `notify`, the
+function that sends server-to-client messages, which says whether it wrote the
+message or dropped it above the write mark (design 0074). `notify` is empty when there is
 nowhere to send them, for example an HTTP session with no open GET stream; such
 messages are dropped. Sessions are held in `ServerPrivate::sessions` as
 `std::shared_ptr` and referred to by `std::weak_ptr` from tool calls, so a call
@@ -533,6 +542,7 @@ EventBuffer::record()             under its mutex: assigns a sequence number, ap
         ▼
 ServerPrivate::flushEvents()      on the sessions' thread
         ├── sendLogMessage()      notifications/message to sessions whose level allows it
+        ├── deliverEventStreams() each events/stream, from the buffer after its cursor
         ├── waiters               answers the matched event_wait calls
         └── dirtyEventResources   notifications/resources/updated, at most every 250 ms
 ```

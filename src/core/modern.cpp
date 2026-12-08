@@ -216,6 +216,8 @@ void ServerPrivate::routeModern(const SessionPtr &session, const QString &method
         handleListen(session, id, params, reply);
         return;
     }
+    if (handleEventsRequest(session, method, id, params, reply))
+        return;
     route(session, method, id, params, reply);
 }
 
@@ -233,6 +235,10 @@ QJsonObject ServerPrivate::discoverResult() const
                   { QStringLiteral("resources"),
                     QJsonObject{ { QStringLiteral("subscribe"), true },
                                  { QStringLiteral("listChanged"), true } } },
+                  // Sources come and go while the application runs (design 0075).
+                  { QStringLiteral("extensions"),
+                    QJsonObject{ { QStringLiteral("io.modelcontextprotocol/events"),
+                                   QJsonObject{ { QStringLiteral("listChanged"), true } } } } },
           } },
     };
     if (!c->instructions.isEmpty())
@@ -262,6 +268,10 @@ void ServerPrivate::handleListen(const SessionPtr &session, const QJsonValue &id
     if (asked.value(QStringLiteral("resourcesListChanged")).toBool()) {
         listen.resourcesListChanged = true;
         agreed.insert(QStringLiteral("resourcesListChanged"), true);
+    }
+    if (asked.value(QStringLiteral("eventsListChanged")).toBool()) {
+        listen.eventsListChanged = true; // the Events extension (design 0075)
+        agreed.insert(QStringLiteral("eventsListChanged"), true);
     }
     QJsonArray uris;
     for (const auto &uri : asked.value(QStringLiteral("resourceSubscriptions")).toArray()) {
@@ -295,16 +305,26 @@ void ServerPrivate::endListens(Session &session)
 void ServerPrivate::notifyListChanged(const QString &method)
 {
     const bool toolList = method == QLatin1StringView("notifications/tools/list_changed");
+    const bool eventList = method == QLatin1StringView("notifications/events/list_changed");
     const auto all = sessions;
     for (const SessionPtr &s : all) {
         if (s->admission != Session::Admission::Admitted)
             continue;
         if (!s->isModern()) {
-            notify(*s, method, { });
+            if (!eventList) // the Events extension is for 2026-07-28 only (0075, decision 5)
+                notify(*s, method, { });
             continue;
         }
-        for (const auto &l : std::as_const(s->listens)) {
-            if (toolList ? l.toolsListChanged : l.resourcesListChanged) {
+        // A copy: writing may end the session, and its listens with it.
+        const auto listens = s->listens;
+        for (const auto &l : listens) {
+            bool asked = l.resourcesListChanged;
+            if (toolList) {
+                asked = l.toolsListChanged;
+            } else if (eventList) {
+                asked = l.eventsListChanged;
+            }
+            if (asked) {
                 notify(*s, method,
                        QJsonObject{ { QStringLiteral("_meta"),
                                       QJsonObject{ { Meta::subscriptionId, l.id } } } });
@@ -323,7 +343,9 @@ void ServerPrivate::notifyResourceUpdated(const QString &uri)
                 d->notify(*s, QStringLiteral("notifications/resources/updated"),
                           QJsonObject{ { QStringLiteral("uri"), uri } });
             }
-            for (const auto &l : std::as_const(s->listens)) {
+            // A copy: writing may end the session, and its listens with it.
+            const auto listens = s->listens;
+            for (const auto &l : listens) {
                 if (l.resourceSubscriptions.contains(uri)) {
                     d->notify(*s, QStringLiteral("notifications/resources/updated"),
                               QJsonObject{ { QStringLiteral("uri"), uri },

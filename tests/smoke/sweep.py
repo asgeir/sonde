@@ -95,10 +95,11 @@ def fill(value, found):
     return value
 
 
-def run_sweep(client, log_path, label="sweep"):
+def run_sweep(client, log_path, label="sweep", events=False):
     """Calls every tool as CALLS says, and checks each call is answered. log_path is the
     application's output, checked for Qt's warnings about threads. label starts each check's
-    name."""
+    name. With events (a 2026-07-28 client), also polls every event type of the Events
+    extension (design 0075) for all the sweep left in the buffer."""
     listed = [t["name"] for t in client.request("tools/list")["result"]["tools"]]
     missing = [t for t in listed if t not in CALLS and t not in LEFT_OUT]
     check(not missing, f"{label}: every tool is in the sweep (missing: {', '.join(missing) or 'none'})")
@@ -126,6 +127,19 @@ def run_sweep(client, log_path, label="sweep"):
                     found[key] = structured[key]
         check(not unanswered, f"{label}: {tool}, {len(calls)} call(s) answered"
               + ("" if not unanswered else ": " + "; ".join(unanswered)))
+
+    if events:
+        types = [t["name"] for t in client.request("events/list")["result"]["events"]]
+        check({"log", "stalls", "focus", "signals"} <= set(types),
+              f"{label}: events/list has Sonde's sources ({', '.join(types)})")
+        for name in types:
+            # A cursor from another run: the whole buffer, marked truncated.
+            body = client.request("events/poll", {"name": name, "cursor": "0:0", "maxEvents": 1000})
+            result = body.get("result", {})
+            wrong = [e for e in result.get("events", []) if e.get("name") != name]
+            check("events" in result and result.get("truncated") is True and not wrong,
+                  f"{label}: events/poll {name}, {len(result.get('events', []))} event(s)"
+                  + ("" if "result" in body else f": {body}"))
 
     with open(log_path, encoding="utf-8", errors="replace") as f:
         complaints = [line.strip() for line in f if WRONG_THREAD.search(line)]

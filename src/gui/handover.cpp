@@ -4,6 +4,8 @@
 
 #include "handover_p.h"
 
+#include "eventsource_p.h"
+
 #include "inputtools_p.h"
 
 #include "server_p.h"
@@ -497,14 +499,59 @@ ToolResult handover(Server *server, const QJsonObject &args)
                     .arg(Gui::describeWindow(window)));
 }
 
+/// @brief The schema of the events' data, as stateOf()'s handler and showedSteps() make it.
+QJsonObject handoverDataSchema()
+{
+    using Schema::property;
+    const QJsonObject step = Detail::closedObject(
+            { { QStringLiteral("call"), property(JsonType::String, QStringLiteral("The tool.")) },
+              { QStringLiteral("args"),
+                property(JsonType::Object, QStringLiteral("Its arguments.")) },
+              { QStringLiteral("note"),
+                property(JsonType::String, QStringLiteral("Why the step may be fragile.")) },
+              { QStringLiteral("pauseMs"),
+                property(JsonType::Integer, QStringLiteral("The user paused this long first.")) },
+              { QStringLiteral("waitFor"),
+                property(JsonType::String,
+                         QStringLiteral("An object that appeared since: wait for it first.")) },
+              { QStringLiteral("secret"),
+                property(JsonType::Integer,
+                         QStringLiteral("Typed into a password field (its number); the text "
+                                        "isn't kept.")) } },
+            { QStringLiteral("call"), QStringLiteral("args") });
+    return Detail::closedObject(
+            { { QStringLiteral("to"),
+                Schema::enumProperty({ QStringLiteral("agent"), QStringLiteral("user") },
+                                     QStringLiteral("Who has control now.")) },
+              { QStringLiteral("reply"),
+                property(JsonType::String,
+                         QStringLiteral("What the user typed in the panel; may be empty.")) },
+              { QStringLiteral("steps"),
+                Schema::arrayProperty(step,
+                                      QStringLiteral("After app_handover 'show': what the user "
+                                                     "did, as tool calls; at most 200.")) },
+              { QStringLiteral("stepsLeftOut"),
+                property(JsonType::Integer, QStringLiteral("Later steps left out.")) },
+              { QStringLiteral("loggedAfterLastStep"),
+                Schema::arrayProperty(property(JsonType::String, { }),
+                                      QStringLiteral("The application's log lines after the "
+                                                     "last step.")) },
+              { QStringLiteral("discarded"),
+                property(JsonType::Boolean,
+                         QStringLiteral("True: the user chose not to share what they did.")) } },
+            { QStringLiteral("to"), QStringLiteral("reply") });
+}
+
 } // namespace
 
 void installHandoverTool(Server &server)
 {
     if (!handoverSource(server)) {
-        server.addEventSource(new EventSource(
-                QStringLiteral("handover"),
-                QStringLiteral("the user passing control (app_handover)"), &server));
+        auto *source =
+                new EventSource(QStringLiteral("handover"),
+                                QStringLiteral("the user passing control (app_handover)"), &server);
+        Detail::setEventDataSchema(source, handoverDataSchema());
+        server.addEventSource(source);
     }
     ToolDefinition def;
     def.name = QStringLiteral("app_handover");

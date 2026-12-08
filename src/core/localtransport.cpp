@@ -152,11 +152,14 @@ void LocalTransport::onNewConnection()
         // above the write mark holds its client back (design 0074).
         socket->setReadBufferSize(kReadBufferBytes);
         d->sessions.value(conn->sessionId)->notify = [this, conn](const QJsonObject &message) {
-            if (conn->socket && d->aboveWriteMark(conn->socket->bytesToWrite())) {
+            if (!conn->socket)
+                return false;
+            if (d->aboveWriteMark(conn->socket->bytesToWrite())) {
                 ++conn->dropped; // the client isn't reading (design 0074)
-                return;
+                return false;
             }
             conn->write(QJsonDocument(message));
+            return true;
         };
         connect(socket, &QLocalSocket::readyRead, this, [this, conn] { onReadyRead(conn); });
         connect(socket, &QLocalSocket::bytesWritten, this, [this, conn] { onBytesWritten(conn); });
@@ -178,6 +181,7 @@ void LocalTransport::onBytesWritten(const std::shared_ptr<Connection> &conn)
         conn->dropped = 0;
         if (!notice.isEmpty())
             conn->write(QJsonDocument(notice));
+        d->resumeEventStreams(conn->sessionId); // their gaps, as the extension says (0075)
     }
     if (conn->held) {
         // Queued: bytesWritten can be emitted from inside a write, in the middle of a line.

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (nothing implemented yet) |
+| **Status** | Accepted; phase 1 implemented |
 | **Created** | 2026-12-08 |
 | **Updated** | 2026-12-08 |
 | **Related** | [0005](0005-events.md) (events), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [0048](0048-handing-control-between-user-and-agent.md) (handing control), [0061](0061-stalls-while-they-last-and-every-thread.md) (stalls), [0073](0073-mcp-without-a-handshake.md) (MCP without a handshake), [0074](0074-protocol-limits.md) (limits in the protocol layer) |
@@ -325,6 +325,43 @@ Open questions settled as decisions 7 and 8, 2026-12-08:
    When the extension is final, its shape comes under the promise; C++ API added for it
    is promised from the start, as always. Rejected: promising the 2026-12-08 shape for
    1.x, which could leave Sonde serving two shapes of the protocol until 2.0.
+
+## Implementation notes
+
+Phase 1, "Add MCP's Events extension (0075)" (2026-12-08):
+- The library's side is in `src/core/eventsextension.cpp`. `routeModern()` hands it the
+  three `events/*` methods, so a legacy request for them is "method not found" as before.
+  The event types are built into the catalog snapshot with the tools, so `events/list`
+  and `events/poll` are answered on the sessions' thread without the server's.
+- `EventBuffer::scan()` reads the buffer from a cursor by index (sequence numbers are
+  consecutive there), and says whether events after the cursor had already been dropped
+  and whether `maxAgeMs` skipped any: the two ways `truncated` comes about besides
+  another instance's cursor. The instance is 64 random bits, in hex.
+- **Back-pressure, changed from the design:** the design had a stream skip events while
+  its connection is above the write mark, then report the gap with `active` and
+  `truncated`. Since every event is in the buffer anyway, a stream instead stops where
+  its last event failed to be written (`Session::notify` now says whether it wrote), and
+  when the connection drains it carries on from the buffer. Nothing is lost unless the
+  buffer itself dropped events meanwhile, and only then does it send `active` with
+  `truncated: true`. The same path delivers new events: each flush scans the buffer from
+  every stream's cursor rather than using the flush's own list, which is bounded and
+  could drop events silently.
+- `category` is a new, exact filter in `EventFilter`, which `event_read` doesn't take; the
+  design listed it among the type's arguments.
+- The schemas of the built-in sources are closed objects (`additionalProperties: false`),
+  so `tests/core/test_eventschemas.cpp` and `tests/gui/test_eventschemas.cpp` catch a field
+  added to an event but not to its schema. They use a small checker for the keywords
+  Sonde's schemas use, `tests/support/jsonschema.h`. `stalls` and `signals` have several
+  shapes of `data`; each has one schema listing every field, none required that isn't
+  always there, rather than `anyOf` per shape.
+- A stream the server ends (its session or its source gone) gets its completion result,
+  as a listen does; a source destroyed sends `terminated` first.
+- The bridge keeps each stream's last cursor and granted heartbeat from what it relays.
+- The tests: `tests/core/test_eventsextension.cpp` (each row of the cursor table, the
+  filters, `hasMore`, heartbeats, a destroyed source, the stream limit, and back-pressure
+  with and without the buffer dropping events), the bridge's part of the smoke test
+  (a stream across a restart of the demo), and the 2026-07-28 sweep, which polls every
+  event type of the stream player.
 
 ## References
 

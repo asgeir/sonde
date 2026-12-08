@@ -537,9 +537,29 @@ def run_modern_bridge(env):
         check(r is not None and r.get("result", {}).get("resultType") == "complete"
               and "Sonde Widgets Demo" in json.dumps(r), "tools/call works")
 
+        # An event stream (design 0075) from now, which the bridge keeps across the restart.
+        send(modern("events/stream", {"name": "stalls", "cursor": None}, "stream-1"))
+        r, _ = receive(lambda m: m.get("method") == "notifications/events/active")
+        check(r is not None and subscription_id(r) == "stream-1"
+              and r["params"].get("truncated") is False,
+              f"events/stream starts with active, not truncated, tagged with its id ({r})")
+
         demo, (r, seen) = restart(demo, 102)
         check(r is not None and "sonde-widgets-demo" in json.dumps(r),
               "a call held while the application restarts is answered")
+        active = [m for m in seen if m.get("method") == "notifications/events/active"]
+        check(len(active) == 1 and subscription_id(active[0]) == "stream-1"
+              and active[0]["params"].get("truncated") is True,
+              f"after the restart the stream says once that it was truncated ({active})")
+        check(not any(m.get("id") == "stream-1" for m in seen),
+              "the stream isn't ended by the restart")
+        send(modern("tools/call", {"name": "app_freeze", "arguments": {"ms": 600}}, 110))
+        stall, _ = receive(lambda m: m.get("method") == "notifications/events/event"
+                           and m["params"]["data"].get("message", "").startswith("app_freeze"),
+                           timeout=30)
+        check(stall is not None and subscription_id(stall) == "stream-1"
+              and stall["params"].get("name") == "stalls",
+              f"the new run's events come on the same stream ({stall})")
         changed = [m for m in seen if m.get("method", "").endswith("/list_changed")]
         check(len(changed) == 2 and all(subscription_id(m) == "listen-1" for m in changed),
               f"the listen is told both lists may have changed, tagged ({changed})")
@@ -552,9 +572,13 @@ def run_modern_bridge(env):
 
         send({"jsonrpc": "2.0", "method": "notifications/cancelled",
               "params": {"requestId": "listen-1"}})
+        send({"jsonrpc": "2.0", "method": "notifications/cancelled",
+              "params": {"requestId": "stream-1"}})
         demo, (r, seen) = restart(demo, 103)
         check(r is not None and not any(m.get("method", "").endswith("/list_changed") for m in seen),
               "a cancelled listen isn't sent again")
+        check(not any(m.get("method", "").startswith("notifications/events/") for m in seen),
+              "nor a cancelled stream")
     finally:
         status = bridge.close()
         if demo:
