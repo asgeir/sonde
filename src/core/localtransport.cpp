@@ -7,6 +7,7 @@
 #include "peer_p.h"
 #include "server_p.h"
 
+#include <QtCore/QDeadlineTimer>
 #include <QtCore/QJsonDocument>
 #include <QtNetwork/QLocalServer>
 #include <QtNetwork/QLocalSocket>
@@ -15,6 +16,14 @@
 #include <cstddef>
 
 namespace Sonde {
+
+namespace {
+
+/// @brief The longest closing the transport waits, for all its connections together, for
+///        what ending their sessions wrote.
+constexpr int kCloseWriteMs = 200;
+
+} // namespace
 
 LocalTransport::LocalTransport(ServerPrivate *server) : d(server), m_server(new QLocalServer(this))
 {
@@ -26,10 +35,18 @@ LocalTransport::LocalTransport(ServerPrivate *server) : d(server), m_server(new 
 LocalTransport::~LocalTransport()
 {
     const auto sockets = m_server->findChildren<QLocalSocket *>();
+    // Ending a session writes the end of its subscriptions/listen requests (design 0073),
+    // which abort() would throw away while it is still queued: on Windows a named pipe has
+    // one write in flight at a time. A client that doesn't read is not waited for long.
+    const QDeadlineTimer deadline(kCloseWriteMs);
     for (QLocalSocket *socket : sockets) {
         socket->disconnect(this);
         const QString id = socket->property("sonde_session").toString();
         d->endSession(id);
+        while (socket->bytesToWrite() > 0 && !deadline.hasExpired()) {
+            if (!socket->waitForBytesWritten(static_cast<int>(deadline.remainingTime())))
+                break; // the connection failed, or the time is up
+        }
         socket->abort();
     }
 }
