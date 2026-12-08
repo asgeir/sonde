@@ -21,6 +21,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QStyleHints>
@@ -409,7 +410,7 @@ QString describeViews(const QObjectList &views)
 
 /// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started.
 void finishWhenStill(const ToolCall &call, const std::function<QString()> &summary,
-                     const QElapsedTimer &waited, int maxWaitMs, const QString &inactive)
+                     const QElapsedTimer &waited, int maxWaitMs, const Inactive &inactive)
 {
     const QObjectList moving = movingViews();
     if (!moving.isEmpty() && waited.elapsed() < maxWaitMs) {
@@ -431,8 +432,7 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
         call.finish(ToolResult::text(text));
         return;
     }
-    call.finish(ToolResult::structured({ { QStringLiteral("windowActive"), false } })
-                        .setMessage(text + inactive));
+    call.finish(ToolResult::structured(inactive.structured).setMessage(text + inactive.text));
 }
 
 /// @brief A note if the press at @p t lands on a view that is still scrolling, which
@@ -486,7 +486,7 @@ void mouseClick(const ToolCall &call)
         delivery = recorder.report() + missedTargetNote(recorder, *target) + scrolling;
     }
     nextTimestamp(dblInterval + 1); // never merge with the next click
-    const QString inactive = inactiveNote(target->window);
+    const Inactive inactive = inactiveNote(call, target->window);
 
     static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
                                                QStringLiteral("Double-clicked"),
@@ -521,7 +521,7 @@ void mouseMove(const ToolCall &call)
                                .arg(pointText(t), hitDescription(t.window, t.pos))
                         + hoverLine(hoverBefore, t.window, t.pos);
             },
-            inactiveNote(target->window));
+            inactiveNote(call, target->window));
 }
 
 /// @brief Resolves both ends of a drag; the end is looked up in the start's window.
@@ -582,7 +582,7 @@ void mouseDrag(const ToolCall &call)
     }
     mouse(w, QEvent::MouseButtonRelease, to.pos, *button, mods);
     nextTimestamp(dblInterval + 1);
-    const QString inactive = inactiveNote(w);
+    const Inactive inactive = inactiveNote(call, w);
 
     finishAfterSettle(
             call,
@@ -643,7 +643,7 @@ void mouseScroll(const ToolCall &call)
         QCoreApplication::sendEvent(w, &ev);
         delivery = recorder.report() + missedTargetNote(recorder, *target);
     }
-    const QString inactive = inactiveNote(w);
+    const Inactive inactive = inactiveNote(call, w);
     finishAfterSettle(
             call,
             [t = *target, angle, delivery, hoverBefore] {
@@ -741,7 +741,7 @@ QString Input::windowText(QWindow *w)
 }
 
 void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
-                              const QString &inactive)
+                              const Inactive &inactive)
 {
     const int settle = qBound(
             0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
@@ -760,25 +760,69 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
                        });
 }
 
-QString Input::inactiveNote(QWindow *w)
+bool Input::applicationInBackground()
 {
-    if (!w || w->isActive())
-        return { };
-    const bool background = QGuiApplication::applicationState() != Qt::ApplicationActive;
-    return QStringLiteral("\nNote: %1 wasn't active (%2), so keyboard focus and the text caret "
-                          "may differ from real use. Pointer events were delivered as usual.")
-            .arg(Gui::describeWindow(w),
-                 background ? QStringLiteral("the application is in the background")
-                            : QStringLiteral("another of its windows is"));
+    return !QGuiApplication::focusWindow()
+            || QGuiApplication::applicationState() != Qt::ApplicationActive;
 }
 
-QString Input::focusSummary()
+namespace {
+
+/// @brief Most sessions remembered as told the full inactive-window note.
+constexpr qsizetype kMaxToldSessions = 1000;
+
+/// @brief The sessions told the full note since their window was last active (design 0078).
+QSet<QString> &toldSessions()
+{
+    static QSet<QString> told;
+    return told;
+}
+
+} // namespace
+
+Inactive Input::inactiveNote(const ToolCall &call, QWindow *w, const QString &specific,
+                             const QJsonObject &fields)
+{
+    QSet<QString> &told = toldSessions();
+    if (!w || w->isActive()) {
+        told.remove(call.sessionId()); // active again: the next inactive input says it in full
+        return { };
+    }
+    QJsonObject structured = fields;
+    structured.insert(QStringLiteral("windowActive"), false);
+    if (told.contains(call.sessionId()) && specific.isEmpty())
+        return { QStringLiteral("\n(Window inactive.)"), structured };
+    if (told.size() >= kMaxToldSessions)
+        told.clear(); // a long-lived server's ended sessions; the worst is a full note again
+    told.insert(call.sessionId());
+    const QString why = applicationInBackground()
+            ? QStringLiteral("the application is in the background")
+            : QStringLiteral("another of its windows is");
+    QString text =
+            QStringLiteral("\nNote: %1 wasn't active (%2).").arg(Gui::describeWindow(w), why);
+    if (!specific.isEmpty())
+        text += u' ' + specific;
+    text += QStringLiteral(" Keyboard focus and the text caret may differ from real use; pointer "
+                           "events were delivered as usual. To act as with an active window, "
+                           "ask the user to click the window once, or hand it over with "
+                           "app_handover.");
+    return { text, structured };
+}
+
+QString Input::focusSummary(const QWindow *window)
 {
     // Where focus really is, and, if that is below the focus object, how it got there
     // (design 0053).
     const QList<FocusStep> chain = Gui::focusChain();
-    if (chain.isEmpty())
+    if (chain.isEmpty()) {
+        // An inactive window still has the object its keys go to (design 0078).
+        if (window && !window->isActive() && window->focusObject()
+            && window->focusObject() != window) {
+            return QStringLiteral("Focus: none while the window is inactive; its keys go to %1")
+                    .arg(describeBrief(window->focusObject()));
+        }
         return QStringLiteral("Focus: none");
+    }
     QString s = QStringLiteral("Focus: ") + describe(chain.last().object);
     if (chain.size() > 1) {
         QStringList above;

@@ -1,6 +1,8 @@
 /// @file actiontools.cpp
 /// @brief The action_list tool: the application's commands (QAction, Qt Quick Controls Action).
 
+#include "inputtools_p.h"
+
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
 #include <sonde/objecttree.h>
@@ -12,6 +14,8 @@
 #include <QtGui/QAction>
 #include <QtGui/QKeySequence>
 #include <QtGui/QWindow>
+
+#include <algorithm>
 
 namespace Sonde {
 
@@ -127,6 +131,29 @@ QWindow *windowOf(QObject *o)
     return nullptr;
 }
 
+/// @brief Whether @p o's shortcut, or one of a QAction's shortcuts, is @p combination alone.
+bool hasShortcut(const QObject *o, QKeyCombination combination)
+{
+    QList<QKeySequence> shortcuts;
+    if (const auto *a = qobject_cast<const QAction *>(o)) {
+        shortcuts = a->shortcuts();
+    } else {
+        // A Qt Quick Controls Action: a string, or a QKeySequence::StandardKey.
+        const QVariant v = o->property("shortcut");
+        if (v.metaType() == QMetaType::fromType<QKeySequence>()) {
+            shortcuts << v.value<QKeySequence>();
+        } else if (v.metaType() == QMetaType::fromType<int>()) {
+            shortcuts << QKeySequence::keyBindings(
+                    static_cast<QKeySequence::StandardKey>(v.toInt()));
+        } else if (!v.toString().isEmpty()) {
+            shortcuts << QKeySequence::fromString(v.toString(), QKeySequence::PortableText);
+        }
+    }
+    return std::any_of(shortcuts.cbegin(), shortcuts.cend(), [combination](const QKeySequence &s) {
+        return s == QKeySequence(combination);
+    });
+}
+
 /// @brief The action_list entry for @p o.
 QJsonObject describeAction(QObject *o)
 {
@@ -202,6 +229,22 @@ ToolResult listActions(const QJsonObject &args)
 }
 
 } // namespace
+
+QObject *Input::actionWithShortcut(QKeyCombination combination, const QWindow *window)
+{
+    QObject *elsewhere = nullptr;
+    for (QObject *o : allObjects()) {
+        if (!isAction(o) || !boolProperty(o, "enabled", true) || !hasShortcut(o, combination))
+            continue;
+        if (const auto *a = qobject_cast<const QAction *>(o); a && isMenuEntry(a))
+            continue;
+        if (windowOf(o) == window)
+            return o;
+        if (!elsewhere)
+            elsewhere = o;
+    }
+    return elsewhere;
+}
 
 void installActionTools(Server &server)
 {

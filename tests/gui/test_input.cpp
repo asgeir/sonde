@@ -4,6 +4,7 @@
 
 #include <sonde/objecttree.h>
 
+#include <QtGui/QAction>
 #include <QtQml/QQmlComponent>
 #include <QtQuick/QQuickItem>
 #include <QtWidgets/QGraphicsProxyWidget>
@@ -412,9 +413,11 @@ TEST_F(GuiTest, InputToAnInactiveWindowSaysSo)
                            { QStringLiteral("settleMs"), 0 } });
     EXPECT_EQ(buttonClicks, 1);
     QString t = resultText(r);
-    EXPECT_TRUE(t.contains(QStringLiteral("wasn't active (another of its windows is), so keyboard "
-                                          "focus and the text caret may differ from real use. "
-                                          "Pointer events were delivered as usual.")))
+    EXPECT_TRUE(t.contains(QStringLiteral(
+            "wasn't active (another of its windows is). Keyboard focus and the text caret may "
+            "differ from real use; pointer events were delivered as usual. To act as with an "
+            "active window, ask the user to click the window once, or hand it over with "
+            "app_handover.")))
             << t.toStdString();
     EXPECT_EQ(r.value(QStringLiteral("structuredContent"))
                       .toObject()
@@ -430,6 +433,101 @@ TEST_F(GuiTest, InputToAnInactiveWindowSaysSo)
     t = resultText(r);
     EXPECT_FALSE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
     EXPECT_FALSE(r.contains(QStringLiteral("structuredContent")));
+}
+
+/// @brief Puts the application in the background: another window takes activation, then
+///        goes, so no window of the application is active (design 0078).
+void putInBackground()
+{
+    auto *other = new QWidget;
+    other->resize(120, 80);
+    other->show();
+    other->activateWindow();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(other, 2000));
+    delete other;
+    ASSERT_EQ(QGuiApplication::focusWindow(), nullptr);
+}
+
+TEST_F(GuiTest, KeysFromTheBackgroundDontActivateTheWindowAndSayWhatTheyMissed)
+{
+    auto *save = new QAction(QStringLiteral("Save"), form.get());
+    save->setObjectName(QStringLiteral("saveAction"));
+    save->setShortcut(QKeySequence(QStringLiteral("Ctrl+J")));
+    form->addAction(save);
+    int saves = 0;
+    QObject::connect(save, &QAction::triggered, [&] { ++saves; });
+    putInBackground();
+
+    // A shortcut: not activated, not fired, and the reply says so in full (design 0078).
+    const QJsonObject r = call(QStringLiteral("input_keys"),
+                               { { QStringLiteral("object"), QStringLiteral("edit") },
+                                 { QStringLiteral("keys"), QStringLiteral("Ctrl+J") },
+                                 { QStringLiteral("settleMs"), 0 } });
+    QString t = resultText(r);
+    EXPECT_EQ(saves, 0);
+    EXPECT_FALSE(form->isActiveWindow()) << "activated across applications";
+    EXPECT_TRUE(t.contains(QStringLiteral("wasn't active (the application is in the background). "
+                                          "Ctrl+J is the shortcut of")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("QAction#saveAction, but it didn't fire: shortcuts need "
+                                          "an active window. The key went to")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Focus: none while the window is inactive; its keys go "
+                                          "to")))
+            << t.toStdString();
+    const QJsonObject missed = r.value(QStringLiteral("structuredContent"))
+                                       .toObject()
+                                       .value(QStringLiteral("missedShortcut"))
+                                       .toObject();
+    EXPECT_EQ(missed.value(QStringLiteral("keys")).toString(), QStringLiteral("Ctrl+J"));
+    EXPECT_TRUE(missed.value(QStringLiteral("action"))
+                        .toString()
+                        .contains(QStringLiteral("saveAction")));
+
+    // A plain key: the short line, and the key still reaches the field.
+    edit->clear();
+    t = text(
+            QStringLiteral("input_keys"),
+            { { QStringLiteral("keys"), QStringLiteral("A") }, { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("\n(Window inactive.)"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+    EXPECT_EQ(edit->text(), QStringLiteral("a"));
+
+    // A missed shortcut brings the full note back.
+    t = text(QStringLiteral("input_keys"),
+             { { QStringLiteral("keys"), QStringLiteral("Ctrl+J") },
+               { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+
+    // Active again, then in the background again: the full note once more.
+    form->activateWindow();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(form.get(), 2000));
+    t = text(QStringLiteral("input_keys"),
+             { { QStringLiteral("keys"), QStringLiteral("Ctrl+J") },
+               { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(saves, 1) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
+    putInBackground();
+    t = text(QStringLiteral("input_move"),
+             { { QStringLiteral("object"), QStringLiteral("button") },
+               { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+}
+
+TEST_F(GuiTest, KeysStillActivateAnotherOfTheApplicationsWindows)
+{
+    QWidget other;
+    other.resize(120, 80);
+    other.show();
+    other.activateWindow();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&other, 2000));
+
+    const QString t = text(QStringLiteral("input_keys"),
+                           { { QStringLiteral("object"), QStringLiteral("edit") },
+                             { QStringLiteral("keys"), QStringLiteral("A") },
+                             { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(form->isActiveWindow()) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
 }
 
 TEST_F(GuiTest, ClickReportsDelivery)

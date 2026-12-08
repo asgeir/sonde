@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-08 |
 | **Updated** | 2026-12-08 |
 | **Related** | [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (the inactive-window note), [0048](0048-handing-control-between-user-and-agent.md) (taking turns), [0053](0053-focus-and-hover.md) (focus), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour run) |
@@ -253,6 +253,30 @@ interface (QPA).
 - **Deliver shortcuts to inactive windows by matching them ourselves**
   (`QShortcutMap` is private). It is decision 3's second option, done the
   hard way.
+
+## Implementation notes
+
+Implemented on 2026-12-08.
+
+- **"In the background"** is `QGuiApplication::focusWindow()` being null, or the
+  application state not `Qt::ApplicationActive`. On the offscreen platform the state stays
+  Active with no focus window, so the state alone would miss it. That answers the second
+  open question: the unit tests make the application inactive by activating another of its
+  windows and deleting it, with no QPA call.
+- **The keyboard tools** still activate the target when another of the application's own
+  windows is active (`whenActive` in `keyboardtools.cpp`); only activation from the
+  background is gone.
+- **The note** is built by `Input::inactiveNote`, which returns an `Inactive` (the text and
+  the structured fields) that `finishAfterSettle` appends. The sessions already told are a
+  set capped at 1000; a session leaves it when it acts on an active window, so the full note
+  comes again after the window was active. A missed shortcut always gets the full note.
+- **The short line** is "(Window inactive.)".
+- **The missed shortcut** is found by `Input::actionWithShortcut` in `actiontools.cpp`:
+  enabled `QAction`s and Quick `Action`s, not menu entries, preferring one in the target
+  window. `DeliveryRecorder` records a `QEvent::Shortcut`, so a shortcut that did fire is
+  never reported.
+- **Focus:** `focusSummary(window)` says when the window is inactive that there is no focus
+  chain, and which object its keys go to.
 
 ## Open questions
 

@@ -206,6 +206,7 @@ class Run:
                                  encoding="utf-8")
         self.started = time.time()
         self.held = []  # what the user typed while it had control
+        self.stolen = []  # when the guide's tools took the keyboard from the terminal
 
     # The pieces
 
@@ -260,6 +261,14 @@ exec docker exec -i -w "$folder" {self.container} {SONDE_IN_CONTAINER} "$@"
     def exec(self, *command):
         return subprocess.run(["docker", "exec", self.container, *command],
                               capture_output=True, text=True)
+
+    def check_terminal_active(self, when):
+        """Design 0078: the guide's tools must not take the keyboard from the terminal."""
+        active = self.exec("xdotool", "getactivewindow", "getwindowname").stdout.strip()
+        if active != "terminal":
+            self.stolen.append({"when": when, "active": active,
+                                "minutes": round((time.time() - self.started) / 60, 1)})
+            print(f"  the active window is {active!r}, not the terminal ({when})", flush=True)
 
     def activate_terminal(self):
         """The user has typed an answer: the terminal is the active window again."""
@@ -316,6 +325,7 @@ exec docker exec -i -w "$folder" {self.container} {SONDE_IN_CONTAINER} "$@"
         if (name.endswith("app_handover") and not is_error
                 and arguments.get("to") in ("user", "question", "show")):
             so_far = turn.text
+            self.check_terminal_active("at a hand-over")
             self.say("guide (before the hand-over)", so_far)
             turn.parts.clear()
             typed = self.user_turn(so_far + HANDOVER_NOTE)
@@ -324,6 +334,7 @@ exec docker exec -i -w "$folder" {self.container} {SONDE_IN_CONTAINER} "$@"
 
     def guide_turn(self, prompt):
         turn = take_turn(self.guide, prompt, self.on_guide_tool)
+        self.check_terminal_active("after a guide turn")
         self.say("guide", turn.text)
         return turn
 
@@ -373,7 +384,8 @@ exec docker exec -i -w "$folder" {self.container} {SONDE_IN_CONTAINER} "$@"
         summary = {"ended": ended, "exchanges": exchanges,
                    "minutes": round((time.time() - self.started) / 60, 1),
                    "guideModel": self.args.guide_model, "userModel": self.args.user_model,
-                   "user": self.args.user, "usage": usage}
+                   "user": self.args.user, "terminalNotActive": self.stolen,
+                   "usage": usage}
         with open(os.path.join(self.out, "run.json"), "w") as f:
             json.dump(summary, f, indent=1)
         self.conversation.close()

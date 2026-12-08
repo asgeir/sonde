@@ -24,6 +24,16 @@ documents in [docs/design/](docs/design/README.md) say why.
   requests and drops the notifications to it, then says how many were dropped once it
   catches up ([reference.md](docs/guide/reference.md#security)).
 
+### Changed
+
+- **Input to a window that isn't active** (design
+  [0078](docs/design/0078-acting-on-an-inactive-window.md)): `input_keys` and `input_text`
+  no longer make the window active while another application has the keyboard, so they
+  don't take it from the user. A key that is the shortcut of an action, and didn't fire
+  because the window wasn't active, is named in the reply and in `missedShortcut`. The
+  full note comes once per session and window state, then a short "(Window inactive.)"
+  ([tools.md](docs/guide/tools.md#when-the-window-isnt-active)).
+
 ### Fixed
 
 Limits in the protocol layer, from the full review of 2026-12-07 (design

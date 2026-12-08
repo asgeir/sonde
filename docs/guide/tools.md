@@ -807,8 +807,9 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
   `meta`).
 
 **Keys.** `input_keys` takes a `QKeySequence` (`"Ctrl+S"`, `"Down Down
-Return"`), so shortcuts fire; `input_text` types text. Both go to the
-focused object of the window, or focus `object` first.
+Return"`), so shortcuts fire, in an active window
+([below](#when-the-window-isnt-active)); `input_text` types text. Both go
+to the focused object of the window, or focus `object` first.
 
 **The window's size.** `window_resize` resizes a top-level window, waits
 for its layouts to settle, and replies with the size before and after: to
@@ -851,13 +852,8 @@ How to read it:
   (a `QListView`) while it is open: a Return after `input_text` may show as
   delivered there. The popup usually passes it on, so check the result (the
   field's text, the filter applied) before deciding the key was lost.
-- **When the window wasn't active,** because the user was working in another
-  application or another of its windows was in front, the reply ends with a
-  note, and its structured content has `windowActive: false`. Clicks, moves
-  and hover arrive as usual, but keyboard focus and the text caret may not
-  be what a person would get: a field shown by a click may not get focus,
-  for example. The keyboard tools ask for the window to be activated first,
-  and the note says when that didn't happen.
+- **When the window wasn't active,** the reply says so, and what it changed:
+  see [When the window isn't active](#when-the-window-isnt-active).
 - The report lists receivers, not event filters. If an object's own event
   filter swallowed an event, the chain just ends at that object.
 - One of Qt's own helper widgets is named with the widget it belongs to:
@@ -916,6 +912,46 @@ Hover: none delivered: @0x... Ruler has grabbed the mouse in @0x... QGraphicsSce
 
 Each reply compares with what the last one reported, so when the grab ends,
 the next move, even of a pixel, says "entered".
+
+## When the window isn't active
+
+While the user types to you in a terminal, the application's window is
+usually not active. Sonde sends input inside Qt, so it still arrives, with
+these differences (design
+[0078](../design/0078-acting-on-an-inactive-window.md)):
+- **Shortcuts don't fire.** Qt matches a shortcut only in an active window,
+  so `Ctrl+N` goes to the focused field as a plain key.
+- **Keys** go to the window's focus widget in Qt Widgets. In Qt Quick they
+  reach the focus item only while the window is active.
+- **Focus** reads as none, since the application has no focus object.
+- **Clicks, moves, drags and scrolls** arrive as usual, but a click doesn't
+  activate the window, as a person's would.
+
+**Sonde doesn't activate the application.** Asking the platform to
+activate it would, on X11, take the keyboard from the terminal the user is
+typing in, and on macOS, Wayland and Windows it is usually refused. The
+keyboard tools activate a window only when another of the application's
+windows is active, as a click in the application would.
+
+**The reply says what it changed.** The first input to an inactive window
+in a session ends with a note, and its structured content has
+`windowActive: false`:
+
+```
+Note: @0x... QWidgetWindow "Sonde tour" wasn't active (the application is in the background). Ctrl+N is the shortcut of @0x... QAction#addAction, but it didn't fire: shortcuts need an active window. The key went to @0x... QLineEdit#nameEdit. Keyboard focus and the text caret may differ from real use; pointer events were delivered as usual. To act as with an active window, ask the user to click the window once, or hand it over with app_handover.
+```
+
+- A missed shortcut is in the structured content too: `missedShortcut`,
+  with the `keys` and the `action`.
+- The keyboard tools name where the keys go: "Focus: none while the window
+  is inactive; its keys go to QLineEdit#nameEdit".
+- After the first note, the reply says only "(Window inactive.)". The full
+  note comes again when a shortcut is missed, and the first time after the
+  window was active again.
+
+**To act as with an active window,** ask the user to click it once, or hand
+it over with `app_handover` (above): its "Hand to agent" button is a click
+in the window, so the window is active when you get control back.
 
 ## Did the signal fire?
 

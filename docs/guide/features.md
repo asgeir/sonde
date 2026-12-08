@@ -73,8 +73,10 @@ for [the tour](using.md#the-tour).
   ([where is focus?](tools.md#where-is-focus))
 - **Windows at other sizes** (`window_resize`;
   [driving the application](tools.md#driving-the-application))
-- **Input to a window that isn't active,** and what that changes
-  ([where did the input go?](tools.md#where-did-the-input-go))
+- **Input to a window that isn't active,** and what that changes: keys
+  from the background don't take the keyboard from another application,
+  and a shortcut that didn't fire is named
+  ([when the window isn't active](tools.md#when-the-window-isnt-active))
 
 ## Watching it over time
 
