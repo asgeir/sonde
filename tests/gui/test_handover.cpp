@@ -2,6 +2,7 @@
 
 #include "guifixture.h"
 
+#include <QtCore/QRegularExpression>
 #include <QtCore/QPointer>
 #include <QtQuick/QQuickItem>
 #include <QtWidgets/QLabel>
@@ -53,7 +54,8 @@ TEST_F(GuiTest, HandoverPanelInAWidgetsWindow)
     QJsonObject r = call(QStringLiteral("input_click"),
                          { { QStringLiteral("object"), QStringLiteral("button") } });
     EXPECT_TRUE(isError(r));
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral("The user has control")))
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("The user has control: you handed it to "
+                                                      "them at ")))
             << resultText(r).toStdString();
     EXPECT_EQ(buttonClicks, 0);
     EXPECT_TRUE(isError(call(QStringLiteral("object_set"),
@@ -84,8 +86,13 @@ TEST_F(GuiTest, HandoverPanelInAWidgetsWindow)
     t = text(QStringLiteral("event_read"),
              { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
     EXPECT_TRUE(t.contains(QStringLiteral("The user took control back"))) << t.toStdString();
-    EXPECT_TRUE(isError(call(QStringLiteral("input_click"),
-                             { { QStringLiteral("object"), QStringLiteral("button") } })));
+    // The refusal says how and when, so an agent that didn't hand it over knows why.
+    r = call(QStringLiteral("input_click"),
+             { { QStringLiteral("object"), QStringLiteral("button") } });
+    EXPECT_TRUE(isError(r));
+    EXPECT_TRUE(resultText(r).contains(QRegularExpression(QStringLiteral(
+            "they took it back at \\d\\d:\\d\\d with the hand-over panel's button"))))
+            << resultText(r).toStdString();
     // Closing is the agent's, on its turn.
     EXPECT_TRUE(isError(call(QStringLiteral("app_handover"),
                              { { QStringLiteral("to"), QStringLiteral("close") } })));

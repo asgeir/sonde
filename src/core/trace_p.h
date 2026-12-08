@@ -25,6 +25,9 @@ public:
     static std::unique_ptr<Trace> fromEnvironment();
 
     /// @brief A trace into @p path, with images in "<path without .jsonl>-images/".
+    ///
+    /// An existing trace is appended to, after a "start" line with the process id and the
+    /// time, and image numbers go on from the highest in the folder.
     /// @return The trace, or nullptr if @p path can't be written.
     static std::unique_ptr<Trace> open(const QString &path);
 
@@ -37,7 +40,8 @@ public:
 private:
     /// @brief A trace writing @p file, its images into @p images.
     Trace(std::unique_ptr<QFile> file, QString images);
-    /// @brief Writes one line: @p kind ("request" or "reply"), @p session and @p message.
+    /// @brief Writes one line: @p kind ("start", "request" or "reply"), @p session and
+    ///        @p message.
     void write(const QString &kind, const QString &session, const QJsonObject &message);
     /// @brief @p message with each image's data saved to a file and replaced by its name.
     QJsonObject withImagesSaved(QJsonObject message);
@@ -46,7 +50,7 @@ private:
     std::unique_ptr<QFile> m_file; ///< The trace.
     QString m_images; ///< Where images go.
     QString m_imagesName; ///< That folder's name, as lines give it.
-    QElapsedTimer m_clock; ///< Milliseconds since the trace started.
+    QElapsedTimer m_clock; ///< Milliseconds since this process opened the trace.
     int m_imageCount = 0; ///< Images saved so far.
 };
 

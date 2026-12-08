@@ -334,12 +334,18 @@ exec docker exec -i -w "$folder" {self.container} {SONDE_IN_CONTAINER} "$@"
 
     def guide_turn(self, prompt):
         turn = take_turn(self.guide, prompt, self.on_guide_tool)
-        self.check_terminal_active("after a guide turn")
+        # A window manager gives a new window the keyboard, as on a desktop: that is the
+        # application starting, not a tool taking it.
+        started = any(name == "Bash" and "sonde start" in arguments.get("command", "")
+                      for name, arguments in turn.calls)
+        self.check_terminal_active("after the guide started the application" if started
+                                   else "after a guide turn")
         self.say("guide", turn.text)
         return turn
 
     def converse(self):
         ended, exchanges = "the limit of exchanges", 0
+        self.started = time.time()  # the conversation's time, without building the images
         reply = self.user_turn(FIRST_USER_PROMPT)
         while exchanges < self.args.exchanges:
             if time.time() - self.started > self.args.minutes * 60:

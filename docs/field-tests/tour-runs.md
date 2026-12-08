@@ -20,6 +20,11 @@ and tour)" (2026-12-08) was merged.
 | 1 | 1–8 | The user stopping | 16 | 5.5 | $0.91 + $0.02 |
 | 2 | none | The harness: a stream event it didn't expect | 0 | 0.5 | — |
 | 3 | 1–11 | The user stopping, after chapter 11 | 15 | 7.2 | $1.19 + $0.04 |
+| 4 | 1–11 | The guide stopping the application, after chapter 11 | 16 | 9.0 | $1.06 + $0.04 |
+
+Run 4 was later the same evening, on master after "Act on an inactive window without
+taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
+"Keep the trace across restarts, and clearer replies" on its branch.
 
 Between the runs the harness changed:
 - **After run 1:** the user agent got the guide's tool calls as one line each, as
@@ -62,11 +67,48 @@ New, reported by the agents and not yet checked:
 
 Each becomes a bug or a change to `TOUR.md`, with its own test, after a check.
 
+## Run 4: the inactive window
+
+Design [0078](../design/0078-acting-on-an-inactive-window.md) did what it set out to:
+Sonde's tools never took the keyboard from the terminal. The harness's check found the
+terminal inactive once, after the guide's turn that ran `sonde start`, where the window
+manager gave the new window the keyboard, as a desktop does.
+
+What 0078 relied on didn't work. The guide asked the user to click the window once,
+and the user did, but each answer they typed in the terminal made the window inactive
+again. `window_list` said `active: false` from start to finish. So:
+- `Ctrl+N` in chapter 2 and `Del` in chapter 6 didn't fire, and the replies said why.
+- The user then pressed `Ctrl+N` in the window, saw it add the item, and concluded the
+  guide had been wrong.
+
+Both agents named this the costliest problem of the tour. The guide asked for a way to
+activate the window, which is the decision 0078 put off (Qt-only activation).
+
+New, reported by the agents and not yet checked:
+- **Chapter 4's trace** comes after a step that leaves the name field empty, so Add adds
+  nothing.
+- **Chapter 8** opens the chart without a `window_screenshot`, so the guide never saw it.
+- **Chapters depend on each other:** chapter 3 needs chapter 2's item, and names collide
+  later (chapter 11's filter matched an item added in chapter 9).
+- **Chapter 11's hint** ("removing items no longer works") sent the user to Remove with no
+  filter, where it works.
+- **Chapter 10's script** written with a heredoc was refused by the guide's shell; a
+  file-writing tool would do.
+- **`layout_explain`** gives size hints of -1 in chapter 5 without saying what that means.
+- **Chapter 9** gave two stalls for one click.
+
+Found again: the large stall replies, `object_inspect` without a filter, and no way to
+get a widget's centre for chapter 7's drag.
+
 ## About the harness
 
 - The user agent acted on its own as well as at hand-overs: in run 1 it added an item
   before the guide handed it the window, so Sonde didn't record its steps as the user's.
 - A run takes 5 to 10 minutes, not the hour the trial run with a person took, and costs
-  about $1.20.
+  about $1.20. Run 4's 14.3 minutes included building the images; the harness now
+  counts from the conversation.
+- In run 4 the user agent's first message was what it said after typing, not what it
+  typed, so the guide got no request until the second exchange. What the user types
+  in the terminal should be what reaches the guide.
 - The application's platform is `xcb` and its paths are the container's, while the
   guide's shell is on the host. It puzzled one guide, but did no harm.

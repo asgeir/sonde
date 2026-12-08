@@ -716,7 +716,10 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   the window is active again, as it is in real use.
 - **While the user has control, the tools that act are refused:** the input
   tools, `object_set`, `object_invoke`, `qml_eval` and `window_resize`. The
-  tools that read work as usual. Only the user hands control back; the agent
+  tools that read work as usual. The refusal says how the user came to have
+  control, and when: "you handed it to them at 14:02 with app_handover",
+  "they took it back at 14:05 with the hand-over panel's button", or "they
+  started recording a bug". Only the user hands control back; the agent
   closes the panel only on its own turn.
 - **"Show me"** (design
   [0049](../design/0049-show-me-recording-the-users-turn.md)): with
@@ -938,7 +941,7 @@ in a session ends with a note, and its structured content has
 `windowActive: false`:
 
 ```
-Note: @0x... QWidgetWindow "Sonde tour" wasn't active (the application is in the background). Ctrl+N is the shortcut of @0x... QAction#addAction, but it didn't fire: shortcuts need an active window. The key went to @0x... QLineEdit#nameEdit. Keyboard focus and the text caret may differ from real use; pointer events were delivered as usual. To act as with an active window, ask the user to click the window once, or hand it over with app_handover.
+Note: @0x... QWidgetWindow "Sonde tour" wasn't active (the application is in the background). Ctrl+N is the shortcut of @0x... QAction#addAction, but it didn't fire: shortcuts need an active window. Keyboard focus and the text caret may differ from real use; pointer events were delivered as usual. To act as with an active window, ask the user to click the window once, or hand it over with app_handover.
 ```
 
 - A missed shortcut is in the structured content too: `missedShortcut`,

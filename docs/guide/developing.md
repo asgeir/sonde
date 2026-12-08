@@ -915,8 +915,10 @@ sidebar; `tests/check_site.py` checks that every guide is a page, and the
 docs workflow runs it on the built site.
 
 **The session player** plays `site/public/sessions/<name>/session.json`.
-Make one from a real session: run the application with `SONDE_TRACE=trace.jsonl`
-([reference.md](reference.md#environment-variables)), take the steps, then
+Make one from a real session: delete any old `trace.jsonl`, since a trace is
+added to rather than started afresh, then run the application with
+`SONDE_TRACE=trace.jsonl` ([reference.md](reference.md#environment-variables)),
+take the steps, then
 
 ```bash
 python3 tools/session.py trace.jsonl site/sessions/<name>.captions.json \
