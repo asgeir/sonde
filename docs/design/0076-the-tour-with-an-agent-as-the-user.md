@@ -256,6 +256,35 @@ Each with a recommendation first. All six recommendations were accepted on 2026-
 - **Streaming JSON input** to `claude -p`, to keep each session open across the
   conversation: to confirm in phase 1, with `--resume` per message as the fallback.
 
+## Implementation notes
+
+Phase 1 is in `tests/tour-run/` ([its README](../../tests/tour-run/README.md)). Its third
+run on 2026-12-08 took the tour from start to end with no person: all eleven chapters,
+three hand-overs, and the planted bug found by the user on screen
+([the report](../field-tests/tour-runs.md)). Changes from the design above:
+- **The guide's turn doesn't end at a hand-over.** `TOUR.md` has the guide call
+  `app_handover`, then wait in `event_wait` until the user hands control back, inside one
+  turn. Taking turns strictly would deadlock there. So `run.py` reads the guide's stream as
+  it comes, and when `app_handover` hands control to the user, gives the user its turn at
+  once. What the user types then reaches the guide with its next message, as a person's
+  queued message does.
+- **The user sees the tool calls.** A person in Claude Code sees a line for each of the
+  agent's tool calls. Without them, the first run's user couldn't tell its own steps from
+  the guide's, and spent four exchanges on it. `run.py` now passes a line for each call,
+  in order with the text, but not the calls' answers.
+- **Every action answers with a screenshot.** `tour_user.py`'s actions return a screenshot
+  taken 0.4 s after them, so the user sees what it did without another call.
+- **No maintainer's settings.** Both agents run with `--setting-sources project,local`,
+  so neither reads `~/.claude/CLAUDE.md`. Without that, a headless session is told who
+  the maintainer is, and the user agent would play them, not a new user.
+- **The cost** in `run.json` is the last result's: each result gives the session's total
+  so far.
+- **The application's first window is active** at the start: Openbox activates a new
+  window, as macOS does for an application started from a terminal. It stays so until
+  the user answers.
+- **The terminal waits for Openbox.** A window mapped before the window manager runs isn't
+  managed, so it has no frame and can't be activated.
+
 ## References
 
 - `examples/tour/`: `TOUR.md`, `tour.js`, `.mcp.json`, `.sonde/config.json`.

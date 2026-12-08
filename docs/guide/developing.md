@@ -215,6 +215,7 @@ There are several kinds:
 | Chaos test (only in its container) | `tests/chaos/` | Random changes to an application while random tool calls, cancellations and disconnections hit it ([below](#the-chaos-test)) | `python3 tests/chaos/run.py` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
 | Tool-list test (by hand; costs tokens) | `tests/tool-list/` | Whether agents with only Sonde's tools find and use the right ones, on today's list and on one with short descriptions ([its README](../../tests/tool-list/README.md), design [0039](../design/0039-testing-the-tool-list.md)) | `python3 tests/tool-list/run.py ...`; `--dry-run` checks the tasks for free |
+| Tour run (by hand; costs tokens; needs Docker) | `tests/tour-run/` | Whether the guided tour works as a conversation: a guide agent follows `TOUR.md`, and a user agent, which sees only screenshots and acts through X in a container, takes it ([its README](../../tests/tour-run/README.md), design [0076](../design/0076-the-tour-with-an-agent-as-the-user.md)) | `python3 tests/tour-run/run.py` |
 
 The Python tests share `tests/mcptest.py`: `check()` and the summary, MCP clients
 over HTTP and over a command's stdio, and a line reader with a timeout. They use only
