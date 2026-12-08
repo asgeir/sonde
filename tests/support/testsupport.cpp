@@ -335,6 +335,15 @@ bool LocalClient::waitForNotification(const QString &method, int timeoutMs, qsiz
             timeoutMs);
 }
 
+QJsonObject LocalClient::notificationParams(const QString &method, qsizetype from) const
+{
+    for (qsizetype i = from; i < m_notifications.size(); ++i) {
+        if (m_notifications.at(i).value(QStringLiteral("method")).toString() == method)
+            return m_notifications.at(i).value(QStringLiteral("params")).toObject();
+    }
+    return { };
+}
+
 // ---------------------------------------------------------------------------
 
 namespace {
