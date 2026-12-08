@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft |
+| **Status** | Accepted (nothing implemented yet) |
 | **Created** | 2026-12-08 |
 | **Updated** | 2026-12-08 |
 | **Related** | [0002](0002-core-server.md) (the server), [0005](0005-events.md) (events), [0015](0015-threaded-transport.md) (the sessions' thread), [0031](0031-public-api-for-1-0.md) (the 1.0 API), [0033](0033-approving-clients.md) (approving clients), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`) |
@@ -71,6 +71,34 @@ Non-goals:
 - multi round-trip requests, the tasks extension, elicitation, or any other new feature:
   Sonde has nothing to ask the client;
 - the HTTP+SSE transport of 2024-11-05, which Sonde never had.
+
+## The MCP specification
+
+This document is about the specification, so Motivation already reads the 2026-07-28
+changelog line by line. What it uses, each checked against its page on 2026-12-08:
+- **Used:** [SEP-2575](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2575)
+  (stateless MCP, `server/discover`),
+  [SEP-2567](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2567)
+  (sessionless),
+  [SEP-2322](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2322)
+  (`resultType`; Sonde only sends `"complete"`),
+  [SEP-2549](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2549)
+  (caching hints, decision 6),
+  [SEP-2243](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2243)
+  (HTTP headers, phase 2),
+  [SEP-2164](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2164) and
+  the error code policy (decision 7), and the subscriptions, caching and stdio
+  backward-compatibility pages (decisions 5, 6 and 8).
+- **Deprecated, so not built on:**
+  [SEP-2577](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577)
+  (logging; decision 4).
+- **Watched, as the successor for pushed events:** the Events extension,
+  [SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3415)
+  (decision 4), in a document of its own after phase 1.
+- **Not relevant:** multi round-trip requests beyond `"complete"`, tasks, elicitation:
+  Sonde has nothing to ask the client.
+
+The survey of proposals is [docs/research/mcp-seps-2026-12.md](../research/mcp-seps-2026-12.md).
 
 ## Design
 
@@ -322,6 +350,78 @@ Each with a recommendation first.
   application. But the client would time out and fall back to `initialize`, and stay
   legacy for the life of the process even with a modern application.
 
+## Decisions
+
+1. **Accepted (2026-12-08): in the library, both eras,** with the bridge era-aware only
+   where it answers for the application. A known limit: an application built with an older
+   Sonde speaks only the legacy era, and nothing translates for it; a modern-only client
+   can't use it until it is rebuilt with this Sonde (decision 8 says how the bridge reports
+   that).
+2. **Accepted, with two additions (2026-12-08): approval per connection on the local
+   socket, `server/discover` answered at once; over HTTP with an approval handler, modern
+   requests get today's `400`.** The additions:
+   - **This changes 0033's guarantee, and the design says so.** Today nothing is answered
+     before approval: `initialize`'s result, with the name, version and instructions, is
+     sent only once the user approves (`handleInitializeRequest()` in `sessions.cpp`). With
+     2026-07-28, an unapproved process learns the application's name, version and
+     instructions from `server/discover`. The name and version are already in the endpoint
+     file; the instructions are the application's own text. Waiting instead would make a
+     modern-only client's probe time out, and leaving the instructions out would mean
+     modern clients never get them.
+   - **The approval guide tells application authors** that their instructions are visible
+     before approval.
+3. **Accepted (2026-12-08): modern HTTP requests belong to no session.** They share one
+   `maxConcurrentToolCalls` limit, so a busy client can hold back another; Sonde's HTTP
+   transport serves one machine, for development, so that is accepted, and the guide says
+   so. An application that shows its clients sets an approval handler, and under decision 2
+   its modern HTTP clients fall back to sessions, so none of them goes unseen.
+4. **Accepted (2026-12-08): no log notifications for modern clients;** events stay
+   readable through the `events://` resources and `event_read` and `event_wait`. Logging is
+   deprecated ([SEP-2577](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577)).
+   The successor for pushed events is the Events extension
+   ([SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3415),
+   final, Beta), to be adopted in a document of its own after phase 1.
+5. **Accepted, with an addition (2026-12-08): `subscriptions/listen`** as designed, checked
+   against the specification's subscriptions page: the subscription id is the request id,
+   the acknowledgement lists only what the server agreed to, and on stdio the server keeps
+   nothing across reconnections. The addition: **when the application goes away behind the
+   bridge, the bridge does not end the client's subscriptions** (no completion result). To
+   the client they are still alive; the bridge re-sends them when the application returns.
+   The specification's "the server tears it down" rule is for the application's own
+   shutdown, not for the bridge.
+6. **Accepted (2026-12-08): `ttlMs: 0` and `cacheScope: "private"` everywhere.** Checked
+   against the specification's caching page: `0` means immediately stale, `list_changed`
+   invalidates at once, and clients should not poll on the TTL. The specification suggests
+   `"public"` for tool lists; at `0` nothing is kept, and `"private"` is the safe side if
+   HTTP ever serves more than one token.
+7. **Accepted, with an addition (2026-12-08): for modern requests, resource not found is
+   `-32602` and an unsupported version `-32022`; legacy requests keep today's codes.**
+   Checked against the specification's allocation policy (`basic/index.mdx`, "Error
+   codes"): `-32000` to `-32019` is legacy and new implementations should not use it;
+   `-32020` to `-32099` is the specification's alone; `-32002` must not be sent. The
+   addition: Sonde's own errors for modern requests take a block outside the JSON-RPC
+   range, listed in the reference guide:
+   - `-31001`: not approved, or refused by the user;
+   - `-31002`: the application isn't connected (the bridge, instead of
+     `kNotConnectedCode`, `-32000`);
+   - `-31003`: the application speaks only the legacy era (decision 8).
+8. **Accepted, changed (2026-12-08): while it waits, the bridge answers `server/discover`
+   with `-31002` ("the application isn't connected; start it"), until it has seen the
+   application speak 2026-07-28.** The stdio fallback rules (`basic/transports/stdio.mdx`)
+   send a dual-era client to `initialize` on any error that isn't a modern one, so such a
+   client works with an old or a new application, staying legacy for that process, which
+   costs nothing while the library speaks both. A modern-only client gets an error that
+   says what to do. Once the bridge's own `server/discover` to the application has
+   succeeded, on this or an earlier connection, it answers modern `server/discover` while
+   waiting, as designed above. `-31003` remains only for an application downgraded to an
+   older Sonde while a modern client is connected.
+
+   The design as proposed, a modern answer while waiting and "restart the client" on a
+   legacy application, was rejected: a bridge newer than the application is common while
+   applications move to a new Sonde (`sonde` comes from one install, the application pins
+   its own Sonde), and starting the agent first is the workflow 0038 exists for, so it
+   would break dual-era clients that work today.
+
 ## Alternatives considered
 
 The alternatives of each decision are listed with it. Two wider ones:
@@ -334,17 +434,19 @@ The alternatives of each decision are listed with it. Two wider ones:
 
 ## Open questions
 
-- **Which modern clients to test against.** The unit and smoke tests can send raw
-  JSON-RPC. Whether an official SDK release (TypeScript or Python) already speaks
-  2026-07-28 as a client, for an end-to-end test as the smoke test does with a real agent,
-  is not known yet; phase 1 should check.
-- **`supportedVersions` with legacy versions in it.** The specification's own example of
-  `UnsupportedProtocolVersionError` lists `2025-11-25` beside `2026-07-28`, so listing the
-  legacy versions looks intended, but a modern client can't use one without `initialize`.
-  Listing only `2026-07-28` in `server/discover` is the other reading.
-- **`SessionInfo`'s era.** Should `SessionInfo` gain a `protocolVersion` field, so an
-  application's "connected clients" view can show it? Adding a member at the end of the
-  struct is source compatible.
+Settled 2026-12-08:
+- **Which modern clients to test against.** Phase 1 must have unit tests and a smoke run
+  that send raw modern JSON-RPC, one for each row of the table in Motivation. An
+  end-to-end test with an official SDK client (TypeScript or Python) is added only if one
+  speaks 2026-07-28 as a client when phase 1 starts.
+- **`supportedVersions` lists only `2026-07-28`,** in `server/discover` and in
+  `-32022`'s `data.supported`. The specification has a client pick a version from that
+  list and continue without a handshake, so a listed legacy version would invite modern
+  requests that need `initialize`. A dual-era client knows how to fall back without it.
+  (This changes the example in "`server/discover`" above and the five versions in "Two
+  eras, chosen per request".)
+- **`SessionInfo` gains `protocolVersion`,** a member at the end of the struct (source
+  compatible), in phase 1, so an application's list of clients can show each one's era.
 
 ## References
 
