@@ -205,13 +205,10 @@ std::optional<std::pair<QString, QJsonObject>> missedShortcut(const QKeySequence
         if (!action)
             continue;
         const QString keys = QKeySequence(kc).toString(QKeySequence::PortableText);
-        const QObject *receiver = w->focusObject();
-        const QString went =
-                receiver && receiver != w ? describeBrief(receiver) : QStringLiteral("the window");
+        // Where the key went instead is in the reply's first line ("its keys go to").
         const QString text = QStringLiteral("%1 is the shortcut of %2, but it didn't fire: "
-                                            "shortcuts need an active window. The key went "
-                                            "to %3.")
-                                     .arg(keys, describeBrief(action), went);
+                                            "shortcuts need an active window.")
+                                     .arg(keys, describeBrief(action));
         return std::pair{ text,
                           QJsonObject{ { QStringLiteral("keys"), keys },
                                        { QStringLiteral("action"), describeBrief(action) } } };

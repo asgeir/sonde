@@ -156,6 +156,7 @@ private:
     bool m_folded = false; ///< See the property.
     bool m_recording = false; ///< See the property.
     bool m_discarded = false; ///< While handing over without the recording.
+    bool m_tookBack = false; ///< The user has control because they pressed "Take back".
     /// @brief A bug recorder's use of the panel (design 0055).
     enum class Bug {
         None, ///< The panel is the agent's.

@@ -359,7 +359,10 @@ void start(const QJsonObject &config, const Project &project, bool build)
     removeDirectory(project.images());
     if (build)
         Cli::build(config, project);
-    stop(project, true);
+    // Replacing a running copy is what start is for (a script's start(), --bisect), but say
+    // so: an agent that started it earlier may still be using it.
+    if (const std::optional<qint64> earlier = stop(project, true))
+        print(QStringLiteral("stopped pid %1, the copy started earlier").arg(*earlier));
     Endpoints ends(config, project.root); // after the build, which may have made the executable
     if (const QStringList taken = alreadyAnswering(ends); !taken.isEmpty()) {
         const QString holder = whoHolds(ends);
@@ -419,26 +422,27 @@ void start(const QJsonObject &config, const Project &project, bool build)
     exitWith(1);
 }
 
-void stop(const Project &project, bool quiet)
+std::optional<qint64> stop(const Project &project, bool quiet)
 {
     const std::optional<qint64> pid = readPid(project);
     QFile::remove(pidFile(project));
     if (!pid) {
         if (!quiet)
             print(QStringLiteral("not running"));
-        return;
+        return std::nullopt;
     }
     signalGroup(*pid, false);
     for (int i = 0; i < kStopChecks; ++i) {
         if (!processAlive(*pid)) {
             if (!quiet)
                 print(QStringLiteral("stopped pid %1").arg(*pid));
-            return;
+            return pid;
         }
         QThread::msleep(kCheckIntervalMs);
     }
     signalGroup(*pid, true);
     print(QStringLiteral("stopped pid %1 (killed after 5 s)").arg(*pid));
+    return pid;
 }
 
 void status(const QJsonObject &config, const Project &project)

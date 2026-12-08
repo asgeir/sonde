@@ -80,6 +80,8 @@ def run_launcher():
             check(os.path.isdir(images), "images are saved in .sonde/state/images/")
             status, out = run("restart")
             check(status == 0 and "ready:" in out, f"restart (status {status}): {out.strip()[-500:]}")
+            check(re.search(r"^stopped pid \d+, the copy started earlier$", out, re.M),
+                  f"restart says it stopped the copy started earlier: {out.strip()[-500:]}")
             check(not os.path.exists(images), "sonde restart empties .sonde/state/images/")
             status, out = run("app_info", tool=True)
             check(status == 0 and "sonde-widgets-demo" in out,

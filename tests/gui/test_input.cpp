@@ -470,7 +470,7 @@ TEST_F(GuiTest, KeysFromTheBackgroundDontActivateTheWindowAndSayWhatTheyMissed)
                                           "Ctrl+J is the shortcut of")))
             << t.toStdString();
     EXPECT_TRUE(t.contains(QStringLiteral("QAction#saveAction, but it didn't fire: shortcuts need "
-                                          "an active window. The key went to")))
+                                          "an active window. Keyboard focus")))
             << t.toStdString();
     EXPECT_TRUE(t.contains(QStringLiteral("Focus: none while the window is inactive; its keys go "
                                           "to")))
