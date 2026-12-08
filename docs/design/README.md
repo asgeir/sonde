@@ -85,6 +85,7 @@ supersedes it.
 | [0070](0070-hover-that-was-delivered.md) | Hover that was delivered | Implemented | 2026-12-07 |
 | [0071](0071-windows-for-a-process-without-any.md) | Windows for a process that has none | Implemented (phase 1) | |
 | [0072](0072-instructions-that-point-to-tools.md) | Instructions that point to tools | Accepted | |
+| [0073](0073-mcp-without-a-handshake.md) | MCP without a handshake (protocol version 2026-07-28) | Draft | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
