@@ -46,6 +46,15 @@ Limits in the protocol layer, from the full review of 2026-12-07 (design
   minute to have effect. A timeout of 0 ended sessions at once; it now means they never
   expire.
 
+### Development
+
+- The tour with an agent as the user (design
+  [0076](docs/design/0076-the-tour-with-an-agent-as-the-user.md), phase 1,
+  `tests/tour-run/`): two headless Claude Code sessions take the guided tour with no
+  person. One is the guide; the other is the user, who sees only screenshots and acts
+  through X, in a container with a window manager. Run by hand; not part of `check.py`
+  or CI ([developing.md](docs/guide/developing.md#tests)).
+
 ## 1.14.0 (2026-12-08)
 
 Windows for a process without any: `sonde view` relays an agent to a daemon as
