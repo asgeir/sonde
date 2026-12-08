@@ -55,8 +55,11 @@ git bisect run sonde run --bisect repro.js        # finds the commit that broke 
 - **Helpers:** `log(...)` prints a line on standard error; `sleep(ms)`
   waits, when nothing can be waited for; `args` is the script's own
   arguments (`sonde run repro.js SAVE10`); `start()`, `restart()` and
-  `stop()` do what `sonde start`, `restart` and `stop` do. An application
-  the script started is stopped when it ends, however it ends.
+  `stop()` do what `sonde start`, `restart` and `stop` do. So `start()`
+  first stops an instance of the application that is already running, and
+  one you were working in is gone: leave `start()` out to run against it
+  instead. An application the script started is stopped when it ends,
+  however it ends.
 - **Nothing else:** no files, processes or network beyond the application.
   The shell or CI around `sonde run` does the rest.
 - **Exit statuses:** 0 the script finished; 1 it threw; 2 a build failed;

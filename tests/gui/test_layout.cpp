@@ -76,7 +76,13 @@ TEST_F(GuiTest, WidgetLayoutFacts)
     const QString notes = notesOf(layoutOf(client.get(), QStringLiteral("squeezed")));
     EXPECT_TRUE(notes.contains(QStringLiteral("smaller than its minimumSizeHint")))
             << notes.toStdString();
-    EXPECT_TRUE(notes.contains(QStringLiteral("held at its maximumSize"))) << notes.toStdString();
+    // setFixedWidth() holds the width only, both ways, and the note says which (one held in
+    // its height only was once called "held at its minimumSize").
+    EXPECT_TRUE(notes.contains(QStringLiteral("held at its maximum width (20)")))
+            << notes.toStdString();
+    EXPECT_TRUE(notes.contains(QStringLiteral("held at its minimum width (20)")))
+            << notes.toStdString();
+    EXPECT_FALSE(notes.contains(QStringLiteral("height"))) << notes.toStdString();
 
     EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("hiddenLabel")))
                         .contains(QStringLiteral("hidden")));
