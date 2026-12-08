@@ -26,6 +26,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- An object that another thread had just moved to the main thread, returned by a roots
+  provider, was read by Sonde with nothing ordering the read after the move: a data race,
+  which ThreadSanitizer found in the chaos test. Sonde now orders itself after a finished
+  move of each provider object before it uses it (design
+  [0077](docs/design/0077-objects-that-move-to-the-main-thread.md),
+  [extending.md](docs/guide/extending.md#objects-on-worker-threads)).
+
 Limits in the protocol layer, from the full review of 2026-12-07 (design
 [0074](docs/design/0074-protocol-limits.md)):
 - A request cancelled with `notifications/cancelled` left its HTTP POST unanswered and its
@@ -45,12 +52,15 @@ Limits in the protocol layer, from the full review of 2026-12-07 (design
 - Changing `sessionIdleTimeout` with `setLimits()` after `listenHttp()` took up to a
   minute to have effect. A timeout of 0 ended sessions at once; it now means they never
   expire.
-- An object that another thread had just moved to the main thread, returned by a roots
-  provider, was read by Sonde with nothing ordering the read after the move: a data race,
-  which ThreadSanitizer found in the chaos test. Sonde now orders itself after a finished
-  move of each provider object before it uses it (design
-  [0077](docs/design/0077-objects-that-move-to-the-main-thread.md),
-  [extending.md](docs/guide/extending.md#objects-on-worker-threads)).
+
+### Development
+
+- The tour with an agent as the user (design
+  [0076](docs/design/0076-the-tour-with-an-agent-as-the-user.md), phase 1,
+  `tests/tour-run/`): two headless Claude Code sessions take the guided tour with no
+  person. One is the guide; the other is the user, who sees only screenshots and acts
+  through X, in a container with a window manager. Run by hand; not part of `check.py`
+  or CI ([developing.md](docs/guide/developing.md#tests)).
 
 ## 1.14.0 (2026-12-08)
 

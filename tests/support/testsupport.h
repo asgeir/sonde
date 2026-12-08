@@ -96,6 +96,10 @@ public:
     /// @brief Waits until a notification with @p method arrives (counting from @p from).
     bool waitForNotification(const QString &method, int timeoutMs = 3000, qsizetype from = 0);
 
+    /// @brief The params of the first notification with @p method (counting from @p from), or
+    ///        an empty object. Others may arrive after it, so the last one isn't it.
+    QJsonObject notificationParams(const QString &method, qsizetype from = 0) const;
+
     /// @brief All notifications received so far.
     const QList<QJsonObject> &notifications() const { return m_notifications; }
 
