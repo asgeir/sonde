@@ -249,6 +249,11 @@ Sonde::ObjectTree::addRootsProvider("myapp.pipeline", [pipeline] {
 - **Sonde reads, writes and calls such an object on its own thread,**
   through that thread's event loop. For a thread with no event loop, see
   the next section.
+- **An object may move back to the main thread.** Before it uses an object
+  a provider returns, Sonde waits for any move of it that has finished
+  (design [0077](../design/0077-objects-that-move-to-the-main-thread.md)),
+  so it doesn't read the object while another thread is still handing it
+  over.
 
 The [stream-player example](../../examples/stream-player/README.md) hands
 Sonde its network sessions and its pipelines' stages this way.

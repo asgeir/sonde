@@ -667,6 +667,16 @@ public:
         m_closing->store(true);
         for (QObject *anchor : std::as_const(m_anchors))
             QMetaObject::invokeMethod(anchor, [] { }, Qt::BlockingQueuedConnection);
+        // A worker on a thread with an event loop has a running timer, which only its own
+        // thread may stop: it is deleted there, before the thread ends. The others (here, or
+        // on the thread without a loop, where none was started) go from here below.
+        m_workers.removeIf([this](QTimer *w) {
+            const QThread *where = w->thread();
+            if (where == QThread::currentThread() || where == &m_noLoop)
+                return false;
+            QMetaObject::invokeMethod(w, [w] { delete w; }, Qt::BlockingQueuedConnection);
+            return true;
+        });
         for (const auto &thread : m_loops) {
             thread->quit();
             thread->wait();
