@@ -229,9 +229,10 @@ What Sonde does to protect you:
   that asks the user.
 - Object ids are checked against the live object tree before use, so a client
   cannot make Sonde dereference an arbitrary address.
-- `ServerLimits` caps sessions, connections, request size, request time and
-  concurrent tool calls, so a misbehaving client gets an error instead of
-  exhausting the application. Change them with `setLimits()`:
+- `ServerLimits` caps sessions, connections, request size, request time,
+  concurrent tool calls and what waits to be written to a client, so a
+  misbehaving client gets an error, or is held back, instead of exhausting the
+  application. Change them with `setLimits()`:
 
   | Field | Default |
   |-------|---------|
@@ -239,10 +240,18 @@ What Sonde does to protect you:
   | `maxHttpConnections` | 32 |
   | `maxRequestBytes` | 4 MiB |
   | `requestTimeout` | 30 s, to send a whole HTTP request |
-  | `maxConcurrentToolCalls` | 16 per session |
-  | `sessionIdleTimeout` | 30 min |
+  | `maxConcurrentToolCalls` | 16 per session, tool calls and resource reads together |
+  | `sessionIdleTimeout` | 30 min (0: sessions never expire) |
   | `guiResponseTimeout` | 5 s (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
   | `blockedCallTimeout` | 30 s (WorkerThread mode: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call; 0 waits forever) |
+  | `approvalTimeout` | 2 min (how long a client waits for the application's approval; 0 waits forever) |
+  | `maxPendingWriteBytes` | 64 MiB per connection (0: no limit) |
+
+  A client that stops reading is held back rather than cut off. Once more than
+  `maxPendingWriteBytes` sent to it waits unread, Sonde reads no more of its
+  requests and drops the notifications to it. When it has read half of that,
+  Sonde goes on, and a warning log notification says how many notifications were
+  dropped. A response is always sent whole, however large.
 
   The times are `std::chrono::milliseconds`: `limits.requestTimeout = 10s;`
   with `using namespace std::chrono_literals;`.
@@ -290,8 +299,17 @@ notification stream open; change the time with
 ### Requests fail with 503 "Too many sessions" or "Too many connections", or a tool says "Too many tool calls in progress"
 
 A `ServerLimits` limit was reached. Clients that never send `DELETE` leave
-their sessions open until they time out. Raise the limit with `setLimits()`
-if you really need more.
+their sessions open until they time out. Resource reads count with tool calls
+against `maxConcurrentToolCalls`. Raise the limit with `setLimits()` if you
+really need more.
+
+### A cancelled HTTP request is answered with error -31004
+
+A request cancelled with `notifications/cancelled` gets no answer, as MCP asks,
+except over HTTP when it was alone in its POST: an HTTP request needs some
+response, so it gets a JSON-RPC error with code `-31004`, "Cancelled", which the
+client should ignore. A cancelled request in a batch is left out of the batch's
+answer; a POST whose requests were all cancelled gets `202`.
 
 ### A tool says "The application's main thread has not responded for 5.0 s"
 

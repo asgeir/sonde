@@ -28,22 +28,6 @@ ParseStatus readSizedBody(const QByteArray &buffer, qsizetype bodyStart, const P
     return ParseStatus::Complete;
 }
 
-/// @brief Reads a chunked body.
-ParseStatus readChunkedBody(const QByteArray &buffer, qsizetype bodyStart,
-                            const ParseLimits &limits, Request *req, qsizetype *consumed,
-                            int *errorStatus)
-{
-    const qsizetype n = decodeChunked(buffer, bodyStart, limits.maxBodyBytes, &req->body);
-    if (n < 0) {
-        *errorStatus = 400;
-        return ParseStatus::Error;
-    }
-    if (n == 0)
-        return ParseStatus::Incomplete;
-    *consumed = bodyStart + n;
-    return ParseStatus::Complete;
-}
-
 /// @brief Skips the trailer section after the last chunk, which starts at @p pos.
 /// @return The position after the terminating blank line, or -1 if it hasn't arrived.
 qsizetype endOfTrailers(const QByteArray &buffer, qsizetype pos)
@@ -81,16 +65,13 @@ bool parseHead(const QByteArray &head, Request *req)
     return true;
 }
 
-qsizetype decodeChunked(const QByteArray &buffer, qsizetype from, qsizetype maxBody,
-                        QByteArray *out)
+int decodeChunks(const QByteArray &buffer, qsizetype *pos, qsizetype maxBody, QByteArray *out)
 {
-    qsizetype pos = from;
-    out->clear();
     for (;;) {
-        const qsizetype lineEnd = buffer.indexOf("\r\n", pos);
+        const qsizetype lineEnd = buffer.indexOf("\r\n", *pos);
         if (lineEnd < 0)
             return 0;
-        QByteArray sizeLine = buffer.mid(pos, lineEnd - pos);
+        QByteArray sizeLine = buffer.mid(*pos, lineEnd - *pos);
         const qsizetype semi = sizeLine.indexOf(';');
         if (semi >= 0)
             sizeLine.truncate(semi);
@@ -99,49 +80,85 @@ qsizetype decodeChunked(const QByteArray &buffer, qsizetype from, qsizetype maxB
         // Compare without adding: size can be up to LLONG_MAX, and out->size() + size could overflow.
         if (!ok || size < 0 || size > maxBody - out->size())
             return -1;
-        pos = lineEnd + 2;
+        const qsizetype data = lineEnd + 2;
         if (size == 0) {
-            const qsizetype end = endOfTrailers(buffer, pos);
-            return end < 0 ? 0 : end - from;
+            const qsizetype end = endOfTrailers(buffer, data);
+            if (end < 0)
+                return 0;
+            *pos = end;
+            return 1;
         }
-        if (buffer.size() - pos < size + 2)
+        if (buffer.size() - data < size + 2)
             return 0;
-        if (buffer.mid(pos + size, 2) != "\r\n")
+        if (buffer.mid(data + size, 2) != "\r\n")
             return -1; // chunk data must end with CRLF
-        out->append(buffer.constData() + pos, size);
-        pos += size + 2;
+        out->append(buffer.constData() + data, size);
+        *pos = data + size + 2;
     }
 }
 
-ParseStatus parseRequest(QByteArray *buffer, const ParseLimits &limits, Request *req,
-                         int *errorStatus)
+qsizetype decodeChunked(const QByteArray &buffer, qsizetype from, qsizetype maxBody,
+                        QByteArray *out)
 {
+    out->clear();
+    qsizetype pos = from;
+    const int status = decodeChunks(buffer, &pos, maxBody, out);
+    return status > 0 ? pos - from : status;
+}
+
+ParseStatus parseRequest(QByteArray *buffer, const ParseLimits &limits, Request *req,
+                         int *errorStatus, ParseState *state)
+{
+    ParseState local;
+    ParseState &st = state ? *state : local;
+    const auto fail = [&](int status) {
+        st = ParseState();
+        *errorStatus = status;
+        return ParseStatus::Error;
+    };
     // However the request is framed, a valid one fits in the header limit plus the body
     // limit plus chunk framing (generously, the body limit again). Beyond that the data
     // can never become a valid request, so stop buffering it.
-    if (buffer->size() - limits.maxHeaderBytes > 2 * limits.maxBodyBytes + 4096) {
-        *errorStatus = 413;
-        return ParseStatus::Error;
-    }
-    const qsizetype headerEnd = buffer->indexOf("\r\n\r\n");
-    if (headerEnd < 0 || headerEnd > limits.maxHeaderBytes) {
-        *errorStatus = 431;
-        const bool tooLong =
-                headerEnd > limits.maxHeaderBytes || buffer->size() > limits.maxHeaderBytes;
-        return tooLong ? ParseStatus::Error : ParseStatus::Incomplete;
-    }
-    if (!parseHead(buffer->left(headerEnd), req)) {
-        *errorStatus = 400;
-        return ParseStatus::Error;
+    if (buffer->size() - limits.maxHeaderBytes > 2 * limits.maxBodyBytes + 4096)
+        return fail(413);
+    if (st.bodyStart < 0) {
+        // Resume the search where the last one stopped, less the three bytes that could
+        // start a "\r\n\r\n" split across reads.
+        const qsizetype headerEnd = buffer->indexOf("\r\n\r\n", qMax<qsizetype>(0, st.scanned - 3));
+        if (headerEnd < 0 || headerEnd > limits.maxHeaderBytes) {
+            if (headerEnd > limits.maxHeaderBytes || buffer->size() > limits.maxHeaderBytes)
+                return fail(431);
+            st.scanned = buffer->size();
+            return ParseStatus::Incomplete;
+        }
+        if (!parseHead(buffer->left(headerEnd), &st.request))
+            return fail(400);
+        st.bodyStart = headerEnd + 4;
+        st.chunked = st.request.header("transfer-encoding").toLower().contains("chunked");
+        st.nextChunk = st.bodyStart;
     }
     qsizetype consumed = 0;
-    const bool chunked = req->header("transfer-encoding").toLower().contains("chunked");
-    const ParseStatus status = chunked
-            ? readChunkedBody(*buffer, headerEnd + 4, limits, req, &consumed, errorStatus)
-            : readSizedBody(*buffer, headerEnd + 4, limits, req, &consumed, errorStatus);
-    if (status == ParseStatus::Complete)
-        buffer->remove(0, consumed);
-    return status;
+    if (st.chunked) {
+        // Only the chunks that arrived since the last call are decoded (design 0074).
+        const int status =
+                decodeChunks(*buffer, &st.nextChunk, limits.maxBodyBytes, &st.request.body);
+        if (status < 0)
+            return fail(400);
+        if (status == 0)
+            return ParseStatus::Incomplete;
+        consumed = st.nextChunk;
+    } else {
+        const ParseStatus status =
+                readSizedBody(*buffer, st.bodyStart, limits, &st.request, &consumed, errorStatus);
+        if (status == ParseStatus::Error)
+            return fail(*errorStatus);
+        if (status == ParseStatus::Incomplete)
+            return status;
+    }
+    *req = std::move(st.request);
+    st = ParseState();
+    buffer->remove(0, consumed);
+    return ParseStatus::Complete;
 }
 
 QByteArray reasonPhrase(int status)

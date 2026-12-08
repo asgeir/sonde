@@ -61,6 +61,9 @@ enum ErrorCode {
     /// A request before the session was admitted (LSP's "server not initialized"; MCP
     /// defines none): initialize wasn't sent, or the client waits for approval (design 0033).
     NotAdmitted = -32002,
+    /// Sonde's own (design 0074): the request was cancelled, answered only where a response
+    /// is required anyway (an HTTP POST holding that one request).
+    Cancelled = -31004,
 };
 /// @brief A success response.
 QJsonObject result(const QJsonValue &id, const QJsonValue &result);
@@ -76,7 +79,8 @@ bool expectsResponse(const QJsonObject &message);
 
 } // namespace JsonRpc
 
-/// @brief Delivers the response to one request.
+/// @brief Delivers the response to one request. An empty response means the request was
+///        cancelled and gets no answer; the transport only counts it as done (design 0074).
 using ReplyFunction = std::function<void(const QJsonObject &response)>;
 /// @brief Delivers a server-to-client message on a session's stream.
 using NotifyFunction = std::function<void(const QJsonObject &message)>;
@@ -143,6 +147,9 @@ struct Session
     NotifyFunction notify; ///< Stream to the client; empty if none is open.
     QHash<QString, std::weak_ptr<ToolCallPrivate>>
             activeCalls; ///< In-flight tool calls by request key.
+    /// @brief Resource reads and Sonde's own methods in flight, which count with the tool
+    ///        calls against ServerLimits::maxConcurrentToolCalls (design 0074).
+    int otherRequestsInFlight = 0;
     QElapsedTimer lastActivity; ///< Time since the last message (for expiry).
     SessionPeer peer; ///< What the operating system says about the client.
     QDateTime started; ///< When it was admitted.
@@ -462,6 +469,8 @@ public:
     qint64 guiUnresponsiveMs() const;
     /// @brief The error for something the server's thread didn't start in time.
     QString notRespondingMessage(const QString &what) const;
+    /// @brief The answer to a call or read over ServerLimits::maxConcurrentToolCalls.
+    QString tooManyInFlight() const;
     /// @brief In WorkerThread mode, finishes @p call with notRespondingMessage() if its
     ///        handler hasn't started within limits.guiResponseTimeout.
     void armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call) const;
@@ -511,6 +520,10 @@ public:
     using MethodHandler = std::function<Expected<QJsonObject>(const QJsonObject &params)>;
     /// @brief Registers @p handler as method @p methodName. Call on the server's thread.
     SONDE_CORE_EXPORT void addMethod(const QString &methodName, MethodHandler handler);
+    /// @brief Starts a resource read or one of Sonde's own methods, counted with the
+    ///        session's tool calls against ServerLimits::maxConcurrentToolCalls (design 0074).
+    void startCounted(const SessionPtr &session, const QString &method, const QJsonValue &id,
+                      const QJsonObject &params, const ReplyFunction &reply);
     /// @brief Answers a request for method @p method with its handler, on the server's thread.
     void startMethod(const QString &method, const QJsonValue &id, const QJsonObject &params,
                      const ReplyFunction &reply);
@@ -586,6 +599,14 @@ public:
                        const ReplyFunction &reply);
     /// @brief Sends a notification on a session's stream (dropped if it has none).
     void notify(Session &session, const QString &method, const QJsonObject &params);
+    /// @brief Whether a connection with @p pending bytes not yet read by its client is above
+    ///        limits.maxPendingWriteBytes: no more requests from it, no notifications to it.
+    bool aboveWriteMark(qint64 pending) const;
+    /// @brief Whether such a connection has drained enough (to half the mark) to go on.
+    bool belowResumeMark(qint64 pending) const;
+    /// @brief The log notification telling session @p id that @p dropped notifications were
+    ///        dropped, or an empty object if it doesn't receive warnings.
+    QJsonObject droppedNotice(const QString &id, qint64 dropped) const;
     /// @brief Sends a notification to every initialized session.
     void broadcast(const QString &method, const QJsonObject &params);
     /// @brief Queues a list_changed notification, coalescing bursts of changes.
@@ -705,6 +726,8 @@ public:
     void setAuthToken(const QString &token) { m_token = token; }
     /// @brief Closes the SSE stream of an ended session.
     void sessionEnded(const QString &id);
+    /// @brief Follows ServerPrivate::limits after Server::setLimits().
+    void applyLimits();
 
 private:
     using Request = Http::Request; ///< A parsed HTTP request.
@@ -713,6 +736,11 @@ private:
     void onNewConnection();
     /// @brief Parses buffered requests on @p socket and dispatches complete ones.
     void onReadyRead(QTcpSocket *socket);
+    /// @brief Goes on with a connection held above the write mark, once it has drained, and
+    ///        reports dropped notifications on a stream.
+    void onBytesWritten(QTcpSocket *socket);
+    /// @brief Writes @p message as a server-sent event, at once.
+    void writeEvent(QTcpSocket *socket, const QJsonObject &message);
     /// @brief Applies origin/auth/path checks and routes by method.
     void handleRequest(QTcpSocket *socket, const Request &request);
     /// @brief Handles POST: JSON-RPC messages, answered when all requests complete.
@@ -780,6 +808,8 @@ private:
     struct Connection;
     /// @brief Accepts connections; each becomes a session.
     void onNewConnection();
+    /// @brief Goes on with a connection held above the write mark, once it has drained.
+    void onBytesWritten(const std::shared_ptr<Connection> &conn);
     /// @brief Buffers what arrived on @p conn and queues handleLines().
     void onReadyRead(const std::shared_ptr<Connection> &conn);
     /// @brief Takes each complete line out of @p conn's buffer and handles it.

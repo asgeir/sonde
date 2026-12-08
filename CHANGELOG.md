@@ -3,6 +3,38 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **`ServerLimits::maxPendingWriteBytes`** (design
+  [0074](docs/design/0074-protocol-limits.md)): a client that stops reading is held back
+  once that much sent to it waits unread, 64 MiB by default. Sonde reads no more of its
+  requests and drops the notifications to it, then says how many were dropped once it
+  catches up ([reference.md](docs/guide/reference.md#security)).
+
+### Fixed
+
+Limits in the protocol layer, from the full review of 2026-12-07 (design
+[0074](docs/design/0074-protocol-limits.md)):
+- A request cancelled with `notifications/cancelled` left its HTTP POST unanswered and its
+  connection busy for ever, and lost the answers of every other request in its batch, over
+  HTTP and on the local socket. A cancelled request is now left out of a batch's answer,
+  and alone in a POST it gets error `-31004`
+  ([reference.md](docs/guide/reference.md#a-cancelled-http-request-is-answered-with-error--31004)).
+- HTTP input was kept without limit while a connection waited for an answer or streamed
+  notifications. A busy connection is now left unread, and input on a stream closes it.
+- A chunked HTTP body was decoded from its start on every read, which cost quadratic time
+  for a body sent in many small chunks. Each part is now decoded once.
+- An `initialize` sent as a notification over HTTP started a session that no client
+  could use, holding one of the session slots for 30 minutes. It now gets `400`.
+- `resources/read` and Sonde's own methods had no concurrency limit. They now count with
+  tool calls against `maxConcurrentToolCalls`, and Sonde's own methods fail after
+  `guiResponseTimeout` when the main thread doesn't start them, as reads do.
+- Changing `sessionIdleTimeout` with `setLimits()` after `listenHttp()` took up to a
+  minute to have effect. A timeout of 0 ended sessions at once; it now means they never
+  expire.
+
 ## 1.14.0 (2026-12-08)
 
 Windows for a process without any: `sonde view` relays an agent to a daemon as

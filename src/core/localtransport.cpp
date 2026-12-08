@@ -83,6 +83,9 @@ void LocalTransport::closeSession(const QString &id)
     }
 }
 
+/// @brief What Qt buffers of a connection's input that Sonde doesn't read yet (design 0074).
+static constexpr qint64 kReadBufferBytes = qint64{ 64 } * 1024;
+
 /// @brief Per-connection state: the socket, its session, and data not yet split into lines.
 struct LocalTransport::Connection
 {
@@ -90,6 +93,8 @@ struct LocalTransport::Connection
     QString sessionId; ///< The session this connection carries.
     QByteArray buffer; ///< Received bytes not yet handled.
     bool queued = false; ///< handleLines() is queued for this connection.
+    bool held = false; ///< Above the write mark: requests wait until the client reads.
+    qint64 dropped = 0; ///< Notifications dropped above the write mark, not yet reported.
 
     /// @brief Writes @p json as one line, if the socket is still connected. Flushed at once,
     ///        without waiting: the thread may block next, as after app_freeze's answer
@@ -126,10 +131,18 @@ void LocalTransport::onNewConnection()
         conn->socket = socket;
         conn->sessionId = session->id;
         socket->setProperty("sonde_session", conn->sessionId);
-        d->sessions.value(conn->sessionId)->notify = [conn](const QJsonObject &message) {
+        // What Sonde doesn't read yet stays with Qt, bounded, so that a connection held
+        // above the write mark holds its client back (design 0074).
+        socket->setReadBufferSize(kReadBufferBytes);
+        d->sessions.value(conn->sessionId)->notify = [this, conn](const QJsonObject &message) {
+            if (conn->socket && d->aboveWriteMark(conn->socket->bytesToWrite())) {
+                ++conn->dropped; // the client isn't reading (design 0074)
+                return;
+            }
             conn->write(QJsonDocument(message));
         };
         connect(socket, &QLocalSocket::readyRead, this, [this, conn] { onReadyRead(conn); });
+        connect(socket, &QLocalSocket::bytesWritten, this, [this, conn] { onBytesWritten(conn); });
         connect(socket, &QLocalSocket::disconnected, this, [this, conn, socket] {
             handleLines(conn); // what the client sent before it closed
             d->endSession(conn->sessionId);
@@ -138,10 +151,32 @@ void LocalTransport::onNewConnection()
     }
 }
 
+void LocalTransport::onBytesWritten(const std::shared_ptr<Connection> &conn)
+{
+    if (!conn->socket || (!conn->held && conn->dropped == 0)
+        || !d->belowResumeMark(conn->socket->bytesToWrite()))
+        return;
+    if (conn->dropped > 0) {
+        const QJsonObject notice = d->droppedNotice(conn->sessionId, conn->dropped);
+        conn->dropped = 0;
+        if (!notice.isEmpty())
+            conn->write(QJsonDocument(notice));
+    }
+    if (conn->held) {
+        // Queued: bytesWritten can be emitted from inside a write, in the middle of a line.
+        conn->held = false;
+        QMetaObject::invokeMethod(this, [this, conn] { onReadyRead(conn); }, Qt::QueuedConnection);
+    }
+}
+
 void LocalTransport::onReadyRead(const std::shared_ptr<Connection> &conn)
 {
     if (!conn->socket)
         return;
+    if (d->aboveWriteMark(conn->socket->bytesToWrite())) {
+        conn->held = true; // onBytesWritten() goes on once the client has read enough
+        return;
+    }
     conn->buffer += conn->socket->readAll();
     // The lines are handled after this slot returns. A tool may run an event loop
     // (a modal dialog), and while a readyRead slot is running Qt doesn't emit
@@ -164,6 +199,10 @@ void LocalTransport::handleLines(const std::shared_ptr<Connection> &conn)
     // handle the lines after it before this returns.
     qsizetype nl = 0;
     while (conn->socket && (nl = conn->buffer.indexOf('\n')) >= 0) {
+        if (d->aboveWriteMark(conn->socket->bytesToWrite())) {
+            conn->held = true; // the rest waits until the client reads (design 0074)
+            return;
+        }
         if (nl > d->limits.maxRequestBytes) {
             // Whole or not, a line over the limit closes the connection.
             qWarning("Sonde: dropping oversized message on local socket");
@@ -203,8 +242,12 @@ void LocalTransport::handleLine(const std::shared_ptr<Connection> &conn, const Q
     }
     const QJsonObject message = doc.object();
     ReplyFunction reply;
-    if (JsonRpc::expectsResponse(message))
-        reply = [conn](const QJsonObject &response) { conn->write(QJsonDocument(response)); };
+    if (JsonRpc::expectsResponse(message)) {
+        reply = [conn](const QJsonObject &response) {
+            if (!response.isEmpty()) // empty: cancelled, and a cancelled request gets no answer
+                conn->write(QJsonDocument(response));
+        };
+    }
     d->handleMessage(session, message, reply);
 }
 
@@ -244,7 +287,8 @@ void LocalTransport::handleBatch(const std::shared_ptr<Connection> &conn, const 
             continue;
         }
         d->handleMessage(session, m, [pending, answered](const QJsonObject &r) {
-            pending->responses.append(r);
+            if (!r.isEmpty()) // empty: cancelled, left out of the batch's answer
+                pending->responses.append(r);
             answered();
         });
     }

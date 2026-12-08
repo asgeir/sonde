@@ -203,7 +203,8 @@ for [the tour](using.md#the-tour).
   ([security](reference.md#who-sonde-protects-you-from-and-who-not))
 - **Loopback only, web pages refused, the socket for its user only, and a
   bearer token** ([security](reference.md#security))
-- **Limits** on sessions, connections, request size and time
+- **Limits** on sessions, connections, request size and time, calls and reads in
+  flight, and what waits unread for a client
   ([security](reference.md#security))
 - **Approving each client,** and listing and disconnecting them
   ([security](reference.md#security))

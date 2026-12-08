@@ -40,6 +40,38 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         require(request.method == request.method.toUpper());
     }
 
+    // Fed a byte at a time with a ParseState, the first request parses as it does whole
+    // (design 0074: the resumed parse must not differ).
+    {
+        QByteArray whole(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size));
+        Sonde::Http::Request expected;
+        int expectedStatus = 0;
+        const auto expectedResult =
+                Sonde::Http::parseRequest(&whole, limits, &expected, &expectedStatus);
+        QByteArray growing;
+        Sonde::Http::ParseState state;
+        Sonde::Http::Request request;
+        int status = 0;
+        auto result = Sonde::Http::ParseStatus::Incomplete;
+        for (size_t i = 0; i < size && result == Sonde::Http::ParseStatus::Incomplete; ++i) {
+            growing.append(static_cast<char>(data[i]));
+            result = Sonde::Http::parseRequest(&growing, limits, &request, &status, &state);
+        }
+        if (result == Sonde::Http::ParseStatus::Complete) {
+            // Whole, the buffer may be over the size cap that its first request is under.
+            if (expectedResult == Sonde::Http::ParseStatus::Error) {
+                require(expectedStatus == 413);
+            } else {
+                require(expectedResult == Sonde::Http::ParseStatus::Complete);
+                require(request.body == expected.body && request.method == expected.method);
+            }
+        } else if (result == Sonde::Http::ParseStatus::Incomplete) {
+            require(expectedResult == Sonde::Http::ParseStatus::Incomplete);
+        }
+        // An error may come earlier when fed slowly: a request that is complete in the whole
+        // buffer can't be cut short, but one that is malformed is malformed either way.
+    }
+
     // The chunk decoder on its own, from every offset in a short prefix.
     const QByteArray raw(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size));
     for (qsizetype from = 0; from < qMin<qsizetype>(raw.size(), 8); ++from) {

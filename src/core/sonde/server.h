@@ -62,7 +62,8 @@ struct SONDE_CORE_EXPORT ServerLimits
     /// @brief Most tool calls in flight per session; further calls get a tool error.
     int maxConcurrentToolCalls = 16;
     /// @brief An HTTP session with no notification stream and nothing in flight
-    ///        ends after this much inactivity.
+    ///        ends after this much inactivity. 0 means sessions never expire (since 1.15;
+    ///        before, 0 ended them at once).
     std::chrono::milliseconds sessionIdleTimeout{ 30 * 60 * 1000 };
     /// @brief WorkerThread mode only: a tool call or resource read that the
     ///        server's thread hasn't started within this time fails, with an
@@ -79,6 +80,12 @@ struct SONDE_CORE_EXPORT ServerLimits
     ///        approval (see Server::setSessionApproval()) before it is refused. 0 waits
     ///        forever, as for guiResponseTimeout.
     std::chrono::milliseconds approvalTimeout{ 2 * 60 * 1000 };
+    /// @brief Most bytes written to one connection that its client hasn't read yet. Above
+    ///        it, Sonde reads no more requests from that connection, and drops the
+    ///        notifications to it, until the client has read half; then a warning log
+    ///        notification says how many were dropped. A response is always written whole.
+    ///        0 means no limit. Since 1.15 (design 0074).
+    qint64 maxPendingWriteBytes = qint64{ 64 } * 1024 * 1024;
 };
 
 /// @brief An embeddable Model Context Protocol server.

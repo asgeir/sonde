@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (nothing implemented yet) |
+| **Status** | Implemented |
+| **Implemented in** | "Fix the limits in the protocol layer (0074)" (2026-12-08) |
 | **Created** | 2026-12-08 |
 | **Updated** | 2026-12-08 |
 | **Related** | [0002](0002-core-server.md) (the server), [0015](0015-threaded-transport.md) (the sessions' thread), [0033](0033-approving-clients.md) (approving clients), [0058](0058-a-call-that-blocks-the-main-thread.md) (blocked calls), [0073](0073-mcp-without-a-handshake.md) (MCP without a handshake), [0075](0075-the-events-extension.md) (the Events extension) |
@@ -202,6 +203,30 @@ in the struct, where 0 means "no limit".
 - **Limiting the total across connections** instead of per connection. A total needs
   a policy for whom to hold back when it is reached; per connection, the client at fault
   is the one held back.
+
+## Implementation notes
+
+"Fix the limits in the protocol layer (0074)" (2026-12-08):
+- A cancelled call reaches its transport as an empty response (`ReplyFunction`'s
+  documentation says so); the trace (0056) skips it.
+- The write mark is checked in each transport, where the socket is: a notification over it
+  is counted and dropped in the session's `notify`, and requests stop being read in
+  `onReadyRead()` and between lines or requests. `bytesWritten` resumes them, through a
+  queued call, since Qt can emit it from inside a write. The HTTP stream's `: ping` is
+  skipped over the mark too.
+- The local socket gets the same 64 KiB read buffer as HTTP, so a connection held above
+  the mark holds its client back instead of filling Sonde's buffer.
+- The parser keeps its state in `Http::ParseState`, an optional last argument of
+  `parseRequest()`; without it, a call parses from the start as before, which the unit and
+  fuzz tests still use. The fuzzer now also feeds each input a byte at a time and checks
+  the result is the same.
+- The "too many" message stays "Too many tool calls in progress", adding "resource reads
+  included", so that what clients and the guides match on doesn't change.
+- Not covered by a test: the HTTP side of the write mark (the local socket's test covers
+  the shared rule; a TCP socket's buffers are megabytes, too slow to fill in a unit test).
+- The open question about `setReadBufferSize()` is answered by a test that sends 1 MiB
+  behind a busy request and expects it read once the call is answered
+  (`ALargeRequestBehindABusyOneIsReadOnceItIsAnswered`), on every platform in CI.
 
 ## Decisions
 

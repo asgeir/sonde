@@ -229,7 +229,13 @@ The MCP "Streamable HTTP" transport, on a hand-written HTTP/1.1 server
 - **DELETE** ends the session.
 - **Expiry.** Sessions that have no stream and no active calls, and have
   been idle for `ServerLimits::sessionIdleTimeout` (30 minutes by default),
-  are ended. The check runs every quarter of that time, at most once a minute.
+  are ended. The check runs every quarter of that time, at most once a minute,
+  and follows `setLimits()`; a timeout of 0 turns it off.
+- **Input.** Requests on one connection are handled one at a time. While a
+  connection is busy, Sonde doesn't read it, and Qt's read buffer (64 KiB) holds
+  the client back. A chunked body is decoded as it arrives, through the
+  connection's `Http::ParseState`, so each byte is read once. Input on a
+  notification stream closes it.
 - **Connection limits.** Every 250 ms, `expireConnections()` closes idle
   keep-alive connections, and answers `408` to connections that started a
   request but haven't finished it within `requestTimeout`. This stops a
@@ -353,7 +359,13 @@ an entry to that table. Rules:
   lenient.
 - `createSession` returns null when `maxSessions` sessions exist, and
   `handleToolsCall` answers with a tool error when the session already has
-  `maxConcurrentToolCalls` calls in progress. The transports turn a null
+  `maxConcurrentToolCalls` calls and resource reads in progress
+  (`Session::otherRequestsInFlight` counts the reads and Sonde's own methods).
+- A cancelled call still reaches its transport, as an empty response: the local
+  socket sends nothing, a batch leaves it out, and an HTTP POST holding only it
+  is answered with `JsonRpc::Cancelled` (design 0074).
+- Each connection is held back above `maxPendingWriteBytes` unread
+  (`aboveWriteMark()`), and goes on from `bytesWritten` once half has drained. The transports turn a null
   session into a 503 or a JSON-RPC error.
 - `ServerPrivate::get(server)` gives tests and fuzzers the private object, so
   they can drive `handleMessage` without a socket. Application code must not

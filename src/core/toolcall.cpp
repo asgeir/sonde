@@ -124,10 +124,12 @@ bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
     const QJsonObject response =
             send ? JsonRpc::result(requestId, withNotes.toJson()) : QJsonObject();
     if (link) {
-        link->run([weak = session, key = requestKey, deliver = std::move(deliver), send, response] {
+        // A cancelled call is delivered too, as an empty response: the transport must know
+        // it is done, to free an HTTP POST or finish a batch (design 0074).
+        link->run([weak = session, key = requestKey, deliver = std::move(deliver), response] {
             if (const auto s = weak.lock())
                 s->activeCalls.remove(key);
-            if (send && deliver)
+            if (deliver)
                 deliver(response);
         });
     }
@@ -147,7 +149,8 @@ void ToolCallPrivate::cancel()
         handlers = std::exchange(cancelHandlers, { });
     }
     // Outside the lock: a handler may call ToolCall functions. A cancelled call
-    // gets no reply, so a finish() from another thread meanwhile sends nothing.
+    // gets no reply, so a finish() from another thread meanwhile sends nothing to the
+    // client (the transport gets an empty response).
     // The callbacks belong to the server's thread, like the handler: run there
     // (inline if already there, posted from the worker in WorkerThread mode).
     const auto runHandlers = [handlers] {

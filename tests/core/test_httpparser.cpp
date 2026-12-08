@@ -122,6 +122,44 @@ TEST(HttpParser, Chunked)
     EXPECT_EQ(decodeChunked("1\r\nx\r\n7fffffffffffffff\r\n", 0, 1024, &out), -1);
 }
 
+TEST(HttpParser, AResumedParseReadsEachChunkOnce)
+{
+    // A chunked body arriving a byte at a time: with a ParseState, each call decodes only
+    // what arrived since the last one (design 0074), and the result is the same.
+    const QByteArray request =
+            "POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+            "3\r\nabc\r\n2;x=y\r\nde\r\n0\r\nX-T: 1\r\n\r\nGET / HTTP/1.1\r\n\r\n";
+    QByteArray buffer;
+    ParseState state;
+    Request req;
+    int error = 0;
+    qsizetype completeAt = -1;
+    for (qsizetype i = 0; i < request.size() && completeAt < 0; ++i) {
+        buffer.append(request.at(i));
+        const ParseStatus status = parseRequest(&buffer, { }, &req, &error, &state);
+        ASSERT_NE(status, ParseStatus::Error) << "at byte " << i;
+        if (status == ParseStatus::Complete) {
+            completeAt = i;
+        } else if (state.bodyStart >= 0) {
+            // Never behind a chunk that has arrived whole.
+            EXPECT_LE(state.nextChunk, buffer.size());
+            EXPECT_GE(state.nextChunk, state.bodyStart);
+        }
+    }
+    ASSERT_GE(completeAt, 0);
+    EXPECT_EQ(req.method, "POST");
+    EXPECT_EQ(req.body, "abcde");
+    EXPECT_TRUE(buffer.isEmpty()); // the GET hasn't been added yet
+    EXPECT_EQ(state.bodyStart, -1); // reset for the next request
+
+    // The state moves on chunk by chunk: once "3\r\nabc\r\n" is in, it is past it.
+    QByteArray partial = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\n";
+    ParseState st;
+    ASSERT_EQ(parseRequest(&partial, { }, &req, &error, &st), ParseStatus::Incomplete);
+    EXPECT_EQ(st.request.body, "abc");
+    EXPECT_EQ(st.nextChunk, partial.indexOf("2\r\n"));
+}
+
 TEST(HttpParser, KeepAliveRules)
 {
     Request req;
