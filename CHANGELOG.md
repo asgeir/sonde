@@ -7,13 +7,6 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
-- **A gRPC server's loop** (design [0068](docs/design/0068-sonde-in-code-that-isnt-qt.md),
-  phase 2): `Sonde::CompletionQueuePort` (`<sonde/grpc.h>`, header-only) is a thread port
-  for a loop that waits in a gRPC completion queue's `Next()`. Sonde wakes it with an alarm
-  on the same queue, one at a time however many requests come in. New example
-  `examples/grpc-server`, built with the new CMake option `SONDE_BUILD_GRPC_EXAMPLE`, and
-  CI builds and tests it on Linux against Ubuntu's gRPC
-  ([without-qt.md](docs/guide/without-qt.md#a-grpc-servers-completion-queue)).
 - **`sonde view`** (design [0071](docs/design/0071-windows-for-a-process-without-any.md)):
   `sonde bridge` that can draw. For an application without windows, such as a daemon, it
   adds `ui_open`, `ui_close`, the `ui_template` tools, `window_list` and
@@ -28,6 +21,22 @@ documents in [docs/design/](docs/design/README.md) say why.
   has `"sonde/structured": true` gets the object's properties as structured content, the
   values in the form `object_set` takes back. Without it nothing changes
   ([tools.md](docs/guide/tools.md#object_inspect-as-data)).
+
+## 1.13.0 (2026-12-08)
+
+A gRPC server's loop: Sonde reaches a thread that waits in a gRPC completion queue's
+`Next()`, by waking it through the queue itself (design
+[0068](docs/design/0068-sonde-in-code-that-isnt-qt.md), phase 2).
+
+### Added
+
+- **A gRPC server's loop** (design [0068](docs/design/0068-sonde-in-code-that-isnt-qt.md),
+  phase 2): `Sonde::CompletionQueuePort` (`<sonde/grpc.h>`, header-only) is a thread port
+  for a loop that waits in a gRPC completion queue's `Next()`. Sonde wakes it with an alarm
+  on the same queue, one at a time however many requests come in. New example
+  `examples/grpc-server`, built with the new CMake option `SONDE_BUILD_GRPC_EXAMPLE`, and
+  CI builds and tests it on Linux against Ubuntu's gRPC
+  ([without-qt.md](docs/guide/without-qt.md#a-grpc-servers-completion-queue)).
 
 ## 1.12.0 (2026-12-07)
 
