@@ -66,6 +66,8 @@ namespace {
 constexpr qint64 kResponseTimeoutMs = 20000;
 /// @brief Lines of the operation log printed on a failure.
 constexpr std::size_t kLogLines = 200;
+/// @brief The error that answers a cancelled request alone in an HTTP POST (design 0074).
+constexpr int kCancelledCode = -31004;
 
 /// @brief The seeded source of every random choice.
 class Random
@@ -146,6 +148,8 @@ public:
     virtual bool connected() const = 0;
     /// @brief The transport's name, for the log.
     virtual QString kind() const = 0;
+    /// @brief Whether a cancelled request gets an error answer here (HTTP, design 0074).
+    virtual bool answersCancelled() const { return false; }
 
     /// @brief Sends a request; returns its id.
     int send(const QString &method, const QJsonObject &params = { }, const QString &tool = { })
@@ -248,6 +252,22 @@ protected:
         }
         const Pending p = m_pending.take(id);
         if (m.contains(QStringLiteral("error"))) {
+            // A cancelled request alone in an HTTP POST is answered with -31004, since the
+            // POST needs an answer (design 0074); on the local socket it gets none.
+            const int code = m.value(QStringLiteral("error"))
+                                     .toObject()
+                                     .value(QStringLiteral("code"))
+                                     .toInt();
+            if (code == kCancelledCode) {
+                if (!p.cancelled || !answersCancelled()) {
+                    fail(QStringLiteral("a cancelled-request error for %1 %2, which %3 (%4)")
+                                 .arg(p.method, p.tool,
+                                      p.cancelled ? QStringLiteral("this transport never sends")
+                                                  : QStringLiteral("wasn't cancelled"),
+                                      kind()));
+                }
+                return;
+            }
             // Only dispatch may refuse a tools/call; it never does for these arguments.
             if (p.method == QLatin1StringView("tools/call")
                 || p.method == QLatin1StringView("initialize")) {
@@ -375,6 +395,7 @@ public:
 
     bool connected() const override { return !m_session.isEmpty() && !m_dropped; }
     QString kind() const override { return QStringLiteral("HTTP"); }
+    bool answersCancelled() const override { return true; }
     /// @brief The session id, so the run can end a session it abandoned.
     QByteArray session() const { return m_session; }
 

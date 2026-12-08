@@ -224,6 +224,9 @@ in the struct, where 0 means "no limit".
   included", so that what clients and the guides match on doesn't change.
 - Not covered by a test: the HTTP side of the write mark (the local socket's test covers
   the shared rule; a TCP socket's buffers are megabytes, too slow to fill in a unit test).
+- The chaos test's invariant (0029) said nothing is sent for a cancelled request; it now
+  accepts `-31004` for one over HTTP, and fails it anywhere else. CI's chaos and TSan jobs
+  found this on the first push.
 - The open question about `setReadBufferSize()` is answered by a test that sends 1 MiB
   behind a busy request and expects it read once the call is answered
   (`ALargeRequestBehindABusyOneIsReadOnceItIsAnswered`), on every platform in CI.

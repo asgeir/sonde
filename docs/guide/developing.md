@@ -572,8 +572,9 @@ The *chaos test* (design [0029](../design/0029-randomised-tests.md)) changes a
 running application at random (widgets, Qt Quick items, windows, models, short
 stalls of the main thread) while clients call tools with arguments drawn from
 their schemas, cancel calls and disconnect. After every step it checks that
-each request got exactly one well-formed answer, and that a tool's failure is
-a tool error, not a protocol error. At the end it checks that the main thread
+each request got exactly one well-formed answer (a cancelled one none, or over
+HTTP error `-31004`), and that a tool's failure is a tool error, not a protocol
+error. At the end it checks that the main thread
 answers and nothing is left behind.
 
 **It runs only in a disposable container,** never on your machine: nobody has
