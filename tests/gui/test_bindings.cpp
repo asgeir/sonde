@@ -151,6 +151,29 @@ TEST_F(BindingTest, BrokenBindingsAreLoggedWithWhereTheyWereDeclared)
             << events.toStdString();
 }
 
+TEST_F(BindingTest, ABindingMadeByQmlEvalSaysWhereItCameFrom)
+{
+    // qml_eval's code is named, so a binding it made isn't reported as bound at ":0" when an
+    // assignment breaks it later.
+    const auto eval = [this](const QString &expression) {
+        return text(QStringLiteral("qml_eval"),
+                    { { QStringLiteral("object"), QStringLiteral("bindingRoot") },
+                      { QStringLiteral("expression"), expression } });
+    };
+    eval(QStringLiteral("plain = Qt.binding(function() { return count + 1 })"));
+    eval(QStringLiteral("plain = 1"));
+    QString events;
+    const bool seen = waitUntil([&] {
+        events = text(QStringLiteral("event_read"),
+                      { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("log") } },
+                        { QStringLiteral("contains"), QStringLiteral("::plain") } });
+        return events.contains(QStringLiteral("initially bound at"));
+    });
+    EXPECT_TRUE(seen) << events.toStdString();
+    EXPECT_TRUE(events.contains(QStringLiteral("initially bound at sonde:qml_eval:1")))
+            << events.toStdString();
+}
+
 TEST_F(BindingTest, TellsSiblingsThatLookTheSameApart)
 {
     // Neither twin has an objectName or an id: the service's answer is matched by

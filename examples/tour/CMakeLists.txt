@@ -8,4 +8,7 @@ qt_add_qml_module(sonde-tour
     RESOURCE_PREFIX /qt/qml # where main.cpp loads it from, whatever QTP0001 says
 )
 target_link_libraries(sonde-tour PRIVATE Sonde::Widgets Sonde::Quick Qt6::QuickWidgets)
+# Chapter 6 shows the file and line of each log message: Qt drops them where QT_NO_DEBUG is
+# defined, which its CMake package does for every configuration but Debug, none included.
+target_compile_definitions(sonde-tour PRIVATE QT_MESSAGELOGCONTEXT)
 set_target_properties(sonde-tour PROPERTIES MACOSX_BUNDLE OFF)

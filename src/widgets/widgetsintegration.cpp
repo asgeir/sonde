@@ -40,6 +40,7 @@
 #include <QtWidgets/QWidget>
 
 #include <algorithm>
+#include <utility>
 
 namespace Sonde {
 
@@ -236,6 +237,24 @@ QJsonArray siblingsAbove(const QWidget *w)
     return QJsonArray::fromStringList(over.found);
 }
 
+/// @brief "held at its minimum width (20)": the note for @p w held at the @p limit size in
+///        @p held, which says which of the width and height are; empty if neither is.
+QString heldNote(const char *limit, const QSize &size, const std::pair<bool, bool> &held)
+{
+    const QString kind = QString::fromLatin1(limit);
+    if (held.first && held.second) {
+        return QStringLiteral("held at its %1Size (%2x%3)")
+                .arg(kind)
+                .arg(size.width())
+                .arg(size.height());
+    }
+    if (held.first)
+        return QStringLiteral("held at its %1 width (%2)").arg(kind).arg(size.width());
+    if (held.second)
+        return QStringLiteral("held at its %1 height (%2)").arg(kind).arg(size.height());
+    return { };
+}
+
 /// @brief Notes that explain a widget's size: limits it is held at, a size below its minimum hint.
 QJsonArray sizeNotes(const QWidget *w)
 {
@@ -246,13 +265,21 @@ QJsonArray sizeNotes(const QWidget *w)
         notes.append(
                 QStringLiteral("smaller than its minimumSizeHint: its contents may be cut off"));
     }
-    if (w->maximumSize() != QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX)
-        && (size.width() >= w->maximumWidth() || size.height() >= w->maximumHeight())) {
-        notes.append(QStringLiteral("held at its maximumSize"));
+    // Each dimension on its own: a widget held in one only is free in the other.
+    const QSize max = w->maximumSize();
+    if (const QString note =
+                heldNote("maximum", max,
+                         { max.width() < QWIDGETSIZE_MAX && size.width() >= max.width(),
+                           max.height() < QWIDGETSIZE_MAX && size.height() >= max.height() });
+        !note.isEmpty()) {
+        notes.append(note);
     }
-    if (!w->minimumSize().isNull()
-        && (size.width() <= w->minimumWidth() || size.height() <= w->minimumHeight())) {
-        notes.append(QStringLiteral("held at its minimumSize"));
+    const QSize min = w->minimumSize();
+    if (const QString note = heldNote("minimum", min,
+                                      { min.width() > 0 && size.width() <= min.width(),
+                                        min.height() > 0 && size.height() <= min.height() });
+        !note.isEmpty()) {
+        notes.append(note);
     }
     if (!w->isVisible()) {
         notes.append(w->isHidden() ? QStringLiteral("hidden")

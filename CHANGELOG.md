@@ -26,6 +26,25 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+From a trial run of the tour, 2026-12-08:
+- The tour's chapter 10 script called `start()`, which stopped the instance the tour was
+  using, and left none running for chapter 11. It now runs against the window as it is,
+  and the repro-scripts guide says that `start()` replaces a running instance
+  ([repro-scripts.md](docs/guide/repro-scripts.md)).
+- The tour's log events had no file or line when it was built without
+  `CMAKE_BUILD_TYPE`: it now defines `QT_MESSAGELOGCONTEXT`, and the tools guide says how
+  to keep them in a release build
+  ([tools.md](docs/guide/tools.md#the-application-log-and-other-events)).
+- `layout_explain` said "held at its minimumSize" for a widget held in one dimension
+  only; it now says which, and the size ("held at its minimum height (26)").
+- A binding made by `qml_eval` was reported later as bound at `:0`; its code is now named
+  `sonde:qml_eval`.
+- The tools guide says that a signal trace lists each signal when its slots have run, so an
+  effect can come before its cause
+  ([tools.md](docs/guide/tools.md#what-fired-signal_trace_start)).
+- The tour gets `lastSequence` from `event_wait {"timeoutMs": 0}`, which sends no events,
+  and its README says to build before starting the agent.
+
 Limits in the protocol layer, from the full review of 2026-12-07 (design
 [0074](docs/design/0074-protocol-limits.md)):
 - A request cancelled with `notifications/cancelled` left its HTTP POST unanswered and its

@@ -140,6 +140,8 @@ Evaluation evaluate(QQmlEngine *engine, QQmlContext *context, QObject *scope, co
 {
     Evaluation e;
     QQmlExpression expression(context, scope, source);
+    // Named, so that a binding it makes (Qt.binding) says later where it came from.
+    expression.setSourceLocation(QStringLiteral("sonde:qml_eval"), 1);
     {
         Watchdog watchdog(engine, timeout);
         e.value = expression.evaluate(&e.undefined);
