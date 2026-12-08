@@ -86,6 +86,8 @@ supersedes it.
 | [0071](0071-windows-for-a-process-without-any.md) | Windows for a process that has none | Implemented (phase 1) | |
 | [0072](0072-instructions-that-point-to-tools.md) | Instructions that point to tools | Accepted | |
 | [0073](0073-mcp-without-a-handshake.md) | MCP without a handshake (protocol version 2026-07-28) | Accepted | |
+| [0074](0074-protocol-limits.md) | Limits in the protocol layer | Accepted | |
+| [0075](0075-the-events-extension.md) | The Events extension | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
