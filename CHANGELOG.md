@@ -3,7 +3,7 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## 1.13.0 (2026-12-07)
+## 1.13.0 (2026-12-08)
 
 A gRPC server's loop: Sonde reaches a thread that waits in a gRPC completion queue's
 `Next()`, by waking it through the queue itself (design
