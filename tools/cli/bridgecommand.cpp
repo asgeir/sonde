@@ -224,9 +224,19 @@ QString waitForContainer(const QString &target, const QString &socket,
 void bridgeCommand(const Options &options, const QStringList &rest, Bridge::Extension *extension)
 {
     const Arguments arguments = parseArguments(command(QStringLiteral("bridge"))->spec, rest);
-    const QString docker = arguments.values.value(QStringLiteral("--docker"));
+    QString docker = arguments.values.value(QStringLiteral("--docker"));
+    QString socket = arguments.positionals.value(0);
+    QString user = arguments.values.value(QStringLiteral("--user"));
+    if (docker.isEmpty() && options.docker) {
+        // `sonde --docker CONTAINER [SOCKET] bridge`, and `sonde view --docker ...`, whose
+        // options sonde-viewer takes before the command's own.
+        docker = *options.docker;
+        if (socket.isEmpty())
+            socket = options.dockerSocket;
+        if (user.isEmpty())
+            user = options.user;
+    }
     if (!docker.isEmpty()) {
-        QString socket = arguments.positionals.value(0);
         if (socket.isEmpty()) {
             const Project project = findProject(options.config);
             const Endpoints ends(loadConfig(project), project.root);
@@ -234,7 +244,7 @@ void bridgeCommand(const Options &options, const QStringList &rest, Bridge::Exte
                 fail(QStringLiteral("give the socket name, or set \"local\" in the configuration"));
             socket = ends.local();
         }
-        dockerBridge(docker, socket, arguments.values.value(QStringLiteral("--user")),
+        dockerBridge(docker, socket, user,
                      arguments.values.value(QStringLiteral("--timeout"), QStringLiteral("0"))
                              .trimmed()
                              .toInt(),

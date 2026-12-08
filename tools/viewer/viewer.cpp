@@ -16,6 +16,7 @@
 #include <QtCore/QEventLoop>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QRandomGenerator>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QWindow>
@@ -110,17 +111,26 @@ QString nothing(const QString &name)
     return QStringLiteral("sonde-viewer-missing-") + name;
 }
 
+/// @brief @p text with every whole @p id (an "@0x..." id, not the start of a longer one)
+///        replaced by @p with.
+void replaceId(QString &text, const QString &id, const QString &with)
+{
+    const QRegularExpression whole(QRegularExpression::escape(id)
+                                   + QStringLiteral("(?![0-9a-fA-F])"));
+    text.replace(whole, with);
+}
+
 /// @brief @p result, ui_open's, naming the application's objects rather than the mirrors
 ///        @p held: in its text and in its structured content alike.
-QJsonObject namingTheApplication(const QJsonObject &result, const QList<QPointer<Mirror>> &held)
+QJsonObject namingTheApplication(const QJsonObject &result, const QList<Mirror *> &held)
 {
     QString json = QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
-    for (const QPointer<Mirror> &m : held) {
-        if (!m)
-            continue;
+    for (const Mirror *m : held) {
         const QString name = m->objectName().isEmpty() ? QString() : u'#' + m->objectName();
+        // "@0x... Sonde::Viewer::Mirror#name" first (only this mirror's id starts it), then
+        // the id wherever else it is.
         json.replace(ObjectTree::describeBrief(m), m->spec() + u' ' + m->className() + name);
-        json.replace(ObjectTree::idFor(m), m->spec());
+        replaceId(json, ObjectTree::idFor(m), m->spec());
     }
     return QJsonDocument::fromJson(json.toUtf8()).object();
 }
@@ -237,12 +247,22 @@ void ViewerExtension::connected()
     if (!m_daemon) {
         m_daemon = std::make_unique<DaemonClient>([this] { return newUpstream(); });
         m_mirrors = std::make_unique<Mirrors>(m_daemon.get());
+        m_mirrors->lost = [this](const QString &message) { say(LogLevel::Warning, message); };
         m_daemon->ready = [this] {
             // Templates written for the application say so in the viewer too.
             m_server.setServerInfo(m_daemon->serverName(), QStringLiteral(SONDE_VIEWER_VERSION));
             m_subscribed.clear();
+            // After a restart, the objects have new ids: find them by the specs that found
+            // them first.
+            m_mirrors->findAgain();
             if (!ownWindows().isEmpty())
                 followEvents();
+        };
+        m_daemon->refused = [this](const QString &why) {
+            say(LogLevel::Error,
+                QStringLiteral("The application refused the viewer's own session, so windows "
+                               "can't read its objects: %1")
+                        .arg(why));
         };
         m_daemon->notified = [this](const QJsonObject &n) {
             if (n.value(QStringLiteral("method")).toString()
@@ -266,6 +286,20 @@ void ViewerExtension::disconnected()
     m_subscribed.clear();
     m_reading = false;
     m_readAgain = false;
+    // A restarted application numbers its events from the start again.
+    m_lastSequence = -1;
+}
+
+void ViewerExtension::say(LogLevel level, const QString &message)
+{
+    if (!m_own) {
+        m_own = new EventSource(QStringLiteral("sonde-viewer"),
+                                QStringLiteral("What sonde-viewer says about the windows' "
+                                               "objects"),
+                                &m_server);
+        m_server.addEventSource(m_own);
+    }
+    m_own->emitEvent(level, message);
 }
 
 void ViewerExtension::callOwn(const QString &name, const QJsonObject &args,
@@ -357,14 +391,18 @@ void ViewerExtension::resolve(QJsonObject args, QList<Slot> wanted, qsizetype in
                 Slot s = wanted.at(index);
                 if (failed(response) || structure.isEmpty()) {
                     if (!s.optional) {
+                        for (Mirror *m : std::as_const(mirrors))
+                            m_mirrors->release(m);
                         answer(failure(QStringLiteral("'%1' (%2) in the application: %3")
                                                .arg(s.name, s.spec, textOf(response))));
                         return;
                     }
                     s.spec = nothing(s.name);
                 } else {
+                    // Held until the window opens, or doesn't: another ui_open's window may
+                    // open meanwhile, and drop the mirrors no window uses.
                     Mirror *m = m_mirrors->mirror(
-                            structure.value(QStringLiteral("spec")).toString(), structure);
+                            structure.value(QStringLiteral("spec")).toString(), s.spec, structure);
                     mirrors << m;
                     s.spec = ObjectTree::idFor(m);
                 }
@@ -379,29 +417,31 @@ void ViewerExtension::openHere(const QJsonObject &args, int intervalMs,
                                const QList<Mirror *> &mirrors,
                                std::function<void(const QJsonObject &)> answer)
 {
-    const QList<QObject *> before = ownWindows();
-    QList<QPointer<Mirror>> held;
-    for (Mirror *m : mirrors)
-        held << m;
     callOwn(QStringLiteral("ui_open"), args,
-            [this, before, held, intervalMs,
-             answer = std::move(answer)](const QJsonObject &response) {
-                const QList<QObject *> after = ownWindows();
-                for (QObject *window : after) {
-                    if (before.contains(window))
+            [this, mirrors, intervalMs, answer = std::move(answer)](const QJsonObject &response) {
+                // The window this call opened, by the id its reply gives: another ui_open's
+                // may have opened meanwhile.
+                const QString id = resultOf(response)
+                                           .value(QStringLiteral("structuredContent"))
+                                           .toObject()
+                                           .value(QStringLiteral("window"))
+                                           .toString();
+                const QList<QObject *> windows = ownWindows();
+                for (QObject *window : windows) {
+                    if (id.isEmpty() || ObjectTree::idFor(window) != id)
                         continue;
-                    for (const QPointer<Mirror> &m : held) {
-                        if (m)
-                            m_mirrors->use(m, window, intervalMs);
-                    }
+                    for (Mirror *m : mirrors)
+                        m_mirrors->use(m, window, intervalMs);
                     QObject::connect(
                             window, &QObject::destroyed, &m_context, [this] { maybeStopEvents(); },
                             Qt::QueuedConnection);
                 }
-                m_mirrors->dropUnused();
-                if (!after.isEmpty())
+                const QJsonObject result = namingTheApplication(resultOf(response), mirrors);
+                for (Mirror *m : mirrors)
+                    m_mirrors->release(m);
+                if (!windows.isEmpty())
                     followEvents();
-                answer(namingTheApplication(resultOf(response), held));
+                answer(result);
             });
 }
 

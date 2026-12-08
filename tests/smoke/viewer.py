@@ -100,7 +100,26 @@ def run_viewer(env):
         images = [c for c in r.get("content", []) if c.get("type") == "image"]
         check(len(images) == 1 and len(images[0].get("data", "")) > 1000,
               "sonde view: a screenshot of the strip chart")
-        check(viewer.close(10) == 0, "sonde view: exits when its client goes")
+        # A batch with one of the viewer's tools and one of the server's: one array back.
+        viewer.send([{"jsonrpc": "2.0", "id": 801, "method": "tools/call",
+                      "params": {"name": "window_list", "arguments": {}}},
+                     {"jsonrpc": "2.0", "id": 802, "method": "tools/call",
+                      "params": {"name": "object_inspect", "arguments": {"object": "settings"}}}])
+        batch, _ = viewer.receive(lambda m: isinstance(m, list))
+        ids = sorted(m.get("id") for m in batch or [])
+        check(ids == [801, 802] and all("result" in m for m in batch),
+              f"sonde view: a batch with a viewer tool gets one array back ({batch})")
+
+        # The server goes, a call the viewer answers comes, and the client closes stdin at
+        # once: the viewer's answer still reaches it before sonde view exits.
+        server.terminate()
+        server.wait(5)
+        viewer.send({"jsonrpc": "2.0", "id": 900, "method": "tools/call",
+                     "params": {"name": "window_list", "arguments": {}}})
+        status = viewer.close(10)
+        answer = viewer.wait(900, 5) or {}  # read to the end of its output
+        check(status == 0 and "result" in answer,
+              f"sonde view: answers its own tools' calls before it exits ({status}, {answer})")
         viewer = None
     finally:
         if viewer is not None:

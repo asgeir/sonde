@@ -214,6 +214,16 @@ options (`--docker`, `--hold`, `--answer-after`):
   with `object_set`; if the application refuses, the copy goes back to its value.
 - **Events are the application's.** `sonde.event` and `sonde.recentEvents()` give its
   events, so `timeline` shows its log, signals and stalls.
+- **When the application restarts,** the windows stay open. The viewer finds each object
+  again by the spec that found it first, and goes on copying events from the new process.
+  An object it can't read, because it went or wasn't found again, is said once, as a
+  warning from the event source `sonde-viewer`; the window keeps its last values until the
+  object is back.
+- **The viewer has a session of its own** with the application, beside the agent's. An
+  application that approves its clients (`setSessionApproval()`, see
+  [release.md](release.md#step-2-make-it-an-explicit-opt-in)) is asked for it too, as client
+  `sonde-viewer`; if it refuses, the event source `sonde-viewer` says why, and `ui_open`
+  over its objects fails.
 - **What it can't do yet:** `sonde.model()` is null in the viewer, so `model-table` has
   nothing to show; and the windows take no input from the agent.
 

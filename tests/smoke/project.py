@@ -784,6 +784,18 @@ esac
                      "--timeout", "1", what="bridge --docker, found by label: runs docker exec until --timeout",
                      status=1, err=re.compile(r"(?s).*exec exec -i --user me abc123 " + re.escape(inside)
                                               + r".*sonde-bridge: cannot connect to sock in container abc123:.*"))
+        # The same, with --docker as an option before the command, as `sonde view` passes it
+        # on to sonde-viewer.
+        expect_sonde(work, docker_env, "--docker", "label=app=1", "sock", "--user", "me", "bridge",
+                     "--timeout", "1", what="--docker before bridge: the same container and user",
+                     status=1, err=re.compile(r"(?s).*exec exec -i --user me abc123 " + re.escape(inside)
+                                              + r".*sonde-bridge: cannot connect to sock in container abc123:.*"))
+        if os.path.isfile(os.path.join(BUILD, "sonde-viewer") + EXE):
+            expect_sonde(work, dict(docker_env, QT_QPA_PLATFORM="offscreen"), "view", "--docker",
+                         "label=app=1", "sock", "--user", "me", "--timeout", "1",
+                         what="view --docker: the container, not the project", status=1,
+                         err=re.compile(r"(?s).*exec exec -i --user me abc123 " + re.escape(inside)
+                                        + r".*sonde-bridge: cannot connect to sock in container abc123:.*"))
         expect_sonde(work, docker_env, "bridge", "--docker", "nope", "sock", "--timeout", "1",
                      what="bridge --docker, with no such container", status=1,
                      err="sonde-bridge: waiting for a container matching 'nope' (none is running)\n"

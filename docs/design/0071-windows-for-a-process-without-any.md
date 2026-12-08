@@ -314,6 +314,29 @@ All ten settled as recommended (2026-12-07).
   sending commands: the tools, a strip chart, an inspector, a window that follows the
   server's count and writes a setting, and a screenshot.
 
+
+### The 1.14.0 review, 2026-12-08
+
+The review before 1.14.0 found eight faults in phase 1, all fixed:
+
+- **`sonde view --docker`** lost the container: `sonde-viewer` takes the options before the
+  command, `--docker` and `--user` among them, and the bridge read them only after it. It now
+  takes them from either place, and so does `sonde --docker C bridge`.
+- **Mirrors are held** from the `object_inspect` that makes them until their window opens or
+  fails: another `ui_open` finishing in between dropped them as unused, leaving a freed
+  mirror in the first call. A window is found by the id in `ui_open`'s reply, not as the one
+  that wasn't there before, which another call's window could also be.
+- **A restart** of the application: each mirror keeps the spec that found it, and is found
+  by it again when the session is ready again; event copying starts from the new process's
+  first event, not after the old one's last. An object that can't be read, or isn't found
+  again, is said once on the viewer's own event source `sonde-viewer`, and looked for by its
+  first spec until it is back.
+- **A refused session** (0033) fails what waits, with the application's reason, and says
+  so on `sonde-viewer`.
+- **The relay** waits for the extension's answers before it exits when stdin closes; a batch
+  with a call the extension takes gets one array back, the extension's answers joined with
+  the application's; `ui_open`'s reply rewrites only whole ids.
+
 ## References
 
 - The bridge: [tools/bridge/](../../tools/bridge/), [agent-loop.md](../guide/agent-loop.md#3-choose-how-the-agent-connects).
