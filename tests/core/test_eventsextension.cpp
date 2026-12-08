@@ -369,7 +369,8 @@ TEST_F(EventsExtensionTest, AStreamSendsActiveThenTheBacklogThenEachEvent)
     const qsizetype from = c.notifications().size();
     emitOrder(QStringLiteral("o2"));
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/events/event"), 3000, from));
-    const QJsonObject live = c.notifications().constLast();
+    const QJsonObject live =
+            notificationsOf(c, QStringLiteral("notifications/events/event"), from).first();
     EXPECT_EQ(subscriptionOf(live), stream);
     const QJsonObject p = paramsOf(live);
     EXPECT_EQ(p.value(QStringLiteral("cursor")).toString(), p.value(QStringLiteral("eventId")));
@@ -409,9 +410,12 @@ TEST_F(EventsExtensionTest, AQuietStreamGetsHeartbeats)
                                      { QStringLiteral("heartbeatMs"), 5000 } }));
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/events/active")));
     const QString cursor =
-            paramsOf(c.notifications().constLast()).value(QStringLiteral("cursor")).toString();
+            paramsOf(notificationsOf(c, QStringLiteral("notifications/events/active")).first())
+                    .value(QStringLiteral("cursor"))
+                    .toString();
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/events/heartbeat"), 15000));
-    const QJsonObject beat = c.notifications().constLast();
+    const QJsonObject beat =
+            notificationsOf(c, QStringLiteral("notifications/events/heartbeat")).first();
     EXPECT_EQ(subscriptionOf(beat), stream);
     EXPECT_EQ(paramsOf(beat).value(QStringLiteral("cursor")).toString(), cursor);
 }
@@ -424,11 +428,14 @@ TEST_F(EventsExtensionTest, ADestroyedSourceEndsItsStreamsAndChangesTheList)
             withMeta({ { QStringLiteral("notifications"),
                          QJsonObject{ { QStringLiteral("eventsListChanged"), true } } } }));
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/subscriptions/acknowledged")));
-    EXPECT_TRUE(paramsOf(c.notifications().constLast())
-                        .value(QStringLiteral("notifications"))
-                        .toObject()
-                        .value(QStringLiteral("eventsListChanged"))
-                        .toBool());
+    // Found by its method: another notification may come after it before this reads them.
+    EXPECT_TRUE(
+            paramsOf(notificationsOf(c, QStringLiteral("notifications/subscriptions/acknowledged"))
+                             .first())
+                    .value(QStringLiteral("notifications"))
+                    .toObject()
+                    .value(QStringLiteral("eventsListChanged"))
+                    .toBool());
     const int stream =
             c.sendRequest(QStringLiteral("events/stream"),
                           withMeta({ { QStringLiteral("name"), QStringLiteral("orders") } }));
@@ -469,7 +476,9 @@ TEST_F(EventsExtensionTest, TheServerEndsAStreamWithAResultAndACancellation)
     EXPECT_EQ(done.value(QStringLiteral("_meta")).toObject().value(kSubscriptionId).toInt(),
               stream);
     ASSERT_TRUE(c.waitForNotification(QStringLiteral("notifications/cancelled"), 3000, from));
-    EXPECT_EQ(paramsOf(c.notifications().constLast()).value(QStringLiteral("requestId")).toInt(),
+    EXPECT_EQ(paramsOf(notificationsOf(c, QStringLiteral("notifications/cancelled"), from).first())
+                      .value(QStringLiteral("requestId"))
+                      .toInt(),
               stream);
 }
 
