@@ -23,6 +23,11 @@ says how it fits together. A few rules matter most:
   numbered document in [docs/design/](docs/design/README.md),
   agreed before the code. [0001](docs/design/0001-design-documents.md)
   explains how.
+- **Check the MCP specification first:** before designing a feature, or
+  changing one, look for an MCP specification revision, official extension or
+  SEP that already targets it, and use it where it fits. Say what you checked
+  in the design document, or in the pull request
+  ([0001](docs/design/0001-design-documents.md#the-mcp-specification)).
 - **1.x stays source compatible** ([Stability](docs/guide/reference.md#stability)):
   in the C++ API, the tools and their arguments, and the `sonde` command's
   commands and options, add and deprecate; don't rename or remove.
