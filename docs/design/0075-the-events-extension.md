@@ -57,7 +57,7 @@ Goals:
 Non-goals:
 - webhooks (decision 3);
 - the extension for legacy clients (decision 5);
-- schemas for each source's `data` (open question 1).
+- a public way for an application's own sources to describe their `data` (decision 7).
 
 ## The MCP specification
 
@@ -123,6 +123,11 @@ error in `event_read`.
 which is the type's name: `sequence`, `level`, `category`, `message`, and `data`, an
 object whose contents depend on the source. The event's `timestamp` is the extension's own
 field.
+
+Sonde's own sources (`log`, `stalls`, `focus`, `handover`, `signals`) describe their `data`
+in full: a schema written by hand for each, set through a private hook on `EventSource`
+(decision 7). For any other source `data` stays `{"type": "object"}`. A unit test checks
+every built-in source's events against its schema, so the two can't drift apart.
 
 ### Cursors and event ids
 
@@ -304,16 +309,22 @@ All six accepted as recommended, 2026-12-08:
 5. **The extension for 2026-07-28 requests only.**
 6. **Log notifications to legacy clients unchanged.**
 
-## Open questions
-
-1. **Schemas for a source's `data`.** `payloadSchema` can only say "an object" for `data`
-   today. An addition to `EventSource`, say `setDataSchema(const QJsonObject &)`, would let
-   a source describe it, and Sonde's own sources (stalls, focus, handover) could use it at
-   once. It is a public API addition, so it would need its own decision; is it worth one in
-   phase 1, or only when a client is seen to use payload schemas?
-2. **Whether the extension stays Beta.** A `revision` string from the extension would mean
-   a breaking change; the implementation follows the text read on 2026-12-08 and the
-   guides name that date.
+Open questions settled as decisions 7 and 8, 2026-12-08:
+7. **Schemas for the built-in sources only, through a private hook.** No public
+   `EventSource::setDataSchema` in phase 1. Its shape has questions only a user can
+   answer well (a plain `QJsonObject` or something checked; whether it can change after
+   the source is added, which would need `listChanged`; whether `data` is checked against
+   it), and nothing is known to read `payloadSchema` yet. The private hook can become the
+   public API once those are answered. Rejected: no schemas at all (an agent can't tell
+   what a stall's `data` holds); the public setter now (frozen for 1.x before anyone has
+   used it).
+8. **The extension's wire shape is not under the 1.x promise while it is Beta.** Phase 1
+   adds to Stability's "Not promised" list (reference.md): the methods and fields of an
+   MCP extension that is still Beta follow the extension, and may change in a minor
+   release when it does; the guides name the date of the text implemented (2026-12-08).
+   When the extension is final, its shape comes under the promise; C++ API added for it
+   is promised from the start, as always. Rejected: promising the 2026-12-08 shape for
+   1.x, which could leave Sonde serving two shapes of the protocol until 2.0.
 
 ## References
 
