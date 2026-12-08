@@ -980,6 +980,12 @@ sonde signal_trace_stop '{"trace": 1}'
   once, each up to 2000 objects and 20 000 connections; the reply says what
   was left out.
 - The summary names each object as it was when the trace started.
+- **The order is the order in which the trace heard each signal,** and it
+  hears a signal after the slots the application connected to it before the
+  trace started have run, since it connects last. So an effect can come before its cause: clicking a
+  button whose `clicked` handler sets a status bar message lists
+  `messageChanged` before `clicked`. Read the order as "finished", not
+  "began".
 
 ## Menus, toolbars and shortcuts
 
@@ -1031,6 +1037,12 @@ not affected: messages are still passed to the previous handler.
 Each message's level is its Qt type: `qDebug()` is "debug", `qInfo()`
 "info", `qWarning()` "warning", `qCritical()` "error" and `qFatal()`
 "critical". So filter on "error" to see `qCritical()` messages.
+
+Each event has the file, line and function that logged it, when Qt keeps them.
+Qt drops them where `QT_NO_DEBUG` is defined, and its CMake package defines that
+for every configuration but `Debug`, a build without a `CMAKE_BUILD_TYPE`
+included. To keep them there, define `QT_MESSAGELOGCONTEXT`:
+`target_compile_definitions(myapp PRIVATE QT_MESSAGELOGCONTEXT)`.
 
 Which messages are captured follows the normal Qt logging rules. If a category
 is disabled, for example with `QT_LOGGING_RULES="myapp.net.debug=false"`, its

@@ -229,7 +229,9 @@ What Sonde does to protect you:
   (2 minutes) is refused. `sessions()` lists the clients let in, and
   `endSession()` disconnects one. A client of MCP 2026-07-28 can read the
   name, version and instructions you give the server before you answer
-  ([MCP 2026-07-28](#mcp-2026-07-28)): put nothing secret in them. Meant for release builds:
+  ([MCP 2026-07-28](#mcp-2026-07-28)): put nothing secret in them. With a
+  handler set, 2026-07-28 clients use HTTP only through a session
+  ([Over HTTP](#over-http)). Meant for release builds:
   [release.md](release.md#step-2-make-it-an-explicit-opt-in) shows a dialog
   that asks the user.
 - Object ids are checked against the live object tree before use, so a client
@@ -245,7 +247,7 @@ What Sonde does to protect you:
   | `maxHttpConnections` | 32 |
   | `maxRequestBytes` | 4 MiB |
   | `requestTimeout` | 30 s, to send a whole HTTP request |
-  | `maxConcurrentToolCalls` | 16 per session, tool calls and resource reads together |
+  | `maxConcurrentToolCalls` | 16 per session, tool calls and resource reads together; 2026-07-28 requests over HTTP have no session, and share one limit |
   | `sessionIdleTimeout` | 30 min (0: sessions never expire) |
   | `guiResponseTimeout` | 5 s (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
   | `blockedCallTimeout` | 30 s (WorkerThread mode: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call; 0 waits forever) |
@@ -400,10 +402,11 @@ seconds), then exits.
 ## Protocol
 
 - Negotiates MCP `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`,
-  and speaks `2026-07-28`, which has no handshake, on the local socket and
-  through the bridge ([below](#mcp-2026-07-28)). The HTTP transport follows the 2025-03-26 and later "Streamable HTTP"
-  rules; clients of the older `2024-11-05` HTTP+SSE transport use the local
-  socket through the bridge instead.
+  and speaks `2026-07-28`, which has no handshake, on the local socket,
+  through the bridge and over HTTP ([below](#mcp-2026-07-28)). The HTTP
+  transport follows the 2025-03-26 and later "Streamable HTTP" rules, and
+  2026-07-28's; clients of the older `2024-11-05` HTTP+SSE transport use the
+  local socket through the bridge instead.
 - HTTP: `POST /mcp` returns `application/json`. `GET /mcp` with
   `Accept: text/event-stream` opens the notification stream. `DELETE /mcp`
   ends the session. Sessions use `Mcp-Session-Id` and expire after 30 minutes
@@ -429,9 +432,8 @@ protocol version and the client's capabilities in its `_meta`. Sonde answers
 each request in the era it comes in, so older clients work as before
 ([design 0073](../design/0073-mcp-without-a-handshake.md)).
 
-- **On the local socket and through the bridge.** Over HTTP, such a request
-  gets `400` without a session, as before, and error `-32600` in a session
-  started with `initialize`; that comes later.
+- **On the local socket, through the bridge, and over HTTP**
+  ([below](#over-http)).
 - **`server/discover`** says the versions, capabilities and instructions. It
   is answered at once, also to a client still waiting for
   [approval](#security), so such a client can read the application's name,
@@ -464,12 +466,42 @@ each request in the era it comes in, so older clients work as before
   |---|---|
   | `-32602` | A required `_meta` field is missing, or the resource doesn't exist (with `data.uri`) |
   | `-32022` | The protocol version isn't one Sonde speaks (with `data.supported` and `data.requested`) |
+  | `-32020` | Over HTTP: a required header is missing, or doesn't match the body |
   | `-31001` | Your approval handler refused the client |
   | `-31002` | The bridge isn't connected to the application |
   | `-31003` | The application's Sonde is older than the bridge's, and speaks only earlier versions |
   | `-31004` | Cancelled, over HTTP ([above](#a-cancelled-http-request-is-answered-with-error--31004)) |
   | `-32023` | No such event type (with `data.kind: "event"`): see [below](#the-events-extension) |
-  | `-32025` | Too many event streams open on this connection (with `data.limit` and `data.max`) |
+  | `-32025` | Too many event streams open on this connection, or over HTTP (with `data.limit` and `data.max`) |
+
+#### Over HTTP
+
+A 2026-07-28 client has no session over HTTP: each request is a `POST` of its
+own, and Sonde tells it apart by its body, or by its `MCP-Protocol-Version`
+header ([design 0073](../design/0073-mcp-without-a-handshake.md), phase 2).
+
+- **Headers:** `MCP-Protocol-Version`, `Mcp-Method`, and for `tools/call`
+  and `resources/read` `Mcp-Name` (the tool's name or the resource's URI,
+  Base64-encoded as `=?base64?…?=` when it isn't plain ASCII). One missing,
+  or different from the body, gets `400` with `-32020`. So does an
+  unsupported version (`-32022`) or a missing `_meta` field (`-32602`).
+  `Mcp-Session-Id` is ignored.
+- **One message per `POST`:** a batch, or a response from the client, gets
+  `400`; a notification gets `202`. An unknown method gets `404` with
+  `-32601`.
+- **The answer** is plain JSON, unless the request has something to send
+  before it: progress, a `subscriptions/listen` or an `events/stream`. Then
+  it is a server-sent-event stream, and the final response ends it and the
+  connection. Closing the connection cancels the request; nothing more is
+  sent for it.
+- **The application doesn't see these clients:** they aren't in
+  `sessions()` and emit no `sessionStarted`, and `ToolCall::sessionId()` is
+  empty for their calls. They share one `maxConcurrentToolCalls` between
+  them, so a busy client can hold back another.
+- **With an approval handler** there is nothing to approve them by, so they
+  get `400` with `-32600`, as a request without `Mcp-Session-Id` always has.
+  A client that also speaks the older versions then falls back to
+  `initialize`, and is asked about as before.
 
 ### The Events extension
 
@@ -495,7 +527,8 @@ versions don't get it; they keep the log notifications and `event_wait`.
   buffered events from its cursor, then each new one, and a heartbeat when it
   has been quiet for its interval: what the client asks, between 5 and 60
   seconds, 30 by default. Each connection may hold as many streams as
-  `ServerLimits::maxConcurrentToolCalls`, apart from its calls.
+  `ServerLimits::maxConcurrentToolCalls`, apart from its calls; over HTTP,
+  all 2026-07-28 clients together.
 - **Cursors** say where a client got to, so it can carry on without missing
   anything the buffer still has. No cursor means "from now". A cursor older
   than the buffer, or from an earlier run of the application, starts at the

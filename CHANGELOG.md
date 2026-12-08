@@ -18,6 +18,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   that resume after a reconnection or a restart of the application, and a schema for the
   data of Sonde's own sources. While the extension is Beta its wire shape follows it
   ([reference.md](docs/guide/reference.md#the-events-extension)).
+- **MCP 2026-07-28 over HTTP**, with the Events extension (designs
+  [0073](docs/design/0073-mcp-without-a-handshake.md) and
+  [0075](docs/design/0075-the-events-extension.md), phase 2): a `POST` without a session,
+  its headers checked against its body, and an answer streamed as server-sent events when
+  it has progress, a `subscriptions/listen` or an `events/stream` to send; closing the
+  connection cancels it. These clients aren't shown to the application, and share one
+  `maxConcurrentToolCalls`. With an approval handler set, they must use a session
+  ([reference.md](docs/guide/reference.md#over-http)).
 - **`ServerLimits::maxPendingWriteBytes`** (design
   [0074](docs/design/0074-protocol-limits.md)): a client that stops reading is held back
   once that much sent to it waits unread, 64 MiB by default. Sonde reads no more of its
@@ -32,6 +40,25 @@ documents in [docs/design/](docs/design/README.md) say why.
   move of each provider object before it uses it (design
   [0077](docs/design/0077-objects-that-move-to-the-main-thread.md),
   [extending.md](docs/guide/extending.md#objects-on-worker-threads)).
+
+From a trial run of the tour, 2026-12-08:
+- The tour's chapter 10 script called `start()`, which stopped the instance the tour was
+  using, and left none running for chapter 11. It now runs against the window as it is,
+  and the repro-scripts guide says that `start()` replaces a running instance
+  ([repro-scripts.md](docs/guide/repro-scripts.md)).
+- The tour's log events had no file or line when it was built without
+  `CMAKE_BUILD_TYPE`: it now defines `QT_MESSAGELOGCONTEXT`, and the tools guide says how
+  to keep them in a release build
+  ([tools.md](docs/guide/tools.md#the-application-log-and-other-events)).
+- `layout_explain` said "held at its minimumSize" for a widget held in one dimension
+  only; it now says which, and the size ("held at its minimum height (26)").
+- A binding made by `qml_eval` was reported later as bound at `:0`; its code is now named
+  `sonde:qml_eval`.
+- The tools guide says that a signal trace lists each signal when its slots have run, so an
+  effect can come before its cause
+  ([tools.md](docs/guide/tools.md#what-fired-signal_trace_start)).
+- The tour gets `lastSequence` from `event_wait {"timeoutMs": 0}`, which sends no events,
+  and its README says to build before starting the agent.
 
 Limits in the protocol layer, from the full review of 2026-12-07 (design
 [0074](docs/design/0074-protocol-limits.md)):

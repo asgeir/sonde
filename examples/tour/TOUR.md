@@ -137,8 +137,10 @@ waiting for the result rather than sleeping.
 - The diff lists the properties that changed, with their old and new values: the details
   panel now shows the row clicked.
 - The watched signal's event carries its arguments, the name and the quantity.
-- The trace shows every signal that fired below the window, in order, without naming any
-  first: the click, and what it led to.
+- The trace shows every signal that fired below the window, without naming any first:
+  the click, and what it led to. Its order is when each signal's slots finished, so an
+  effect can come before its cause: a status bar message the click's handler set is
+  listed before `clicked`.
 
 **Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
 [What fired?](../../docs/guide/tools.md#what-fired-signal_trace_start)
@@ -171,7 +173,8 @@ waiting for the result rather than sleeping.
 **Shows:** the application's log, as events, and waiting for one.
 
 **Calls:**
-- `event_read {"limit": 1}`, for the `lastSequence`
+- `event_wait {"timeoutMs": 0}`, for the `lastSequence`: it answers at once, without
+  events (`event_read {"limit": 1}` gives the last event as well)
 - Empty the name field (`input_click {"object": "nameEdit"}`, `input_keys {"keys":
   "Ctrl+A"}`, `input_keys {"keys": "Delete"}`), then `input_click {"object": "addButton"}`
 - `event_wait {"minLevel": "warning", "sinceSequence": N, "timeoutMs": 2000}`
@@ -182,6 +185,8 @@ waiting for the result rather than sleeping.
   (`tour.items`), level, and the file and line that logged it.
 - `sinceSequence` makes `event_wait` wait for what comes after the action, not what came
   before.
+- Without `sinceSequence`, `event_wait` waits for what comes after the call: too late for
+  an action already made, hence the first call, made before the click.
 
 **Guide:** [The application log and other events](../../docs/guide/tools.md#the-application-log-and-other-events)
 
@@ -272,15 +277,14 @@ another thread.
 
 ### 10. Repro scripts
 
-**Shows:** the same calls in a script, which starts the application, checks the result,
-and exits with a status: for a bug report, CI, or `git bisect`.
+**Shows:** the same calls in a script, which checks the result and exits with a status:
+for a bug report, CI, or `git bisect`.
 
 **Calls:** write a short script in this folder, say `add.js` (remove it afterwards):
 
 ```js
-start();
-input_text({ object: "nameEdit", text: "Persimmon\n" });
-check(model_read({ object: "itemsTable", find: "Persimmon" }).rows.length === 1,
+input_text({ object: "nameEdit", text: "Damson\n" });
+check(model_read({ object: "items", find: "Damson" }).rows.length > 0,
       "the item is added");
 ```
 
@@ -289,6 +293,11 @@ and run it: `../../build/sonde run add.js`, then `echo $?`.
 **Point out:**
 - Each tool is a function of the same name. `check` fails the script, with exit status
   4, when what it is given is false.
+- This script runs against the window as it is now. One for a bug report or CI begins
+  with `start()`, which, as `sonde start` does, first stops the instance that is
+  running: here, the one this tour uses. Don't add it to this script.
+- It reads the source model, `items`, rather than the table, so a filter typed in the
+  table doesn't hide the new item.
 - `tour.js` in this folder is a longer one: this whole tour, which the tests run.
 
 **Guide:** [Repro scripts](../../docs/guide/repro-scripts.md)

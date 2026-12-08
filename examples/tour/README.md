@@ -13,6 +13,10 @@ cmake -S . -B build -G Ninja
 cmake --build build
 ```
 
+Build first: [.mcp.json](.mcp.json) starts `../../build/sonde`, so an agent started
+before the build can't connect to Sonde ("failed to connect", or `ENOENT`). If that
+happened, build, then reconnect (Claude Code: `/mcp`) or restart the agent.
+
 Then start your agent in this folder (Claude Code: `cd examples/tour`, then `claude`)
 and ask it for the tour: "give me the tour", or "show me what Sonde can do". It starts the
 application, offers the chapters, and you choose. You can stop it at any point, or ask

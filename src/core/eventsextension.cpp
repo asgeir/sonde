@@ -281,12 +281,14 @@ void ServerPrivate::openEventStream(const SessionPtr &session, const QJsonValue 
         return;
     }
     // Counted apart from the calls, which the extension requires (decision 4).
-    if (session->streams.size() >= limits.maxConcurrentToolCalls) {
+    if (eventStreamsOpen(*session) >= limits.maxConcurrentToolCalls) {
         reply(JsonRpc::error(
                 id, JsonRpc::ResourceExhausted,
-                QStringLiteral("Too many open event streams on this connection (%1); end one "
-                               "with notifications/cancelled")
-                        .arg(limits.maxConcurrentToolCalls),
+                session->sessionless
+                        ? QStringLiteral("Too many open event streams over HTTP (%1); close one")
+                        : QStringLiteral("Too many open event streams on this connection (%1); "
+                                         "end one with notifications/cancelled")
+                                  .arg(limits.maxConcurrentToolCalls),
                 QJsonObject{ { QStringLiteral("limit"), QStringLiteral("subscriptions") },
                              { QStringLiteral("max"), limits.maxConcurrentToolCalls } }));
         return;
