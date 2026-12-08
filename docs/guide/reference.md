@@ -20,6 +20,7 @@ optional.
 | `SONDE_NON_NATIVE_DIALOGS` | `installStandardTools()` | `1`: use Qt's own file and colour dialogs, which the tools can reach ([Native dialogs](tools.md#native-dialogs)) |
 | `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](tools.md#where-the-main-thread-was-stack-samples)); `main`: only the main thread's, none of the other threads ([every thread](tools.md#a-stall-that-lasts-and-every-thread)) |
 | `SONDE_STACK_SAMPLES_SIGNAL` | `Server` (Linux) | The signal to sample the main thread with, instead of `SIGRTMIN + 3` |
+| `SONDE_ACTIVATE_INSIDE_QT` | `input_keys`, `input_text` | `0` stops the keyboard tools making a window active inside Qt when the application is in the background, for an application that misbehaves when its window gains and loses focus. They then act on the inactive window, and say what that changed (design [0079](../design/0079-activating-a-window-inside-qt.md), [tools.md](tools.md#when-the-window-isnt-active)) |
 | `SONDE_TRACE` | `Server` | A file to write every request the server receives and every reply it sends to, one JSON line each (`ms`, `kind`, `session`, `message`), with images from replies saved in a folder beside it (`session.jsonl` → `session-images/`). An existing trace is added to: each start of the application writes a `start` line with its process id and the time, and `ms` counts from there. For walkthroughs and demonstrations; it holds whatever the tools read, so debug builds only (design [0056](../design/0056-a-website-for-people-and-agents.md)) |
 | `SONDE_QML_DEBUG` | `Sonde::Quick` | `0`, `off`, `false` or `no`: don't start the QML debug service `qml_binding` uses ([qml_binding](tools.md#is-it-still-bound-qml_binding)) |
 | `SONDE_QML_LIBRARY` | `Sonde::Quick` | The project's QML template library, instead of the `.sonde/qml/` found above the executable or working directory ([templates](qml-windows.md#saved-windows-templates)) |
@@ -548,11 +549,10 @@ versions don't get it; they keep the log notifications and `event_wait`.
 ## Limitations
 
 - Input is sent inside Qt, not through the platform. It doesn't bring the
-  application to the front or make it active (the keyboard tools activate
-  a window only when another of the application's windows is active), it
-  doesn't open an input method, and it doesn't change the platform's focus.
-  An input tool's reply says when its window wasn't active, and what that
-  changed, such as a shortcut that didn't fire
+  application to the front, it doesn't open an input method, and it
+  doesn't change the platform's focus. From the background, the keyboard
+  tools make the window active inside Qt only, for the call; the mouse tools
+  leave it inactive. An input tool's reply says which
   ([When the window isn't active](tools.md#when-the-window-isnt-active)).
 - Native drag and drop (`QDrag::exec()`) can't be driven: it runs a platform
   event loop that waits for the real mouse.

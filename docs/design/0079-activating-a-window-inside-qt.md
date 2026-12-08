@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-08 |
 | **Updated** | 2026-12-08 |
 | **Related** | [0078](0078-acting-on-an-inactive-window.md) (acting on an inactive window; this design revisits its decision 2), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (the inactive-window note), [0048](0048-handing-control-between-user-and-agent.md) (taking turns), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour run) |
@@ -220,12 +220,28 @@ call makes the application Active and then Inactive.
 - **`QApplication::setActiveWindow()`:** public, but deprecated since Qt 6.5,
   and for widgets only.
 
+## Implementation notes
+
+Implemented on 2026-12-08, in `src/gui/inputtools.cpp` and `keyboardtools.cpp`.
+
+- **The lookup** is `dlsym(RTLD_DEFAULT, ...)` with the Itanium name on Linux and macOS,
+  and `GetProcAddress` with the MSVC x64 name on Windows. The Windows name is unchecked:
+  if it is wrong, the lookup fails and the tools act as 0078 says. A Qt built in a
+  namespace (`QT_NAMESPACE`) has other names, with the same result.
+- **`InsideQtActivation`** makes the window active when made, and gives the focus back
+  when the reply's text has been made (`release()`), or when the call ends without one.
+  It gives it back only if the window is still Qt's focus window: if the person clicked
+  another window meanwhile, the platform's change stands. If they clicked this one, Sonde
+  can't tell, and Qt is left inactive until the next platform change.
+- **The setting** is read on each call, so the unit test turns it off with
+  `SONDE_ACTIVATE_INSIDE_QT=0` for 0078's behaviour.
+- **Qt Quick:** a test types into a `TextInput` and fires a `Shortcut` from the
+  background, offscreen, which answers that open question.
+
 ## Open questions
 
 - **Windows and Wayland:** what each does, to probe when it is implemented.
   The tools.md table gets their rows.
-- **Qt Quick:** that an item's `activeFocus` follows, which the probe didn't
-  test (it used widgets).
 - **A modal dialog** open in the background: the call should activate the
   dialog, not the window behind it, as a click would.
 

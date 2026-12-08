@@ -810,7 +810,7 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
   `meta`).
 
 **Keys.** `input_keys` takes a `QKeySequence` (`"Ctrl+S"`, `"Down Down
-Return"`), so shortcuts fire, in an active window
+Return"`), so shortcuts fire, with the application in the background too
 ([below](#when-the-window-isnt-active)); `input_text` types text. Both go
 to the focused object of the window, or focus `object` first.
 
@@ -919,26 +919,51 @@ the next move, even of a pixel, says "entered".
 ## When the window isn't active
 
 While the user types to you in a terminal, the application's window is
-usually not active. Sonde sends input inside Qt, so it still arrives, with
-these differences (design
-[0078](../design/0078-acting-on-an-inactive-window.md)):
-- **Shortcuts don't fire.** Qt matches a shortcut only in an active window,
-  so `Ctrl+N` goes to the focused field as a plain key.
-- **Keys** go to the window's focus widget in Qt Widgets. In Qt Quick they
-  reach the focus item only while the window is active.
-- **Focus** reads as none, since the application has no focus object.
-- **Clicks, moves, drags and scrolls** arrive as usual, but a click doesn't
-  activate the window, as a person's would.
+usually not active, and Qt treats an inactive window differently: it
+matches no shortcuts, and a Qt Quick item gets no key focus.
 
-**Sonde doesn't activate the application.** Asking the platform to
-activate it would, on X11, take the keyboard from the terminal the user is
-typing in, and on macOS, Wayland and Windows it is usually refused. The
-keyboard tools activate a window only when another of the application's
-windows is active, as a click in the application would.
+**The keyboard tools make the window active inside Qt only** (design
+[0079](../design/0079-activating-a-window-inside-qt.md)). When the
+application is in the background, `input_keys` and `input_text` tell Qt
+that the target window is active for the length of the call, and give the
+focus back afterwards. The platform isn't told, so the keyboard stays with
+the terminal. Shortcuts fire, and keys reach the focus widget or item, as
+in an active window. The first time in a session, the reply says so:
 
-**The reply says what it changed.** The first input to an inactive window
-in a session ends with a note, and its structured content has
-`windowActive: false`:
+```
+Note: the application is in the background, so Sonde made @0x... QWidgetWindow "Sonde tour" active inside Qt for this call: shortcuts and focus work as in an active window, and the keyboard stayed with the other application. The application saw its window gain and lose focus.
+```
+
+After that, the reply says "(Active inside Qt for this call.)", and its
+structured content has `windowActive: false` and `activatedInQt: true`.
+
+The application sees what it would see if the user clicked its window
+and went back:
+
+| | macOS | X11 |
+|---|---|---|
+| `focusWindowChanged`, and focus in and out of the focus widget (`editingFinished` on a line edit) | each call | each call |
+| `applicationStateChanged`, Active then Inactive | no | each call |
+| The keyboard leaves the user's application | no | no |
+
+Windows and Wayland aren't checked yet. Offscreen, windows are always
+active. `app_info` says whether it is on (`activateInsideQt`: `on`, `off`,
+or `unavailable` in a Qt that doesn't export the function Sonde uses), and
+`SONDE_ACTIVATE_INSIDE_QT=0` turns it off
+([reference.md](reference.md#environment-variables)).
+
+**Sonde doesn't ask the platform to activate the application.** On X11 that
+would take the keyboard from the terminal, and on macOS, Wayland and Windows
+it is usually refused (design
+[0078](../design/0078-acting-on-an-inactive-window.md)). The keyboard tools
+ask it only when another of the application's windows is active, as a click
+in the application would.
+
+**The mouse tools, and the keyboard tools when activation inside Qt is off
+or unavailable,** act on the inactive window. Clicks, moves, drags and
+scrolls arrive as usual, but a click doesn't activate the window, as a
+person's would. The first such input in a session ends with a note, and its
+structured content has `windowActive: false`:
 
 ```
 Note: @0x... QWidgetWindow "Sonde tour" wasn't active (the application is in the background). Ctrl+N is the shortcut of @0x... QAction#addAction, but it didn't fire: shortcuts need an active window. Keyboard focus and the text caret may differ from real use; pointer events were delivered as usual. To act as with an active window, ask the user to click the window once, or hand it over with app_handover.
@@ -951,10 +976,6 @@ Note: @0x... QWidgetWindow "Sonde tour" wasn't active (the application is in the
 - After the first note, the reply says only "(Window inactive.)". The full
   note comes again when a shortcut is missed, and the first time after the
   window was active again.
-
-**To act as with an active window,** ask the user to click it once, or hand
-it over with `app_handover` (above): its "Hand to agent" button is a click
-in the window, so the window is active when you get control back.
 
 ## Did the signal fire?
 

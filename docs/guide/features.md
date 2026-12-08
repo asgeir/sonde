@@ -73,9 +73,9 @@ for [the tour](using.md#the-tour).
   ([where is focus?](tools.md#where-is-focus))
 - **Windows at other sizes** (`window_resize`;
   [driving the application](tools.md#driving-the-application))
-- **Input to a window that isn't active,** and what that changes: keys
-  from the background don't take the keyboard from another application,
-  and a shortcut that didn't fire is named
+- **Input to a window that isn't active:** the keyboard tools make it
+  active inside Qt only, so shortcuts fire and the keyboard stays with the
+  user's application; the reply says what the application saw
   ([when the window isn't active](tools.md#when-the-window-isnt-active))
 
 ## Watching it over time
