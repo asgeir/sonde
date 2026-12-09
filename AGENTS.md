@@ -69,7 +69,8 @@ are errors, in the compiler, clang-tidy and Doxygen alike.
   example's CI failure through Sonde; prefer tests that drive the examples
   through it. When Sonde is awkward, missing something or wrong along the
   way, say so and propose a fix, rather than working around it: we should
-  hit its rough edges before its users do.
+  hit its rough edges before its users do. Write each one down in
+  [docs/rough-edges.md](docs/rough-edges.md) when you hit it, fixed or not.
 - **Walkthroughs show real output.** When a tool's output changes, run the
   walkthrough again; don't edit its output by hand.
 - **The tool list has a token budget**, checked by

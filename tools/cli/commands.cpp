@@ -20,6 +20,13 @@ ArgumentSpec bare(const QString &command)
     return { QStringLiteral("sonde ") + command, { }, { }, { }, false, { } };
 }
 
+/// @brief @p spec with option @p flag, described by @p help.
+ArgumentSpec withFlag(ArgumentSpec spec, const QString &flag, const QString &help)
+{
+    spec.flags.append({ flag, help });
+    return spec;
+}
+
 /// @brief The commands that run the application, appended to @p list.
 void addRunCommands(QList<CommandDoc> &list)
 {
@@ -93,12 +100,75 @@ void addRunCommands(QList<CommandDoc> &list)
           { } });
 }
 
+/// @brief The commands that call the application's tools, appended to @p list.
+void addCallCommands(QList<CommandDoc> &list)
+{
+    const QString tools = QStringLiteral(
+            "Call tools from the command line (HTTP; --local or --docker for a socket)");
+    ArgumentSpec describe = bare(QStringLiteral("describe"));
+    describe.positional = QStringLiteral("tools");
+    describe.positionalHelp = QStringLiteral("the tools to describe; all if none");
+    ArgumentSpec call = withFlag(bare(QStringLiteral("call")), QStringLiteral("--json"),
+                                 QStringLiteral("print the result's structured content as JSON; "
+                                                "for a result without it, its text and image "
+                                                "files"));
+    call.positional = QStringLiteral("tool");
+    call.positionalHelp = QStringLiteral("the tool, then its arguments as JSON");
+    const ArgumentSpec session =
+            withFlag(bare(QStringLiteral("session")), QStringLiteral("--reset"),
+                     QStringLiteral("forget the MCP session and start a new one"));
+
+    const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
+    add({ QStringLiteral("tools"),
+          tools,
+          { { QStringLiteral("tools [--json]"),
+              QStringLiteral("the application's tools, one line each; with --json, as the "
+                             "server lists them") } },
+          withFlag(bare(QStringLiteral("tools")), QStringLiteral("--json"),
+                   QStringLiteral("print the tools as the server lists them, as JSON")),
+          Completion::None,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("describe"),
+          tools,
+          { { QStringLiteral("describe [TOOL ...]"),
+              QStringLiteral("what the server tells every client, then each tool's description and "
+                             "arguments") } },
+          describe,
+          Completion::Tool,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("call"),
+          tools,
+          { { QStringLiteral("call TOOL ['JSON'] [--json]"),
+              QStringLiteral("call a tool; or just: sonde TOOL ['JSON']") } },
+          call,
+          Completion::Tool,
+          { },
+          { },
+          QStringLiteral("A tool's name has an underscore, so `sonde window_screenshot` is "
+                         "`sonde call window_screenshot`. Images in the reply are saved as files: "
+                         "--image, or sonde-N.png in .sonde/state/images/ (--image-dir), with N "
+                         "one more than the highest there; sonde start empties it. The line "
+                         "that says where gives the time it was saved. The options may also "
+                         "follow the command.") });
+    add({ QStringLiteral("session"),
+          tools,
+          { { QStringLiteral("session --reset"),
+              QStringLiteral("forget the MCP session and start a new one") } },
+          session,
+          Completion::None,
+          { },
+          { },
+          { } });
+}
+
 /// @brief The commands that connect a client and call tools, appended to @p list.
 void addToolCommands(QList<CommandDoc> &list)
 {
     const QString connect = QStringLiteral("Connect an MCP client (for .mcp.json)");
-    const QString tools = QStringLiteral(
-            "Call tools from the command line (HTTP; --local or --docker for a socket)");
     const ArgumentSpec bridge{
         QStringLiteral("sonde bridge"),
         { },
@@ -118,18 +188,6 @@ void addToolCommands(QList<CommandDoc> &list)
 
     ArgumentSpec view = bridge;
     view.prog = QStringLiteral("sonde view");
-
-    ArgumentSpec describe = bare(QStringLiteral("describe"));
-    describe.positional = QStringLiteral("tools");
-    describe.positionalHelp = QStringLiteral("the tools to describe; all if none");
-    ArgumentSpec call = bare(QStringLiteral("call"));
-    call.positional = QStringLiteral("tool");
-    call.positionalHelp = QStringLiteral("the tool, then its arguments as JSON");
-    call.flags.append({ QStringLiteral("--json"),
-                        QStringLiteral("print the result's structured content as JSON") });
-    ArgumentSpec session = bare(QStringLiteral("session"));
-    session.flags.append({ QStringLiteral("--reset"),
-                           QStringLiteral("forget the MCP session and start a new one") });
 
     const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
     add({ QStringLiteral("bridge"),
@@ -172,47 +230,7 @@ void addToolCommands(QList<CommandDoc> &list)
                          "application with windows of its own gets nothing added (design "
                          "0071).") });
 
-    add({ QStringLiteral("tools"),
-          tools,
-          { { QStringLiteral("tools"), QStringLiteral("the application's tools, one line each") } },
-          bare(QStringLiteral("tools")),
-          Completion::None,
-          { },
-          { },
-          { } });
-    add({ QStringLiteral("describe"),
-          tools,
-          { { QStringLiteral("describe [TOOL ...]"),
-              QStringLiteral("what the server tells every client, then each tool's description and "
-                             "arguments") } },
-          describe,
-          Completion::Tool,
-          { },
-          { },
-          { } });
-    add({ QStringLiteral("call"),
-          tools,
-          { { QStringLiteral("call TOOL ['JSON'] [--json]"),
-              QStringLiteral("call a tool; or just: sonde TOOL ['JSON']") } },
-          call,
-          Completion::Tool,
-          { },
-          { },
-          QStringLiteral("A tool's name has an underscore, so `sonde window_screenshot` is "
-                         "`sonde call window_screenshot`. Images in the reply are saved as files: "
-                         "--image, or sonde-N.png in .sonde/state/images/ (--image-dir), with N "
-                         "one more than the highest there; sonde start empties it. The line "
-                         "that says where gives the time it was saved. The options may also "
-                         "follow the command.") });
-    add({ QStringLiteral("session"),
-          tools,
-          { { QStringLiteral("session --reset"),
-              QStringLiteral("forget the MCP session and start a new one") } },
-          session,
-          Completion::None,
-          { },
-          { },
-          { } });
+    addCallCommands(list);
 }
 
 /// @brief The other commands, appended to @p list.

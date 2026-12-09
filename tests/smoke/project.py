@@ -249,6 +249,34 @@ def check_tool_commands(work, env, local, port):
                  out=re.compile(r"\[image saved to shots/sonde-1\.png at [\d:.]+\]\n[\s\S]*"))
     expect_sonde(work, env, "call", "window_list", "{}", "extra", status=3,
                  err="sonde: usage: sonde call TOOL ['JSON arguments'] [--json]\n")
+    # --json for a result without structured content: its text and its image files, the
+    # image line on stderr as for a structured result.
+    def screenshot_json(text):
+        try:
+            fields = json.loads(text)
+        except ValueError:
+            return False
+        return (text.count("\n") == 1 and fields.get("images") == ["json.png"]
+                and "QMainWindow" in fields.get("text", ""))
+    expect_sonde(work, env, "window_screenshot", "--json", "--image", "json.png",
+                 what="window_screenshot --json", out=screenshot_json,
+                 err=re.compile(r"\[image saved to json\.png at [\d:.]+\]\n"))
+    # A file name for the image is sonde's, not the tool's: the error says how.
+    expect_sonde(work, env, "window_screenshot", '{"path": "x.png"}', status=1,
+                 what="window_screenshot with a path",
+                 out=re.compile(r"[\s\S]*unknown argument 'path'[\s\S]*"),
+                 err="sonde saves a tool's images itself: --image PATH names the first one's file, "
+                     "--image-dir DIR where they go.\n")
+
+    def tools_json(text):
+        try:
+            tools = json.loads(text)
+        except ValueError:
+            return False
+        return (text.count("\n") == 1 and isinstance(tools, list)
+                and any(t.get("name") == "window_screenshot" and "inputSchema" in t for t in tools))
+    expect_sonde(work, env, "tools", "--json", what="tools --json", out=tools_json)
+    expect_sonde(work, env, "tools", "extra", status=3, err="sonde: usage: sonde tools [--json]\n")
 
 
 def run_templates():

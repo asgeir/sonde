@@ -222,12 +222,41 @@ bool notMet(const QJsonObject &result)
 
 namespace {
 
+/// @brief Prints a result's structured content @p fields: its `$message`, then its other
+///        fields as indented JSON; or, with @p json, as it is (design 0040).
+void printStructured(QJsonObject fields, bool json)
+{
+    if (json) {
+        print(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)));
+        return;
+    }
+    const QString message = fields.take(QStringLiteral("$message")).toString();
+    if (!message.isEmpty())
+        print(message);
+    if (!fields.isEmpty())
+        print(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Indented)).trimmed());
+}
+
+/// @brief After a tool refused an argument that names a file for its output (in @p error,
+///        its text): that is sonde's to choose, not the tool's, and how.
+void hintAtImageOptions(const QString &error)
+{
+    static const QRegularExpression fileArgument(
+            QStringLiteral("unknown argument '(path|file|filename|output|out|image)'"));
+    if (fileArgument.match(error).hasMatch()) {
+        printError(QStringLiteral("sonde saves a tool's images itself: --image PATH names the "
+                                  "first one's file, --image-dir DIR where they go."));
+    }
+}
+
 /// @brief Prints tool result @p result, with images saved to files (the first one to
 ///        `--image` in @p options, if given, else each to a new name in imageDirectory()),
 ///        each with the time it was saved,
 ///        so an image read later can be told from an older one. With structured content
 ///        (design 0040): its `$message`, then its other fields as indented JSON; or, with
-///        @p json, the structured content as it is, and the image lines on stderr. Exits
+///        @p json, the structured content as it is, and the image lines on stderr. A
+///        result without structured content is, with @p json, `{"text": ..., "images":
+///        [the files]}`, and its image lines go to stderr too. Exits
 ///        with 1 if it is an error, and with 4 if it says a condition was not met
 ///        (design 0035).
 void printResult(const QJsonObject &result, const Options &options, bool json)
@@ -235,34 +264,36 @@ void printResult(const QJsonObject &result, const Options &options, bool json)
     // The directory is found, and made, only for an image (a project may be read-only).
     const ToolOutput output = saveToolOutput(result, options);
     const QJsonValue structured = result.value(QStringLiteral("structuredContent"));
-    if (!structured.isObject()) {
+    if (structured.isObject()) {
+        printStructured(structured.toObject(), json);
+    } else if (json) {
+        // A screenshot, for example: its text and where its images went.
+        print(QString::fromUtf8(
+                QJsonDocument(QJsonObject{ { QStringLiteral("text"), output.text },
+                                           { QStringLiteral("images"),
+                                             QJsonArray::fromStringList(output.images) } })
+                        .toJson(QJsonDocument::Compact)));
+    } else {
         for (const QString &line : output.lines)
             print(line);
-    } else {
-        QJsonObject fields = structured.toObject();
-        if (json) {
-            print(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)));
-        } else {
-            const QString message = fields.take(QStringLiteral("$message")).toString();
-            if (!message.isEmpty())
-                print(message);
-            if (!fields.isEmpty()) {
-                print(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Indented))
-                              .trimmed());
-            }
-        }
+    }
+    // Where the images went: on stdout for a person, or after the text above; on stderr
+    // with --json, so stdout is only the JSON.
+    if (structured.isObject() || json) {
         for (const QString &line : output.lines) {
-            if (line.startsWith(QLatin1StringView("[image saved"))) {
-                if (json) {
-                    printError(line);
-                } else {
-                    print(line);
-                }
+            if (!line.startsWith(QLatin1StringView("[image saved")))
+                continue;
+            if (json) {
+                printError(line);
+            } else {
+                print(line);
             }
         }
     }
-    if (result.value(QStringLiteral("isError")).toBool())
+    if (result.value(QStringLiteral("isError")).toBool()) {
+        hintAtImageOptions(output.text);
         exitWith(1);
+    }
     if (notMet(result))
         exitWith(4);
 }
@@ -655,7 +686,16 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
         return;
     }
     if (command == QLatin1StringView("tools")) {
+        const bool json = words.removeAll(QStringLiteral("--json")) > 0;
+        if (!words.isEmpty())
+            fail(QStringLiteral("usage: sonde tools [--json]"));
         const QJsonObject result = client.request(QStringLiteral("tools/list"), { });
+        if (json) {
+            // The tools as the server lists them, each with its description and schemas.
+            print(QString::fromUtf8(QJsonDocument(result.value(QStringLiteral("tools")).toArray())
+                                            .toJson(QJsonDocument::Compact)));
+            return;
+        }
         for (const auto &t : result.value(QStringLiteral("tools")).toArray()) {
             const QJsonObject tool = t.toObject();
             print(QStringLiteral("%1 %2").arg(

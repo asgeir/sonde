@@ -66,6 +66,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`--json` everywhere it is offered:** `sonde tools --json` prints the tools as the
+  server lists them, and `sonde call TOOL --json` prints `{"text": ..., "images": [...]}`
+  for a result without structured content, such as a screenshot; both printed text
+  before. When a tool refuses an argument such as `path`, `sonde` says that it saves
+  images itself, with `--image`. A failed smoke test in `tools/check.py` shows the checks
+  that failed, not only its last lines
+  ([using.md](docs/guide/using.md#trying-it-by-hand)).
 - **`SONDE_TRACE` keeps what came before a restart:** the trace was started afresh each
   time the application started, so a run that restarted it lost everything before. It is
   now added to, after a `start` line with the process id and the time, and images saved
