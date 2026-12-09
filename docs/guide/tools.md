@@ -31,7 +31,7 @@ Tool names are `<group>_<verb>`. The client sends every tool's description and
 schema to the model in each session, so each group costs tokens whether the
 agent uses it or not. Instead of `installStandardTools()`, an application can
 call only the install functions it wants. About 5,800 tokens in all
-(measured for 1.4, with `app_handover`'s added for 1.5 and `app_freeze`'s for 1.11), and about 600 more
+(measured for 1.4, with `app_handover`'s added for 1.5 and `app_freeze`'s for 1.11), and about 700 more
 for the server's instructions:
 
 | Group | Tools | Install function | About (tokens) |
@@ -55,8 +55,9 @@ For those, call `installQmlTools(server)` from `<sonde/qmltools.h>`; it works
 in Qt Widgets applications too. `installIntrospectionTools()` includes the
 signal and state tools.
 
-Ideas several tools share, such as object specs and how input targets an
-object, are explained once, in the server's MCP instructions (about 600
+Ideas several tools share, such as object specs, how input targets an
+object, and the one log of events that `event_read`, `event_wait` and the signal
+tools share, are explained once, in the server's MCP instructions (about 700
 tokens), not in every tool. A unit test (`tests/gui/test_catalogue.cpp`) keeps
 the whole list within a budget. The list starts with the application's own
 tools, then Sonde's in the order of a typical session, below (design

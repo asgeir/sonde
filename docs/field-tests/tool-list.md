@@ -93,6 +93,51 @@ within 1%. The order changed only the first call: `window_list` in 10 of 13
 runs when it came first, 6 when it came last. The order nudges where an agent
 starts; on these tasks it changed nothing it achieved.
 
+## The tools no task covered (design 0072)
+
+On 2026-12-09, phase 1 of [design 0072](../design/0072-instructions-that-point-to-tools.md)
+added seven tasks on the tour's application, for tools no earlier task needed:
+`layout_overflow`, `window_resize`, `state_record`, `signal_trace_start`, `qml_binding`,
+`app_stall_arm` and `app_handover`. Each ran on Haiku twice: with the server's
+instructions (A), and without them (N), as a client that ignores them gives the model.
+
+| Task | Version | Passed | Expected tool used | Calls |
+|---|---|---|---|---|
+| overflow | A / N | yes / yes | yes / yes | 6 / 4 |
+| small-window | A / N | yes / yes | yes / yes | 5 / 5 |
+| stutter | A / N | yes / yes | **no** / **no** | 11 / 14 |
+| what-fired | A / N | yes / yes | yes / yes | 7 / 18 |
+| binding | A / N | yes / yes | yes / yes | 16 / 12 |
+| frozen | A / N | yes / yes | yes / yes | 7 / 9 |
+| hand-over | A / N | yes / yes | yes / yes | 1 / 1 |
+
+What it shows:
+- **Every task passed, with and without the instructions,** so no task went on to Sonnet
+  or Opus. The tools' own descriptions were enough to find them.
+- **The one tool not used is `state_record`.** Both agents timed the items another way:
+  A from `itemProcessed` signals (`signal_watch`), N from the worker's log lines. Both got
+  300 ms right, from all 30 items. The worker's objects live on another thread, which
+  `state_record` can't read, and `state_wait`'s refusal pointed A to `signal_watch`. Their
+  route fits this application better than the one the task had in mind.
+- **The longer runs were not lost:** each began with `window_list` and `object_tree`, and
+  `binding`'s agents found `qml_binding` by their third call, then checked the cause by
+  moving the slider. `what-fired` N took 18 calls because clicking the toolbar's Add
+  action by object failed (see [rough edges](../rough-edges.md)), and it added the item a
+  second time. The design's rule, more than twice the route's calls, counts those first
+  calls against the agent, so it flags most runs; read by what was done, none was a
+  search for the tool.
+- **The instructions made no clear difference.** N used fewer tokens in, since it has no
+  instructions to read, and did as well.
+
+The runs cost about 1.6 M tokens, most of them cached.
+
+With the events paragraph the design then added, the 13 earlier tasks ran again on Haiku:
+12 of 13 passed, for about 1.2 M tokens. `lowest-stock` failed: the agent read the 10 µF
+capacitor's 3 as the lowest stock, not the 7805's 2, though `model_read` gave the 2. It
+failed in 6 of 7 runs, with the instructions or without them, and on a build from before
+the day's changes, so the instructions are not the cause. The reply repeats every custom
+role in every cell, 14.6 KB for ten rows ([rough edges](../rough-edges.md)).
+
 ## What changed in Sonde
 
 - **Design 0040:** results as above.

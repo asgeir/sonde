@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (nothing implemented yet) |
+| **Status** | Implemented |
 | **Created** | 2026-12-08 |
-| **Updated** | 2026-12-08 |
+| **Updated** | 2026-12-09 |
 | **Updates** | [0027](0027-tool-names-and-token-cost.md) (the instructions' sections) |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the tool-list test), [0040](0040-what-the-model-sees.md) (what the model sees), [0002](0002-core-server.md) (prompts as a non-goal) |
 
@@ -183,6 +183,39 @@ The instructions' text is not API: no application parses it, and the stability r
    headroom in advance.
 5. **Accepted (2026-12-08): prompts stay out of this document.** They are for the user, not
    the model, and new public surface; a document of their own may propose them.
+
+## Implementation notes
+
+Phase 1, 2026-12-09:
+- **The tasks** are on the tour's application, which has every case the table needs: the
+  tags cut off at 640 pixels wide, items done every 300 ms on a worker thread, the dial
+  whose binding "Reset dial" breaks, and the stall in "Process all". The table's tasks
+  became `overflow`, `small-window`, `stutter`, `what-fired`, `binding`, `frozen` and
+  `hand-over`.
+- **`hand-over` stops once the user has control.** No one is there to hand it back, and
+  Sonde rightly refuses the runner as it refuses the agent, so its check is that an
+  acting tool is refused afterwards.
+- **Without the instructions** (version N in `run.py`), `no_instructions.py` sits between
+  the bridge and Claude Code and takes `instructions` out of every result.
+- **The results** are in [the tool-list report](../field-tests/tool-list.md#the-tools-no-task-covered-design-0072):
+  14 of 14 runs passed, and the instructions made no clear difference. The one tool not
+  used was `state_record`, where both agents timed the worker's items from its signals or
+  log instead, which suited an object on another thread. By the rule in "Phase 1" (more
+  than twice the route's calls), most runs count as detours, but the extra calls were
+  `window_list` and `object_tree` at the start and checks at the end, not a search for
+  the tool. So phase 1 found no gap that a sentence in the instructions would close.
+
+Phase 2, 2026-12-09, the events paragraph alone (decision 3), since phase 1 found no gap:
+- **The paragraph** (266 bytes) is added where the server registers `event_read` and
+  `event_wait`, with its first event source, so it comes before the install functions'
+  paragraphs. It names `log` and `stalls` as examples rather than listing the sources,
+  since an application may have others or fewer, and `event_read`'s schema lists them.
+- **`installSignalTools()`** adds a sentence (115 bytes) on the `signals` source.
+- **The limit** is 2,933 bytes, what the instructions now are: 2,552 before.
+- **The 13 tasks of 0039 again,** with the new instructions: 12 of 13 passed. The one
+  that failed, `lowest-stock`, failed as often without the instructions (version N) and
+  on a build from before 0082: Haiku misreads `model_read`'s long reply there, which is
+  in [rough edges](../rough-edges.md), not something the instructions cause.
 
 ## Open questions
 

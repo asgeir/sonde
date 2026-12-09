@@ -84,7 +84,7 @@ supersedes it.
 | [0069](0069-trusting-the-endpoint-file.md) | Trusting the endpoint file | Implemented | 2026-12-07 |
 | [0070](0070-hover-that-was-delivered.md) | Hover that was delivered | Implemented | 2026-12-07 |
 | [0071](0071-windows-for-a-process-without-any.md) | Windows for a process that has none | Implemented (phase 1) | |
-| [0072](0072-instructions-that-point-to-tools.md) | Instructions that point to tools | Accepted | |
+| [0072](0072-instructions-that-point-to-tools.md) | Instructions that point to tools | Implemented | 2026-12-09 |
 | [0073](0073-mcp-without-a-handshake.md) | MCP without a handshake (protocol version 2026-07-28) | Accepted | |
 | [0074](0074-protocol-limits.md) | Limits in the protocol layer | Implemented | |
 | [0075](0075-the-events-extension.md) | The Events extension | Accepted | |

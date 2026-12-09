@@ -24,7 +24,9 @@ constexpr qsizetype kMaxListBytes = 23400; // 23,100 before app_freeze (design 0
 constexpr qsizetype kMaxToolBytes = 1700;
 /// @brief The server's instructions, at most this many bytes (about 600 tokens): every
 ///        session pays for them, so they say only what no single tool's description can.
-constexpr qsizetype kMaxInstructionsBytes = 2600;
+///        2,600 before the events paragraph and the signals sentence (design 0072), set to
+///        what they need: the tool-list runs for 0072 found no other gap to pay for.
+constexpr qsizetype kMaxInstructionsBytes = 2933;
 
 /// @brief Compact JSON size of @p value.
 qsizetype bytes(const QJsonValue &value)

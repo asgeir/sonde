@@ -504,6 +504,14 @@ void ServerPrivate::registerEventTools()
     wait.inputSchema = Schema::object(waitProps);
     wait.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     addThreadSafeTool(wait, [this](const ToolCall &call) { eventsWait(call); });
+
+    // The ideas event_read, event_wait and the tools that record events share (design 0072).
+    // Added once: appendInstructions() skips a paragraph that is already there.
+    q->appendInstructions(QStringLiteral(
+            "Events go to one numbered log that event_read and event_wait read, each from a "
+            "source, such as 'log' (the application's log) or 'stalls' (freezes). To see what "
+            "an action causes, take lastSequence first (event_read with limit 0), act, then "
+            "give it as sinceSequence."));
 }
 
 // ---------------------------------------------------------------------------

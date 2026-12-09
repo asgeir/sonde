@@ -11,8 +11,8 @@ every run costs tokens.
 
 ## What it runs
 
-- `tasks.py`: 13 tasks on the widgets and Quick demos, `acme-orders`, `parts-bin`
-  and the Chores application. Each has a prompt that names no tool, a set-up, the
+- `tasks.py`: 20 tasks on the widgets and Quick demos, `acme-orders`, `parts-bin`,
+  the Chores application and the tour (the last seven, from design 0072). Each has a prompt that names no tool, a set-up, the
   tools that answer it, the route a skilled user would take, and a check: of the
   agent's final answer, of the application's state afterwards, or both.
 - `run.py`: for each task and each version of the list, it starts the
@@ -25,7 +25,9 @@ Each agent runs with:
 - no built-in tools (`--tools ""`), so it can't read files or run commands;
 - no saved session (`--no-session-persistence`).
 
-Versions of the list: only **A**, the list as built. The first runs compared it
+Versions: **A**, the list as built, and **N**, the same without the server's
+instructions, as a client that ignores them gives it: `no_instructions.py` takes them
+out between the bridge and Claude Code (design 0072). The first runs compared it
 with **B**, every description cut to its first sentence and every argument's to
 a few words; B did as well, and became Sonde's list
 ([the report](../../docs/field-tests/tool-list.md)). To compare a new variant,
@@ -44,7 +46,7 @@ python3 tests/tool-list/run.py --build build --workspace ~/tool-list/workspace -
 
 Options:
 - `--model`: `claude-haiku-5-5` by default.
-- `--versions A`: which versions of the list (`VERSIONS` in `run.py`).
+- `--versions A,N`: which versions (`VERSIONS` in `run.py`); A by default.
 - `--tasks lowest-stock,greet`: only those tasks.
 - `--timeout 600`: the most seconds one run may take.
 

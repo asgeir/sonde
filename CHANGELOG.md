@@ -41,6 +41,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **The server's instructions explain events** (design
+  [0072](docs/design/0072-instructions-that-point-to-tools.md)): a paragraph on the one
+  numbered log that `event_read` and `event_wait` read, and on taking `lastSequence` before
+  an action; `installSignalTools()` adds a sentence on the `signals` source. The
+  instructions grow from about 600 tokens to about 700
+  ([tools.md](docs/guide/tools.md#groups-and-what-they-cost)). Agents found the other
+  tools without help, so nothing else was added
+  ([the runs](docs/field-tests/tool-list.md#the-tools-no-task-covered-design-0072)).
+
 - **Input to a window that isn't active** (design
   [0078](docs/design/0078-acting-on-an-inactive-window.md)): `input_keys` and `input_text`
   no longer make the window active while another application has the keyboard, so they

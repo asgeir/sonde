@@ -64,6 +64,15 @@ TEST_F(EventsTest, SourceIsOwnedAndToolsRegistered)
     EXPECT_EQ(server.eventSources().size(), 1);
 }
 
+TEST_F(EventsTest, InstructionsExplainTheLogOnce)
+{
+    // Design 0072: the first event source brings the paragraph, a second doesn't repeat it.
+    const QString paragraph = QStringLiteral("Events go to one numbered log");
+    EXPECT_EQ(server.instructions().count(paragraph), 1);
+    server.addEventSource(new EventSource(QStringLiteral("disk"), QStringLiteral("disk use")));
+    EXPECT_EQ(server.instructions().count(paragraph), 1);
+}
+
 TEST_F(EventsTest, ReadNewestAndFilters)
 {
     source->emitEvent(LogLevel::Debug, QStringLiteral("connecting"), QStringLiteral("tcp"));
