@@ -12,16 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-09: `model_read` on parts-bin is 14.6 KB for ten rows, and Haiku misreads it.**
-  The model has custom roles (`name`, `price`, `quantity`, `sku`, `value`), and every
-  cell repeats all of them, so each row's quantity is written six times. In the tool-list
-  task `lowest-stock`, Haiku read the 10 µF capacitor's 3 as the lowest, not the 7805's 2,
-  in 6 of 7 runs on 2026-12-09, with or without the server's instructions, and before
-  0082 as well. The reply already says to pass `roles`; agents don't. A fix: give a row's
-  custom roles once per row, not in each cell, unless `roles` asks for them. That takes
-  fields out of `structuredContent`, which 1.x doesn't allow, so design
-  [0087](design/0087-roles-a-row-repeats.md) proposes to measure compatible forms first.
-
 - **2026-12-09: a QML handler's effect comes before its signal in a trace.** Qt calls a
   QML handler (`onClicked:`) before it calls the signal-spy callback that a trace orders
   by, so what the handler emits is listed first, and not inside the signal. Slots
@@ -32,6 +22,12 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-09: `model_read` on parts-bin repeats every custom role in every cell, and
+  Haiku misreads it.** In the tool-list task `lowest-stock`, Haiku read the 10 µF
+  capacitor's 3 as the lowest stock, not the 7805's 2, in 6 of 7 runs; the reply's hint
+  to pass `roles` was ignored. Fixed in "Say when model_read should read display only
+  (0087)" (2026-12-09): the `roles` description says to give `["display"]` for such
+  tables, and agents do; 9 of 10 runs passed.
 - **2026-12-09: `input_click` on a toolbar's action failed** with "No integration knows
   where QAction#addAction is on screen". Fixed in "Fix two rough edges, and propose 0087"
   (2026-12-09): it clicks the action's button, and an action without one is refused with
