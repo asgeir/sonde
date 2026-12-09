@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0013](0013-models-state-and-layout.md) (`model_read`), [0040](0040-what-the-model-sees.md) (what the model sees), [0039](0039-testing-the-tool-list.md) (the tool-list test), [0072](0072-instructions-that-point-to-tools.md) (where this was found) |
@@ -114,6 +114,15 @@ applications.
    the promise, since they carry nothing new, and ship C.
 3. **The switches are for the runner only,** and removed after phase 2. *Alternative:*
    keep them as documented environment variables.
+
+## Decisions
+
+1. **Accepted (2026-12-09): measure before changing.** Forms R, D and C on
+   `lowest-stock`, five runs each on Haiku, against today's form.
+2. **Accepted (2026-12-09): in 1.x, only compatible forms become the default.** R or D
+   may; C at most as an optional argument, and recorded as the default for 2.0.
+3. **Accepted (2026-12-09): the switches are for the runner only,** undocumented, and
+   removed once phase 2 has decided the default.
 
 ## References
 
