@@ -55,6 +55,9 @@ QJsonObject dataSchema()
     const QJsonObject sample = Detail::closedObject(
             { { QStringLiteral("atMs"),
                 property(JsonType::Integer, QStringLiteral("When it was taken, into the stall.")) },
+              { QStringLiteral("idle"),
+                property(JsonType::String,
+                         QStringLiteral("\"event loop\" when the thread was waiting there.")) },
               { QStringLiteral("frames"), framesSchema() } },
             { QStringLiteral("atMs"), QStringLiteral("frames") });
     const QJsonObject module = Detail::closedObject(
@@ -100,8 +103,8 @@ QJsonObject dataSchema()
                                               "lasts; absent on the one sent when it ends.")) },
                     { QStringLiteral("blockedMs"),
                       property(JsonType::Integer,
-                               QStringLiteral("How long the main thread was blocked (so far, "
-                                              "if ongoing).")) },
+                               QStringLiteral("How late its timer tick came: how long it "
+                                              "was blocked, or delayed (so far, if ongoing).")) },
                     { QStringLiteral("beganAt"),
                       property(JsonType::String,
                                QStringLiteral("When it began: local ISO 8601 time, to the ms.")) },
@@ -109,6 +112,11 @@ QJsonObject dataSchema()
                       property(JsonType::Boolean,
                                QStringLiteral("Ended stalls: the application was in the "
                                               "background, where timers may be delayed.")) },
+                    { QStringLiteral("delayed"),
+                      property(JsonType::Boolean,
+                               QStringLiteral("True when every sample showed the thread idle "
+                                              "in its event loop: its timers were held back, "
+                                              "nothing blocked it.")) },
                     { QStringLiteral("cause"),
                       property(JsonType::String,
                                QStringLiteral("What blocked it on purpose, e.g. app_freeze.")) },
@@ -151,8 +159,8 @@ QString StallEventSourcePrivate::startSampling(bool all)
     // On the sampler thread: emitEvent() may be called from any thread, and the server
     // records the event at once, while this source's thread is still blocked.
     s->setOngoingHandler([source = q](const Detail::StackSampler::Ongoing &o) {
-        const auto [message, data] = ongoingEvent(o);
-        source->emitEvent(LogLevel::Warning, message, QString(), data);
+        const EventText e = ongoingEvent(o);
+        source->emitEvent(e.level, e.message, QString(), e.data);
     });
     if (const QString why = s->start(); !why.isEmpty())
         return why;
@@ -160,17 +168,28 @@ QString StallEventSourcePrivate::startSampling(bool all)
     return { };
 }
 
-std::pair<QString, QJsonObject>
+StallEventSourcePrivate::EventText
 StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o)
 {
     const Detail::StackSampler::Stall &stall = o.stall;
-    QString message = QStringLiteral("The main thread has been blocked for %1 s, and still is")
-                              .arg(static_cast<double>(o.blockedMs) / 1000.0, 0, 'f', 1);
+    const QString seconds = QString::number(static_cast<double>(o.blockedMs) / 1000.0, 'f', 1);
+    const bool delayed = !Detail::mainThreadFrozen()
+            && Detail::StackSampler::kindOf(stall, std::nullopt)
+                    == Detail::StackSampler::StallKind::Delay;
+    QString message = delayed
+            ? QStringLiteral("The main thread has waited %1 s for its timers, and still does: it "
+                             "is idle in its event loop, so the system is holding them back "
+                             "(App Nap, timer coalescing); nothing blocks it")
+                      .arg(seconds)
+            : QStringLiteral("The main thread has been blocked for %1 s, and still is")
+                      .arg(seconds);
     const QDateTime began = QDateTime::currentDateTime().addMSecs(-(o.blockedMs + kTick.count()));
     QJsonObject data{ { QStringLiteral("ongoing"), true },
                       { QStringLiteral("blockedMs"), o.blockedMs },
                       { QStringLiteral("beganAt"), began.toString(Qt::ISODateWithMs) },
                       { QStringLiteral("modules"), stall.modules } };
+    if (delayed)
+        data.insert(QStringLiteral("delayed"), true);
     if (!stall.isEmpty()) {
         message += QStringLiteral("; %1 stack sample(s) so far:\n").arg(stall.samples.size())
                 + Detail::formatSamples(stall.samples, stall.modules);
@@ -187,7 +206,7 @@ StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o)
                 + Detail::formatThreads(stall.threads, stall.modules);
         data.insert(QStringLiteral("threads"), stall.threads);
     }
-    return { message, data };
+    return { delayed ? LogLevel::Info : LogLevel::Warning, message, data };
 }
 
 void StallEventSourcePrivate::stopSampling()
@@ -207,30 +226,52 @@ StallEventSourcePrivate::PendingStall
 StallEventSourcePrivate::stallOf(std::chrono::milliseconds late, bool frozen) const
 {
     PendingStall p;
+    p.blockedMs = late.count();
     p.background = inBackground && inBackground();
-    p.message = QStringLiteral("The main thread was blocked for about %1 ms").arg(late.count());
-    if (p.background) {
-        p.message += QStringLiteral(
-                " while the application was in the background, where the system may delay "
-                "its timers (App Nap, timer coalescing); this may not be a real block");
-    }
+    p.frozen = frozen;
     // It began at the last tick, when the thread was last seen running: in the events'
     // own clock and format, so a script can tell a block from before its actions (the event
     // itself comes when the block ends, and its stack samples are named).
     const QDateTime began = QDateTime::currentDateTime().addMSecs(-(late + kTick).count());
-    p.data = QJsonObject{ { QStringLiteral("blockedMs"), static_cast<qint64>(late.count()) },
+    p.data = QJsonObject{ { QStringLiteral("blockedMs"), p.blockedMs },
                           { QStringLiteral("beganAt"), began.toString(Qt::ISODateWithMs) },
                           { QStringLiteral("background"), p.background } };
-    if (frozen) {
-        p.message = Detail::freezeCause() + QStringLiteral(": ") + p.message;
+    if (frozen)
         p.data.insert(QStringLiteral("cause"), Detail::freezeCause());
-    }
     if (sampler) {
         p.began = sampler->endedStallBegan();
     } else {
         p.stall = Detail::StackSampler::Stall();
     }
     return p;
+}
+
+void StallEventSourcePrivate::describe(PendingStall &p, const Detail::StackSampler::Stall &stall)
+{
+    using Kind = Detail::StackSampler::StallKind;
+    // app_freeze blocks the thread itself, whatever its samples show.
+    const Kind kind = p.frozen ? Kind::Block : Detail::StackSampler::kindOf(stall, p.blockedMs);
+    if (kind == Kind::Delay) {
+        // Waiting in its event loop all along: nothing blocked it (design 0080).
+        p.level = LogLevel::Info;
+        p.message =
+                QStringLiteral("The main thread waited about %1 ms for its timers: it was idle in "
+                               "its event loop, so the system held them back (App Nap, timer "
+                               "coalescing, or a paused process); nothing blocked it")
+                        .arg(p.blockedMs);
+        p.data.insert(QStringLiteral("delayed"), true);
+        return;
+    }
+    p.message = QStringLiteral("The main thread was blocked for about %1 ms").arg(p.blockedMs);
+    if (kind == Kind::Unknown && p.background) {
+        // No sample tells, so the background is the best guess (design 0013).
+        p.level = LogLevel::Info;
+        p.message += QStringLiteral(
+                " while the application was in the background, where the system may delay "
+                "its timers (App Nap, timer coalescing); this may not be a real block");
+    }
+    if (p.frozen)
+        p.message = Detail::freezeCause() + QStringLiteral(": ") + p.message;
 }
 
 std::optional<StallEventSourcePrivate::PendingStall> StallEventSourcePrivate::takeReady()
@@ -245,6 +286,7 @@ std::optional<StallEventSourcePrivate::PendingStall> StallEventSourcePrivate::ta
         return std::nullopt; // its sample is still being named: on a later tick
     PendingStall p = pending.takeFirst();
     const Detail::StackSampler::Stall stall = p.stall.value_or(Detail::StackSampler::Stall());
+    describe(p, stall);
     if (stall.reportedAtMs > 0) {
         // Reported while it lasted (design 0061): that event has the other threads.
         p.message += QStringLiteral(" (reported while it lasted, at %1 s)")
@@ -297,8 +339,7 @@ StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject 
             d->pending.append(d->stallOf(late, frozen));
         // In the order the stalls ended; the application never waits for the sampler.
         while (const auto p = d->takeReady()) {
-            emitEvent(p->background ? LogLevel::Info : LogLevel::Warning, p->message, QString(),
-                      p->data);
+            emitEvent(p->level, p->message, QString(), p->data);
         }
     });
     d->freezesSeen = Detail::mainThreadFreezes();

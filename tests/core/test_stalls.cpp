@@ -2,12 +2,14 @@
 
 #include <sonde/stalleventsource.h>
 
+#include "stalleventsource_p.h"
 #include "testsupport.h"
 
 #include <QtCore/QDateTime>
 #include <QtCore/QThread>
 
 #include <algorithm>
+#include <optional>
 
 #include <gtest/gtest.h>
 
@@ -77,4 +79,69 @@ TEST(StallEventSource, StallsInTheBackgroundAreMarked)
     EXPECT_EQ(events.constLast().level, LogLevel::Info);
     EXPECT_TRUE(events.constLast().data.value(QStringLiteral("background")).toBool());
     EXPECT_TRUE(events.constLast().message.contains(QStringLiteral("in the background")));
+}
+
+namespace {
+
+/// @brief An ended stall of @p blockedMs, seen in the background or not, with one sample of
+///        @p kind at 300 ms (or none), described as the source describes it.
+StallEventSourcePrivate::PendingStall described(qint64 blockedMs, bool background,
+                                                std::optional<Detail::SampleKind> kind)
+{
+    StallEventSourcePrivate::PendingStall p;
+    p.blockedMs = blockedMs;
+    p.background = background;
+    Detail::StackSampler::Stall stall;
+    if (kind) {
+        stall.samples.append(QJsonObject{ { QStringLiteral("atMs"), 300 } });
+        stall.kinds.append(*kind);
+    }
+    StallEventSourcePrivate::describe(p, stall);
+    return p;
+}
+
+} // namespace
+
+TEST(StallEventSource, ItsSamplesDecideWhatAStallWas)
+{
+    using Kind = Detail::SampleKind;
+    for (const bool background : { false, true }) {
+        // A sample in code: a block, at warning, without the background's note.
+        const auto block = described(1000, background, Kind::Busy);
+        EXPECT_EQ(block.level, LogLevel::Warning);
+        EXPECT_EQ(block.message, QStringLiteral("The main thread was blocked for about 1000 ms"));
+        EXPECT_FALSE(block.data.contains(QStringLiteral("delayed")));
+        // Waiting in its event loop: a delay, at info, in the foreground too.
+        const auto delay = described(1000, background, Kind::Waiting);
+        EXPECT_EQ(delay.level, LogLevel::Info);
+        EXPECT_TRUE(delay.message.startsWith(
+                QStringLiteral("The main thread waited about 1000 ms for its timers")))
+                << delay.message.toStdString();
+        EXPECT_TRUE(delay.data.value(QStringLiteral("delayed")).toBool());
+    }
+    // No sample to go by: the background decides, as before.
+    for (const auto kind : { std::optional<Kind>(), std::optional<Kind>(Kind::Unknown) }) {
+        const auto foreground = described(1000, false, kind);
+        EXPECT_EQ(foreground.level, LogLevel::Warning);
+        EXPECT_EQ(foreground.message,
+                  QStringLiteral("The main thread was blocked for about 1000 ms"));
+        const auto background = described(1000, true, kind);
+        EXPECT_EQ(background.level, LogLevel::Info);
+        EXPECT_TRUE(background.message.contains(QStringLiteral("may not be a real block")));
+    }
+}
+
+TEST(StallEventSource, AFreezeIsABlockWhateverItsSamplesShow)
+{
+    StallEventSourcePrivate::PendingStall p;
+    p.blockedMs = 1000;
+    p.background = true;
+    p.frozen = true;
+    Detail::StackSampler::Stall stall;
+    stall.samples.append(QJsonObject{ { QStringLiteral("atMs"), 300 } });
+    stall.kinds.append(Detail::SampleKind::Waiting);
+    StallEventSourcePrivate::describe(p, stall);
+    EXPECT_EQ(p.level, LogLevel::Warning);
+    EXPECT_TRUE(p.message.endsWith(QStringLiteral("The main thread was blocked for about 1000 ms")))
+            << p.message.toStdString();
 }

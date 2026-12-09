@@ -54,6 +54,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   the user's application. The application sees its window gain and lose focus. `app_info`
   says whether it is on (`activateInsideQt`), and `SONDE_ACTIVATE_INSIDE_QT=0` turns it
   off ([tools.md](docs/guide/tools.md#when-the-window-isnt-active)).
+- **A stall's level comes from its stack samples** (design
+  [0080](docs/design/0080-what-a-stall-was.md)): a stall whose samples show the main
+  thread in code is a block, at `warning`, in the background too, without the "may not be
+  a real block" note. One whose samples all show it waiting in its event loop is a delay,
+  at `info`, with `"delayed": true`, in the foreground too. Only a stall with no sample to
+  go by is judged by whether the application was in the background, as before. Such a
+  sample says `"idle": "event loop"`, and on macOS a GUI application's main thread now
+  counts as idle in its event loop
+  ([tools.md](docs/guide/tools.md#the-application-log-and-other-events)).
 
 ### Fixed
 

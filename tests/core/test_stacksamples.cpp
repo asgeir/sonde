@@ -188,6 +188,30 @@ TEST_F(StackSamplesTest, AStallCarriesSamplesWhileTheServerListens)
               QJsonValue(samples));
 }
 
+TEST_F(StackSamplesTest, ABlockInTheBackgroundIsAWarning)
+{
+    // The tour's trial run (design 0080): a real block, seen while the application was in
+    // the background, came at info with "may not be a real block".
+    stalls->setBackgroundCheck([] { return true; });
+    ASSERT_TRUE(server.listenLocal(name));
+    const auto samplers = ServerPrivate::get(&server)->stackSamplers().first;
+    // Until a sample shows the thread in code: one landing in this program's own frames
+    // tells nothing on Linux, where they have no names.
+    const Event e = block(700, 5000, { }, [samplers] {
+        return std::any_of(samplers.cbegin(), samplers.cend(), [](const auto &sampler) {
+            return sampler->currentStall().kinds.contains(Detail::SampleKind::Busy);
+        });
+    });
+    ASSERT_FALSE(e.message.isEmpty()) << "no stall reported";
+    EXPECT_EQ(e.level, LogLevel::Warning) << e.message.toStdString();
+    EXPECT_TRUE(e.message.startsWith(QStringLiteral("The main thread was blocked for about")))
+            << e.message.toStdString();
+    EXPECT_FALSE(e.message.contains(QStringLiteral("may not be a real block")))
+            << e.message.toStdString();
+    EXPECT_TRUE(e.data.value(QStringLiteral("background")).toBool());
+    EXPECT_FALSE(e.data.contains(QStringLiteral("delayed")));
+}
+
 TEST_F(StackSamplesTest, NothingIsSampledWhileTheServerDoesNotListen)
 {
     const Event e = blockAndReport(500);
@@ -329,6 +353,158 @@ TEST(StackSamplesFormat, IdenticalSamplesAreFolded)
     // The parameter list is elided in the text; an unnamed frame is module and offset.
     EXPECT_TRUE(text.contains(QStringLiteral("Export::run(…) const  (app)"))) << text.toStdString();
     EXPECT_TRUE(text.contains(QStringLiteral("app+0x99"))) << text.toStdString();
+}
+
+namespace {
+
+/// @brief Frames named @p names, top first, as FrameNamer gives them (an empty name: an
+///        unnamed frame, module and offset only).
+QJsonArray framesNamed(const QStringList &names)
+{
+    QJsonArray frames;
+    for (const QString &n : names) {
+        QJsonObject f{ { QStringLiteral("module"), 0 }, { QStringLiteral("offset"), 0x10 } };
+        if (!n.isEmpty())
+            f.insert(QStringLiteral("name"), n);
+        frames.append(f);
+    }
+    return frames;
+}
+
+} // namespace
+
+TEST(StackSampleKind, AGuiMainThreadWaitingOnMacOSIsWaiting)
+{
+    // As sampled from a QGuiApplication's main thread, idle, on macOS 26 with Qt 6.10
+    // (2026-12-09): QCocoaEventDispatcher, not QEventDispatcher..., waits at the top.
+    const QJsonArray frames = framesNamed({
+            QStringLiteral("mach_msg2_trap"),
+            QStringLiteral("mach_msg2_internal"),
+            QStringLiteral("mach_msg_overwrite"),
+            QStringLiteral("mach_msg"),
+            QStringLiteral("__CFRunLoopServiceMachPort"),
+            QStringLiteral("__CFRunLoopRun"),
+            QStringLiteral("_CFRunLoopRunSpecificWithOptions"),
+            QStringLiteral("RunCurrentEventLoopInMode"),
+            QStringLiteral("ReceiveNextEventCommon"),
+            QStringLiteral("_BlockUntilNextEventMatchingListInMode"),
+            QStringLiteral("_DPSBlockUntilNextEventMatchingListInMode"),
+            QStringLiteral("_DPSNextEvent"),
+            QStringLiteral("-[NSApplication(NSEventRouting) "
+                           "_nextEventMatchingEventMask:untilDate:inMode:dequeue:]"),
+            QStringLiteral("-[NSApplication(NSEventRouting) "
+                           "nextEventMatchingMask:untilDate:inMode:dequeue:]"),
+            QStringLiteral("-[NSApplication run]"),
+            QStringLiteral("QCocoaEventDispatcher::processEvents(QFlags<QEventLoop::"
+                           "ProcessEventsFlag>)"),
+            QStringLiteral("QEventLoop::exec(QFlags<QEventLoop::ProcessEventsFlag>)"),
+            QStringLiteral("QCoreApplication::exec()"),
+            QStringLiteral("main"),
+            QStringLiteral("start"),
+    });
+    EXPECT_EQ(Detail::idleIn(frames), QStringLiteral("event loop"));
+    EXPECT_EQ(Detail::sampleKind(frames), Detail::SampleKind::Waiting);
+}
+
+TEST(StackSampleKind, OtherEventDispatchersWaitingAreWaiting)
+{
+    // Linux with GLib, and Windows; the application's own main() unnamed on Linux.
+    EXPECT_EQ(Detail::sampleKind(framesNamed({
+                      QStringLiteral("poll"),
+                      QStringLiteral("g_main_context_iteration"),
+                      QStringLiteral("QEventDispatcherGlib::processEvents(QFlags<QEventLoop::"
+                                     "ProcessEventsFlag>)"),
+                      QStringLiteral("QEventLoop::exec(QFlags<QEventLoop::ProcessEventsFlag>)"),
+                      QString(),
+                      QStringLiteral("__libc_start_main"),
+              })),
+              Detail::SampleKind::Waiting);
+    EXPECT_EQ(Detail::sampleKind(framesNamed({
+                      QStringLiteral("NtUserMsgWaitForMultipleObjectsEx"),
+                      QStringLiteral("MsgWaitForMultipleObjectsEx"),
+                      QStringLiteral("QEventDispatcherWin32::processEvents(QFlags<QEventLoop::"
+                                     "ProcessEventsFlag>)"),
+                      QStringLiteral("QWindowsGuiEventDispatcher::processEvents(QFlags<"
+                                     "QEventLoop::ProcessEventsFlag>)"),
+                      QStringLiteral("QEventLoop::exec(QFlags<QEventLoop::ProcessEventsFlag>)"),
+              })),
+              Detail::SampleKind::Waiting);
+}
+
+TEST(StackSampleKind, CodeOrALockIsBusy)
+{
+    // The application's code, unnamed (Linux), called from Qt's.
+    EXPECT_EQ(Detail::sampleKind(framesNamed({
+                      QString(),
+                      QString(),
+                      QStringLiteral("QMetaObject::activate(QObject*, int, void**)"),
+                      QStringLiteral("QAbstractButton::clicked(bool)"),
+                      QStringLiteral("QEventDispatcherGlib::processEvents(QFlags<QEventLoop::"
+                                     "ProcessEventsFlag>)"),
+              })),
+              Detail::SampleKind::Busy);
+    // Waiting on a lock from the event loop's dispatch is a block, not the loop's wait.
+    EXPECT_EQ(Detail::sampleKind(framesNamed({
+                      QStringLiteral("__psynch_mutexwait"),
+                      QStringLiteral("QBasicMutex::lockInternal()"),
+                      QStringLiteral("Exporter::waitForLock()"),
+                      QStringLiteral("QCocoaEventDispatcher::processEvents(QFlags<QEventLoop::"
+                                     "ProcessEventsFlag>)"),
+              })),
+              Detail::SampleKind::Busy);
+}
+
+TEST(StackSampleKind, NoNamedCodeIsUnknown)
+{
+    // Qt on Windows without its PDBs: the event loop can't be seen, nor any code.
+    EXPECT_EQ(Detail::sampleKind(framesNamed({
+                      QStringLiteral("NtUserMsgWaitForMultipleObjectsEx"),
+                      QStringLiteral("MsgWaitForMultipleObjectsEx"),
+                      QString(),
+                      QString(),
+                      QStringLiteral("main"),
+              })),
+              Detail::SampleKind::Unknown);
+    EXPECT_EQ(Detail::sampleKind({ }), Detail::SampleKind::Unknown);
+}
+
+TEST(StackSampleKind, AStallIsABlockADelayOrUnknown)
+{
+    using Kind = Detail::SampleKind;
+    using Stall = Detail::StackSampler::StallKind;
+    const auto stall = [](const QList<std::pair<int, Kind>> &samples) {
+        Detail::StackSampler::Stall s;
+        for (const auto &[at, kind] : samples) {
+            s.samples.append(QJsonObject{ { QStringLiteral("atMs"), at } });
+            s.kinds.append(kind);
+        }
+        return s;
+    };
+    const auto kindOf = &Detail::StackSampler::kindOf;
+    EXPECT_EQ(kindOf(stall({ { 300, Kind::Busy } }), 1000), Stall::Block);
+    EXPECT_EQ(kindOf(stall({ { 300, Kind::Waiting }, { 1300, Kind::Waiting } }), 2000),
+              Stall::Delay);
+    // Busy and waiting: something blocked it for part of the stall.
+    EXPECT_EQ(kindOf(stall({ { 300, Kind::Waiting }, { 1300, Kind::Busy } }), 2000), Stall::Block);
+    // A waiting sample in the last tick may have come after a block ended.
+    EXPECT_EQ(kindOf(stall({ { 320, Kind::Waiting } }), 380), Stall::Unknown);
+    EXPECT_EQ(kindOf(stall({ { 320, Kind::Waiting } }), 420), Stall::Delay);
+    // ... but not while the stall still lasts.
+    EXPECT_EQ(kindOf(stall({ { 320, Kind::Waiting } }), std::nullopt), Stall::Delay);
+    EXPECT_EQ(kindOf(stall({ { 300, Kind::Unknown }, { 1300, Kind::Waiting } }), 2000),
+              Stall::Delay);
+    EXPECT_EQ(kindOf(stall({ { 300, Kind::Unknown } }), 1000), Stall::Unknown);
+    EXPECT_EQ(kindOf(stall({ }), 1000), Stall::Unknown);
+}
+
+TEST(StackSamplesFormat, AWaitingSampleIsOneLine)
+{
+    const QJsonArray samples{ QJsonObject{
+            { QStringLiteral("atMs"), 310 },
+            { QStringLiteral("idle"), QStringLiteral("event loop") },
+            { QStringLiteral("frames"), framesNamed({ QStringLiteral("mach_msg2_trap") }) } } };
+    const QString text = Detail::formatSamples(samples, QJsonArray{ QJsonObject{ } });
+    EXPECT_EQ(text, QStringLiteral("  at 310 ms: waiting in the event loop"));
 }
 
 TEST(StackSamplesFormat, LibraryFramesAreFolded)

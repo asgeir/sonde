@@ -38,15 +38,28 @@ public:
     struct PendingStall
     {
         qint64 began = 0; ///< The key of its samples in the sampler.
+        qint64 blockedMs = 0; ///< How late the tick came.
         bool background = false; ///< The application was in the background.
-        QString message; ///< The event's message, before the samples.
+        bool frozen = false; ///< app_freeze caused it (design 0063).
+        LogLevel level = LogLevel::Warning; ///< The event's level, once its samples are in.
+        QString message; ///< The event's message: set with the samples.
         QJsonObject data; ///< The event's data, before the samples.
         /// @brief Its samples, once taken from the sampler (or none to take).
         std::optional<Detail::StackSampler::Stall> stall;
     };
-    /// @brief The event for a stall that has lasted, and still does (design 0061): its
-    ///        message and data. Called on the sampler thread.
-    static std::pair<QString, QJsonObject> ongoingEvent(const Detail::StackSampler::Ongoing &o);
+    /// @brief An event to emit: its level, message and data.
+    struct EventText
+    {
+        LogLevel level = LogLevel::Warning; ///< Its level.
+        QString message; ///< Its message.
+        QJsonObject data; ///< Its data.
+    };
+    /// @brief The event for a stall that has lasted, and still does (design 0061). Called on
+    ///        the sampler thread.
+    static EventText ongoingEvent(const Detail::StackSampler::Ongoing &o);
+    /// @brief The start of an ended stall's message, and its level, from what its samples
+    ///        say it was (design 0080).
+    static void describe(PendingStall &p, const Detail::StackSampler::Stall &stall);
     /// @brief A stall that ended @p late (at this tick), to report with the samples the
     ///        sampler took of it (none without a sampler). @p frozen: app_freeze caused it
     ///        (design 0063).

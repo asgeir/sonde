@@ -1308,8 +1308,10 @@ QString idleIn(const QJsonArray &frames)
 {
     for (qsizetype i = 0; i < frames.size(); ++i) {
         const QString name = frames.at(i).toObject().value(QStringLiteral("name")).toString();
-        const bool loop = name.startsWith(QLatin1String("QEventDispatcher"))
-                && name.contains(QLatin1String("processEvents"));
+        // QEventDispatcherUNIX, QEventDispatcherGlib, QEventDispatcherWin32, and on macOS
+        // QEventDispatcherCoreFoundation, or QCocoaEventDispatcher on a GUI main thread.
+        const bool loop = name.contains(QLatin1String("EventDispatcher"))
+                && name.contains(QLatin1String("::processEvents"));
         const bool pool = name.startsWith(QLatin1String("QThreadPoolThread::run"));
         if (!loop && !pool)
             continue;
@@ -1328,6 +1330,20 @@ QString idleIn(const QJsonArray &frames)
                 return !name.isEmpty() && !name.contains(QLatin1String("::"));
             });
     return allC ? QStringLiteral("system") : QString();
+}
+
+SampleKind sampleKind(const QJsonArray &frames)
+{
+    const QString idle = idleIn(frames);
+    if (idle == QLatin1String("event loop") || idle == QLatin1String("thread pool"))
+        return SampleKind::Waiting;
+    // A named C++ function that isn't a wait: the thread was running code, or blocked in
+    // it. Without one (unnamed frames, or C and Objective-C only), there's no telling.
+    const bool code = std::any_of(frames.begin(), frames.end(), [](const auto &f) {
+        const QString name = f.toObject().value(QStringLiteral("name")).toString();
+        return name.contains(QLatin1String("::")) && !waitingFrame(name);
+    });
+    return code ? SampleKind::Busy : SampleKind::Unknown;
 }
 
 QString formatThreads(const QJsonArray &threads, const QJsonArray &modules, int topFrames)
@@ -1400,6 +1416,11 @@ QString formatSamples(const QJsonArray &samples, const QJsonArray &modules, int 
         }
         flushSame();
         previousKeys = keys;
+        if (sample.contains(QStringLiteral("idle"))) {
+            lines << QStringLiteral("  at %1: waiting in the %2")
+                             .arg(at, sample.value(QStringLiteral("idle")).toString());
+            continue;
+        }
         lines << QStringLiteral("  at %1:").arg(at);
         const qsizetype shown = qMin<qsizetype>(frames.size(), topFrames);
         for (qsizetype i = 0; i < shown; ++i)

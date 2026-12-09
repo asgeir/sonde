@@ -94,6 +94,9 @@ for [the tour](using.md#the-tour).
   (`event_read`, `event_wait`; [events](tools.md#the-application-log-and-other-events))
 - **Stalls:** each time the main thread was blocked, and for how long
   ([events](tools.md#the-application-log-and-other-events))
+- **A block told from a delay:** a stall whose samples show the main thread
+  waiting in its event loop is reported as delayed timers, not a freeze
+  ([blocked, or only delayed](tools.md#the-application-log-and-other-events))
 - **Where the main thread was** during a stall: stack samples, library
   frames folded, `sonde symbolize` for the rest
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples))

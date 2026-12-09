@@ -1127,12 +1127,29 @@ the main thread was blocked for more than 250 ms, once it is running again,
 for example "The main thread was blocked for about 1840 ms". While it is
 blocked, Sonde can't answer either, so these events are the record that the
 UI froze, and for how long. A process paused in a debugger, or a laptop that
-went to sleep, shows up as a stall too. While the application is in the
-background, the system may delay its timers on purpose (App Nap on macOS,
-timer coalescing), so stalls seen then are reported at `info` level, not
-`warning`, with `"background": true` and a note saying so. Use
-`StallEventSource` from `<sonde/stalleventsource.h>` on its own for another
-threshold, and `setBackgroundCheck()` to decide what "background" means.
+went to sleep, shows up as a stall too.
+
+**Blocked, or only delayed.** The system may also hold back the timers of
+an application that is waiting for events, on purpose: App Nap on macOS,
+timer coalescing elsewhere, mostly while it is in the background. Then
+nothing blocked the main thread. The stack samples (below) tell the two
+apart (design [0080](../design/0080-what-a-stall-was.md)):
+- A sample in the application's code, or Qt's, means a block: `warning`,
+  "The main thread was blocked for about 1840 ms", in the background too.
+- If every sample shows the thread waiting in its event loop, it was a
+  delay: `info`, "The main thread waited about 1840 ms for its timers ...
+  nothing blocked it", with `"delayed": true`. A sample taken in the
+  stall's last 100 ms doesn't count as waiting, since a block that ends
+  goes back to the event loop just before the stall is seen to end.
+- With no sample to go by (sampling off, a stall too short for one, or
+  frames without names), a stall in the background is `info`, with a note
+  that it may not be a real block, and in the foreground `warning`.
+
+The data has `"background": true` when the application was in the
+background, whichever it was. Use `StallEventSource` from
+`<sonde/stalleventsource.h>` on its own for another threshold, and
+`setBackgroundCheck()` to decide what "background" means; it decides only
+when the samples can't.
 
 A stall's event comes once it is over, so it can come after actions that
 started later. Its data says when it began, `beganAt`, in the same clock and
@@ -1160,6 +1177,8 @@ warning stalls: The main thread was blocked for about 1840 ms; 3 stack sample(s)
 ```
 
 Identical samples are folded into "the same": the thread was stuck there.
+A sample of the thread waiting in its event loop is one line, `at 310 ms:
+waiting in the event loop`, and has `"idle": "event loop"` in the JSON.
 Samples that differ mean it was busy, and show where the time went. The text
 shows the top 20 frames of each sample with their parameter lists elided;
 the event's JSON (`toJson()`, the `events://` resources, `app_status`'s
@@ -1248,6 +1267,9 @@ Other threads, at 2.0 s:
   one that ends the stall.
 - **The event that ends it** follows as before, with `reportedAt`: when the
   stall was reported while it lasted.
+- **A delay that lasts** (every sample so far waiting in the event loop) is
+  reported at `info`, "The main thread has waited 2.0 s for its timers, and
+  still does", with `"delayed": true`.
 - **Sooner or later:** `app_stall_arm`'s `ongoingAfterMs`, or
   `StallEventSource::setOngoingAfter()` (0 never).
 - **Limits:** at most 64 threads, 64 frames each, 50 ms each. A thread that

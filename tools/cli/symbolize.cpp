@@ -288,13 +288,15 @@ QList<std::pair<QString, QJsonObject>> findStalls(const QJsonValue &json)
                         inner = QStringLiteral("The stall in progress");
                     } else if (it.key() == QLatin1String("data")
                                && o.contains(QStringLiteral("sequence"))) {
-                        inner = QStringLiteral("Stall #%1, %2, blocked for about %3 ms")
+                        const QJsonObject data = it.value().toObject();
+                        // A delay isn't a block: nothing held the thread (design 0080).
+                        const QString how = data.value(QStringLiteral("delayed")).toBool()
+                                ? QStringLiteral("timers delayed about")
+                                : QStringLiteral("blocked for about");
+                        inner = QStringLiteral("Stall #%1, %2, %3 %4 ms")
                                         .arg(o.value(QStringLiteral("sequence")).toInteger())
-                                        .arg(o.value(QStringLiteral("timestamp")).toString())
-                                        .arg(it.value()
-                                                     .toObject()
-                                                     .value(QStringLiteral("blockedMs"))
-                                                     .toInteger());
+                                        .arg(o.value(QStringLiteral("timestamp")).toString(), how)
+                                        .arg(data.value(QStringLiteral("blockedMs")).toInteger());
                     }
                     walk(it.value(), inner);
                 }
