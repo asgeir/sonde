@@ -101,6 +101,7 @@ supersedes it.
 | [0086](0086-traces-in-the-order-signals-began.md) | Traces in the order signals began | Implemented | 2026-12-09 |
 | [0087](0087-roles-a-row-repeats.md) | Roles a row repeats in every cell | Implemented | |
 | [0088](0088-a-skill-for-checking-work.md) | A skill for checking work in the running application | Accepted; phase 1 implemented | |
+| [0089](0089-the-conformance-suite.md) | Running MCP's conformance suite | Accepted; phase 1 implemented | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

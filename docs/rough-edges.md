@@ -20,6 +20,14 @@ the entry links to it.
   [tools.md](guide/tools.md#what-fired-signal_trace_start). A fix would mean hooking QML's
   own signal handling: a design of its own, if it is worth it.
 
+- **2026-12-09: `Server` can't register a resource template.** MCP's conformance suite
+  reads `test://template/123/data` from the template `test://template/{id}/data`; Sonde has
+  only resources with fixed URIs, so an application can't offer one resource per object
+  (a resource per window, say) without registering each. Found by design
+  [0089](design/0089-the-conformance-suite.md); the scenario is an expected failure
+  marked "API gap". A fix would be a design of its own: `ResourceTemplate` and
+  `Server::addResourceTemplate`.
+
 ## Fixed
 
 - **2026-12-09: `model_read` on parts-bin repeats every custom role in every cell, and
