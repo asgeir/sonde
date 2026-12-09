@@ -889,8 +889,12 @@ void Server::close()
 void Server::addTool(const ToolDefinition &definition, ToolHandler handler)
 {
     SONDE_CHECK_THREAD(this);
-    addAsyncTool(definition, [handler = std::move(handler)](const ToolCall &call) {
-        call.finish(handler(call.arguments()));
+    addAsyncTool(definition, [d = d.get(), handler = std::move(handler)](const ToolCall &call) {
+        const ToolResult result = handler(call.arguments());
+        // Before the reply: a client that asks app_status the moment it has the answer finds
+        // the server's thread as it is, back from the handler, not late by the handler's time.
+        d->lastGuiTickMs = ServerPrivate::nowMs();
+        call.finish(result);
     });
 }
 

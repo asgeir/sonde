@@ -605,6 +605,9 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
         call->finish(ToolResult::error(heldWhy));
         return;
     }
+    // The server's thread is running: a heartbeat, so that app_status, answered on the worker,
+    // doesn't take a handler that kept the thread from its timer for a moment for a block.
+    lastGuiTickMs = nowMs();
     const AsyncToolHandler handler = it->handler; // copy: the tool may be removed by the call
     // Specs the handler looks up that match several objects add a note to its result.
     const ObjectTree::MatchNotes notes([weak = std::weak_ptr(call)](const QString &note) {
