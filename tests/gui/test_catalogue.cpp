@@ -19,7 +19,9 @@ namespace {
 /// @brief The whole tool list, compact, at most this many bytes (about 5,500 tokens).
 ///        Brought down from 29,500 when the tool-list test showed that short
 ///        descriptions work as well (design 0039, docs/field-tests/tool-list.md).
-constexpr qsizetype kMaxListBytes = 23400; // 23,100 before app_freeze (design 0063)
+// 23,100 before app_freeze (design 0063); 23,400 before model_read's "roles" said when to
+// give ["display"], measured to fix a misreading (design 0087).
+constexpr qsizetype kMaxListBytes = 23600;
 /// @brief No one tool larger than this.
 constexpr qsizetype kMaxToolBytes = 1700;
 /// @brief The server's instructions, at most this many bytes (about 600 tokens): every

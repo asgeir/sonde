@@ -41,6 +41,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **`model_read`'s `roles` says when to give `["display"]`** (design
+  [0087](docs/design/0087-roles-a-row-repeats.md)): by default each cell has every role
+  the model defines, which many tables repeat in every cell, and agents misread that. With
+  the new description, Haiku asked for `["display"]` in each of ten runs of the tool-list
+  task that failed 6 times in 7, and answered right in nine
+  ([tools.md](docs/guide/tools.md#tables-lists-and-trees)).
 - **The server's instructions explain events** (design
   [0072](docs/design/0072-instructions-that-point-to-tools.md)): a paragraph on the one
   numbered log that `event_read` and `event_wait` read, and on taking `lastSequence` before

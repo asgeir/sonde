@@ -284,7 +284,7 @@ interface ModelReadArgs {
     object: string;
     /** For trees. */
     parent?: number[];
-    /** Roles to read. */
+    /** Roles to read. By default each cell's display and every role the model defines, which many tables repeat in every cell: give ["display"] to read what each cell shows. */
     roles?: string[];
     /** First row. */
     row?: number;

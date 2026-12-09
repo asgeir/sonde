@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0013](0013-models-state-and-layout.md) (`model_read`), [0040](0040-what-the-model-sees.md) (what the model sees), [0039](0039-testing-the-tool-list.md) (the tool-list test), [0072](0072-instructions-that-point-to-tools.md) (where this was found) |
@@ -12,7 +12,8 @@
 By default `model_read` reads each cell's `display` role and every role the model
 defines itself (from `Qt::UserRole` up). Many table models answer those roles with the
 row's data whatever the column, so every cell repeats the whole row: parts-bin's ten rows
-come to 14.6 KB, each quantity written six times. On that reply Haiku picks the wrong row
+come to 5.7 KB as the agent sees them (14.6 KB as `sonde` prints them), each quantity
+written six times. On that reply Haiku picks the wrong row
 in 6 of 7 runs. A compact reply would leave the repeats out, but the cells' fields are
 `structuredContent`, which 1.x may add to and never take from. This document proposes
 to measure compatible forms first, with the tool-list test, and to change the
@@ -114,6 +115,67 @@ applications.
    the promise, since they carry nothing new, and ship C.
 3. **The switches are for the runner only,** and removed after phase 2. *Alternative:*
    keep them as documented environment variables.
+
+## Decisions
+
+1. **Accepted (2026-12-09): measure before changing.** Forms R, D and C on
+   `lowest-stock`, five runs each on Haiku, against today's form.
+2. **Accepted (2026-12-09): in 1.x, only compatible forms become the default.** R or D
+   may; C at most as an optional argument, and recorded as the default for 2.0.
+3. **Accepted (2026-12-09): the switches are for the runner only,** undocumented, and
+   removed once phase 2 has decided the default.
+
+## Implementation notes
+
+### Phase 1 (2026-12-09)
+
+The switch is `SONDE_MODEL_READ_FORM` (`R`, `D` or `C`), read in `modeltools.cpp` and set
+by versions R, D and C in `tests/tool-list/run.py`; `check_coverage.py` exempts it from the
+guides. `QJsonObject` sorts its keys, so a row's `roles` comes after `cells`, not before
+as the table above says.
+
+`lowest-stock` on Haiku (claude-haiku-5-5), five rounds of A, R, D and C, about 220 k
+tokens. Each agent called `window_list`, `object_tree` and `model_read`, so the runs differ
+only in the reply and the description:
+
+| Form | Passed | `model_read` reply the agent saw |
+|---|---|---|
+| A, today's | 1 of 5 | 5.7 KB |
+| R, row roles | 0 of 5 | 6.6 KB |
+| D, description | **5 of 5** | 1.5 KB: every agent gave `"roles": ["display"]` |
+| C, compact | 0 of 5 | 2.4 KB |
+
+Every failure gave the same answer: the 10 µF capacitor's 3, not the 7805's 2.
+
+What this shows:
+
+- **The size is not the cause.** C's reply is a third of A's, with each quantity twice
+  (the Qty cell and the row's `roles`), and failed as often.
+- **The custom roles mostly are.** The forms where Haiku sees `quantity` beside `display`
+  passed 1 of 15; with `display` only, 9 of 10 (phase 2's check below included). Why the
+  roles mislead it is not known: the 7805's row says 2 in each of them. It is not the
+  whole story either: one agent misread the display-only reply too.
+- **D works by changing what the agent asks for,** not what Sonde returns. The `$message`
+  hint gives the same advice after the call and is ignored; the description gives it
+  before.
+
+So, by decision 1's rule, D becomes the default in phase 2: the `roles` description of
+form D replaces today's. R and C gain nothing on this task, so nothing is recorded for
+2.0. The `$message` hint stays, for agents that read it.
+
+### Phase 2 (2026-12-09)
+
+Form D's description of `roles` is now the default, word for word, as measured:
+"Roles to read. By default each cell's display and every role the model defines, which
+many tables repeat in every cell: give ["display"] to read what each cell shows." The
+switch, its exemption in `check_coverage.py` and the runner's versions R, D and C are
+gone. The description is 166 bytes longer, so the tool list's budget in
+`test_catalogue.cpp` went from 23,400 to 23,600 bytes; the wording was kept rather than
+cut, since a shorter one would be unmeasured.
+
+Five runs of `lowest-stock` on the build as it ships: 4 of 5 passed. All five agents gave
+`"roles": ["display"]`; the one that failed read the display-only reply and still
+answered the capacitor's 3.
 
 ## References
 
