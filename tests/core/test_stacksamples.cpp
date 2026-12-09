@@ -582,6 +582,117 @@ TEST(StackSamplesFormat, LibraryFramesAreFolded)
     EXPECT_TRUE(text.contains(QStringLiteral("... 2 frames in app"))) << text.toStdString();
 }
 
+TEST(StackSamplesFormat, QtTemplatesAndSondeFramesAreFolded)
+{
+    // Design 0085: Qt's inline code and Sonde's own frames, in the application's module, are
+    // library frames too, by name; a Qt class that isn't a template is the application's
+    // as far as Sonde can tell.
+    const auto module = [](const char *name) {
+        return QJsonObject{ { QStringLiteral("name"), QLatin1StringView(name) },
+                            { QStringLiteral("path"),
+                              QStringLiteral("/home/me/build/") + QLatin1StringView(name) } };
+    };
+    const QJsonArray modules{ module("app"), module("libSondeCore.so.1") };
+    const auto frame = [](int moduleIndex, const char *name) {
+        return QJsonObject{ { QStringLiteral("module"), moduleIndex },
+                            { QStringLiteral("offset"), 0x10 },
+                            { QStringLiteral("name"), QLatin1StringView(name) } };
+    };
+    const QJsonArray frames{
+        frame(0, "QString::~QString()"),
+        frame(0, "QArrayDataPointer<char16_t>::~QArrayDataPointer()"),
+        frame(0, "top 3"),
+        frame(0, "top 4"),
+        frame(0, "top 5"),
+        frame(0, "QArrayDataPointer<QString>::~QArrayDataPointer()"),
+        frame(0, "QList<QString>::~QList()"),
+        frame(0, "prepareBatch(QList<QString> const&, int)"),
+        frame(0, "QString::toLower() &&"),
+        frame(0, "QMyWidget::refresh()"),
+        frame(0,
+              "void QtPrivate::FunctorCallBase::call_internal<void, QtPrivate::FunctorCall<"
+              "std::__1::integer_sequence<unsigned long>, QtPrivate::List<>, void>>(void**)"),
+        frame(0, "QtPrivate::QSlotObjectBase::call(QObject*, void**)"),
+        frame(0, "Window::onOpen()"),
+        frame(0, "Sonde::(anonymous namespace)::objectInvoke(Sonde::ToolCall const&)"),
+        frame(1, "Sonde::ServerPrivate::handleToolsCall()"),
+        frame(1, "unnamed in Sonde's library"),
+        frame(0, "main"),
+    };
+    QStringList shape;
+    for (const auto &v : Detail::foldLibraryFrames(frames, modules)) {
+        const QJsonObject f = v.toObject();
+        shape << (f.contains(QStringLiteral("folded"))
+                          ? QStringLiteral("[%1]").arg(f.value(QStringLiteral("folded")).toInt())
+                          : f.value(QStringLiteral("name"))
+                                    .toString()
+                                    .section(QLatin1Char('('), 0, 0));
+    }
+    EXPECT_EQ(shape.join(QStringLiteral(" | ")),
+              QStringLiteral("QString::~QString | QArrayDataPointer<char16_t>::~QArrayDataPointer"
+                             " | top 3 | top 4 | top 5 | [2] | prepareBatch | QString::toLower | "
+                             "QMyWidget::refresh | [2] | Window::onOpen | [3] | main"));
+}
+
+TEST(StackSamplesFormat, IdenticalSamplesAreOneEntry)
+{
+    // Design 0085: a run of samples with the same frames is one entry, counted.
+    const QJsonArray stack = framesNamed({ QStringLiteral("Db::query()") });
+    const QJsonArray other = framesNamed({ QStringLiteral("Db::connect()") });
+    QJsonArray samples;
+    QList<Detail::SampleKind> kinds;
+    const auto add = [&](int atMs, const QJsonArray &frames) {
+        Detail::StackSampler::appendSample(samples, kinds,
+                                           QJsonObject{ { QStringLiteral("atMs"), atMs },
+                                                        { QStringLiteral("frames"), frames } },
+                                           Detail::SampleKind::Busy);
+    };
+    add(100, stack);
+    add(200, stack);
+    add(300, stack);
+    add(400, other);
+    add(500, stack);
+    ASSERT_EQ(samples.size(), 3);
+    EXPECT_EQ(kinds.size(), 3);
+    const QJsonObject first = samples.at(0).toObject();
+    EXPECT_EQ(first.value(QStringLiteral("atMs")).toInt(), 100);
+    EXPECT_EQ(first.value(QStringLiteral("repeats")).toInt(), 3);
+    EXPECT_EQ(first.value(QStringLiteral("lastAtMs")).toInt(), 300);
+    EXPECT_FALSE(samples.at(1).toObject().contains(QStringLiteral("repeats")));
+
+    Detail::StackSampler::Stall stall;
+    stall.samples = samples;
+    stall.kinds = kinds;
+    EXPECT_EQ(stall.sampleCount(), 5);
+    const QString text = Detail::formatSamples(
+            samples,
+            QJsonArray{ QJsonObject{ { QStringLiteral("name"), QStringLiteral("app") } } });
+    EXPECT_TRUE(text.contains(QStringLiteral("at 100-300 ms (3 samples):"))) << text.toStdString();
+}
+
+TEST(StackSampleKind, MergedWaitingSamplesAreStillADelay)
+{
+    // A delay's samples are all the same wait: merged, they still make a delay, judged by
+    // the first of them.
+    const QJsonArray waiting =
+            framesNamed({ QStringLiteral("mach_msg2_trap"),
+                          QStringLiteral("QEventDispatcherUNIX::processEvents("
+                                         "QFlags<QEventLoop::ProcessEventsFlag>)") });
+    Detail::StackSampler::Stall stall;
+    for (int at = 100; at <= 900; at += 100) {
+        Detail::StackSampler::appendSample(
+                stall.samples, stall.kinds,
+                QJsonObject{ { QStringLiteral("atMs"), at },
+                             { QStringLiteral("frames"), waiting },
+                             { QStringLiteral("idle"), QStringLiteral("event loop") } },
+                Detail::SampleKind::Waiting);
+    }
+    ASSERT_EQ(stall.samples.size(), 1);
+    EXPECT_EQ(Detail::StackSampler::kindOf(stall, 1000), Detail::StackSampler::StallKind::Delay);
+    EXPECT_EQ(Detail::StackSampler::kindOf(stall, std::nullopt),
+              Detail::StackSampler::StallKind::Delay);
+}
+
 #if defined(Q_OS_LINUX)
 namespace {
 void applicationHandler(int /*signal*/) { }

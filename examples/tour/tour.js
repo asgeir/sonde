@@ -95,7 +95,7 @@ expect(layout_overflow({ object: "tagsRow" }), "Nothing overflows", "5: wide aga
 
 // 6. The log and events --------------------------------------------------------------
 
-const mark = event_wait({ timeoutMs: 0 }).lastSequence;
+const mark = event_read({ limit: 0 }).lastSequence;
 input_click({ object: "nameEdit" });
 input_keys({ keys: "Ctrl+A" });
 input_keys({ keys: "Delete" });
@@ -132,14 +132,14 @@ ui_close({ window: chart.window });
 // 9. Freezes and threads -------------------------------------------------------------
 
 app_stall_arm({});
-const beforeFreeze = event_wait({ timeoutMs: 0 }).lastSequence;
+const beforeFreeze = event_read({ limit: 0 }).lastSequence;
 input_click({ object: "nameEdit" });
 input_text({ text: "Persimmon\n" });
 input_click({ object: "processButton" });
 check(event_wait({ sources: ["stalls"], sinceSequence: beforeFreeze, timeoutMs: 5000 }),
       "9: Process all stalls the main thread");
 expect(object_inspect({ object: "processor" }), "tour-worker", "9: the worker's object, on its thread");
-const beforeAsked = event_wait({ timeoutMs: 0 }).lastSequence;
+const beforeAsked = event_read({ limit: 0 }).lastSequence;
 app_freeze({ ms: 1500 });
 check(event_wait({ sources: ["stalls"], contains: "app_freeze", sinceSequence: beforeAsked, timeoutMs: 10000 }),
       "9: the stall says the freeze was asked for");
@@ -156,7 +156,7 @@ input_text({ object: "filterEdit", text: "an" });
 const second = model_locate({ object: "itemsTable", row: 1, column: 0 });
 input_click({ window: second.window, x: second.centerX, y: second.centerY });
 const selected = model_read({ object: "itemsTable", row: 1, rows: 1 }).rows[0].cells[0].display;
-const beforeRemove = event_wait({ timeoutMs: 0 }).lastSequence;
+const beforeRemove = event_read({ limit: 0 }).lastSequence;
 input_click({ object: "removeButton" });
 const removed = event_wait({ contains: "Removed", sinceSequence: beforeRemove, timeoutMs: 2000 });
 check(removed.met && !says(removed, `Removed ${selected}`),

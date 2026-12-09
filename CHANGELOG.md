@@ -32,6 +32,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   requests and drops the notifications to it, then says how many were dropped once it
   catches up ([reference.md](docs/guide/reference.md#security)).
 
+- **Cells in values** (design [0082](docs/design/0082-cells-in-values.md)): a
+  `QModelIndex`, `QPersistentModelIndex`, `QItemSelection` or `QItemSelectionRange` in a
+  signal's arguments, a property or a result is written as a cell or a range with its row,
+  column, parent path and model, instead of `null`. A signal's cells are taken as it is
+  emitted, so they name the rows of that moment; a selection lists at most 50 ranges
+  ([tools.md](docs/guide/tools.md#tables-lists-and-trees)).
+
 ### Changed
 
 - **Input to a window that isn't active** (design
@@ -62,6 +69,31 @@ documents in [docs/design/](docs/design/README.md) say why.
   go by is judged by whether the application was in the background, as before. Such a
   sample says `"idle": "event loop"`, and on macOS a GUI application's main thread now
   counts as idle in its event loop
+  ([tools.md](docs/guide/tools.md#the-application-log-and-other-events)).
+- **Signal traces in the order signals began** (design
+  [0086](docs/design/0086-traces-in-the-order-signals-began.md)): a trace uses Qt's
+  signal-spy callbacks while it runs, so a signal emitted inside a slot is listed after
+  the signal that called the slot, and indented under it. Its event has `"in"`, and the
+  summary lists the first 40 emissions in that order, with `"order": "began"`. When
+  another tool holds the callbacks, the trace hears signals through connections as before,
+  with `"order": "heard"`, and says why
+  ([tools.md](docs/guide/tools.md#what-fired-signal_trace_start)).
+- **Stack samples are shorter** (design
+  [0085](docs/design/0085-folding-qt-and-sonde-frames.md)): below the top five frames,
+  Qt's code compiled into the application (`QtPrivate::`, members of Qt's class
+  templates) and Sonde's own frames are folded like library frames, and identical samples
+  in a row are one entry, with `"repeats"` and `"lastAtMs"`. A stall's event on the
+  tour went from 50 KB of samples to 11 KB
+  ([tools.md](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
+- **"Take back" moved out of the way** (design
+  [0084](docs/design/0084-a-take-back-button-out-of-the-way.md)): on the hand-over
+  panel, "Take back" is a small button in the heading row, not the bottom button the user
+  just pressed, and a press in the half second after the panel changed is ignored, so a
+  double-click no longer hands control straight back. The message's time is beside the
+  message ([tools.md](docs/guide/tools.md#taking-turns-with-the-user)).
+- **`event_read` with `limit` 0** (design
+  [0083](docs/design/0083-where-the-events-are-now.md)) returns no events, only
+  `lastSequence` and whether any match: where the buffer is now, to wait from
   ([tools.md](docs/guide/tools.md#the-application-log-and-other-events)).
 
 ### Fixed

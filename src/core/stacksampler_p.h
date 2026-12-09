@@ -73,9 +73,10 @@ public:
     struct Stall
     {
         /// @brief Each: "atMs" (into the stall) and "frames", and "idle" when the thread was
-        ///        waiting in its event loop (design 0080).
+        ///        waiting in its event loop (design 0080). Consecutive samples with the same
+        ///        frames are one, with "repeats" (how many) and "lastAtMs" (design 0085).
         QJsonArray samples;
-        QList<SampleKind> kinds; ///< What each sample shows, as samples are ordered.
+        QList<SampleKind> kinds; ///< What each entry of samples shows, in the same order.
         QJsonArray modules; ///< The modules the frames are in.
         /// @brief The other threads, sampled once while it lasted (design 0061): each "id",
         ///        "name", and "frames" and "idle", or "notSampled".
@@ -83,6 +84,14 @@ public:
         qint64 reportedAtMs = 0; ///< When it was reported while it lasted, into it; 0 if not.
         /// @brief Whether no sample was taken.
         bool isEmpty() const { return samples.isEmpty(); }
+        /// @brief How many samples were taken, each repeat counted.
+        qsizetype sampleCount() const
+        {
+            qsizetype count = 0;
+            for (const auto &sample : samples)
+                count += sample.toObject().value(QStringLiteral("repeats")).toInt(1);
+            return count;
+        }
     };
     /// @brief What a stall was, from its samples (design 0080).
     enum class StallKind {
@@ -94,6 +103,11 @@ public:
     ///        ended: a waiting sample in its last tick doesn't count, since the thread may
     ///        have been back in its event loop then. Nothing for a stall that still lasts.
     static StallKind kindOf(const Stall &stall, std::optional<qint64> endedAtMs);
+    /// @brief Adds @p sample, which shows @p kind, to @p samples and @p kinds; or, when it
+    ///        has the same frames as the last one, counts it there with "repeats" and
+    ///        "lastAtMs" (design 0085).
+    static void appendSample(QJsonArray &samples, QList<SampleKind> &kinds,
+                             const QJsonObject &sample, SampleKind kind);
 
     /// @brief When the stall that just ended began: the tick before the last one (watched
     ///        thread only).

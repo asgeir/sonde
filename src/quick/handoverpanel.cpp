@@ -88,21 +88,50 @@ Rectangle {
                 font.bold: true
                 text: panel.handover.heading
             }
-            Text {
-                visible: !panel.handover.folded
+            // "Take back" is up here, away from the bottom row's "Hand to agent", which the
+            // user has just pressed (design 0084).
+            Rectangle {
+                id: takeBack
+                objectName: "sondeHandoverTakeBackButton"
+                visible: !panel.handover.folded && panel.handover.takeBackText.length > 0
                 anchors.right: parent.right
                 anchors.verticalCenter: light.verticalCenter
+                width: takeBackText.implicitWidth + 14
+                height: 20
+                radius: 3
+                color: takeBackArea.pressed ? "#d8d8d8" : "transparent"
+                border.color: "#b0b0b0"
+                Text {
+                    id: takeBackText
+                    anchors.centerIn: parent
+                    text: panel.handover.takeBackText
+                }
+                MouseArea {
+                    id: takeBackArea
+                    anchors.fill: parent
+                    onClicked: panel.handover.takeBack()
+                }
+            }
+        }
+        Item {
+            visible: !panel.handover.folded
+            width: parent.width
+            height: Math.max(message.visible ? message.implicitHeight : 0, time.implicitHeight)
+            Text {
+                id: message
+                objectName: "sondeHandoverMessage"
+                visible: text.length > 0
+                width: parent.width - time.implicitWidth - 8
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: panel.handover.message
+            }
+            Text {
+                id: time
+                anchors.right: parent.right
                 color: "#666666"
                 text: panel.handover.time
             }
-        }
-        Text {
-            objectName: "sondeHandoverMessage"
-            visible: !panel.handover.folded && text.length > 0
-            width: parent.width
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: panel.handover.message
         }
         Text {
             objectName: "sondeHandoverRecording"
@@ -135,7 +164,7 @@ Rectangle {
         Rectangle {
             id: button
             objectName: "sondeHandoverButton"
-            visible: !panel.handover.folded
+            visible: !panel.handover.folded && panel.handover.primaryText.length > 0
             width: parent.width
             height: 28
             radius: 4

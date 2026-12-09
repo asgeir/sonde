@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented) |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0037](0037-reading-big-applications.md) (`object_invoke` takes a cell), [0021](0021-signal-traces.md) (signal traces), [0059](0059-objects-on-worker-threads.md) (reading on the object's thread), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour trial run) |
@@ -153,6 +153,20 @@ Each with a recommendation first. All recommendations were accepted on 2026-12-0
 - **Recommended: yes, as ranges, at most 50.** `selectionChanged` is the other signal
   every view emits.
 - *Indexes only:* a selection stays `"<QItemSelection>"`.
+
+## Implementation notes
+
+Implemented on 2026-12-09, in `src/core/objecttree.cpp` (`modelValueToJson()` and the
+cell and range helpers) and `src/core/signaltools.cpp` (`SignalCapture::arguments()`).
+
+- **`model` is the bare id** (`"@0x6000012a4c0"`), as `object` is in an event's data,
+  not the brief description the example above shows. `object_inspect` describes it.
+- **A signal's cells are converted as it is captured,** on the emitting thread, and kept
+  as a JSON value in the captured arguments. `variantToJson()` passes a `QJsonValue`
+  through, so the conversion isn't done twice.
+- **Tested** in `tests/gui/test_models.cpp`: an index and a proxy's index, 60 ranges
+  (50 written, then `{"more": 10}`), and a `rowsInserted` parent that still names the
+  row of the emission after those rows were removed.
 
 ## References
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented) |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Updates** | [0021](0021-signal-traces.md) (signal traces: the spy callbacks it rejected) |
@@ -185,6 +185,40 @@ Each with a recommendation first. All recommendations were accepted on 2026-12-0
 
 - **Recommended: `order` for the trace, `in` on each emission, and indented text.**
 - *Order only, no nesting:* simpler, but nesting is what tells cause from effect.
+
+## Implementation notes
+
+Implemented on 2026-12-09, in `src/core/signalspy.cpp` (the lookup) and
+`src/core/signaltrace.cpp` (`SpyRegistry`, `signalBegin()`, `signalEnd()`).
+
+- **A compare-and-swap on `qt_signal_spy_callback_set`,** not
+  `qt_register_signal_spy_callbacks()`: checking that no set is installed and installing
+  Sonde's are one step, and so are checking that Sonde's is still installed and removing
+  it. Only the variable is looked up. The layout test (`tests/core/test_signalspylayout.cpp`)
+  also checks that the variable is the size of a `std::atomic` pointer, and that the
+  lookup finds the variable the header declares. It is built where the header is
+  installed: Debian and Ubuntu install the `Qt6::CorePrivate` target with `qt6-base-dev`
+  but its headers with `qt6-base-private-dev`, so the target alone doesn't say. CI's
+  official Qt builds have the headers, so CI runs it on every platform, which also checks
+  the Windows name, untried on a Windows machine so far.
+- **The connections are still made** with the callbacks, and their slot does nothing:
+  some of Qt's code emits a signal only while something is connected to it, so without
+  them a trace would hear less than before. The cost of a trace is the same as before,
+  plus the callbacks.
+- **Numbers are taken as a signal begins,** on the emitting thread, from an atomic
+  counter shared with the trace. A worker's emission is recorded on the main thread
+  later, as before, so a summary row's `first` and `last` are the lowest and highest.
+- **Where `in` is:** on each `trace` event, and in the summary's text, which lists the
+  first 40 emissions, indented. `signal_trace_stop`'s JSON has counts by signal, not
+  single emissions, so it has `order` but not `in`; the events have the emissions.
+- **Found while testing: a QML handler runs first.** Qt calls QML's handlers (`onFired:`)
+  before it calls the begin callback, so what such a handler emits is listed before its
+  signal, and not inside it. `tests/gui/test_signaltrace.cpp` records this, and the guide
+  says so. Slots connected in C++ are nested.
+- **Checked by hand** on the tour with `build/sonde`: a click on "Add" with an empty name
+  lists `messageChanged("Type a name first")` inside `clicked(false)`.
+- **Not run here:** the chaos test under ThreadSanitizer. The unit tests cover a worker's
+  emissions nested on its own thread, and two traces ended in either order.
 
 ## References
 

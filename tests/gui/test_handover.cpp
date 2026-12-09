@@ -1,6 +1,7 @@
 // The hand-over panel, app_handover and the handover events (design 0048).
 
 #include "guifixture.h"
+#include "handover_p.h"
 
 #include <QtCore/QRegularExpression>
 #include <QtCore/QPointer>
@@ -75,14 +76,23 @@ TEST_F(GuiTest, HandoverPanelInAWidgetsWindow)
              { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
     EXPECT_TRUE(t.contains(QStringLiteral("The user handed control to the agent: \\\"done\\\"")))
             << t.toStdString();
-    EXPECT_EQ(handBack->text(), QStringLiteral("Take back"));
+    // While the agent works, the bottom row has no button: "Take back" is in the heading row
+    // (design 0084).
+    EXPECT_FALSE(handBack->isVisible());
+    auto *takeBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverTakeBackButton"));
+    ASSERT_TRUE(takeBack);
+    EXPECT_TRUE(takeBack->isVisible());
+    EXPECT_EQ(takeBack->text(), QStringLiteral("Take back"));
+    EXPECT_LT(takeBack->geometry().bottom(), handBack->geometry().top());
     text(QStringLiteral("input_click"),
          { { QStringLiteral("object"), QStringLiteral("button") },
            { QStringLiteral("settleMs"), 0 } });
     EXPECT_EQ(buttonClicks, 1);
 
     // The user takes control back.
-    QTest::mouseClick(handBack, Qt::LeftButton);
+    QTest::mouseClick(takeBack, Qt::LeftButton);
+    EXPECT_FALSE(takeBack->isVisible());
+    EXPECT_TRUE(handBack->isVisible());
     t = text(QStringLiteral("event_read"),
              { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
     EXPECT_TRUE(t.contains(QStringLiteral("The user took control back"))) << t.toStdString();
@@ -142,6 +152,42 @@ TEST_F(GuiTest, HandoverPanelInAQuickWindow)
     EXPECT_TRUE(events.contains(QStringLiteral("The user handed control to the agent")))
             << events.toStdString();
     EXPECT_FALSE(panel->property("usersTurn").toBool());
+}
+
+TEST_F(GuiTest, APressRightAfterThePanelChangedIsIgnored)
+{
+    // Design 0084: a second click, or a double-click, lands on nothing new. The guard is
+    // set long here, so how fast the machine is doesn't matter, then off again.
+    text(QStringLiteral("app_handover"),
+         { { QStringLiteral("to"), QStringLiteral("user") },
+           { QStringLiteral("message"), QStringLiteral("Go") },
+           { QStringLiteral("window"), QStringLiteral("form") } });
+    const QPointer<QWidget> panel =
+            form->findChild<QWidget *>(QStringLiteral("sondeHandoverPanel"));
+    ASSERT_TRUE(panel);
+    auto *handBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverButton"));
+    auto *takeBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverTakeBackButton"));
+    ASSERT_TRUE(handBack && takeBack);
+
+    HandoverState::setPressGuard(std::chrono::hours(1));
+    QTest::mouseClick(handBack, Qt::LeftButton); // ignored: the panel just changed
+    EXPECT_TRUE(handBack->isVisible());
+    HandoverState::setPressGuard(std::chrono::milliseconds::zero());
+    QTest::mouseClick(handBack, Qt::LeftButton); // the agent's turn now
+    EXPECT_TRUE(takeBack->isVisible());
+
+    HandoverState::setPressGuard(std::chrono::hours(1));
+    QTest::mouseClick(takeBack, Qt::LeftButton); // ignored
+    EXPECT_TRUE(takeBack->isVisible());
+    // The agent's own calls aren't presses, and are never held back.
+    const QString t = text(QStringLiteral("app_handover"),
+                           { { QStringLiteral("to"), QStringLiteral("user") },
+                             { QStringLiteral("message"), QStringLiteral("Again") } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("The user has control"))) << t.toStdString();
+    HandoverState::setPressGuard(std::chrono::milliseconds::zero());
+    QTest::mouseClick(handBack, Qt::LeftButton);
+    text(QStringLiteral("app_handover"), { { QStringLiteral("to"), QStringLiteral("close") } });
+    EXPECT_FALSE(panel);
 }
 
 TEST_F(GuiTest, HandoverPanelGoesWithItsWindow)

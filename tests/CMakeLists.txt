@@ -75,6 +75,29 @@ sonde_add_test(sonde_core_tests
     core/test_freeze.cpp
 )
 target_include_directories(sonde_core_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+# Sonde's copy of Qt's signal-spy callback set, checked against Qt's private header where
+# it is installed (design 0086).
+# Debian and Ubuntu ship the target with qt6-base-dev and the headers in
+# qt6-base-private-dev, so look for the header itself: in the include directory, or in
+# QtCore's framework on macOS. (The target's own directories are generator expressions,
+# and a test compile with it fails the whole configure step where they don't exist.)
+find_package(Qt6 6.8 QUIET COMPONENTS CorePrivate)
+set(_sonde_qobject_p FALSE)
+if(TARGET Qt6::CorePrivate)
+    foreach(_sonde_dir
+            "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_HEADERS}/QtCore/${Qt6Core_VERSION}"
+            "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_LIBS}/QtCore.framework/Headers/${Qt6Core_VERSION}")
+        if(EXISTS "${_sonde_dir}/QtCore/private/qobject_p.h")
+            set(_sonde_qobject_p TRUE)
+        endif()
+    endforeach()
+endif()
+if(_sonde_qobject_p)
+    target_sources(sonde_core_tests PRIVATE core/test_signalspylayout.cpp)
+    target_link_libraries(sonde_core_tests PRIVATE Qt6::CorePrivate)
+else()
+    message(STATUS "Qt's private headers aren't installed: the signal-spy layout test is left out")
+endif()
 
 # The sonde command's parts that need no processes (design 0030).
 if(TARGET sonde_cli)
@@ -176,6 +199,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_windows.cpp
         gui/test_input.cpp
         gui/test_handover.cpp
+        gui/test_signaltrace.cpp
         gui/test_eventschemas.cpp
         gui/test_statediff_popups.cpp
         gui/test_graphicsview.cpp
@@ -204,7 +228,8 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
             gui/testlib/hello.qml
             gui/testlib/components/Greeting.qml
             gui/testlib/components/values/QColor.qml)
-    target_include_directories(sonde_gui_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/quick)
+    target_include_directories(sonde_gui_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/quick
+                                                       ${PROJECT_SOURCE_DIR}/src/gui)
     # QML in a QQuickWidget (design 0065), where Qt Quick Widgets is installed.
     find_package(Qt6 6.8 QUIET COMPONENTS QuickWidgets)
     if(Qt6QuickWidgets_FOUND)

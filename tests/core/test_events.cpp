@@ -153,6 +153,41 @@ TEST_F(EventsTest, EmptyBufferRead)
     EXPECT_EQ(sc.value(QStringLiteral("lastSequence")).toInt(), 0);
 }
 
+TEST_F(EventsTest, LimitZeroGivesOnlyWhereTheBufferIs)
+{
+    // Design 0083: no events, the buffer's newest sequence whatever the filter, and whether
+    // any buffered event matches.
+    const auto content = [](const QJsonObject &r) {
+        return r.value(QStringLiteral("structuredContent")).toObject();
+    };
+    QJsonObject r = content(read({ { QStringLiteral("limit"), 0 } }));
+    EXPECT_EQ(r.value(QStringLiteral("count")).toInt(), 0);
+    EXPECT_EQ(r.value(QStringLiteral("lastSequence")).toInt(), 0);
+    EXPECT_FALSE(r.value(QStringLiteral("more")).toBool());
+
+    source->emitEvent(LogLevel::Warning, QStringLiteral("slow"), QStringLiteral("http"));
+    source->emitEvent(LogLevel::Info, QStringLiteral("connected"), QStringLiteral("tcp"));
+    r = content(read({ { QStringLiteral("limit"), 0 } }));
+    EXPECT_EQ(r.value(QStringLiteral("count")).toInt(), 0);
+    EXPECT_TRUE(r.value(QStringLiteral("events")).toArray().isEmpty());
+    EXPECT_EQ(r.value(QStringLiteral("lastSequence")).toInt(), 2);
+    EXPECT_TRUE(r.value(QStringLiteral("more")).toBool());
+
+    // A filter that matches only the older event still gives the newest sequence.
+    r = content(read({ { QStringLiteral("limit"), 0 },
+                       { QStringLiteral("minLevel"), QStringLiteral("warning") } }));
+    EXPECT_EQ(r.value(QStringLiteral("lastSequence")).toInt(), 2);
+    EXPECT_TRUE(r.value(QStringLiteral("more")).toBool());
+    r = content(read({ { QStringLiteral("limit"), 0 },
+                       { QStringLiteral("minLevel"), QStringLiteral("error") } }));
+    EXPECT_EQ(r.value(QStringLiteral("lastSequence")).toInt(), 2);
+    EXPECT_FALSE(r.value(QStringLiteral("more")).toBool());
+
+    const QJsonObject negative = read({ { QStringLiteral("limit"), -1 } });
+    EXPECT_TRUE(negative.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(negative).contains(QStringLiteral("from 0")));
+}
+
 TEST_F(EventsTest, NamesFromBeforeTheRenameAreUnknown)
 {
     // Design 0027: the names before 0.5 were accepted in 0.5 only.

@@ -242,7 +242,7 @@ declare function state_wait(args?: StateWaitArgs): SondeResult;
 interface EventReadArgs {
     /** Text in the message or category. */
     contains?: string;
-    /** Most events to return. */
+    /** Most events; 0 gives only lastSequence. */
     limit?: number;
     /** Lowest level. */
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
@@ -253,7 +253,7 @@ interface EventReadArgs {
     /** Only these sources. */
     sources?: ("stalls" | "focus" | "log" | "signals" | "handover")[];
 }
-/** Read buffered events (newest last), each with its sequence, time, level, source, category and message. */
+/** Read buffered events, newest last: sequence, time, level, source, category and message. */
 declare function event_read(args?: EventReadArgs): SondeResult;
 
 interface EventWaitArgs {

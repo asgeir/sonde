@@ -9,6 +9,9 @@
 
 #include <sonde/schema.h>
 
+#include <algorithm>
+#include <optional>
+
 #include <QtCore/QJsonDocument>
 
 namespace Sonde {
@@ -332,6 +335,16 @@ int limitArgument(const QJsonObject &args)
     return qBound(1, args.value(QStringLiteral("limit")).toInt(kDefaultReadLimit), kMaxReadLimit);
 }
 
+/// @brief event_read's limit argument: 0 for no events, only where the buffer is
+///        (design 0083), up to kMaxReadLimit; std::nullopt for a negative one.
+std::optional<int> readLimitArgument(const QJsonObject &args)
+{
+    const int limit = args.value(QStringLiteral("limit")).toInt(kDefaultReadLimit);
+    if (limit < 0)
+        return std::nullopt;
+    return std::min(limit, kMaxReadLimit);
+}
+
 /// @brief The event_wait result for @p matched events (empty: timed out after @p timeoutMs).
 ///        `met` is the same as `matched`, so `sonde` and scripts check it as state_wait's
 ///        (design 0035).
@@ -360,8 +373,26 @@ ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
     const auto filter = EventFilter::fromArguments(args, &error);
     if (!filter)
         return ToolResult::error(error);
-    const int limit = limitArgument(args);
+    const std::optional<int> readLimit = readLimitArgument(args);
+    if (!readLimit) {
+        return ToolResult::error(
+                QStringLiteral("'limit' is a number from 0: 0 gives only lastSequence"));
+    }
+    const int limit = *readLimit;
     const bool tail = args.contains(QStringLiteral("sinceSequence"));
+    if (limit == 0) {
+        // Only where the buffer is, to wait from (design 0083): its newest event, whatever
+        // the filter, and whether any buffered event matches.
+        const bool any = !queryEvents(*filter, 1, !tail).isEmpty();
+        return ToolResult::structured(QJsonObject{ { QStringLiteral("count"), 0 },
+                                                   { QStringLiteral("lastSequence"),
+                                                     static_cast<qint64>(lastSequence()) },
+                                                   { QStringLiteral("more"), any },
+                                                   { QStringLiteral("events"), QJsonArray() } })
+                .setMessage(QStringLiteral("0 event(s); the buffer holds #%1..#%2")
+                                    .arg(eventBuffer->firstSequence())
+                                    .arg(lastSequence()));
+    }
 
     // Ask for one more than the limit to learn whether there are more.
     QList<Event> shown = queryEvents(*filter, limit + 1, !tail);
@@ -441,14 +472,17 @@ void ServerPrivate::registerEventTools()
     const QJsonObject filterProps = filterProperties(names);
 
     QJsonObject readProps = filterProps;
+    readProps.insert(QStringLiteral("limit"),
+                     Schema::property(JsonType::Integer,
+                                      QStringLiteral("Most events; 0 gives only lastSequence.")));
     readProps.insert(QStringLiteral("sinceSequence"),
                      Schema::property(JsonType::Integer,
                                       QStringLiteral("Only events after this one, oldest first.")));
     ToolDefinition read;
     read.name = QStringLiteral("event_read");
     read.title = QStringLiteral("Read events");
-    read.description = QStringLiteral("Read buffered events (newest last), each with its "
-                                      "sequence, time, level, source, category and message.");
+    read.description = QStringLiteral("Read buffered events, newest last: sequence, time, "
+                                      "level, source, category and message.");
     read.inputSchema = Schema::object(readProps);
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     // Both read only the buffer, so they answer while the server's thread is blocked.

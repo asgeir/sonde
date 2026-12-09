@@ -101,6 +101,7 @@ void HandoverState::setByAgent(const QString &turn, const QString &message, bool
     m_message = message;
     m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
     m_folded = false;
+    buttonsChanged();
     updateHeldTools();
     Q_EMIT changed();
 }
@@ -111,6 +112,7 @@ QString HandoverState::startRecording()
     if (!why.isEmpty())
         return why;
     m_recording = true;
+    buttonsChanged();
     Q_EMIT changed();
     return { };
 }
@@ -156,6 +158,7 @@ void HandoverState::handTo(const QString &to, const QString &reply)
         m_message = QStringLiteral("You took control back.");
     }
     m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
+    buttonsChanged();
     updateHeldTools();
     Q_EMIT changed();
     Q_EMIT handedOver(m_turn, reply, recording);
@@ -212,7 +215,14 @@ QString HandoverState::primaryText() const
         return QStringLiteral("Stop and save");
     if (bugMode())
         return QStringLiteral("Close");
-    return userHasControl() ? QStringLiteral("Hand to agent") : QStringLiteral("Take back");
+    // While the agent works, "Take back" is in the heading row instead, away from where
+    // the user just pressed (design 0084).
+    return userHasControl() ? QStringLiteral("Hand to agent") : QString();
+}
+
+QString HandoverState::takeBackText() const
+{
+    return bugMode() || userHasControl() ? QString() : QStringLiteral("Take back");
 }
 
 QString HandoverState::secondaryText() const
@@ -228,6 +238,8 @@ QString HandoverState::secondaryText() const
 
 void HandoverState::primary(const QString &reply)
 {
+    if (pressTooSoon())
+        return;
     if (m_bug == Bug::Recording) {
         Q_EMIT bugAction(QStringLiteral("save"), reply);
         return;
@@ -241,6 +253,8 @@ void HandoverState::primary(const QString &reply)
 
 void HandoverState::secondary(const QString &reply)
 {
+    if (pressTooSoon())
+        return;
     if (m_bug == Bug::Recording) {
         Q_EMIT bugAction(QStringLiteral("discard"), reply);
         return;
@@ -253,6 +267,39 @@ void HandoverState::secondary(const QString &reply)
         handToWithoutRecording(reply);
 }
 
+void HandoverState::takeBack()
+{
+    if (pressTooSoon() || takeBackText().isEmpty())
+        return;
+    handTo(QStringLiteral("user"), QString());
+}
+
+namespace {
+
+/// @brief See HandoverState::setPressGuard().
+std::chrono::milliseconds &pressGuard()
+{
+    static std::chrono::milliseconds guard{ 500 };
+    return guard;
+}
+
+} // namespace
+
+void HandoverState::setPressGuard(std::chrono::milliseconds guard)
+{
+    pressGuard() = guard;
+}
+
+void HandoverState::buttonsChanged()
+{
+    m_buttonsChanged.start();
+}
+
+bool HandoverState::pressTooSoon() const
+{
+    return m_buttonsChanged.isValid() && m_buttonsChanged.elapsed() < pressGuard().count();
+}
+
 void HandoverState::startBug()
 {
     m_bug = Bug::Recording;
@@ -261,6 +308,7 @@ void HandoverState::startBug()
     m_message.clear();
     m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
     m_folded = false;
+    buttonsChanged();
     updateHeldTools();
     Q_EMIT changed();
 }
@@ -277,6 +325,7 @@ void HandoverState::endBug(bool saved, const QString &result, const QString &fol
     m_message = result;
     m_time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"));
     m_folded = false;
+    buttonsChanged();
     updateHeldTools();
     Q_EMIT changed();
 }

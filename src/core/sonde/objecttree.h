@@ -86,7 +86,10 @@ SONDE_CORE_EXPORT QString describeBrief(const QObject *object);
 /// @brief Converts a QVariant to JSON.
 ///
 /// Handles geometry types ({x, y, width, height}), URLs, byte arrays, enums and
-/// flags (as key names), QObject pointers (as ids), gadgets (Q_GADGET types such
+/// flags (as key names), QObject pointers (as ids), model indexes (as the cell
+/// object_invoke takes, `{"row", "column", "parent", "model"}`, or null when invalid) and
+/// selections (as a list of `{"top", "left", "bottom", "right", "parent", "model"}`
+/// ranges, at most 50; design 0082), gadgets (Q_GADGET types such
 /// as QGeoCoordinate, as an object of their readable properties), sequential and
 /// associative containers (as arrays and objects, each element converted by these
 /// rules), JavaScript values such as a QML `property var` (as what they hold,

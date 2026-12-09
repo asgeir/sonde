@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented) |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0005](0005-events.md) (events), [0075](0075-the-events-extension.md) (the Events extension, cursors), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour trial run), [0080](0080-what-a-stall-was.md) (stall events) |
@@ -100,6 +100,16 @@ Each with a recommendation first. All recommendations were accepted on 2026-12-0
 
 - **Recommended: an error.** Today -5 silently means 1.
 - *Keep clamping to 0:* quieter, but it hides a mistake in the call.
+
+## Implementation notes
+
+Implemented on 2026-12-09, in `src/core/events.cpp` (`readLimitArgument()`, `eventsRead`).
+
+- **The tool list's budget:** the longer `limit` and `event_wait` descriptions put the
+  list 39 bytes over `test_catalogue.cpp`'s limit. `event_read`'s own description was
+  shortened ("Read buffered events, newest last: ..."), with nothing it said left out.
+- **The tour** (`examples/tour/tour.js` and `TOUR.md`, chapter 6) uses
+  `event_read {"limit": 0}` where it used `event_wait {"timeoutMs": 0}`.
 
 ## References
 

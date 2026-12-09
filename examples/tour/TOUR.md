@@ -140,9 +140,8 @@ waiting for the result rather than sleeping.
   panel now shows the row clicked.
 - The watched signal's event carries its arguments, the name and the quantity.
 - The trace shows every signal that fired below the window, without naming any first:
-  the click, and what it led to. Its order is when each signal's slots finished, so an
-  effect can come before its cause: a status bar message the click's handler set is
-  listed before `clicked`.
+  the click, and what it led to, in the order they began. A signal emitted inside the
+  click's handler is indented under `clicked`: the status bar's message, here.
 
 **Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
 [What fired?](../../docs/guide/tools.md#what-fired-signal_trace_start)
@@ -175,8 +174,7 @@ waiting for the result rather than sleeping.
 **Shows:** the application's log, as events, and waiting for one.
 
 **Calls:**
-- `event_wait {"timeoutMs": 0}`, for the `lastSequence`: it answers at once, without
-  events (`event_read {"limit": 1}` gives the last event as well)
+- `event_read {"limit": 0}`, for the `lastSequence`: no events, only where the buffer is
 - Empty the name field (`input_click {"object": "nameEdit"}`, `input_keys {"keys":
   "Ctrl+A"}`, `input_keys {"keys": "Delete"}`), then `input_click {"object": "addButton"}`
 - `event_wait {"minLevel": "warning", "sinceSequence": N, "timeoutMs": 2000}`

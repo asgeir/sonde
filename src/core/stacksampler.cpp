@@ -274,8 +274,26 @@ void StackSampler::addSample(Samples &stall, qint64 atMs, QJsonArray frames,
         sample.insert(QStringLiteral("idle"), idleIn(frames));
     mergeModules(stall.modules, modules, frames);
     sample.insert(QStringLiteral("frames"), foldLibraryFrames(frames, stall.modules));
-    stall.samples.append(sample);
-    stall.kinds.append(kind);
+    appendSample(stall.samples, stall.kinds, sample, kind);
+}
+
+void StackSampler::appendSample(QJsonArray &samples, QList<SampleKind> &kinds,
+                                const QJsonObject &sample, SampleKind kind)
+{
+    // The same stack as the sample before: that one stands for both (design 0085).
+    if (!samples.isEmpty() && kinds.constLast() == kind) {
+        QJsonObject last = samples.last().toObject();
+        if (last.value(QStringLiteral("frames")) == sample.value(QStringLiteral("frames"))
+            && last.value(QStringLiteral("idle")) == sample.value(QStringLiteral("idle"))) {
+            last.insert(QStringLiteral("repeats"),
+                        last.value(QStringLiteral("repeats")).toInt(1) + 1);
+            last.insert(QStringLiteral("lastAtMs"), sample.value(QStringLiteral("atMs")));
+            samples.replace(samples.size() - 1, last);
+            return;
+        }
+    }
+    samples.append(sample);
+    kinds.append(kind);
 }
 
 void StackSampler::run()

@@ -255,7 +255,7 @@ void ServerPrivate::describeStackSampling(QString &text, QJsonObject &fields) co
         if (stall.isEmpty())
             continue;
         text += QStringLiteral("\nWhere the main thread is now, %1 stack sample(s):\n")
-                        .arg(stall.samples.size())
+                        .arg(stall.sampleCount())
                 + Detail::formatSamples(stall.samples, stall.modules);
         QJsonObject current{ { QStringLiteral("samples"), stall.samples },
                              { QStringLiteral("modules"), stall.modules } };

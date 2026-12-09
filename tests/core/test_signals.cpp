@@ -4,6 +4,7 @@
 #include <sonde/introspectiontools.h>
 #include <sonde/server.h>
 
+#include "signalspy_p.h"
 #include "testobject.h"
 #include "testsupport.h"
 
@@ -475,6 +476,150 @@ TEST_F(TraceTest, EmissionsFromAnotherThreadAreCounted)
     EXPECT_TRUE(s.contains(QStringLiteral("1x ") + ObjectTree::describeBrief(object)
                            + QStringLiteral(" pinged(int,QString)")))
             << s.toStdString();
+}
+
+namespace {
+
+/// @brief The structured "trace" events of the "signals" source after @p since.
+QList<QJsonObject> traceEvents(LocalClient &client, const QJsonValue &since)
+{
+    const QJsonObject r = client.callTool(
+            QStringLiteral("event_read"),
+            { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("signals") } },
+              { QStringLiteral("sinceSequence"), since } });
+    QList<QJsonObject> found;
+    for (const auto &e : r.value(QStringLiteral("structuredContent"))
+                                 .toObject()
+                                 .value(QStringLiteral("events"))
+                                 .toArray()) {
+        if (e.toObject().value(QStringLiteral("category")).toString() == QLatin1String("trace"))
+            found << e.toObject().value(QStringLiteral("data")).toObject();
+    }
+    return found;
+}
+
+/// @brief The set installed in Qt now, if Qt's variable was found.
+Detail::SignalSpyCallbacks *installedSet()
+{
+    const auto *set = Detail::signalSpyCallbackSet();
+    return set ? set->load() : nullptr;
+}
+
+} // namespace
+
+TEST_F(TraceTest, ASignalEmittedInsideASlotComesAfterItsCause)
+{
+    // Design 0086: the application's slot, connected before the trace, emits another traced
+    // signal. Heard through connections, that one came first; as the signals began, it
+    // comes second, inside the first.
+    if (!Detail::signalSpyCallbackSet())
+        GTEST_SKIP() << "this Qt doesn't export qt_signal_spy_callback_set";
+    auto *child = new TestObject(object, QStringLiteral("child"));
+    QObject::connect(object, &TestObject::poked, child, [child] { Q_EMIT child->pinged(); });
+    const QJsonObject t = start(QStringLiteral("emitter"));
+    EXPECT_EQ(t.value(QStringLiteral("order")).toString(), QStringLiteral("began"));
+    EXPECT_NE(installedSet(), nullptr);
+
+    object->poke();
+    Q_EMIT object->pinged(1, QStringLiteral("after"));
+
+    const QList<QJsonObject> events = traceEvents(*client, t.value(QStringLiteral("lastSequence")));
+    ASSERT_EQ(events.size(), 3);
+    EXPECT_EQ(events.at(0).value(QStringLiteral("signal")).toString(), QStringLiteral("poked()"));
+    EXPECT_FALSE(events.at(0).contains(QStringLiteral("in")));
+    EXPECT_EQ(events.at(1).value(QStringLiteral("signal")).toString(), QStringLiteral("pinged()"));
+    EXPECT_EQ(events.at(1).value(QStringLiteral("emission")).toInt(), 2);
+    EXPECT_EQ(events.at(1).value(QStringLiteral("in")).toInt(), 1);
+    EXPECT_FALSE(events.at(2).contains(QStringLiteral("in")));
+
+    const QJsonObject result = stop(t);
+    EXPECT_EQ(result.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("order"))
+                      .toString(),
+              QStringLiteral("began"));
+    const QString s = summary(result);
+    const QString emitter = ObjectTree::describeBrief(object);
+    EXPECT_TRUE(s.contains(QStringLiteral("In the order they began:\n  #1 ") + emitter
+                           + QStringLiteral(" poked()\n    #2 ")))
+            << s.toStdString();
+    EXPECT_TRUE(s.contains(QStringLiteral("\n  #3 ") + emitter + QStringLiteral(" pinged(1")))
+            << s.toStdString();
+    EXPECT_EQ(installedSet(), nullptr); // removed with the last trace
+}
+
+TEST_F(TraceTest, NestingOnAWorkerThreadIsItsOwn)
+{
+    if (!Detail::signalSpyCallbackSet())
+        GTEST_SKIP() << "this Qt doesn't export qt_signal_spy_callback_set";
+    QObject::connect(
+            object, &TestObject::poked, object, [this] { Q_EMIT object->pinged(); },
+            Qt::DirectConnection);
+    const QJsonObject t = start(QStringLiteral("emitter"));
+    std::thread worker([this] { object->poke(); });
+    worker.join();
+    object->poke(); // on the main thread: not inside the worker's
+    spin(20);
+    const QList<QJsonObject> events = traceEvents(*client, t.value(QStringLiteral("lastSequence")));
+    ASSERT_EQ(events.size(), 4);
+    QHash<int, QJsonObject> byNumber;
+    for (const QJsonObject &e : events)
+        byNumber.insert(e.value(QStringLiteral("emission")).toInt(), e);
+    EXPECT_EQ(byNumber.value(2).value(QStringLiteral("in")).toInt(), 1);
+    EXPECT_EQ(byNumber.value(4).value(QStringLiteral("in")).toInt(), 3);
+    stop(t);
+}
+
+TEST_F(TraceTest, AnotherToolsCallbacksAreLeftAlone)
+{
+    // Design 0086: Sonde never replaces or removes a set it didn't install; the trace uses
+    // connections, and says why.
+    auto *installed = Detail::signalSpyCallbackSet();
+    if (!installed)
+        GTEST_SKIP() << "this Qt doesn't export qt_signal_spy_callback_set";
+    static Detail::SignalSpyCallbacks other; // a tool's: calls nothing
+    installed->store(&other);
+    const QJsonObject r = call(QStringLiteral("signal_trace_start"),
+                               { { QStringLiteral("object"), QStringLiteral("emitter") } });
+    const QJsonObject t = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(t.value(QStringLiteral("order")).toString(), QStringLiteral("heard"));
+    EXPECT_TRUE(
+            resultText(r).contains(QStringLiteral("another tool holds Qt's signal-spy callbacks")))
+            << resultText(r).toStdString();
+    object->poke();
+    object->poke();
+    const QJsonObject result = stop(t);
+    EXPECT_EQ(installed->load(), &other);
+    installed->store(nullptr);
+    EXPECT_EQ(result.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("order"))
+                      .toString(),
+              QStringLiteral("heard"));
+    EXPECT_TRUE(summary(result).contains(QStringLiteral("In the order the trace heard them")))
+            << summary(result).toStdString();
+}
+
+TEST_F(TraceTest, TwoTracesEndedInEitherOrderLeaveNoSet)
+{
+    if (!Detail::signalSpyCallbackSet())
+        GTEST_SKIP() << "this Qt doesn't export qt_signal_spy_callback_set";
+    for (const bool firstEndsFirst : { true, false }) {
+        const QJsonObject a = start(QStringLiteral("emitter"));
+        const QJsonObject b = start(QStringLiteral("emitter"));
+        EXPECT_NE(installedSet(), nullptr);
+        object->poke();
+        stop(firstEndsFirst ? a : b);
+        EXPECT_NE(installedSet(), nullptr);
+        const QJsonObject last = stop(firstEndsFirst ? b : a);
+        EXPECT_EQ(installedSet(), nullptr);
+        // Each trace numbered the emission itself.
+        EXPECT_EQ(last.value(QStringLiteral("structuredContent"))
+                          .toObject()
+                          .value(QStringLiteral("emissions"))
+                          .toInt(),
+                  1);
+    }
 }
 
 TEST_F(TraceTest, HandlersHaveAWellFormedMetaObject)
