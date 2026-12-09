@@ -190,6 +190,9 @@ def main():
         check(os.path.isfile(os.path.join(prefix, "include", "sonde", "server.h"))
               and not any(f.endswith("_p.h") for f in os.listdir(os.path.join(prefix, "include", "sonde"))),
               "public headers installed, private ones not")
+        check(os.path.isfile(os.path.join(prefix, "share", "sonde", "templates", "skills", "sonde",
+                                          "SKILL.md")),
+              "the sonde skill is installed in share/sonde/templates/skills/ (design 0088)")
         if mcptest.failures():
             return 1
 

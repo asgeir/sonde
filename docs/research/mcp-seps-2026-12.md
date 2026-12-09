@@ -103,10 +103,18 @@ which the user pastes into their agent's instructions; and the guide
 [for agents](../guide/for-agents.md). Skills let the server carry the long version itself.
 The client puts only each skill's name and description in context and reads the body when
 it needs it, which is the progressive disclosure that 0027 and 0040 tried to get from the
-tool list. The extension is declared in the `extensions` capability, which `initialize`
-also carries, so it works for the clients Sonde serves today and doesn't wait for 0073.
-The client matrix lists Claude Code, Claude on the web, VS Code Copilot, Glean and
-OpenCode as supporting it (it is community-maintained; to be checked by trying it).
+tool list.
+
+**Corrected on 2026-12-09** ([0088](../design/0088-a-skill-for-checking-work.md)): this
+paragraph said the extension also works over `initialize` and that the client matrix lists
+Claude Code, Claude on the web, VS Code Copilot, Glean and OpenCode as supporting it.
+Both were wrong. The specification applies to "base protocol revision `2026-07-28` or
+later" and is declared in `server/discover` only. The matrix lists partial support in
+ChatGPT, Cherry Studio, fast-agent, Microsoft Agent Framework and MCP Inspector, and none
+in Claude Code, Claude Desktop or VS Code Copilot. Tried with Claude Code 2.1.332, which
+speaks 2026-07-28: it declares only the Tasks extension and never calls `skills/list`.
+0088 therefore ships Sonde's advice as an Agent Skills file first, and serves it over MCP
+when a client Sonde is tested with asks for it.
 
 **What a design document would decide:**
 - which skills Sonde ships, and how they stay in step with the agent-instructions

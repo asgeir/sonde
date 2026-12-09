@@ -7,6 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **The `sonde` skill** (design [0088](docs/design/0088-a-skill-for-checking-work.md)):
+  how to run the application and check work in it, as an Agent Skill, which an agent
+  loads when it needs it rather than keeping it in context in every session. Installed
+  with Sonde in `share/sonde/templates/skills/sonde/`, and as a Claude Code plugin from
+  this repository's marketplace (`claude plugin install sonde@sonde`)
+  ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 - **MCP 2026-07-28** on the local socket and through the bridge (design
   [0073](docs/design/0073-mcp-without-a-handshake.md), phase 1): requests without a
   handshake, `server/discover`, `subscriptions/listen`, approval per connection, and the
@@ -41,6 +47,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **`templates/agent-instructions.md` is a few lines,** where the project's file says
+  where `sonde` is and to check work in the running application, and points to the
+  `sonde` skill, which has the rest (design
+  [0088](docs/design/0088-a-skill-for-checking-work.md)). On the tool-list tasks, the
+  short part with the skill passed as many as the full template, and keeps about 160
+  tokens in every session's context, not 1,300. A project that pasted the old template
+  can keep it; it stops changing with Sonde
+  ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 - **`model_read`'s `roles` says when to give `["display"]`** (design
   [0087](docs/design/0087-roles-a-row-repeats.md)): by default each cell has every role
   the model defines, which many tables repeat in every cell, and agents misread that. With

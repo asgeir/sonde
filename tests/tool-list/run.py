@@ -17,6 +17,7 @@ import argparse
 import datetime
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,12 +31,19 @@ from mcptest import StdioClient, initialize, local_listening, text_of  # noqa: E
 import tasks as task_list  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
+ROOT = os.path.dirname(os.path.dirname(HERE))
 #: Versions of what the agent sees: "env" for the application, and whether the server's
 #: instructions reach the agent. Version B (short descriptions) became Sonde's own list after
 #: the first runs (design 0039). N is A without the instructions, as a client that ignores
 #: them gives it (design 0072): no_instructions.py takes them out between bridge and client.
 VERSIONS = {"A": {"env": {}, "instructions": True},
-            "N": {"env": {}, "instructions": False}}
+            "N": {"env": {}, "instructions": False},
+            # Design 0088: the project's CLAUDE.md as the template says, and the sonde skill
+            # (S). It may load skills, and has no other built-in tool.
+            "S": {"env": {}, "instructions": True, "tools": "Skill",
+                  "workspace": {"CLAUDE.md": "templates/agent-instructions.md",
+                                ".claude/skills/sonde/SKILL.md":
+                                    "templates/skills/sonde/SKILL.md"}}}
 PREAMBLE = ("A Qt application is running, and your tools reach into it. Use them to do the "
             "following. When you are done, give your answer in your final message.\n\n")
 
@@ -99,6 +107,44 @@ class App:
             self.proc.wait()
 
 
+def as_pasted(path):
+    """The file at @p path (from the checkout), as a user would paste it for this runner:
+    without its leading comment, and with the runner's server name for "myapp"."""
+    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+        text = f.read()
+    if text.startswith("<!--"):
+        text = text[text.index("-->") + 3:].lstrip("\n")
+    return text.replace("`myapp`", "`sonde`")
+
+
+def fill_workspace(version, workspace, build):
+    """Writes the version's files into the (empty) workspace; returns its top-level entries.
+
+    A CLAUDE.md also says that @p build is this project's build: the advice tells the agent
+    to stop if the application isn't from its checkout, and the runner's never is (design
+    0088). The same line in every version, so it doesn't favour one."""
+    files = VERSIONS[version].get("workspace", {})
+    for name, source in files.items():
+        target = os.path.join(workspace, name)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        text = as_pasted(source)
+        if name == "CLAUDE.md":
+            text += (f"\nThis project's build directory is `{os.path.abspath(build)}`: an "
+                     "application running from there is this checkout's.\n")
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(text)
+    return {name.split("/")[0] for name in files}
+
+
+def empty_workspace(workspace, entries):
+    for entry in entries:
+        path = os.path.join(workspace, entry)
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        elif os.path.exists(path):
+            os.remove(path)
+
+
 def run_agent(app, task, args, transcript_path):
     """Runs a fresh Claude Code session on the task; returns its stream-json lines."""
     command, server_args = app.bridge(), [app.local]
@@ -114,9 +160,13 @@ def run_agent(app, task, args, transcript_path):
                "--model", args.model,
                "--output-format", "stream-json", "--verbose",
                "--mcp-config", config_path, "--strict-mcp-config",
-               "--tools", "",                 # no built-in tools: only Sonde's
-               "--allowedTools", "mcp__sonde",
+               # No built-in tools, only Sonde's (and the Skill tool, for versions that
+               # give the agent a skill).
+               "--tools", VERSIONS[app.version].get("tools", ""),
+               "--allowedTools", " ".join(["mcp__sonde"] + VERSIONS[app.version].get(
+                   "tools", "").split()),
                "--no-session-persistence"]
+    entries = fill_workspace(app.version, args.workspace, args.build)
     try:
         done = subprocess.run(command, cwd=args.workspace, capture_output=True, text=True,
                               encoding="utf-8", timeout=args.timeout)
@@ -124,6 +174,8 @@ def run_agent(app, task, args, transcript_path):
     except subprocess.TimeoutExpired as e:
         out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
         err = "timed out"
+    finally:
+        empty_workspace(args.workspace, entries)
     with open(transcript_path, "w", encoding="utf-8") as f:
         f.write(out)
     if err.strip():
@@ -208,7 +260,8 @@ def main():
     parser.add_argument("--results", required=True, help="where transcripts and scores go")
     parser.add_argument("--model", default="claude-haiku-5-5")
     parser.add_argument("--versions", default="A",
-                        help="A: as built; N: without the instructions; or both, as A,N")
+                        help="A: as built; N: without the instructions; S: with the template's "
+                             "CLAUDE.md and the sonde skill (design 0088); several, as A,N")
     parser.add_argument("--tasks", help="comma-separated task ids (default: all)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds a run may take")
     parser.add_argument("--claude", default="claude", help="the claude command")

@@ -27,7 +27,11 @@ Each agent runs with:
 
 Versions: **A**, the list as built, and **N**, the same without the server's
 instructions, as a client that ignores them gives it: `no_instructions.py` takes them
-out between the bridge and Claude Code (design 0072). The first runs compared it
+out between the bridge and Claude Code (design 0072). **S** writes the template's
+`CLAUDE.md` and the `sonde` skill into the workspace before each run, removes them after,
+and gives the agent the `Skill` tool (design 0088); its `CLAUDE.md` also says where the
+build is, since the advice says to stop when the application isn't from this checkout.
+The first runs compared it
 with **B**, every description cut to its first sentence and every argument's to
 a few words; B did as well, and became Sonde's list
 ([the report](../../docs/field-tests/tool-list.md)). To compare a new variant,
