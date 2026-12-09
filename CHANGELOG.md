@@ -7,6 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **MCP's conformance suite** runs in CI against a fixture application, for 2025-11-25
+  and 2026-07-28 (design [0089](docs/design/0089-the-conformance-suite.md)). Sonde passes
+  every scenario either revision requires, apart from what it doesn't offer (prompts,
+  completions, sampling, elicitation, multi round-trip requests), resource templates, and
+  one check that assumes a server without `initialize`
+  ([developing.md](docs/guide/developing.md#mcps-conformance-suite)).
 - **MCP 2026-07-28** on the local socket and through the bridge (design
   [0073](docs/design/0073-mcp-without-a-handshake.md), phase 1): requests without a
   handshake, `server/discover`, `subscriptions/listen`, approval per connection, and the

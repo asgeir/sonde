@@ -1,0 +1,20 @@
+# Scenarios MCP's conformance suite requires for 2025-11-25 that Sonde fails, and why
+# (design 0089). Each entry is one of: not offered (with the design that decided it),
+# API gap (a fixture Sonde's public API can't register), or bug (with what fixes it).
+# The suite fails the run when an entry here passes, so remove it with the fix.
+server:
+  # Not offered: Sonde has no prompts or completions (0002, non-goals).
+  - completion-complete
+  - prompts-list
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image
+  # Not offered: Sonde makes no requests to the client: no sampling or elicitation
+  # (0073, non-goals; 0078).
+  - tools-call-sampling
+  - tools-call-elicitation
+  - elicitation-sep1034-defaults
+  - elicitation-sep1330-enums
+  # API gap: Server can't register a resource template (test://template/{id}/data).
+  - resources-templates-read

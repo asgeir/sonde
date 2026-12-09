@@ -213,6 +213,7 @@ There are several kinds:
 | End-to-end smoke test (Python) | `tests/smoke_test.py`, with its parts in `tests/smoke/` (the transports; the `sonde` command on a project; every tool against the stream-player example, `sweep.py`, whose table needs an entry for each new tool) | The demo application, `sonde-bridge` and the `sonde` command (`build/sonde`) as separate processes | `python3 tests/smoke_test.py build` |
 | Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
 | Chaos test (only in its container) | `tests/chaos/` | Random changes to an application while random tool calls, cancellations and disconnections hit it ([below](#the-chaos-test)) | `python3 tests/chaos/run.py` |
+| MCP conformance suite (needs Node) | `tests/conformance/` | MCP's official conformance suite, for 2025-11-25 and 2026-07-28, against a fixture application over HTTP ([below](#mcps-conformance-suite)) | `python3 tests/conformance/run.py build` |
 | Docker test (Python) | `tests/docker_test.py` | Building against Qt 6.8 in Debian, and the container workflows in [containers.md](containers.md) | `python3 tests/docker_test.py` |
 | Tool-list test (by hand; costs tokens) | `tests/tool-list/` | Whether agents with only Sonde's tools find and use the right ones, on today's list and on one with short descriptions ([its README](../../tests/tool-list/README.md), design [0039](../design/0039-testing-the-tool-list.md)) | `python3 tests/tool-list/run.py ...`; `--dry-run` checks the tasks for free |
 | Tour run (by hand; costs tokens; needs Docker) | `tests/tour-run/` | Whether the guided tour works as a conversation: a guide agent follows `TOUR.md`, and a user agent, which sees only screenshots and acts through X in a container, takes it ([its README](../../tests/tour-run/README.md), design [0076](../design/0076-the-tour-with-an-agent-as-the-user.md)) | `python3 tests/tour-run/run.py` |
@@ -625,6 +626,38 @@ memory, CPUs and processes. Only `build-chaos-out/` is mounted.
   delete and move them, keep their threads busy, and emit a main-thread
   object's signal from the thread pool.
 
+## MCP's conformance suite
+
+[MCP's conformance suite](https://github.com/modelcontextprotocol/conformance) tests a
+server over HTTP, scenario by scenario, and checks every message it sends against the
+specification's schema. Sonde writes its protocol code by hand, so this is what checks it
+against the specification (design [0089](../design/0089-the-conformance-suite.md)).
+
+```bash
+python3 tests/conformance/run.py build                          # both revisions
+python3 tests/conformance/run.py build --revision 2026-07-28
+python3 tests/conformance/run.py build --scenario tools-call-with-progress --revision 2025-11-25
+```
+
+It needs Node and npm. The first run installs the suite's pinned version into
+`tests/conformance/node_modules`. It is not in the pre-push hook: run it when you change
+the protocol code (`dispatch.cpp`, `modern.cpp`, the transports). CI runs it in the Linux
+`test` job.
+
+- **The fixture,** `sonde-conformance-fixture` (`tests/conformance/fixture.cpp`), registers
+  the tools and resources the scenarios call, with the names the suite's reference server
+  uses, through the public API only.
+- **The scenarios** are those each revision requires (`--requirements`). Scenarios the
+  suite runs without scoring, such as the tasks extension, are printed but can't fail.
+- **What Sonde fails** is in `expected-2025-11-25.yaml` and `expected-2026-07-28.yaml`,
+  each entry with its reason: not offered (prompts, sampling, elicitation, multi
+  round-trip requests), API gap (resource templates), or bug. The suite fails the run
+  when an entry passes, so a fix removes its entry. It counts a warning, a SHOULD, as a
+  failure.
+- **A new version of the suite** goes in a commit of its own: change the version in
+  `tests/conformance/package.json`, run `npm install` there to update the lock, and run
+  the suite.
+
 ## Documentation comments
 
 ```bash
@@ -791,7 +824,7 @@ hooks. Open a pull request for a branch to have it checked.
 
 | Job | Runs | Where |
 |-----|------|-------|
-| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1`, then the package test (`tests/package_test.py`), again with a shared build on Linux and Windows | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1`, then the package test (`tests/package_test.py`), again with a shared build on Linux and Windows; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
 | lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |

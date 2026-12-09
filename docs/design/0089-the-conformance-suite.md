@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; phase 1 implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0073](0073-mcp-without-a-handshake.md) (2026-07-28), [0074](0074-protocol-limits.md) (protocol limits), [0075](0075-the-events-extension.md) (Events), [0024](0024-continuous-integration.md) (CI) |
@@ -182,6 +182,49 @@ should; a contributor runs `tests/conformance/run.py` when changing the protocol
 5. **Accepted (2026-12-09): a Linux CI job only,** and `tests/conformance/run.py` for
    contributors; not in the pre-push hook.
 6. **Accepted (2026-12-09): two phases:** the run and its baseline first, fixes second.
+
+## Implementation notes
+
+Phase 1, 2026-12-09.
+
+- **The suite's version.** The latest release, 0.1.16, has no `--requirements`, and
+  lists no 2026-07-28 scenarios. `tests/conformance/package.json` pins 0.2.0-alpha.12,
+  npm's `alpha` tag, with its lock file. Move to a release when one has
+  `--requirements`.
+- **Where it runs.** Two steps of the Linux `test` job, not a job of their own: they use
+  the build that job has just made and take about three seconds, where a job would build
+  Sonde again. Decision 5 is otherwise as accepted.
+- **The fixture** registers what the table under "The fixture application" says, and
+  three more the first run asked for: `test_logging_tool` and `test_trigger_tool_change`
+  (2026-07-28's `server-stateless`, which checks that nothing is logged without a log
+  level, and that a listen stream hears `tools/list_changed`), and
+  `json_schema_2020_12_tool`, whose input schema's 2020-12 keywords reach the client
+  unchanged. `test_missing_capability` stands for a tool that needs sampling; Sonde
+  asks the client for nothing, so it is "not offered", not an API gap.
+- **Warnings fail.** The suite counts a WARNING, a SHOULD, as a failure in its baseline
+  check. Without `test_trigger_tool_change`, the list-changed check warned and failed.
+- **Results.** Every message Sonde sent was valid against the schema
+  (`wire-schema-valid` passed in every scenario). The failures, all in the
+  expected-failures files:
+
+  | | 2025-11-25 | 2026-07-28 |
+  |---|---|---|
+  | Required scenarios | 30 | 37 |
+  | Not offered: prompts and completions | 6 | 7 |
+  | Not offered: sampling, elicitation, multi round-trip requests | 4 | 15 |
+  | Not offered: `initialize` on a 2026-07-28 request | | 1 check |
+  | API gap: resource templates | 1 | 1 |
+  | Bug | 0 | 0 |
+
+  Scenarios that each fail as a whole count once; 2026-07-28's `server-stateless` and
+  `caching` have entries for single checks, so the other checks in them must pass.
+- **`initialize` on 2026-07-28.** `server-stateless` sends `initialize` with the
+  2026-07-28 header and expects 404, for a server that doesn't implement it. Sonde does:
+  it serves both eras on one endpoint, and `initialize` starts a 2025-11-25 session
+  whatever its header says (0073). That is on purpose, so it is "not offered", not a bug.
+- **Phase 2** has no bugs to fix. Resource templates are in
+  [rough-edges.md](../rough-edges.md), for a design of their own if an application
+  needs them.
 
 ## References
 

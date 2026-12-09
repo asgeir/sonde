@@ -1,0 +1,8 @@
+{
+  "name": "sonde-conformance",
+  "private": true,
+  "description": "MCP's conformance suite, pinned for tests/conformance/run.py (design 0089). Update it in a commit of its own.",
+  "dependencies": {
+    "@modelcontextprotocol/conformance": "0.2.0-alpha.12"
+  }
+}
