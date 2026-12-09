@@ -94,6 +94,11 @@ supersedes it.
 | [0079](0079-activating-a-window-inside-qt.md) | Activating a window inside Qt only | Implemented | 2026-12-08 |
 | [0080](0080-what-a-stall-was.md) | What a stall was, from its samples | Implemented | 2026-12-09 |
 | [0081](0081-tool-profiles.md) | Tool profiles: what a client may do | Accepted | |
+| [0082](0082-cells-in-values.md) | Cells in values: `QModelIndex` as a cell | Accepted | |
+| [0083](0083-where-the-events-are-now.md) | Where the events are now: `event_read` with `limit` 0 | Accepted | |
+| [0084](0084-a-take-back-button-out-of-the-way.md) | A Take back button out of the way | Accepted | |
+| [0085](0085-folding-qt-and-sonde-frames.md) | Folding Qt's templates and Sonde's own frames | Accepted | |
+| [0086](0086-traces-in-the-order-signals-began.md) | Traces in the order signals began | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

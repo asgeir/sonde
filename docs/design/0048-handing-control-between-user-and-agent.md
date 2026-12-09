@@ -6,6 +6,7 @@
 | **Implemented in** | "Take turns with the user through a panel in the window" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
+| **Updated by** | [0084](0084-a-take-back-button-out-of-the-way.md) (the Take back button) |
 | **Related** | [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (inactive windows), [0034](0034-instruments.md) (instruments) |
 
 ## Summary
