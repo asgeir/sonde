@@ -561,7 +561,10 @@ Open popups:
   insets (a style's shadow or focus ring) is left out.
 - **"drawn outside"** means nothing clips it, so it is drawn over whatever is
   beside the panel (in Qt Quick, `clip` is false by default). **"clipped by"**
-  names the ancestor that cuts it off.
+  names the ancestor that cuts it off. The line's own numbers are how far it
+  goes past the object you asked about; when the ancestor that clips it is
+  nearer, how far past that one comes after its name
+  (`clipped by ... QWidget#tagsRow, right +42 px past it`).
 - **"(decoration?)"** marks items with no children, text or input, such as
   shadows and badges. They are listed last.
 - **Scrolling views:** content larger than its `Flickable`, `ListView` or
@@ -1111,6 +1114,9 @@ To run a command there are two ways, which test different things:
   disabled.
 - `input_keys` with its shortcut goes through Qt's shortcut handling, as a
   user's key press would.
+- `input_click` on the action clicks its button, where it has one, such as on
+  a tool bar. An action only in a menu has none, and the error says to use
+  `trigger`.
 
 To test the menus themselves, click through them with the mouse tools.
 

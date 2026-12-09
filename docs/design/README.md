@@ -99,6 +99,7 @@ supersedes it.
 | [0084](0084-a-take-back-button-out-of-the-way.md) | A Take back button out of the way | Implemented | 2026-12-09 |
 | [0085](0085-folding-qt-and-sonde-frames.md) | Folding Qt's templates and Sonde's own frames | Implemented | 2026-12-09 |
 | [0086](0086-traces-in-the-order-signals-began.md) | Traces in the order signals began | Implemented | 2026-12-09 |
+| [0087](0087-roles-a-row-repeats.md) | Roles a row repeats in every cell | Proposed | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

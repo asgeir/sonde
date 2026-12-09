@@ -4,6 +4,7 @@
 
 #include <sonde/objecttree.h>
 
+#include <QtWidgets/QLabel>
 #include <QtWidgets/QScrollArea>
 
 using namespace Sonde;
@@ -182,6 +183,39 @@ TEST_F(QuickOverflowTest, LimitsAndErrors)
                       { { QStringLiteral("object"), QStringLiteral("card") } }));
     EXPECT_TRUE(fails(QStringLiteral("layout_overflow"),
                       { { QStringLiteral("object"), QStringLiteral("nothing-here") } }));
+}
+
+TEST_F(GuiTest, WidgetOverflowSaysHowFarPastWhatClipsIt)
+{
+    // The tour's tags (a rough edge of 2026-12-09): a label 30 px past the row that clips
+    // it, and 10 px past the panel asked about. The line's numbers are past the panel; the
+    // row's are named beside it, and only where they differ.
+    QWidget panel;
+    panel.setObjectName(QStringLiteral("tagPanel"));
+    panel.resize(150, 60);
+    auto *row = new QWidget(&panel);
+    row->setObjectName(QStringLiteral("tagRow"));
+    row->setGeometry(100, 10, 30, 24);
+    auto *tag = new QLabel(QStringLiteral("on sale"), row);
+    tag->setObjectName(QStringLiteral("tagLabel"));
+    tag->setGeometry(0, 0, 60, 24);
+    panel.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&panel));
+
+    const QString t = text(QStringLiteral("layout_overflow"),
+                           { { QStringLiteral("object"), QStringLiteral("tagPanel") } });
+    const QString line = lineFor(t, QStringLiteral("tagLabel"));
+    EXPECT_TRUE(line.contains(QStringLiteral(": right +10 px"))) << t.toStdString();
+    EXPECT_TRUE(line.contains(QStringLiteral("clipped by ") + ObjectTree::describeBrief(row)
+                              + QStringLiteral(", right +30 px past it (50% visible)")))
+            << t.toStdString();
+
+    const QString fromRow = text(QStringLiteral("layout_overflow"),
+                                 { { QStringLiteral("object"), QStringLiteral("tagRow") } });
+    EXPECT_FALSE(fromRow.contains(QStringLiteral("past it"))) << fromRow.toStdString();
+    EXPECT_TRUE(
+            lineFor(fromRow, QStringLiteral("tagLabel")).contains(QStringLiteral("right +30 px")))
+            << fromRow.toStdString();
 }
 
 TEST_F(GuiTest, WidgetOverflowIsClippedAndScrollAreasScroll)

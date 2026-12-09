@@ -23,6 +23,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
+#include <QtGui/QAction>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QStyleHints>
 #include <QtGui/QWheelEvent>
@@ -197,7 +198,24 @@ struct TargetKeys
     QString y = QStringLiteral("y"); ///< Key of the Y coordinate.
 };
 
-/// @brief Resolves the object named by @p spec to its window and on-screen rectangle.
+/// @brief Where an action is shown as a button of its own, such as a toolbar's: the first
+///        visible button among its associated objects, or nullptr. Its menu, toolbar or
+///        window is passed over: the action is one entry in those, not the whole of them.
+QObject *shownAs(const QAction *action, ScreenRect *where)
+{
+    for (QObject *o : action->associatedObjects()) {
+        if (!o->inherits("QAbstractButton") || !o->property("visible").toBool())
+            continue;
+        if (const auto r = Gui::objectGeometry(o); r && r->window) {
+            *where = *r;
+            return o;
+        }
+    }
+    return nullptr;
+}
+
+/// @brief Resolves the object named by @p spec to its window and on-screen rectangle; an
+///        action, to the button that shows it.
 /// @return The window, or nullptr with @p error set.
 QWindow *objectWindow(const QString &spec, QRectF *rect, Target *target, QString *error)
 {
@@ -207,15 +225,30 @@ QWindow *objectWindow(const QString &spec, QRectF *rect, Target *target, QString
         return nullptr;
     }
     QObject *o = *found;
-    const auto where = Gui::objectGeometry(o);
+    auto where = Gui::objectGeometry(o);
+    QString description = describe(o);
+    if ((!where || !where->window) && qobject_cast<const QAction *>(o)) {
+        ScreenRect button;
+        if (QObject *shown = shownAs(static_cast<const QAction *>(o), &button)) {
+            where = button;
+            description = QStringLiteral("%1, shown as %2").arg(description, describe(shown));
+            o = shown;
+        } else {
+            *error = QStringLiteral("%1 isn't shown as a button. Run it with object_invoke "
+                                    "{\"object\": \"%2\", \"method\": \"trigger\"}, or click "
+                                    "through its menu")
+                             .arg(description, spec);
+            return nullptr;
+        }
+    }
     if (!where || !where->window) {
-        *error = where ? QStringLiteral("%1 is not shown in a window").arg(describe(o))
+        *error = where ? QStringLiteral("%1 is not shown in a window").arg(description)
                        : where.error().message;
         return nullptr;
     }
     QWindow *w = where->window;
     *rect = where->rect;
-    target->description = describe(o);
+    target->description = std::move(description);
     target->object = o;
     return w;
 }

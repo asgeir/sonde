@@ -323,7 +323,7 @@ private:
             f.excess = pastParent;
         }
         if (f.kind != Finding::ParentOnly)
-            f.visibility = visibility(ctx.clippers, r);
+            f.visibility = visibility(ctx.clippers, r, f.excess);
         m_findings << f;
         return m_findings.size() - 1;
     }
@@ -341,7 +341,7 @@ private:
         if (!f.excess.any(m_tolerance))
             return -1;
         f.excess = f.excess.where(f.excess, m_tolerance);
-        f.visibility = visibility(ctx.clippers, r);
+        f.visibility = visibility(ctx.clippers, r, f.excess);
         m_findings << f;
         return m_findings.size() - 1;
     }
@@ -367,8 +367,11 @@ private:
         return causes;
     }
 
-    /// @brief "clipped by X (62% visible)" for the nearest clipping ancestor, else "drawn outside".
-    static QString visibility(const QList<Clipper> &clippers, const QRectF &r)
+    /// @brief "clipped by X (62% visible)" for the nearest clipping ancestor, else "drawn
+    ///        outside". Where @p r goes past that ancestor by other amounts than @p excess, the
+    ///        line's own numbers, which are past the object asked about: "clipped by X, right
+    ///        +42 px past it (34% visible)", so how much X cuts off is never read from those.
+    QString visibility(const QList<Clipper> &clippers, const QRectF &r, const Excess &excess) const
     {
         if (clippers.isEmpty())
             return QStringLiteral("drawn outside");
@@ -376,8 +379,13 @@ private:
         const QRectF shown = r.intersected(c.rect);
         const double area = r.width() * r.height();
         const double visible = area > 0 ? shown.width() * shown.height() / area : 1.0;
-        return QStringLiteral("clipped by %1 (%2% visible)")
-                .arg(describeBrief(c.object))
+        const Excess pastClipper = Excess::of(r, c.rect);
+        const Excess cut = pastClipper.where(pastClipper, m_tolerance);
+        const QString past = cut.text() == excess.text() || !cut.any(m_tolerance)
+                ? QString()
+                : QStringLiteral(", %1 past it").arg(cut.text());
+        return QStringLiteral("clipped by %1%2 (%3% visible)")
+                .arg(describeBrief(c.object), past)
                 .arg(qRound(visible * 100));
     }
 

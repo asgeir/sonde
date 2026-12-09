@@ -107,6 +107,19 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A client was told of list changes made before it connected,** in WorkerThread mode:
+  tools and resources added before `listen*()` are announced on the server's thread's next
+  turn, and a client that had connected by then was told of them, though its list already
+  had them. A session or a `subscriptions/listen` is now told only of changes after it
+  began ([reference.md](docs/guide/reference.md#if-the-main-thread-blocks-workerthread-mode)).
+- **`input_click` on a tool bar's action** clicks its button there; before, it failed with
+  "No integration knows where ... is on screen". An action only in a menu has no button,
+  and the error now says to run it with `object_invoke` and `trigger`
+  ([tools.md](docs/guide/tools.md#menus-toolbars-and-shortcuts)).
+- **`layout_overflow` says how far past the ancestor that clips an item,** when that is
+  nearer than the object asked about: the line's numbers are past the object asked about,
+  which read as how much was cut off
+  ([tools.md](docs/guide/tools.md#what-sticks-out)).
 - **`app_status` right after a long call** said the main thread had not responded, in
   WorkerThread mode: a call that kept it busy also kept its heartbeat timer from firing.
   Starting a call, and finishing a tool added with `addTool()`, now count as a heartbeat

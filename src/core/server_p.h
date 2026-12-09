@@ -191,6 +191,8 @@ struct Session
     QElapsedTimer lastActivity; ///< Time since the last message (for expiry).
     SessionPeer peer; ///< What the operating system says about the client.
     QDateTime started; ///< When it was admitted.
+    /// @brief ServerPrivate::listChanges when it was admitted: it is told only of later ones.
+    quint64 listChangesSeen = 0;
     /// @brief The application's decision while admission is Waiting (design 0033).
     std::shared_ptr<SessionRequestPrivate> pendingApproval;
 
@@ -214,6 +216,8 @@ struct Session
         QSet<QString> resourceSubscriptions; ///< Sends notifications/resources/updated for these.
         bool eventsListChanged = false; ///< Sends notifications/events/list_changed (0075).
         ReplyFunction reply; ///< Ends it, with a completion result.
+        /// @brief ServerPrivate::listChanges when it began: it is told only of later ones.
+        quint64 listChangesSeen = 0;
     };
     QHash<QString, Listen> listens; ///< Open subscriptions/listen requests, by request key.
 
@@ -717,8 +721,8 @@ public:
     ///        notifications/cancelled for each, as the server ends them.
     void endListens(Session &session);
     /// @brief Sends @p method (a list_changed) to legacy sessions, and on the listen streams
-    ///        of modern ones that asked for it.
-    void notifyListChanged(const QString &method);
+    ///        of modern ones that asked for it, if they began before change number @p change.
+    void notifyListChanged(const QString &method, quint64 change);
 
     // --- the Events extension (design 0075), in eventsextension.cpp
     /// @brief The extension's events/list, events/poll and events/stream; false for any
@@ -782,8 +786,12 @@ public:
     QJsonObject droppedNotice(const QString &id, qint64 dropped) const;
     /// @brief Queues a list_changed notification, coalescing bursts of changes.
     void scheduleListChanged(const QString &method);
-    QSet<QString>
-            pendingListChanged; ///< list_changed methods waiting to be sent (sessions' thread).
+    /// @brief list_changed methods waiting to be sent, each with the number of its latest
+    ///        change (sessions' thread).
+    QHash<QString, quint64> pendingListChanged;
+    /// @brief Changes to the lists so far, counted when each is scheduled (any thread): a
+    ///        session or listen that began after a change has the list with it already.
+    std::atomic<quint64> listChanges = 0;
 
     /// @brief Handles a notification (initialized, cancelled; others are ignored).
     void handleNotification(Session &session, const QString &method, const QJsonObject &params);

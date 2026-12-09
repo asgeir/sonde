@@ -18,34 +18,27 @@ the entry links to it.
   task `lowest-stock`, Haiku read the 10 µF capacitor's 3 as the lowest, not the 7805's 2,
   in 6 of 7 runs on 2026-12-09, with or without the server's instructions, and before
   0082 as well. The reply already says to pass `roles`; agents don't. A fix: give a row's
-  custom roles once per row, not in each cell, unless `roles` asks for them.
-
-- **2026-12-09: `input_click` on a toolbar's action fails with "No integration knows where
-  QAction#addAction is on screen".** In the tool-list runs for design 0072, two agents
-  clicked the tour's `addAction` and `processAction` by object, which are on a toolbar as
-  buttons. One tried `object_invoke` with `trigger` next; the other went round by other
-  means. A fix: click the action's button where it has one (`QAction::associatedObjects()`),
-  and otherwise say in the error to use `object_invoke` with `trigger`.
-
-- **2026-12-09: `layout_overflow` gives how far past the object asked about, beside the
-  parent that clips.** With the tour's window 640 wide, `layout_overflow {"object":
-  "tourWindow"}` says `tag-on-sale: right +21 px, clipped by tagsRow (34% visible)`. The
-  tag is 42 px past `tagsRow`, which is what cuts it off; 21 px is how far it is past the
-  window. Asked about `detailsPanel`, the same line says +30. An agent asked "by how much
-  is it cut off" can give any of the three. Found writing the tool-list tasks for design
-  0072. A fix: give the excess past the parent that clips, the number the line names, and
-  past the object asked about only when they differ, saying which is which.
+  custom roles once per row, not in each cell, unless `roles` asks for them. That takes
+  fields out of `structuredContent`, which 1.x doesn't allow, so design
+  [0087](design/0087-roles-a-row-repeats.md) proposes to measure compatible forms first.
 
 - **2026-12-09: a QML handler's effect comes before its signal in a trace.** Qt calls a
   QML handler (`onClicked:`) before it calls the signal-spy callback that a trace orders
   by, so what the handler emits is listed first, and not inside the signal. Slots
-  connected in C++ are nested. Found implementing design 0086 ("Traces in the order
-  signals began"), recorded in `tests/gui/test_signaltrace.cpp`, and said in
+  connected in C++ are nested. Found implementing design
+  [0086](design/0086-traces-in-the-order-signals-began.md), recorded in `tests/gui/test_signaltrace.cpp`, and said in
   [tools.md](guide/tools.md#what-fired-signal_trace_start). A fix would mean hooking QML's
   own signal handling: a design of its own, if it is worth it.
 
 ## Fixed
 
+- **2026-12-09: `input_click` on a toolbar's action failed** with "No integration knows
+  where QAction#addAction is on screen". Fixed in "Fix two rough edges, and propose 0087"
+  (2026-12-09): it clicks the action's button, and an action without one is refused with
+  a pointer to `object_invoke` and `trigger`.
+- **2026-12-09: `layout_overflow` gave how far past the object asked about, beside the
+  parent that clips,** so the tour's tag read as cut off by 21 px, not 42. Fixed in the
+  same commit: the line says how far past the clipping parent too, where that differs.
 - **2026-12-09: `sonde tools --json` printed plain text,** and `sonde window_screenshot
   --json` printed its text and the image line as for a person: `--json` was used only for
   a result with structured content, and `sonde tools` ignored it. Fixed in "Print JSON

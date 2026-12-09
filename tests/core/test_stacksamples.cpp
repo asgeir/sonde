@@ -324,8 +324,16 @@ TEST_F(StackSamplesTest, ManySamplesWhileTheThreadAllocates)
     const Event wide = blockAndReport(1500, 5000, [this] { armNow(20ms, 300ms, 1000); });
     ASSERT_FALSE(close.message.isEmpty());
     ASSERT_FALSE(wide.message.isEmpty());
-    const qsizetype closeSamples = close.data.value(QStringLiteral("samples")).toArray().size();
-    const qsizetype wideSamples = wide.data.value(QStringLiteral("samples")).toArray().size();
+    // Samples, not entries: identical samples in a row are one entry with "repeats" (0085),
+    // and a thread busy in one loop gives many of those when sampled closely.
+    const auto samplesIn = [](const Event &e) {
+        qsizetype n = 0;
+        for (const auto &entry : e.data.value(QStringLiteral("samples")).toArray())
+            n += entry.toObject().value(QStringLiteral("repeats")).toInt(1);
+        return n;
+    };
+    const qsizetype closeSamples = samplesIn(close);
+    const qsizetype wideSamples = samplesIn(wide);
     EXPECT_GE(wideSamples, 1);
     EXPECT_GE(closeSamples, 2 * wideSamples) << closeSamples << " against " << wideSamples;
 }
