@@ -370,7 +370,10 @@ Quick `ListView` / `TableView` lives in an item model. That is not in
   `checkState`, `decoration`, `textAlignment`, or any of the model's role
   names. A model that answers its row's roles in every cell, as parts-bin's
   does, repeats them in each one; the message then names them and
-  suggests `roles`.
+  suggests `roles`. For such a table, give `roles: ["display"]` to read
+  only what each cell shows: the description of `roles` says so, because
+  agents misread the long form
+  ([0087](../design/0087-roles-a-row-repeats.md)).
 - 50 rows by default. Page with `row` and `rows` (at most 500), or use
   `find: "text"` to get only the rows that contain it in some column.
 - `columns: ["Info", 0]` reads only those columns, by header text or

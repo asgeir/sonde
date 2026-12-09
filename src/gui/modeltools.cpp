@@ -584,9 +584,14 @@ void installModelTools(Server &server)
                      Schema::property(JsonType::Integer, QStringLiteral("First row.")));
     readProps.insert(QStringLiteral("rows"),
                      Schema::property(JsonType::Integer, QStringLiteral("Rows to read.")));
-    readProps.insert(QStringLiteral("roles"),
-                     Schema::arrayProperty(Schema::property(JsonType::String, QString()),
-                                           QStringLiteral("Roles to read.")));
+    readProps.insert(
+            QStringLiteral("roles"),
+            Schema::arrayProperty(
+                    Schema::property(JsonType::String, QString()),
+                    // Design 0087: said before the call, agents follow it; after, they don't.
+                    QStringLiteral("Roles to read. By default each cell's display and every "
+                                   "role the model defines, which many tables repeat in every "
+                                   "cell: give [\"display\"] to read what each cell shows.")));
     readProps.insert(QStringLiteral("columns"),
                      Schema::arrayProperty(
                              { }, QStringLiteral("Only these columns, by number or header text.")));

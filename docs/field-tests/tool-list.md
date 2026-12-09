@@ -136,7 +136,9 @@ With the events paragraph the design then added, the 13 earlier tasks ran again 
 capacitor's 3 as the lowest stock, not the 7805's 2, though `model_read` gave the 2. It
 failed in 6 of 7 runs, with the instructions or without them, and on a build from before
 the day's changes, so the instructions are not the cause. The reply repeats every custom
-role in every cell, 14.6 KB for ten rows ([rough edges](../rough-edges.md)).
+role in every cell ([rough edges](../rough-edges.md)); design
+[0087](../design/0087-roles-a-row-repeats.md) measured why: the custom roles beside
+`display`, not the reply's size.
 
 ## What changed in Sonde
 
