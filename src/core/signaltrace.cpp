@@ -4,11 +4,13 @@
 
 #include "server_p.h"
 #include "signalcapture_p.h"
+#include "signalspy_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/objecttree.h>
 #include <sonde/schema.h>
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QEvent>
 #include <QtCore/QHash>
@@ -16,12 +18,15 @@
 #include <QtCore/QMap>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
+#include <QtCore/QReadWriteLock>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
+#include <QtCore/QVarLengthArray>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -31,6 +36,8 @@
 namespace Sonde {
 
 using namespace ObjectTree;
+using Detail::SignalSpyCallbacks;
+using Detail::signalSpyCallbackSet;
 
 namespace {
 
@@ -46,6 +53,8 @@ constexpr int kDefaultDurationMs = 5000; ///< How long a trace lasts by default.
 constexpr int kMaxDurationMs = 60000; ///< Longest a trace can last.
 constexpr int kMaxSummaryRows = 200; ///< Most (object, signal) rows in a summary.
 constexpr int kKeptEnded = 8; ///< Summaries of ended traces kept for signal_trace_stop.
+/// @brief Most emissions the summary lists one by one, in the order they began (design 0086).
+constexpr int kMaxOrderLines = 40;
 
 /// @brief Name of the event source the emissions go to (shared with signal_watch).
 constexpr QLatin1StringView kSourceName("signals");
@@ -174,7 +183,10 @@ class TraceHandler : public QObject
 {
 public:
     /// @brief Connects @p signalList of @p sender, which is @p depth below the trace's root.
-    TraceHandler(Trace *trace, QObject *sender, int depth, QList<QMetaMethod> signalList);
+    ///        @p spied: Qt's signal-spy callbacks record the emissions, not the connections
+    ///        (design 0086).
+    TraceHandler(Trace *trace, QObject *sender, int depth, QList<QMetaMethod> signalList,
+                 bool spied);
     Q_DISABLE_COPY_MOVE(TraceHandler)
     ~TraceHandler() override = default;
 
@@ -197,6 +209,12 @@ public:
     const QString &id() const { return m_id; }
     /// @brief The traced signal behind slot @p slot.
     const QMetaMethod &signalAt(int slot) const { return m_signals.at(slot); }
+    /// @brief The slot of each traced signal, by the signal's index among all its class's
+    ///        signals, as Qt's signal-spy callbacks give it.
+    QHash<int, int> slotsBySignalIndex() const;
+    /// @brief Records emission @p number of @p signal, with @p args, inside emission @p in
+    ///        (0 for none). Main thread only.
+    void record(const QMetaMethod &signal, const QVariantList &args, qint64 number, qint64 in);
     /// @brief Stops hearing the traced object at once, and goes when it does.
     ///
     /// Not deleted now: a worker thread may be emitting one of the object's signals into
@@ -222,12 +240,66 @@ private:
     QPointer<Trace> m_trace; ///< The trace (also this object's parent).
     QPointer<QObject> m_sender; ///< The traced object.
     int m_depth; ///< Below the root.
+    bool m_spied; ///< The callbacks record, not the connections.
     QList<QMetaMethod> m_signals; ///< The traced signals, by slot.
     const QMetaObject *m_meta; ///< One slot per signal.
     QString m_brief; ///< describeBrief() of the sender.
     QString m_id; ///< idFor() of the sender.
     int m_connections = 0; ///< Signals actually connected.
     QList<QMetaObject::Connection> m_signalConnections; ///< Their handles, for retire().
+};
+
+// --- Qt's signal-spy callbacks (design 0086) -----------------------------------
+
+/// @brief What a trace shares with the signal-spy callbacks, which run on any thread.
+struct TraceCounter
+{
+    std::atomic<qint64> emissions{ 0 }; ///< Emissions numbered so far.
+    std::atomic<bool> ended{ false }; ///< Set as the trace ends: nothing more is numbered.
+};
+
+/// @brief One traced object of one trace, as the callbacks look it up.
+struct SpyTarget
+{
+    std::shared_ptr<TraceCounter> trace; ///< The trace's counter.
+    TraceHandler *handler = nullptr; ///< Alive while it is in the registry.
+    QHash<int, int> slotOf; ///< The handler's slot, by signal index.
+};
+
+/// @brief The objects the callbacks look for, and whether Sonde's set is installed.
+///
+/// Traces start and end on the main thread, which alone writes; the callbacks read, on
+/// every thread. A handler leaves the registry before it can be deleted.
+class SpyRegistry
+{
+public:
+    /// @brief The registry: never destroyed, since a callback may run as the process ends.
+    static SpyRegistry &get()
+    {
+        static auto *const registry = new SpyRegistry; // NOLINT(cppcoreguidelines-owning-memory)
+        return *registry;
+    }
+
+    /// @brief A trace starts using the callbacks, installing Sonde's set if no trace uses
+    ///        them yet. @return An empty string, or why the trace has to use connections.
+    QString acquire();
+    /// @brief A trace stops using them; the last one removes Sonde's set, if it is still
+    ///        the one installed.
+    void release();
+    /// @brief Adds @p target, for the emissions of @p sender.
+    void add(QObject *sender, SpyTarget target);
+    /// @brief Removes @p trace's targets: all, or those of @p sender only.
+    void remove(const TraceCounter *trace, QObject *sender = nullptr);
+
+    QReadWriteLock lock; ///< Guards targets.
+    QHash<QObject *, QList<SpyTarget>> targets; ///< By sender.
+    /// @brief Counts installations, so a callback can tell its thread's stack of emissions
+    ///        from one left over from an earlier one (a set removed mid-emission).
+    std::atomic<quint64> epoch{ 0 };
+
+private:
+    SpyRegistry() = default;
+    int m_users = 0; ///< Traces using the callbacks. Main thread only.
 };
 
 /// @brief What a trace counted for one signal of one object.
@@ -287,6 +359,7 @@ public:
     ///        are its children, and another thread may be emitting into one.
     ~Trace() override
     {
+        stopSpying();
         for (TraceHandler *handler : std::as_const(m_handlers))
             handler->retire();
     }
@@ -294,6 +367,8 @@ public:
     /// @brief Connects the subtree and starts the timer.
     void start()
     {
+        m_heardWhy = SpyRegistry::get().acquire();
+        m_spied = m_heardWhy.isEmpty();
         if (QObject *root = m_options.root.data()) {
             connectSubtree(root, 0);
             connect(root, &QObject::destroyed, this,
@@ -318,14 +393,22 @@ public:
     int overLimitCount() const { return m_overLimit; }
     /// @brief Whether the trace has ended.
     bool hasEnded() const { return m_hasEnded; }
+    /// @brief Whether Qt's signal-spy callbacks record its emissions, in the order they
+    ///        began (design 0086).
+    bool spied() const { return m_spied; }
+    /// @brief Why not, when they don't.
+    const QString &heardWhy() const { return m_heardWhy; }
 
-    /// @brief Records one emission of @p signal of @p handler's object. Main thread only.
-    void record(TraceHandler *handler, const QMetaMethod &signal, const QVariantList &args)
+    /// @brief Records one emission of @p signal of @p handler's object: emission @p number
+    ///        (0: the next one), inside emission @p in (0 for none). Main thread only.
+    void record(TraceHandler *handler, const QMetaMethod &signal, const QVariantList &args,
+                qint64 number = 0, qint64 in = 0)
     {
         if (m_hasEnded)
             return;
         const SignalCapture::Guard guard; // what recording emits isn't traced in turn
-        const qint64 number = ++m_emissions;
+        if (number == 0)
+            number = ++m_counter->emissions;
         const QString signature = QString::fromLatin1(signal.methodSignature());
         const auto key = std::make_pair(handler->id(), signature);
         auto it = m_rowIndex.constFind(key);
@@ -335,7 +418,9 @@ public:
         }
         TraceRow &row = m_rows.at(static_cast<std::size_t>(it.value()));
         ++row.count;
-        row.last = number;
+        // A worker's emission is recorded later, on this thread, so numbers may come late.
+        row.first = std::min(row.first, number);
+        row.last = std::max(row.last, number);
 
         // QQuickItem announces its visual children this way; follow them like QObject children.
         if (signal.name() == "childrenChanged")
@@ -349,16 +434,19 @@ public:
         ++row.recorded;
         QStringList texts;
         const QJsonArray values = SignalCapture::toJson(args, &texts);
-        m_events->emitEvent(LogLevel::Info,
-                            QStringLiteral("%1 %2(%3)")
-                                    .arg(handler->brief(), QString::fromLatin1(signal.name()),
-                                         texts.join(QStringLiteral(", "))),
-                            QStringLiteral("trace"),
-                            { { QStringLiteral("trace"), m_options.id },
-                              { QStringLiteral("emission"), number },
-                              { QStringLiteral("object"), handler->id() },
-                              { QStringLiteral("signal"), signature },
-                              { QStringLiteral("arguments"), values } });
+        const QString text = QStringLiteral("%1 %2(%3)")
+                                     .arg(handler->brief(), QString::fromLatin1(signal.name()),
+                                          texts.join(QStringLiteral(", ")));
+        QJsonObject data{ { QStringLiteral("trace"), m_options.id },
+                          { QStringLiteral("emission"), number },
+                          { QStringLiteral("object"), handler->id() },
+                          { QStringLiteral("signal"), signature },
+                          { QStringLiteral("arguments"), values } };
+        if (in > 0)
+            data.insert(QStringLiteral("in"), in);
+        m_events->emitEvent(LogLevel::Info, text, QStringLiteral("trace"), data);
+        if (m_spied && m_order.size() < static_cast<std::size_t>(kMaxOrderLines))
+            m_order.push_back({ number, in, text });
     }
 
     /// @brief Connects the children of @p object that aren't connected yet, once the event loop runs.
@@ -377,6 +465,8 @@ public:
     /// @brief Notes that the object of @p handler was destroyed, and drops the handler.
     void objectDestroyed(TraceHandler *handler, QObject *object)
     {
+        if (m_spied)
+            SpyRegistry::get().remove(m_counter.get(), object);
         m_destroyed << handler->brief();
         m_handlers.remove(object);
         handler->deleteLater();
@@ -389,6 +479,7 @@ public:
             return;
         m_hasEnded = true;
         m_timer.stop();
+        stopSpying();
         for (TraceHandler *handler : std::as_const(m_handlers))
             handler->retire();
         m_handlers.clear();
@@ -401,6 +492,19 @@ public:
     }
 
 private:
+    /// @brief Stops the callbacks recording for this trace (once): its handlers leave the
+    ///        registry before any can be deleted.
+    void stopSpying()
+    {
+        m_counter->ended.store(true);
+        if (!m_spied)
+            return;
+        m_spied = false;
+        m_stoppedSpying = true;
+        SpyRegistry::get().remove(m_counter.get());
+        SpyRegistry::get().release();
+    }
+
     /// @brief The signals of @p mo to trace: by the include and exclude patterns, without
     ///        moc's clones and destroyed() (reported separately).
     QList<QMetaMethod> signalsToTrace(const QMetaObject *mo) const
@@ -440,9 +544,12 @@ private:
             ++m_overLimit;
             return false;
         }
-        auto *handler = new TraceHandler(this, object, depth, list);
+        auto *handler = new TraceHandler(this, object, depth, list, m_spied);
         m_connections += handler->connections();
         m_handlers.insert(object, handler);
+        if (m_spied) {
+            SpyRegistry::get().add(object, { m_counter, handler, handler->slotsBySignalIndex() });
+        }
         // After the trace ends, the handler is retired, and goes with the object.
         connect(object, &QObject::destroyed, handler,
                 [trace = QPointer<Trace>(this), handler, object] {
@@ -508,12 +615,13 @@ private:
             objects.insert(row.objectId);
         QStringList lines;
         QStringList notes; // the lines that aren't one signal's row
+        const qint64 emissions = m_counter->emissions.load();
         lines << QStringLiteral("Trace %1 ended (%2), after %3 ms: %4 emission(s) of %5 "
                                 "signal(s) from %6 object(s); %7 recorded as events from '%8'.")
                          .arg(m_options.id)
                          .arg(reason)
                          .arg(m_clock.isValid() ? m_clock.elapsed() : 0)
-                         .arg(m_emissions)
+                         .arg(emissions)
                          .arg(m_rows.size())
                          .arg(objects.size())
                          .arg(m_recorded)
@@ -540,6 +648,30 @@ private:
                                      { QStringLiteral("capped"), row.capped() } });
         }
         notes << lines.constFirst();
+        const bool began = m_spied || m_stoppedSpying;
+        if (began && !m_order.empty()) {
+            // Each under the one it happened inside (design 0086).
+            notes << QStringLiteral("In the order they began%1:")
+                             .arg(m_recorded > kMaxOrderLines
+                                          ? QStringLiteral(" (the first %1)").arg(kMaxOrderLines)
+                                          : QString());
+            std::vector<OrderLine> order = m_order;
+            std::sort(order.begin(), order.end(),
+                      [](const OrderLine &a, const OrderLine &b) { return a.number < b.number; });
+            QHash<qint64, int> depths;
+            for (const OrderLine &line : order) {
+                const int depth = line.in > 0 ? depths.value(line.in, 0) + 1 : 0;
+                depths.insert(line.number, depth);
+                notes << QStringLiteral("%1#%2 %3")
+                                 .arg(QString(qsizetype{ 2 } * (depth + 1), QLatin1Char(' ')))
+                                 .arg(line.number)
+                                 .arg(line.text);
+            }
+        } else if (!began && emissions > 1) {
+            notes << QStringLiteral("In the order the trace heard them (%1): a signal emitted "
+                                    "inside a slot is listed before the signal that called it.")
+                             .arg(m_heardWhy);
+        }
         if (m_rows.size() > shown) {
             notes << QStringLiteral("  ... and %1 more signal(s); read the events for them")
                              .arg(m_rows.size() - shown);
@@ -561,13 +693,15 @@ private:
                              .arg(kMaxRecordedPerSignal)
                              .arg(capped);
         }
-        if (m_emissions == 0)
+        if (emissions == 0)
             notes << QStringLiteral("Nothing was emitted.");
         lines << notes.mid(1);
         return { lines.join(QLatin1Char('\n')),
                  { { QStringLiteral("trace"), m_options.id },
                    { QStringLiteral("reason"), reason },
-                   { QStringLiteral("emissions"), m_emissions },
+                   { QStringLiteral("emissions"), emissions },
+                   { QStringLiteral("order"),
+                     began ? QStringLiteral("began") : QStringLiteral("heard") },
                    { QStringLiteral("recorded"), m_recorded },
                    { QStringLiteral("notRecorded"), m_notRecorded },
                    { QStringLiteral("signals"), rows },
@@ -585,7 +719,19 @@ private:
     std::vector<TraceRow> m_rows; ///< Counts by (object, signal), in order of first emission.
     QHash<std::pair<QString, QString>, int>
             m_rowIndex; ///< Index into m_rows by (object id, signature).
-    qint64 m_emissions = 0; ///< All emissions.
+    /// @brief Numbers the emissions, shared with the callbacks.
+    std::shared_ptr<TraceCounter> m_counter = std::make_shared<TraceCounter>();
+    bool m_spied = false; ///< The callbacks record its emissions, until it ends.
+    bool m_stoppedSpying = false; ///< They did, and it ended.
+    QString m_heardWhy; ///< Why the callbacks don't, when they don't.
+    /// @brief One emission, for the list in the order they began.
+    struct OrderLine
+    {
+        qint64 number = 0; ///< Its number.
+        qint64 in = 0; ///< The emission it happened inside, or 0.
+        QString text; ///< As its event says it.
+    };
+    std::vector<OrderLine> m_order; ///< The first kMaxOrderLines recorded emissions.
     qint64 m_recorded = 0; ///< Emissions recorded as events.
     qint64 m_notRecorded = 0; ///< Emissions past the limit, only counted.
     QStringList m_destroyed; ///< Objects destroyed during the trace.
@@ -595,11 +741,13 @@ private:
     bool m_hasEnded = false; ///< Whether end() ran.
 };
 
-TraceHandler::TraceHandler(Trace *trace, QObject *sender, int depth, QList<QMetaMethod> signalList)
+TraceHandler::TraceHandler(Trace *trace, QObject *sender, int depth, QList<QMetaMethod> signalList,
+                           bool spied)
     : QObject(trace),
       m_trace(trace),
       m_sender(sender),
       m_depth(depth),
+      m_spied(spied),
       m_signals(std::move(signalList)),
       m_brief(describeBrief(sender)),
       m_id(idFor(sender))
@@ -647,6 +795,10 @@ bool TraceHandler::eventFilter(QObject *watched, QEvent *event)
 
 void TraceHandler::emitted(int slot, void **argv)
 {
+    // With the callbacks, the connection is still made: some of Qt's code emits a signal
+    // only while something is connected to it.
+    if (m_spied)
+        return;
     const SignalCapture::Guard guard;
     if (!guard.active())
         return;
@@ -664,6 +816,219 @@ void TraceHandler::emitted(int slot, void **argv)
                     m_trace->record(this, m_signals.at(slot), args);
             },
             Qt::QueuedConnection);
+}
+
+void TraceHandler::record(const QMetaMethod &signal, const QVariantList &args, qint64 number,
+                          qint64 in)
+{
+    if (m_trace)
+        m_trace->record(this, signal, args, number, in);
+}
+
+/// @brief How many signals @p mo declares itself, not counting its base classes'.
+int ownSignalCount(const QMetaObject *mo)
+{
+    int count = 0;
+    for (int i = mo->methodOffset(); i < mo->methodCount(); ++i) {
+        if (mo->method(i).methodType() == QMetaMethod::Signal)
+            ++count;
+    }
+    return count;
+}
+
+/// @brief @p signal's index among all the signals of its class and its base classes, as
+///        Qt's QMetaObject::activate() counts them: each class's signals come first among
+///        its methods.
+int signalIndexOf(const QMetaMethod &signal)
+{
+    const QMetaObject *owner = signal.enclosingMetaObject();
+    int index = signal.methodIndex() - owner->methodOffset();
+    for (const QMetaObject *base = owner->superClass(); base; base = base->superClass())
+        index += ownSignalCount(base);
+    return index;
+}
+
+QHash<int, int> TraceHandler::slotsBySignalIndex() const
+{
+    QHash<int, int> slotOf;
+    for (int i = 0; i < m_signals.size(); ++i)
+        slotOf.insert(signalIndexOf(m_signals.at(i)), i);
+    return slotOf;
+}
+
+/// @brief A traced emission under way on this thread.
+struct SpyFrame
+{
+    QObject *sender = nullptr; ///< Whose signal.
+    int signalIndex = -1; ///< Which.
+    quint64 epoch = 0; ///< SpyRegistry::epoch when it began.
+    /// @brief Its number in each trace that recorded it.
+    QVarLengthArray<std::pair<const TraceCounter *, qint64>, 2> numbers;
+};
+
+/// @brief This thread's traced emissions under way, innermost last.
+std::vector<SpyFrame> &spyStack()
+{
+    thread_local std::vector<SpyFrame> stack;
+    return stack;
+}
+
+/// @brief The number, in @p trace, of the innermost emission of @p stack below @p below
+///        that @p trace recorded in @p epoch; 0 if none.
+qint64 enclosingEmission(const std::vector<SpyFrame> &stack, std::size_t below,
+                         const TraceCounter *trace, quint64 epoch)
+{
+    for (std::size_t i = below; i-- > 0;) {
+        const SpyFrame &frame = stack.at(i);
+        if (frame.epoch != epoch)
+            break;
+        for (const auto &[counter, number] : frame.numbers) {
+            if (counter == trace)
+                return number;
+        }
+    }
+    return 0;
+}
+
+/// @brief Qt's begin callback: before the first slot of every emission in the process.
+// Qt's BeginCallback: its parameters can't be const.
+// NOLINTNEXTLINE(misc-const-correctness)
+void signalBegin(QObject *sender, int signalIndex, void **argv)
+{
+    SpyRegistry &registry = SpyRegistry::get();
+    /// One trace that follows this signal.
+    struct Hit
+    {
+        std::shared_ptr<TraceCounter> trace;
+        QPointer<TraceHandler> handler;
+        QMetaMethod signal;
+        QThread *thread = nullptr;
+    };
+    QVarLengthArray<Hit, 2> hits;
+    const quint64 epoch = registry.epoch.load(std::memory_order_acquire);
+    {
+        const QReadLocker lock(&registry.lock);
+        const auto it = registry.targets.constFind(sender);
+        if (it == registry.targets.cend())
+            return;
+        for (const SpyTarget &target : *it) {
+            const auto slot = target.slotOf.constFind(signalIndex);
+            if (slot == target.slotOf.cend() || target.trace->ended.load())
+                continue;
+            // The handler is alive while it is in the registry: a QPointer made now is
+            // safe, and tells later whether it still is.
+            hits.append({ target.trace, target.handler, target.handler->signalAt(*slot),
+                          target.handler->thread() });
+        }
+    }
+    if (hits.isEmpty())
+        return;
+    std::vector<SpyFrame> &stack = spyStack();
+    while (!stack.empty() && stack.back().epoch != epoch)
+        stack.pop_back(); // left by an earlier installation, removed mid-emission
+    const std::size_t at = stack.size();
+    stack.push_back({ sender, signalIndex, epoch, { } });
+    const SignalCapture::Guard guard;
+    if (!guard.active())
+        return; // emitted by Sonde's own recording
+    for (const Hit &hit : hits) {
+        const qint64 number = ++hit.trace->emissions;
+        const qint64 in = enclosingEmission(stack, at, hit.trace.get(), epoch);
+        stack.at(at).numbers.append({ hit.trace.get(), number });
+        const QVariantList args = SignalCapture::arguments(hit.signal, argv);
+        if (QThread::currentThread() == hit.thread) {
+            if (hit.handler)
+                hit.handler->record(hit.signal, args, number, in);
+            continue;
+        }
+        // A worker emitted a main-thread object's signal: record it on the main thread.
+        if (QCoreApplication *app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(
+                    app,
+                    [handler = hit.handler, signal = hit.signal, args, number, in] {
+                        if (handler)
+                            handler->record(signal, args, number, in);
+                    },
+                    Qt::QueuedConnection);
+        }
+    }
+}
+
+/// @brief Qt's end callback: after the last slot of every emission in the process.
+// Qt's EndCallback: its parameter can't be const.
+// NOLINTNEXTLINE(misc-const-correctness)
+void signalEnd(QObject *sender, int signalIndex)
+{
+    std::vector<SpyFrame> &stack = spyStack();
+    if (!stack.empty() && stack.back().sender == sender && stack.back().signalIndex == signalIndex)
+        stack.pop_back();
+}
+
+/// @brief Sonde's set: Qt keeps a pointer to it, so it never moves.
+SignalSpyCallbacks *spyCallbacks()
+{
+    static SignalSpyCallbacks set{ &signalBegin, nullptr, &signalEnd, nullptr };
+    return &set;
+}
+
+QString SpyRegistry::acquire()
+{
+    if (m_users > 0) {
+        ++m_users;
+        return { };
+    }
+    std::atomic<SignalSpyCallbacks *> *installed = signalSpyCallbackSet();
+    if (!installed)
+        return QStringLiteral("this Qt doesn't export its signal-spy callbacks");
+    epoch.fetch_add(1, std::memory_order_acq_rel);
+    SignalSpyCallbacks *none = nullptr;
+    if (!installed->compare_exchange_strong(none, spyCallbacks(), std::memory_order_acq_rel))
+        return QStringLiteral("another tool holds Qt's signal-spy callbacks");
+    m_users = 1;
+    return { };
+}
+
+void SpyRegistry::release()
+{
+    if (m_users == 0)
+        return;
+    --m_users;
+    if (m_users > 0)
+        return;
+    if (std::atomic<SignalSpyCallbacks *> *installed = signalSpyCallbackSet()) {
+        SignalSpyCallbacks *ours = spyCallbacks();
+        installed->compare_exchange_strong(ours, nullptr, std::memory_order_acq_rel);
+    }
+}
+
+void SpyRegistry::add(QObject *sender, SpyTarget target)
+{
+    const QWriteLocker locker(&lock);
+    auto it = targets.find(sender);
+    if (it == targets.end())
+        it = targets.insert(sender, { });
+    it->append(std::move(target));
+}
+
+void SpyRegistry::remove(const TraceCounter *trace, QObject *sender)
+{
+    const QWriteLocker locker(&lock);
+    const auto drop = [trace](QList<SpyTarget> &list) {
+        list.removeIf([trace](const SpyTarget &t) { return t.trace.get() == trace; });
+    };
+    if (sender) {
+        const auto it = targets.find(sender);
+        if (it != targets.end()) {
+            drop(*it);
+            if (it->isEmpty())
+                targets.erase(it);
+        }
+        return;
+    }
+    for (auto it = targets.begin(); it != targets.end();) {
+        drop(*it);
+        it = it->isEmpty() ? targets.erase(it) : std::next(it);
+    }
 }
 
 /// @brief The traces: running ones, and the summaries of recent ones.
@@ -767,17 +1132,23 @@ ToolResult signalTrace(Server &server, const std::shared_ptr<Traces> &traces,
                            .arg(kSourceName)
                            .arg(last)
                            .arg(options.durationMs);
+    text += trace->spied()
+            ? QStringLiteral("\nOrder: as signals began, each under the one it happened inside.")
+            : QStringLiteral("\nOrder: as the trace heard them (%1).").arg(trace->heardWhy());
     if (!leftOut.isEmpty())
         text += QStringLiteral("\nLeft out: ") + leftOut.join(QStringLiteral("; "));
     if (requested > kMaxDurationMs)
         text += QStringLiteral("\ndurationMs was limited to %1.").arg(kMaxDurationMs);
-    return ToolResult::structured({ { QStringLiteral("trace"), options.id },
-                                    { QStringLiteral("objects"), trace->objectCount() },
-                                    { QStringLiteral("connections"), trace->connectionCount() },
-                                    { QStringLiteral("otherThreads"), trace->otherThreadCount() },
-                                    { QStringLiteral("overLimit"), trace->overLimitCount() },
-                                    { QStringLiteral("durationMs"), options.durationMs },
-                                    { QStringLiteral("lastSequence"), static_cast<qint64>(last) } })
+    return ToolResult::structured(
+                   { { QStringLiteral("trace"), options.id },
+                     { QStringLiteral("objects"), trace->objectCount() },
+                     { QStringLiteral("connections"), trace->connectionCount() },
+                     { QStringLiteral("otherThreads"), trace->otherThreadCount() },
+                     { QStringLiteral("overLimit"), trace->overLimitCount() },
+                     { QStringLiteral("durationMs"), options.durationMs },
+                     { QStringLiteral("order"),
+                       trace->spied() ? QStringLiteral("began") : QStringLiteral("heard") },
+                     { QStringLiteral("lastSequence"), static_cast<qint64>(last) } })
             .setMessage(text);
 }
 

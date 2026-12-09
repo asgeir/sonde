@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented) |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Updates** | [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (folding library frames) |
@@ -174,6 +174,23 @@ Each with a recommendation first. All recommendations were accepted on 2026-12-0
 - **Recommended: merged, with `repeats` and `lastAtMs`.** A hang's 50 identical samples
   become one entry. The fields are additive.
 - *Kept as they are:* the data stays simple, but a 5 s hang stays 50 copies of one stack.
+
+## Implementation notes
+
+Implemented on 2026-12-09, in `src/core/stackcapture.cpp` (`isQtOrSondeInlineFunction()`,
+`isLibraryModule()`, `formatSamples()`) and `src/core/stacksampler.cpp`
+(`appendSample()`).
+
+- **Merging is `StackSampler::appendSample()`,** taken out of `addSample()` so the tests
+  can call it. `Stall::sampleCount()` counts the samples behind the entries, for the
+  messages and `app_status`.
+- **A merged entry is judged by its first sample:** `kindOf()` reads its `atMs`. A run of
+  waits that reaches into the stall's last tick still counts, as all but its last would
+  have before.
+- **Measured again** on the tour (macOS, debug build), as in Motivation: "Process all"
+  with sampling armed, 8 samples, now 11.3 KB of samples (was 50 KB) and a 19.7 KB event
+  (was 68 KB); none merged, since each sample was somewhere else. `app_freeze` of 1.2 s:
+  9 samples in one entry, 1.4 KB (was 27 KB).
 
 ## References
 

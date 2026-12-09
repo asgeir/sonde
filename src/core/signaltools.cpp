@@ -13,10 +13,12 @@
 #include <sonde/objecttree.h>
 #include <sonde/schema.h>
 
+#include <QtCore/QItemSelection>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMap>
 #include <QtCore/QMetaMethod>
+#include <QtCore/QPersistentModelIndex>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
@@ -28,6 +30,20 @@ namespace Sonde {
 using namespace ObjectTree;
 
 namespace SignalCapture {
+
+namespace {
+
+/// @brief Whether @p type is a model index or a selection, which hold pointers into a
+///        model and so are converted when captured (design 0082).
+bool isModelValue(QMetaType type)
+{
+    return type == QMetaType::fromType<QModelIndex>()
+            || type == QMetaType::fromType<QPersistentModelIndex>()
+            || type == QMetaType::fromType<QItemSelection>()
+            || type == QMetaType::fromType<QItemSelectionRange>();
+}
+
+} // namespace
 
 QVariantList arguments(const QMetaMethod &signal, void *const *argv)
 {
@@ -50,6 +66,11 @@ QVariantList arguments(const QMetaMethod &signal, void *const *argv)
                 // Kept as a guarded pointer: by the time it is described, the object may be gone.
                 args << QVariant::fromValue(QPointer<QObject>(object));
             }
+        } else if (isModelValue(type)) {
+            // An index points into its model, which may have changed by the time the
+            // arguments are described: the cell is written now, on the emitting thread,
+            // as the signal describes it (design 0082).
+            args << QVariant::fromValue(variantToJson(QVariant(type, arg)));
         } else {
             args << QVariant(type, arg);
         }
@@ -142,6 +163,14 @@ QJsonObject signalsDataSchema()
                       property(JsonType::Integer,
                                QStringLiteral("\"trace\": the emission's number in the "
                                               "trace.")) },
+                    { QStringLiteral("in"),
+                      property(JsonType::Integer,
+                               QStringLiteral("\"trace\": the emission it happened inside, "
+                                              "on the same thread (design 0086).")) },
+                    { QStringLiteral("order"),
+                      property(JsonType::String,
+                               QStringLiteral("\"trace_end\": \"began\" or \"heard\" "
+                                              "(design 0086).")) },
                     { QStringLiteral("object"),
                       property(JsonType::String,
                                QStringLiteral("Id of the object that emitted.")) },

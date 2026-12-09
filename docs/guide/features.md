@@ -35,6 +35,8 @@ for [the tour](using.md#the-tour).
 - **The data in item models:** tables, lists, trees and combo boxes, by
   column, with expanded rows, and where a cell or header is on screen
   (`model_read`, `model_locate`; [tables](tools.md#tables-lists-and-trees))
+- **Cells in values:** a `QModelIndex` in a signal, property or result is written as a
+  cell with its model, and selections as ranges ([tables](tools.md#tables-lists-and-trees))
 - **Why something has its size and place:** hints, policies, layouts,
   anchors, clipping, and what is drawn over it (`layout_explain`;
   [sizes](tools.md#why-is-it-that-size))
@@ -88,7 +90,8 @@ for [the tour](using.md#the-tour).
   [does it change smoothly?](tools.md#does-it-change-smoothly-state_record))
 - **Whether a signal fired,** and with what (`signal_watch`;
   [did the signal fire?](tools.md#did-the-signal-fire))
-- **Every signal a subtree emits** while you act (`signal_trace_start`;
+- **Every signal a subtree emits** while you act, in the order they began, each under
+  the one it happened inside (`signal_trace_start`;
   [what fired?](tools.md#what-fired-signal_trace_start))
 - **The application's log as events,** from before the agent connected
   (`event_read`, `event_wait`; [events](tools.md#the-application-log-and-other-events))
@@ -98,7 +101,8 @@ for [the tour](using.md#the-tour).
   waiting in its event loop is reported as delayed timers, not a freeze
   ([blocked, or only delayed](tools.md#the-application-log-and-other-events))
 - **Where the main thread was** during a stall: stack samples, library
-  frames folded, `sonde symbolize` for the rest
+  frames and Qt's and Sonde's own code folded, identical samples merged,
+  `sonde symbolize` for the rest
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples))
 - **Sampling an expected freeze closely** (`app_stall_arm`;
   [stack samples](tools.md#where-the-main-thread-was-stack-samples))

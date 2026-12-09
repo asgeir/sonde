@@ -30,7 +30,7 @@ CALLS = {
     "state_wait": [{"object": "<worker>", "property": "queued", "notEquals": -1, "timeoutMs": 200},
                    {"object": "<main>", "property": "visible", "equals": True, "timeoutMs": 200},
                    {"exists": "<worker>", "timeoutMs": 200}],
-    "event_read": [{"limit": 5}, {"sources": ["stalls"]}],
+    "event_read": [{"limit": 5}, {"sources": ["stalls"]}, {"limit": 0}],
     "event_wait": [{"timeoutMs": 100}],
     "mark_read": [{}, {"names": ["decode.*"], "limit": 5}],
     "model_read": [{"object": "<worker>"}, {"object": "<main>"}],

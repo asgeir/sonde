@@ -382,7 +382,9 @@ TEST(EventSchemas, Signals)
     doomed.reset();
     ASSERT_TRUE(waitUntil([&] { return categoryCount(QStringLiteral("destroyed")) > 0; }));
 
-    // A trace's emission, and its summary.
+    // A trace's emission, one inside it (design 0086), and its summary.
+    QObject::connect(object.get(), &TestObject::poked, object.get(),
+                     [&object] { Q_EMIT object->pinged(); });
     const QJsonObject trace =
             client.callTool(QStringLiteral("signal_trace_start"),
                             { { QStringLiteral("object"), QStringLiteral("schemaEmitter") } })
@@ -390,7 +392,7 @@ TEST(EventSchemas, Signals)
                     .toObject();
     ASSERT_TRUE(trace.contains(QStringLiteral("trace")));
     object->poke();
-    ASSERT_TRUE(waitUntil([&] { return categoryCount(QStringLiteral("trace")) > 0; }));
+    ASSERT_TRUE(waitUntil([&] { return categoryCount(QStringLiteral("trace")) > 1; }));
     client.callTool(QStringLiteral("signal_trace_stop"),
                     { { QStringLiteral("trace"), trace.value(QStringLiteral("trace")) } });
     ASSERT_TRUE(waitUntil([&] { return categoryCount(QStringLiteral("trace_end")) > 0; }));

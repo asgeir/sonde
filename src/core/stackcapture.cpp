@@ -1135,6 +1135,11 @@ bool isLibraryModule(const QJsonObject &module)
     static const QRegularExpression qt(QStringLiteral("^(lib)?qt\\d*[a-z]"));
     if (qt.match(name).hasMatch())
         return true;
+    // Sonde's own libraries (design 0085): libSondeCore.so.1, SondeCore.dll and so on.
+    static const QRegularExpression sonde(
+            QStringLiteral("^(lib)?sonde(core|gui|widgets|quick|embedded)([._-]|$)"));
+    if (sonde.match(name).hasMatch())
+        return true;
     // The C and C++ runtimes, wherever they are installed.
     static const QRegularExpression runtime(QStringLiteral(
             "^(libc\\+\\+|libc\\+\\+abi|libstdc\\+\\+|libgcc_s|libc|libm|libpthread|ld-linux|"
@@ -1153,8 +1158,10 @@ bool isLibraryModule(const QJsonObject &module)
                        [&path](QLatin1StringView dir) { return path.startsWith(dir); });
 }
 
-/// @brief Whether @p name (demangled) is a function in the C++ standard library's namespaces.
-bool isStandardLibraryFunction(const QString &name)
+/// @brief The qualified name of the function @p name (demangled) names: the last word
+///        before the parameter list, outside template arguments, since a template's
+///        demangled name starts with its return type.
+QStringView qualifiedName(const QString &name)
 {
     // The qualified name is the last word before the parameter list, outside template
     // arguments: a template's demangled name starts with its return type.
@@ -1172,7 +1179,13 @@ bool isStandardLibraryFunction(const QString &name)
             break;
         }
     }
-    const QStringView qualified = QStringView(name).mid(wordStart);
+    return QStringView(name).mid(wordStart);
+}
+
+/// @brief Whether @p name (demangled) is a function in the C++ standard library's namespaces.
+bool isStandardLibraryFunction(const QString &name)
+{
+    const QStringView qualified = qualifiedName(name);
     static const std::array<QLatin1StringView, 4> prefixes{
         QLatin1StringView("std::"),
         QLatin1StringView("__gnu_cxx::"),
@@ -1181,6 +1194,27 @@ bool isStandardLibraryFunction(const QString &name)
     };
     return std::any_of(prefixes.cbegin(), prefixes.cend(),
                        [&qualified](QLatin1StringView p) { return qualified.startsWith(p); });
+}
+
+/// @brief Whether @p name (demangled) is Qt's inline code or Sonde's, which a frame in the
+///        application's own module can be (design 0085): a function in Qt's private
+///        namespaces, a member of a Qt class template (a scope `Q`, a capital letter and
+///        template arguments, such as `QList<QString>::`), or one in `Sonde::`. A Qt class
+///        that isn't a template is left alone: an application may name its own like that.
+bool isQtOrSondeInlineFunction(const QString &name)
+{
+    const QStringView qualified = qualifiedName(name);
+    static const std::array<QLatin1StringView, 6> prefixes{
+        QLatin1StringView("QtPrivate::"),       QLatin1StringView("QtMetaContainerPrivate::"),
+        QLatin1StringView("QHashPrivate::"),    QLatin1StringView("QtGlobalStatic::"),
+        QLatin1StringView("QtSharedPointer::"), QLatin1StringView("Sonde::"),
+    };
+    if (std::any_of(prefixes.cbegin(), prefixes.cend(),
+                    [&qualified](QLatin1StringView p) { return qualified.startsWith(p); })) {
+        return true;
+    }
+    static const QRegularExpression classTemplate(QStringLiteral("^Q[A-Z]\\w*<"));
+    return classTemplate.matchView(qualified).hasMatch();
 }
 
 /// @brief One frame as a line of text.
@@ -1244,8 +1278,9 @@ QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules
     const auto isLibrary = [&](const QJsonObject &frame) {
         if (!frame.contains(QStringLiteral("module")))
             return false; // an address alone: unknown, so kept
-        return isLibraryModule(moduleOf(frame))
-                || isStandardLibraryFunction(frame.value(QStringLiteral("name")).toString());
+        const QString name = frame.value(QStringLiteral("name")).toString();
+        return isLibraryModule(moduleOf(frame)) || isStandardLibraryFunction(name)
+                || isQtOrSondeInlineFunction(name);
     };
     QJsonArray out;
     QJsonArray run; // library frames not yet added
@@ -1406,8 +1441,14 @@ QString formatSamples(const QJsonArray &samples, const QJsonArray &modules, int 
     };
     for (const auto &v : samples) {
         const QJsonObject sample = v.toObject();
-        const QString at =
-                QStringLiteral("%1 ms").arg(sample.value(QStringLiteral("atMs")).toInteger());
+        QString at = QStringLiteral("%1 ms").arg(sample.value(QStringLiteral("atMs")).toInteger());
+        if (const int repeats = sample.value(QStringLiteral("repeats")).toInt(1); repeats > 1) {
+            // One entry for samples that were all the same (design 0085).
+            at = QStringLiteral("%1-%2 ms (%3 samples)")
+                         .arg(sample.value(QStringLiteral("atMs")).toInteger())
+                         .arg(sample.value(QStringLiteral("lastAtMs")).toInteger())
+                         .arg(repeats);
+        }
         const QJsonArray frames = sample.value(QStringLiteral("frames")).toArray();
         const QJsonArray keys = frameKeys(frames);
         if (!lines.isEmpty() && keys == previousKeys) {

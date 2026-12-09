@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented) |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Updates** | [0048](0048-handing-control-between-user-and-agent.md) (the hand-over panel's button) |
@@ -127,6 +127,23 @@ Each with a recommendation first. All recommendations were accepted on 2026-12-0
 - **Recommended: into the message line,** "Your turn ended; the agent is working.
   (10:42)". The heading row then has room for the button.
 - *A second line in the heading:* a taller panel.
+
+## Implementation notes
+
+Implemented on 2026-12-09, in `src/gui/handover.cpp` (`HandoverState::takeBack()`,
+`takeBackText`, the guard), `src/widgets/handoverpanel.cpp` and
+`src/quick/handoverpanel.cpp`.
+
+- **`takeBackText`** is a property of its own; `primaryText` is empty while the agent
+  works, and the panels hide a button with no text.
+- **The guard** starts on every change of who has control, on a recording starting, and
+  on a bug recording starting or ending. `HandoverState::setPressGuard()` sets its length;
+  the GUI tests set 0, except the test of the guard, which sets an hour, so how fast the
+  machine is doesn't matter.
+- **Checked by hand** on the tour on macOS, with `build/sonde`: the user's turn, with the
+  time beside the message. The agent's turn needs the user's press, which the agent can't
+  make while the user has control; the unit tests check its layout (`Take back` above the
+  bottom row).
 
 ## References
 

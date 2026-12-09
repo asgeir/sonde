@@ -66,6 +66,12 @@ protected:
         return form->findChild<QPushButton *>(QStringLiteral("sondeHandoverButton"));
     }
 
+    /// @brief The panel's "Take back" button, in its heading row (design 0084).
+    QPushButton *takeBack() const
+    {
+        return form->findChild<QPushButton *>(QStringLiteral("sondeHandoverTakeBackButton"));
+    }
+
     QList<Event> events; ///< The events collected.
     Person person; ///< At the keyboard.
 };
@@ -108,7 +114,7 @@ TEST_F(EventSchemaTest, Handover)
             ->setText(QStringLiteral("done"));
     person.click(handBack());
     ASSERT_TRUE(waitUntil([this] { return !events.isEmpty(); }));
-    person.click(handBack());
+    person.click(takeBack());
     ASSERT_TRUE(waitUntil([this] { return events.size() >= 2; }));
     person.click(handBack());
     ASSERT_TRUE(waitUntil([this] { return events.size() >= 3; }));

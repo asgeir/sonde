@@ -58,6 +58,12 @@ QJsonObject dataSchema()
               { QStringLiteral("idle"),
                 property(JsonType::String,
                          QStringLiteral("\"event loop\" when the thread was waiting there.")) },
+              { QStringLiteral("repeats"),
+                property(JsonType::Integer,
+                         QStringLiteral("How many samples in a row had these frames; one "
+                                        "if absent.")) },
+              { QStringLiteral("lastAtMs"),
+                property(JsonType::Integer, QStringLiteral("When the last of them was taken.")) },
               { QStringLiteral("frames"), framesSchema() } },
             { QStringLiteral("atMs"), QStringLiteral("frames") });
     const QJsonObject module = Detail::closedObject(
@@ -191,7 +197,7 @@ StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o)
     if (delayed)
         data.insert(QStringLiteral("delayed"), true);
     if (!stall.isEmpty()) {
-        message += QStringLiteral("; %1 stack sample(s) so far:\n").arg(stall.samples.size())
+        message += QStringLiteral("; %1 stack sample(s) so far:\n").arg(stall.sampleCount())
                 + Detail::formatSamples(stall.samples, stall.modules);
         data.insert(QStringLiteral("samples"), stall.samples);
     }
@@ -294,7 +300,7 @@ std::optional<StallEventSourcePrivate::PendingStall> StallEventSourcePrivate::ta
         p.data.insert(QStringLiteral("reportedAt"), stall.reportedAtMs);
     }
     if (!stall.isEmpty()) {
-        p.message += QStringLiteral("; %1 stack sample(s):\n").arg(stall.samples.size())
+        p.message += QStringLiteral("; %1 stack sample(s):\n").arg(stall.sampleCount())
                 + Detail::formatSamples(stall.samples, stall.modules);
         p.data.insert(QStringLiteral("samples"), stall.samples);
         p.data.insert(QStringLiteral("modules"), stall.modules);

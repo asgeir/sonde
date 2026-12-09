@@ -6,6 +6,7 @@
 
 #include <sonde/sonde_gui_export.h>
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonObject>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
@@ -13,6 +14,8 @@
 #include <QtCore/QString>
 
 #include <QtGui/QWindow>
+
+#include <chrono>
 
 namespace Sonde {
 
@@ -48,6 +51,9 @@ class SONDE_GUI_EXPORT HandoverState : public QObject
     Q_PROPERTY(QString primaryText READ primaryText NOTIFY changed)
     /// @brief The second button's text; empty when there is no second button.
     Q_PROPERTY(QString secondaryText READ secondaryText NOTIFY changed)
+    /// @brief The heading row's button: "Take back" while the agent works; empty when there
+    ///        is none (design 0084).
+    Q_PROPERTY(QString takeBackText READ takeBackText NOTIFY changed)
 
 public:
     /// @brief The state for @p server, whose tools it holds and releases.
@@ -83,6 +89,8 @@ public:
     QString primaryText() const;
     /// @brief See the property.
     QString secondaryText() const;
+    /// @brief See the property.
+    QString takeBackText() const;
 
     /// @brief Whether the panel is a bug recorder's (design 0055), recording or done.
     bool bugMode() const { return m_bug != Bug::None; }
@@ -98,6 +106,11 @@ public:
     Q_INVOKABLE void primary(const QString &reply);
     /// @brief The panel's second button, with @p reply, the text in its field.
     Q_INVOKABLE void secondary(const QString &reply);
+    /// @brief The heading row's "Take back" button (design 0084).
+    Q_INVOKABLE void takeBack();
+    /// @brief How long after the panel changes a press of its buttons is ignored, so a
+    ///        second click lands on nothing new (design 0084): 500 ms. Tests set 0.
+    static void setPressGuard(std::chrono::milliseconds guard);
 
     /// @brief Whether the user has control (turn "user" or "question").
     bool userHasControl() const { return m_turn != QLatin1StringView("agent"); }
@@ -147,6 +160,11 @@ Q_SIGNALS:
 private:
     /// @brief Holds the acting tools while the user has control, or releases them.
     void updateHeldTools();
+    /// @brief The panel's buttons changed meaning now: presses are ignored for a moment.
+    void buttonsChanged();
+    /// @brief Whether a press now comes too soon after the buttons changed.
+    bool pressTooSoon() const;
+    QElapsedTimer m_buttonsChanged; ///< Since the buttons last changed meaning.
 
     Server *m_server; ///< The server whose tools are held.
     QString m_turn = QStringLiteral("agent"); ///< See the property.

@@ -4,6 +4,8 @@
 
 #include <sonde/objecttree.h>
 
+#include <QtCore/QItemSelection>
+#include <QtCore/QSortFilterProxyModel>
 #include <QtCore/QStringListModel>
 #include <QtCore/QJsonDocument>
 #include <QtGui/QStandardItemModel>
@@ -374,6 +376,95 @@ TEST_F(ModelTest, InvokeTakesACellForAModelIndex)
     EXPECT_TRUE(outside.contains(
             QStringLiteral("Cell (7, 0) is outside the model: 3 row(s) x 1 column(s)")))
             << outside.toStdString();
+}
+
+TEST_F(ModelTest, AnIndexIsWrittenAsACell)
+{
+    // Design 0082: the cell object_invoke takes, with its model.
+    const QString treeId = ObjectTree::idFor(tree);
+    const QJsonObject top = ObjectTree::variantToJson(tree->index(1, 0)).toObject();
+    EXPECT_EQ(top,
+              (QJsonObject{ { QStringLiteral("row"), 1 },
+                            { QStringLiteral("column"), 0 },
+                            { QStringLiteral("model"), treeId } }));
+    const QJsonObject child =
+            ObjectTree::variantToJson(QPersistentModelIndex(tree->index(1, 0, tree->index(2, 0))))
+                    .toObject();
+    EXPECT_EQ(child,
+              (QJsonObject{ { QStringLiteral("row"), 1 },
+                            { QStringLiteral("column"), 0 },
+                            { QStringLiteral("parent"), QJsonArray{ 2 } },
+                            { QStringLiteral("model"), treeId } }));
+    EXPECT_TRUE(ObjectTree::variantToJson(QModelIndex()).isNull());
+
+    // A proxy's index is the proxy's row, and says so.
+    QSortFilterProxyModel proxy;
+    proxy.setSourceModel(table);
+    proxy.sort(1, Qt::DescendingOrder);
+    const QJsonObject proxied = ObjectTree::variantToJson(proxy.index(0, 1)).toObject();
+    EXPECT_EQ(proxied.value(QStringLiteral("row")).toInt(), 0);
+    EXPECT_EQ(proxied.value(QStringLiteral("model")).toString(), ObjectTree::idFor(&proxy));
+
+    // Passed back to object_invoke as it is.
+    text(QStringLiteral("object_invoke"),
+         { { QStringLiteral("object"), QStringLiteral("treeView") },
+           { QStringLiteral("method"), QStringLiteral("setCurrentIndex") },
+           { QStringLiteral("args"), QJsonArray{ child } } });
+    EXPECT_EQ(treeView->currentIndex(), tree->index(1, 0, tree->index(2, 0)));
+}
+
+TEST_F(ModelTest, ASelectionIsWrittenAsRanges)
+{
+    QItemSelection selection;
+    selection.select(table->index(2, 0), table->index(5, 2));
+    selection.select(table->index(8, 1), table->index(8, 1));
+    const QJsonArray ranges = ObjectTree::variantToJson(QVariant::fromValue(selection)).toArray();
+    ASSERT_EQ(ranges.size(), 2);
+    EXPECT_EQ(ranges.at(0).toObject(),
+              (QJsonObject{ { QStringLiteral("top"), 2 },
+                            { QStringLiteral("left"), 0 },
+                            { QStringLiteral("bottom"), 5 },
+                            { QStringLiteral("right"), 2 },
+                            { QStringLiteral("model"), ObjectTree::idFor(table) } }));
+
+    QItemSelection many;
+    for (int r = 0; r < 60; ++r) // one range each: select() doesn't merge them
+        many.select(table->index(r, 0), table->index(r, 0));
+    const QJsonArray capped = ObjectTree::variantToJson(QVariant::fromValue(many)).toArray();
+    ASSERT_EQ(capped.size(), 51);
+    EXPECT_EQ(capped.last().toObject(), (QJsonObject{ { QStringLiteral("more"), 10 } }));
+}
+
+TEST_F(ModelTest, ASignalsCellIsTheOneAtItsEmission)
+{
+    // The cell is written when the signal comes, so removing the rows afterwards neither
+    // changes it nor leaves the trace reading a stale index (design 0082).
+    tree->setObjectName(QStringLiteral("treeModel"));
+    const QJsonObject w =
+            structured(QStringLiteral("signal_watch"),
+                       { { QStringLiteral("object"), QStringLiteral("treeModel") },
+                         { QStringLiteral("signal"), QStringLiteral("rowsInserted") } });
+    ASSERT_TRUE(w.contains(QStringLiteral("watch"))) << QJsonDocument(w).toJson().toStdString();
+    tree->item(2)->appendRow(new QStandardItem(QStringLiteral("file 2.2")));
+    tree->removeRows(0, 3);
+    const QJsonObject read = structured(
+            QStringLiteral("event_read"),
+            { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("signals") } },
+              { QStringLiteral("sinceSequence"), w.value(QStringLiteral("lastSequence")) } });
+    const QJsonArray events = read.value(QStringLiteral("events")).toArray();
+    ASSERT_FALSE(events.isEmpty()) << QJsonDocument(read).toJson().toStdString();
+    const QJsonArray args = events.first()
+                                    .toObject()
+                                    .value(QStringLiteral("data"))
+                                    .toObject()
+                                    .value(QStringLiteral("arguments"))
+                                    .toArray();
+    ASSERT_EQ(args.size(), 3);
+    EXPECT_EQ(args.at(0).toObject(),
+              (QJsonObject{ { QStringLiteral("row"), 2 },
+                            { QStringLiteral("column"), 0 },
+                            { QStringLiteral("model"), ObjectTree::idFor(tree) } }));
+    EXPECT_EQ(args.at(1).toInt(), 2);
 }
 
 TEST_F(ModelTest, ComboBoxesAndNonModels)

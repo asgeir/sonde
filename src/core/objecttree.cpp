@@ -11,9 +11,11 @@
 
 #include "threadcheck_p.h"
 
+#include <QtCore/QAbstractItemModel>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QEvent>
 #include <QtCore/QJsonArray>
+#include <QtCore/QItemSelection>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QSet>
 #include <QtCore/QLineF>
@@ -764,6 +766,103 @@ namespace {
 /// @brief How deep variantToJson() descends into lists, maps and gadgets; deeper values become "<TypeName>".
 constexpr int kMaxJsonDepth = 16;
 
+/// @brief How many parents a cell's `parent` path names at most (design 0082), so a model
+///        whose parent() loops still ends.
+constexpr int kMaxCellDepth = 64;
+
+/// @brief How many ranges of a selection variantToJson() writes (design 0082).
+constexpr qsizetype kMaxSelectionRanges = 50;
+
+/// @brief The rows of @p index and its parents up to the top level, top first, as
+///        `parent` in object_invoke's cells: at most kMaxCellDepth, the nearest ones,
+///        with @p truncated set when there were more.
+QJsonArray rowPath(QModelIndex index, bool *truncated)
+{
+    QList<int> rows;
+    while (index.isValid()) {
+        if (rows.size() >= kMaxCellDepth) {
+            *truncated = true;
+            break;
+        }
+        rows.prepend(index.row());
+        index = index.parent();
+    }
+    QJsonArray path;
+    for (const int row : std::as_const(rows))
+        path.append(row);
+    return path;
+}
+
+/// @brief @p json with `parent` (when the cell isn't at the top level), `truncated` (when
+///        the path was cut) and `model` added.
+QJsonObject withParentAndModel(QJsonObject json, const QModelIndex &parent,
+                               const QAbstractItemModel *model)
+{
+    bool truncated = false;
+    const QJsonArray path = rowPath(parent, &truncated);
+    if (!path.isEmpty())
+        json.insert(QStringLiteral("parent"), path);
+    if (truncated)
+        json.insert(QStringLiteral("truncated"), true);
+    json.insert(QStringLiteral("model"), idFor(model));
+    return json;
+}
+
+/// @brief A model index as the cell object_invoke takes (design 0082), with its model;
+///        null for an invalid index.
+QJsonValue cellToJson(const QModelIndex &index)
+{
+    if (!index.isValid())
+        return { QJsonValue::Null };
+    return withParentAndModel(QJsonObject{ { QStringLiteral("row"), index.row() },
+                                           { QStringLiteral("column"), index.column() } },
+                              index.parent(), index.model());
+}
+
+/// @brief A selection range as {top, left, bottom, right}, with its parent and model.
+QJsonValue rangeToJson(const QItemSelectionRange &range)
+{
+    if (!range.isValid())
+        return { QJsonValue::Null };
+    return withParentAndModel(QJsonObject{ { QStringLiteral("top"), range.top() },
+                                           { QStringLiteral("left"), range.left() },
+                                           { QStringLiteral("bottom"), range.bottom() },
+                                           { QStringLiteral("right"), range.right() } },
+                              range.parent(), range.model());
+}
+
+/// @brief A selection as a list of its ranges, at most kMaxSelectionRanges, then
+///        {"more": n}.
+QJsonValue selectionToJson(const QItemSelection &selection)
+{
+    QJsonArray ranges;
+    for (const QItemSelectionRange &range : selection) {
+        if (ranges.size() == kMaxSelectionRanges) {
+            ranges.append(QJsonObject{
+                    { QStringLiteral("more"), selection.size() - kMaxSelectionRanges } });
+            break;
+        }
+        ranges.append(rangeToJson(range));
+    }
+    return ranges;
+}
+
+/// @brief Model indexes and selections as cells and ranges (design 0082); std::nullopt
+///        for other types.
+std::optional<QJsonValue> modelValueToJson(const QVariant &v)
+{
+    const QMetaType type = v.metaType();
+    if (type == QMetaType::fromType<QModelIndex>())
+        return cellToJson(v.value<QModelIndex>());
+    if (type == QMetaType::fromType<QPersistentModelIndex>())
+        return cellToJson(v.value<QPersistentModelIndex>());
+    if (type == QMetaType::fromType<QItemSelection>())
+        return selectionToJson(v.value<QItemSelection>());
+    if (type == QMetaType::fromType<QItemSelectionRange>())
+        return rangeToJson(v.value<QItemSelectionRange>());
+    return std::nullopt;
+}
+
 /// @brief A placeholder for a value that can't be converted: "<TypeName>".
 QJsonValue placeholderFor(QMetaType type)
 {
@@ -882,7 +981,11 @@ QJsonValue toJson(const QVariant &v, int depth)
     const QMetaType type = v.metaType();
     if (auto geometry = geometryToJson(v))
         return *geometry;
+    if (auto modelValue = modelValueToJson(v))
+        return *modelValue;
     switch (type.id()) {
+    case QMetaType::QJsonValue:
+        return v.toJsonValue(); // converted already, such as a signal's cell (design 0082)
     case QMetaType::QUrl:
         return v.toUrl().toString();
     case QMetaType::QByteArray:

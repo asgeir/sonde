@@ -88,7 +88,8 @@ public:
           m_recordingNote(new QLabel(this)),
           m_reply(new QLineEdit(this)),
           m_button(new QPushButton(this)),
-          m_withoutButton(new QPushButton(this))
+          m_withoutButton(new QPushButton(this)),
+          m_takeBack(new QPushButton(this))
     {
         setObjectName(QStringLiteral("sondeHandoverPanel"));
         setProperty("sondeHandoverPanel", true);
@@ -106,13 +107,18 @@ public:
         m_reply->setObjectName(QStringLiteral("sondeHandoverReply"));
         m_button->setObjectName(QStringLiteral("sondeHandoverButton"));
         m_withoutButton->setObjectName(QStringLiteral("sondeHandoverWithoutButton"));
+        m_takeBack->setObjectName(QStringLiteral("sondeHandoverTakeBackButton"));
+        m_takeBack->setFlat(true);
 
         auto *grid = new QGridLayout(this);
         grid->setContentsMargins(8, 6, 8, 8);
         grid->addWidget(m_light, 0, 0);
         grid->addWidget(m_heading, 0, 1);
-        grid->addWidget(m_time, 0, 2, Qt::AlignRight);
-        grid->addWidget(m_message, 1, 0, 1, 3);
+        // "Take back" is up here, away from the bottom row's "Hand to agent", which the user
+        // has just pressed (design 0084); the time is beside the message.
+        grid->addWidget(m_takeBack, 0, 2, Qt::AlignRight);
+        grid->addWidget(m_message, 1, 0, 1, 2);
+        grid->addWidget(m_time, 1, 2, Qt::AlignRight | Qt::AlignTop);
         grid->addWidget(m_recordingNote, 2, 0, 1, 3);
         grid->addWidget(m_reply, 3, 0, 1, 3);
         grid->addWidget(m_button, 4, 0, 1, 3);
@@ -129,6 +135,7 @@ public:
             m_reply->clear();
             m_state->secondary(reply);
         });
+        QObject::connect(m_takeBack, &QPushButton::clicked, this, [this] { m_state->takeBack(); });
         QObject::connect(m_reply, &QLineEdit::returnPressed, m_button, &QPushButton::click);
         QObject::connect(state, &HandoverState::changed, this, [this] { refresh(); });
         top->installEventFilter(this);
@@ -199,7 +206,9 @@ private:
         m_time->setVisible(!folded);
         m_message->setVisible(!folded && !m_state->message().isEmpty());
         m_reply->setVisible(!folded && !m_state->replyPrompt().isEmpty());
-        m_button->setVisible(!folded);
+        m_button->setVisible(!folded && !m_state->primaryText().isEmpty());
+        m_takeBack->setText(m_state->takeBackText());
+        m_takeBack->setVisible(!folded && !m_state->takeBackText().isEmpty());
         m_withoutButton->setVisible(!folded && !m_state->secondaryText().isEmpty());
         m_light->update();
         if (folded) {
@@ -234,8 +243,9 @@ private:
     QLabel *m_message = nullptr; ///< The agent's message.
     QLabel *m_recordingNote = nullptr; ///< That the turn is recorded (design 0049).
     QLineEdit *m_reply = nullptr; ///< The user's reply.
-    QPushButton *m_button = nullptr; ///< "Hand to agent" or "Take back".
+    QPushButton *m_button = nullptr; ///< "Hand to agent", or a bug recorder's button.
     QPushButton *m_withoutButton = nullptr; ///< On a recorded turn: without the recording.
+    QPushButton *m_takeBack = nullptr; ///< "Take back", in the heading row (design 0084).
     std::optional<QPoint> m_dragFrom; ///< Where a drag started, in the panel.
 };
 

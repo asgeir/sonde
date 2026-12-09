@@ -326,7 +326,8 @@ flag, `object_inspect` answers in text as before.
 1. `window_list` and `window_screenshot` to see what is on screen.
 2. `object_tree` (perhaps with `root` set to a window) to learn the object
    names, and `action_list` to learn the application's commands.
-3. `state_snapshot`, and `event_read` to note the current `lastSequence`.
+3. `state_snapshot`, and `event_read {"limit": 0}` to note the current
+   `lastSequence` without reading any events.
 4. `input_click` with `object: "QPushButton[text=Save]"`. The reply says what
    was under the pointer and which objects received the press. (Use
    `signal_watch` before this step to also check that `clicked()` fired.)
@@ -414,6 +415,14 @@ A view's own methods take cells too. Where a method wants a `QModelIndex`,
 {"object": "treeView", "method": "expand", "args": [{"row": 3}]}
 {"object": "treeView", "method": "setCurrentIndex", "args": [{"row": 1, "parent": [3]}]}
 ```
+
+The other way round, a `QModelIndex` in anything Sonde reports, such as a signal's
+arguments, a property or a method's return value, is written as the same cell, with the
+model it belongs to: `{"row": 1, "column": 0, "parent": [3], "model": "@0x6000…"}`. It can
+be passed back to `object_invoke` as it is. With a proxy model, `model` says whose row it
+is. A signal's cell is the one at the time the signal came, even if rows have moved
+since. An invalid index is `null`, and a `QItemSelection` (from `selectionChanged`) is a
+list of ranges, `{"top", "left", "bottom", "right", "parent", "model"}`, at most 50.
 
 ## Waiting for the application
 
@@ -703,8 +712,13 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
 ```
 
 - The panel has a light (green: the agent is working; red: the user's turn;
-  amber: a question for the user), the agent's latest message, a box for
-  the user's reply, and one button: "Hand to agent" or "Take back".
+  amber: a question for the user), the agent's latest message and its time,
+  a box for the user's reply, and a "Hand to agent" button at the bottom. While
+  the agent works, the bottom row shows only the message, and a smaller "Take
+  back" button is at the top, away from where the user just pressed. A press
+  in the half second after the panel changed is ignored, so a double-click
+  doesn't hand control straight back (design
+  [0084](../design/0084-a-take-back-button-out-of-the-way.md)).
 - `to` is `"user"` to hand over, `"question"` to hand over with a question,
   `"show"` to hand over and record what the user does (below), `"agent"` to
   say what the agent is doing (the user can take control back with the
@@ -1040,12 +1054,32 @@ sonde signal_trace_stop '{"trace": 1}'
   once, each up to 2000 objects and 20 000 connections; the reply says what
   was left out.
 - The summary names each object as it was when the trace started.
-- **The order is the order in which the trace heard each signal,** and it
-  hears a signal after the slots the application connected to it before the
-  trace started have run, since it connects last. So an effect can come before its cause: clicking a
-  button whose `clicked` handler sets a status bar message lists
-  `messageChanged` before `clicked`. Read the order as "finished", not
-  "began".
+- **The order is the order in which signals began** (design
+  [0086](../design/0086-traces-in-the-order-signals-began.md)). A signal
+  emitted inside a slot is listed after the signal that called the slot, and
+  indented under it; its event has `"in"`, the number of that emission. On
+  the tour's Add button, with an empty name:
+
+  ```text
+  In the order they began:
+    #1 @0x... QPushButton#addButton pressed()
+    #2 @0x... QPushButton#addButton released()
+    #3 @0x... QPushButton#addButton clicked(false)
+      #4 @0x... QStatusBar messageChanged("Type a name first")
+  ```
+
+  The summary lists the first 40 emissions this way. `in` is on the same
+  thread only. Sonde uses Qt's signal-spy callbacks for this, while a trace
+  runs.
+- **A QML handler runs before its signal begins,** as far as Qt tells Sonde:
+  what an `onClicked:` handler emits is listed before `clicked`, and not
+  inside it. Slots connected in C++ are nested as above.
+- **When another tool holds Qt's signal-spy callbacks** (Qt Test's `-vs`,
+  GammaRay), or the Qt doesn't export them, the trace hears each signal
+  through a connection instead, after the slots the application connected
+  first. Then an effect can come before its cause, and nothing is nested.
+  `signal_trace_start`'s reply and the summary say which order the trace
+  used, and the summary's `order` is `"began"` or `"heard"`.
 
 ## Menus, toolbars and shortcuts
 
@@ -1117,7 +1151,10 @@ enable. `installQuickIntegration()` does this for `qt.qml.binding.removal`
 Every event is stored in a buffer (the newest 5000 by default; change this
 with `setEventBufferCapacity()`) and made available in three ways:
 
-- the `event_read` and `event_wait` tools, which are what agents normally use
+- the `event_read` and `event_wait` tools, which are what agents normally use.
+  Before acting, `event_read {"limit": 0}` gives the buffer's `lastSequence` and no
+  events; after acting, `event_wait` with that as `sinceSequence` waits for what the
+  action caused.
 - MCP log notifications (`notifications/message`), which clients may show.
   Clients that never set a level receive `info` and above.
 - a resource per source, e.g. `events://log`, which clients can subscribe to
@@ -1168,15 +1205,16 @@ lasts, up to 10. The event carries them:
 
 ```
 warning stalls: The main thread was blocked for about 1840 ms; 3 stack sample(s):
-  at 310 ms:
+  at 310-1610 ms (3 samples):
     QBasicMutex::lockInternal()  (QtCore)
     Exporter::waitForLock(…)  (myapp)
     ExportDialog::accept()  (myapp)
     ... 14 more frame(s), down to start  (dyld)
-  at 1310 ms, at 1610 ms: the same
 ```
 
-Identical samples are folded into "the same": the thread was stuck there.
+Samples in a row with the same frames are one entry: the thread was stuck
+there. In the JSON that entry has `"repeats": 3` and `"lastAtMs"`, the time of
+the last of them (design [0085](../design/0085-folding-qt-and-sonde-frames.md)).
 A sample of the thread waiting in its event loop is one line, `at 310 ms:
 waiting in the event loop`, and has `"idle": "event loop"` in the JSON.
 Samples that differ mean it was busy, and show where the time went. The text
@@ -1191,9 +1229,12 @@ Below the top 5 frames, which say what the thread was doing and are always
 kept, each run of two or more frames in Qt, in the system's libraries or in
 the C++ standard library (such as the `std::_Bind` wrappers that a
 `std::function` adds) becomes one line, `... 8 frames in libQt6Core.so.6,
-libc.so.6`. In the JSON it is one entry, `{"folded": 8, "modules": [...]}`,
-in place of the frames. The application's own frames, and the bottom frame,
-are all kept.
+libc.so.6`. So does Qt's own code compiled into the application, such as
+`QtPrivate::` functions and members of Qt's class templates (`QList<QString>::`),
+and Sonde's own frames, from the tool call that caused the stall, for example
+(design [0085](../design/0085-folding-qt-and-sonde-frames.md)). In the JSON it is
+one entry, `{"folded": 8, "modules": [...]}`, in place of the frames. The
+application's own frames, and the bottom frame, are all kept.
 
 **Names.** A frame is named only when the name can't be wrong; otherwise it
 shows as module and offset, such as `myapp+0x3d40`:
