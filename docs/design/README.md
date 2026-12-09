@@ -92,7 +92,7 @@ supersedes it.
 | [0077](0077-objects-that-move-to-the-main-thread.md) | Objects that move to the main thread | Implemented | 2026-12-08 |
 | [0078](0078-acting-on-an-inactive-window.md) | Acting on an inactive window | Implemented | 2026-12-08 |
 | [0079](0079-activating-a-window-inside-qt.md) | Activating a window inside Qt only | Implemented | 2026-12-08 |
-| [0080](0080-what-a-stall-was.md) | What a stall was, from its samples | Accepted | 2026-12-09 |
+| [0080](0080-what-a-stall-was.md) | What a stall was, from its samples | Implemented | 2026-12-09 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

@@ -49,10 +49,11 @@ public:
     /// @brief How long a stall lasts before it is reported while it lasts.
     std::chrono::milliseconds ongoingAfter() const;
 
-    /// @brief Sets a check for "the application is in the background". Stalls seen
-    ///        while it returns true are reported at info level, with a note: the
-    ///        system may delay a background application's timers on purpose (macOS
-    ///        App Nap, timer coalescing), which looks like a block but isn't one.
+    /// @brief Sets a check for "the application is in the background". The system may
+    ///        delay a background application's timers on purpose (macOS App Nap, timer
+    ///        coalescing), which looks like a block but isn't one. The stack samples tell
+    ///        the two apart when there are any (design 0080); a stall without samples to go
+    ///        by, seen while this returns true, is reported at info level, with a note.
     ///        installStandardTools() sets one from QGuiApplication::applicationState().
     void setBackgroundCheck(std::function<bool()> inBackground);
 

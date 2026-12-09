@@ -103,7 +103,8 @@ inline constexpr qsizetype kTopFramesKept = 5;
 SONDE_CORE_EXPORT QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules);
 
 /// @brief The samples of one stall as text, one frame per line: identical samples folded,
-///        the top @p topFrames frames of each, and the rest summarised (design 0016).
+///        the top @p topFrames frames of each, and the rest summarised (design 0016); a
+///        sample with "idle" as one line (design 0080).
 SONDE_CORE_EXPORT QString formatSamples(const QJsonArray &samples, const QJsonArray &modules,
                                         int topFrames = 20);
 
@@ -112,6 +113,16 @@ SONDE_CORE_EXPORT QString formatSamples(const QJsonArray &samples, const QJsonAr
 ///        QThreadPool thread waits for work, "system" when it has only C frames (the
 ///        system's own); else an empty string (design 0061).
 SONDE_CORE_EXPORT QString idleIn(const QJsonArray &frames);
+
+/// @brief What one sample of a stalled thread shows (design 0080).
+enum class SampleKind {
+    Waiting, ///< Waiting in its event loop (or a thread pool): idleIn() says so.
+    Busy, ///< In code that isn't a wait: a named C++ function.
+    Unknown, ///< No telling: unnamed frames, or none of C++.
+};
+
+/// @brief What a sample with these @p frames (named, top first, not yet folded) shows.
+SONDE_CORE_EXPORT SampleKind sampleKind(const QJsonArray &frames);
 
 /// @brief The other threads of a stall as text (design 0061): each thread that isn't idle
 ///        with its top @p topFrames frames; the idle ones and those not sampled by name.

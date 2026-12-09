@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0005](0005-events.md) (events and their levels), [0013](0013-models-state-and-layout.md) (stalls in the background marked), [0016](0016-main-thread-stack-samples.md) (stack samples), [0061](0061-stalls-while-they-last-and-every-thread.md) (ongoing stalls, `idleIn()`), [0079](0079-activating-a-window-inside-qt.md) (input from the background) |
@@ -144,9 +144,8 @@ sampled either way.
 - **No samples:** sampling off, background: `info` with the note, as today
   (`StallsInTheBackgroundAreMarked` keeps passing).
 - **A real delay** can't be made on demand in a unit test: nothing makes
-  the system hold a waiting thread's timers back. Checked by hand on macOS
-  (an App-Napped application), and its frames kept as the recorded case
-  above.
+  the system hold a waiting thread's timers back. To be checked by hand on
+  macOS (an App-Napped application); see the implementation notes.
 
 ## Decisions
 
@@ -214,6 +213,29 @@ Each with a recommendation first. All six recommendations were accepted on 2026-
 - **Measure CPU time** of the main thread during the stall: a block on a
   lock or I/O uses none either, so it can't tell a delay from a wait on a
   mutex. The samples can.
+
+## Implementation notes
+
+Implemented on 2026-12-09, in `src/core/stackcapture.cpp` (`sampleKind`),
+`stacksampler.cpp` (`addSample`, `kindOf`) and `stalleventsource.cpp` (`describe`).
+
+- **`idleIn()` missed the macOS GUI main thread.** A probe on 2026-12-09 sampled an idle
+  `QGuiApplication`'s main thread: it waits in `QCocoaEventDispatcher::processEvents`,
+  under `-[NSApplication run]`, not in a `QEventDispatcher...` frame. `idleIn()` now takes
+  any `...EventDispatcher...::processEvents` as the event loop. This also changes the
+  other threads' folding in an ongoing stall, for a thread with a dispatcher of another
+  name.
+- **A sample is busy** only when it has a named C++ function that isn't a wait. Frames
+  without names, or only C and Objective-C ones, tell nothing: `SampleKind::Unknown`. On
+  Linux the application's own frames have no names, but the Qt frames below them do, so a
+  block in the application's code is still busy.
+- **The stall's message is written once its samples are in** (`describe()`, from
+  `takeReady()`), since the kind depends on them; `stallOf()` keeps the facts.
+- **`app_freeze`** is always a block, whatever its samples show.
+- **Not checked by hand:** a real delay. The tour application, hidden and idle for four
+  minutes on macOS 26, had no App Nap delays at all, so no delay could be caught. The
+  waiting case is tested on the recorded frames from the probe. A real block from the
+  background (the tour's "Process all") came at `warning`, with nine busy samples.
 
 ## Open questions
 

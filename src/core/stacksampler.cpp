@@ -3,8 +3,6 @@
 
 #include "stacksampler_p.h"
 
-#include "stackcapture_p.h"
-
 #include <limits>
 #include <vector>
 
@@ -142,6 +140,7 @@ std::optional<StackSampler::Stall> StackSampler::takeStall(qint64 began)
     const auto it = m_stalls.find(began);
     if (it != m_stalls.end()) {
         stall.samples = it->second.samples;
+        stall.kinds = it->second.kinds;
         stall.modules = it->second.modules;
         stall.threads = it->second.threads;
         stall.reportedAtMs = it->second.reportedAtMs;
@@ -149,6 +148,29 @@ std::optional<StackSampler::Stall> StackSampler::takeStall(qint64 began)
     // Older stalls are over too.
     m_stalls.erase(m_stalls.begin(), m_stalls.upper_bound(began));
     return stall;
+}
+
+StackSampler::StallKind StackSampler::kindOf(const Stall &stall, std::optional<qint64> endedAtMs)
+{
+    bool waiting = false;
+    for (qsizetype i = 0; i < stall.samples.size(); ++i) {
+        switch (stall.kinds.value(i, SampleKind::Unknown)) {
+        case SampleKind::Busy:
+            return StallKind::Block;
+        case SampleKind::Waiting: {
+            // A block that ends goes back to the event loop just before the late tick, so a
+            // waiting sample in the last tick may have been taken after it.
+            const qint64 at =
+                    stall.samples.at(i).toObject().value(QStringLiteral("atMs")).toInteger();
+            if (!endedAtMs || at <= *endedAtMs - kTick.count())
+                waiting = true;
+            break;
+        }
+        case SampleKind::Unknown:
+            break;
+        }
+    }
+    return waiting ? StallKind::Delay : StallKind::Unknown;
 }
 
 StackSampler::Stall StackSampler::currentStall() const
@@ -159,6 +181,7 @@ StackSampler::Stall StackSampler::currentStall() const
     const auto it = m_stalls.find(began);
     if (it != m_stalls.end()) {
         stall.samples = it->second.samples;
+        stall.kinds = it->second.kinds;
         stall.modules = it->second.modules;
         stall.threads = it->second.threads;
         stall.reportedAtMs = it->second.reportedAtMs;
@@ -227,6 +250,7 @@ void StackSampler::reportOngoing(std::unique_lock<std::mutex> &lock, qint64 bega
     Ongoing ongoing;
     ongoing.blockedMs = stall.reportedAtMs;
     ongoing.stall.samples = stall.samples;
+    ongoing.stall.kinds = stall.kinds;
     ongoing.stall.modules = stall.modules;
     ongoing.stall.threads = stall.threads;
     ongoing.stall.reportedAtMs = stall.reportedAtMs;
@@ -238,6 +262,20 @@ void StackSampler::reportOngoing(std::unique_lock<std::mutex> &lock, qint64 bega
     if (!stillStalled)
         m_stalls[began].reportedAtMs = 0; // it ended first: its event says nothing of this
     m_inFlight = 0;
+}
+
+void StackSampler::addSample(Samples &stall, qint64 atMs, QJsonArray frames,
+                             const QJsonArray &modules)
+{
+    // Sorted before folding, which may fold the event loop's frame away (design 0080).
+    const SampleKind kind = sampleKind(frames);
+    QJsonObject sample{ { QStringLiteral("atMs"), atMs } };
+    if (kind == SampleKind::Waiting)
+        sample.insert(QStringLiteral("idle"), idleIn(frames));
+    mergeModules(stall.modules, modules, frames);
+    sample.insert(QStringLiteral("frames"), foldLibraryFrames(frames, stall.modules));
+    stall.samples.append(sample);
+    stall.kinds.append(kind);
 }
 
 void StackSampler::run()
@@ -281,7 +319,7 @@ void StackSampler::run()
         RawStack raw;
         const QString why = StackCapture::capture(raw, kCaptureTimeout);
         FrameNamer namer;
-        QJsonArray frames = why.isEmpty() ? namer.frames(raw) : QJsonArray();
+        const QJsonArray frames = why.isEmpty() ? namer.frames(raw) : QJsonArray();
         const qint64 at = nowMs();
         lock.lock();
         m_inFlight = 0;
@@ -291,10 +329,7 @@ void StackSampler::run()
         ++stall.attempts;
         if (frames.isEmpty())
             continue;
-        mergeModules(stall.modules, namer.modules(), frames);
-        frames = foldLibraryFrames(frames, stall.modules);
-        stall.samples.append(QJsonObject{ { QStringLiteral("atMs"), at - began - kTick.count() },
-                                          { QStringLiteral("frames"), frames } });
+        addSample(stall, at - began - kTick.count(), frames, namer.modules());
         // Only the current stall and the one that just ended are kept.
         while (m_stalls.size() > 2)
             m_stalls.erase(m_stalls.begin());

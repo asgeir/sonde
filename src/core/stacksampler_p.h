@@ -4,8 +4,11 @@
 /// @brief Private: Sonde::Detail::StackSampler, which samples a thread's stack while it is
 ///        stalled (design 0016).
 
+#include "stackcapture_p.h"
+
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
+#include <QtCore/QList>
 #include <QtCore/QString>
 
 #include <atomic>
@@ -69,7 +72,10 @@ public:
     ///        reports the stall. Empty if none.
     struct Stall
     {
-        QJsonArray samples; ///< Each: "atMs" (into the stall) and "frames".
+        /// @brief Each: "atMs" (into the stall) and "frames", and "idle" when the thread was
+        ///        waiting in its event loop (design 0080).
+        QJsonArray samples;
+        QList<SampleKind> kinds; ///< What each sample shows, as samples are ordered.
         QJsonArray modules; ///< The modules the frames are in.
         /// @brief The other threads, sampled once while it lasted (design 0061): each "id",
         ///        "name", and "frames" and "idle", or "notSampled".
@@ -78,6 +84,17 @@ public:
         /// @brief Whether no sample was taken.
         bool isEmpty() const { return samples.isEmpty(); }
     };
+    /// @brief What a stall was, from its samples (design 0080).
+    enum class StallKind {
+        Block, ///< A sample shows the thread in code: something blocked it.
+        Delay, ///< Every sample shows it waiting: the system held its timers back.
+        Unknown, ///< No sample tells.
+    };
+    /// @brief What @p stall was. @p endedAtMs: when it ended, into it, for a stall that has
+    ///        ended: a waiting sample in its last tick doesn't count, since the thread may
+    ///        have been back in its event loop then. Nothing for a stall that still lasts.
+    static StallKind kindOf(const Stall &stall, std::optional<qint64> endedAtMs);
+
     /// @brief When the stall that just ended began: the tick before the last one (watched
     ///        thread only).
     qint64 endedStallBegan() const { return m_previousTickMs; }
@@ -145,12 +162,17 @@ private:
     struct Samples
     {
         QJsonArray samples; ///< As in Stall.
+        QList<SampleKind> kinds; ///< As in Stall.
         QJsonArray modules; ///< As in Stall.
         qint64 lastSampleMs = 0; ///< When the last was taken.
         int attempts = 0; ///< Samples tried, including any that failed.
         QJsonArray threads; ///< As in Stall.
         qint64 reportedAtMs = 0; ///< As in Stall.
     };
+    /// @brief Adds a sample of @p frames (named, not yet folded, indexing @p modules), taken
+    ///        @p atMs into the stall, to @p stall: sorted, then folded (design 0080).
+    static void addSample(Samples &stall, qint64 atMs, QJsonArray frames,
+                          const QJsonArray &modules);
     std::map<qint64, Samples> m_stalls; ///< At most the current stall and one ended.
     std::thread m_thread; ///< The sampler thread.
 };
