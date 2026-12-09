@@ -3,7 +3,8 @@
 #
 #   test    build, unit tests and the smoke test (also with SONDE_THREADED=1) on
 #           Linux, macOS and Windows; then install, and build an application against
-#           the install (tests/package_test.py)
+#           the install (tests/package_test.py); on Linux, MCP's conformance suite
+#           (tests/conformance/run.py, design 0089)
 #   lint    formatting, clang-tidy, Doxygen, the documentation links and guide coverage, with the
 #           tool versions the pre-push hook uses
 #   no-rtti the libraries, programs and tests built as an application without RTTI or
@@ -139,6 +140,20 @@ jobs:
 
       - name: Smoke test with SONDE_THREADED=1
         run: python tools/check.py smoke-threaded
+
+      # MCP's conformance suite against the fixture this build made (design 0089), on Linux
+      # only: the protocol code is the same everywhere. The suite is the version pinned in
+      # tests/conformance/package-lock.json.
+      - uses: actions/setup-node@v7
+        if: runner.os == 'Linux'
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: tests/conformance/package-lock.json
+
+      - name: MCP conformance suite
+        if: runner.os == 'Linux'
+        run: python tests/conformance/run.py build
 
       - name: Install, and build an application against the install
         run: python tests/package_test.py build

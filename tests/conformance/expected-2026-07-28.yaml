@@ -1,0 +1,39 @@
+# Scenarios MCP's conformance suite requires for 2026-07-28 that Sonde fails, and why
+# (design 0089). Each entry is one of: not offered (with the design that decided it),
+# API gap (a fixture Sonde's public API can't register), or bug (with what fixes it).
+# The suite fails the run when an entry here passes, so remove it with the fix.
+# Scenarios the suite runs without scoring (the tasks extension, pending ones) are left
+# out: they can't fail the run.
+server:
+  # Not offered: Sonde has no prompts or completions (0002, non-goals).
+  - completion-complete
+  - prompts-list
+  - prompts-get-simple
+  - prompts-get-with-args
+  - prompts-get-embedded-resource
+  - prompts-get-with-image
+  - caching:sep-2549-prompts-list-caching-hints
+  # Not offered: Sonde makes no requests to the client, so it has no multi round-trip
+  # requests (input required results), sampling, elicitation or roots, and no request
+  # can need a client capability (0073, non-goals).
+  - input-required-result-basic-elicitation
+  - input-required-result-basic-sampling
+  - input-required-result-basic-list-roots
+  - input-required-result-request-state
+  - input-required-result-multiple-input-requests
+  - input-required-result-multi-round
+  - input-required-result-non-tool-request
+  - input-required-result-result-type
+  - input-required-result-tampered-state
+  - input-required-result-capability-check
+  - input-required-result-missing-input-response
+  - input-required-result-ignore-extra-params
+  - server-stateless:sep-2575-http-server-no-independent-requests-on-stream
+  - server-stateless:sep-2575-missing-capability-http-400
+  - server-stateless:sep-2575-server-rejects-undeclared-capability
+  # Not offered: Sonde serves both eras on one endpoint (0073), and `initialize`, even
+  # with the 2026-07-28 header, starts a 2025-11-25 session. The check applies to a
+  # server that doesn't implement initialize.
+  - server-stateless:sep-2575-http-server-method-not-found-404-initialize
+  # API gap: Server can't register a resource template (test://template/{id}/data).
+  - resources-templates-read
