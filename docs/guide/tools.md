@@ -295,7 +295,7 @@ text the client gets is the same object as JSON, so the model sees the same
 thing whichever part its client shows it (design
 [0040](../design/0040-what-the-model-sees.md)). `sonde TOOL` prints the
 message first, then the other fields; `sonde call TOOL --json` prints the
-object as it is.
+object as it is ([more](using.md#trying-it-by-hand)).
 
 ### `object_inspect` as data
 

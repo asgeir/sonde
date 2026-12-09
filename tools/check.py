@@ -351,8 +351,16 @@ def smoke_test(threaded=False):
     env = program_env(SONDE_THREADED="1") if threaded else None
     ok, lines = run_watched([sys.executable, "tests/smoke_test.py", str(build_dir())], env=env)
     if not ok:
-        show_failure(lines[-40:])
+        show_failure(smoke_failures(lines))
     return done(start, ok)
+
+
+def smoke_failures(lines, tail=40):
+    """What to show of a failed smoke test: each check that failed ("  FAIL ..."), which can
+    be far above the end, then the last lines, for a crash or a timeout."""
+    last = lines[-tail:]
+    failed = [line for line in lines[:-tail] if line.startswith("  FAIL ")]
+    return failed + (["  ..."] if failed else []) + last
 
 
 def test():

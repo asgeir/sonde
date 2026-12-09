@@ -370,6 +370,10 @@ build/sonde input_click '{"object": "QPushButton[text=OK]"}'
   after it: `sonde call window_screenshot '{}' --image shot.png`. A word
   `sonde call` doesn't expect is an error. `--url` takes an `http://` URL
   only: `sonde` refuses `https://` rather than send the token in plain text.
+- **`--json`** prints a result for a program to read: `sonde call TOOL --json`
+  the structured content as it is, or, for a result without it such as a
+  screenshot, `{"text": ..., "images": [the files]}`; `sonde tools --json`
+  the tools as the server lists them, with their schemas.
 - **The session** is kept between calls, one per server URL, in
   `$XDG_RUNTIME_DIR` (or `~/.cache/sonde`), so calls share it as an
   agent's would. `sonde session --reset` forgets it and starts a new one.
