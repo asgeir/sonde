@@ -959,7 +959,10 @@ Releases are made from `master`, once its CI is green:
    doesn't block the release, but each break it shows should be in the
    changelog's known issues.
 6. **Make the release commit**, "Release X.Y.Z", on a branch, with:
-   - the version in the top-level `CMakeLists.txt`;
+   - the version in the top-level `CMakeLists.txt`, `sonde-version` in
+     `templates/skills/sonde/SKILL.md` and `version` in
+     `plugins/sonde/.claude-plugin/plugin.json`, then
+     `python3 tests/check_skill.py --update` (it checks they agree);
    - the changelog's "Unreleased" heading changed to "X.Y.Z (date)";
    - the versions in the README's, [using.md](using.md)'s and
      [for-agents.md](for-agents.md)'s `find_package(Sonde X.Y ...)` and

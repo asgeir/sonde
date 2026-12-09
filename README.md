@@ -36,6 +36,8 @@ it catches the clicks meant for the button.
 
 > **Coding agents:** to add Sonde to an application, follow
 > [docs/guide/for-agents.md](docs/guide/for-agents.md), one page in order.
+> The `sonde` skill says how to check work in the running application; in
+> Claude Code, `/plugin install sonde --marketplace asgeir/sonde`.
 > All of the user guides in one file:
 > [llms-full.txt](https://asgeir.github.io/sonde/llms-full.txt). To
 > work on Sonde itself, read [AGENTS.md](AGENTS.md).

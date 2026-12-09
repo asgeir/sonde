@@ -25,7 +25,8 @@ pre-commit checks what is being committed:
       changes too; then the commit stops
     - staged Python files compile
     - if Markdown is staged, the documentation links resolve
-    - if Markdown, code or build files are staged, every feature is in a guide
+    - if Markdown, code or build files are staged, every feature is in a guide, the
+      skills meet the Agent Skills format (tests/check_skill.py),
       and the website's agent files and design pages are whole (tests/check_coverage.py,
       tests/check_site.py)
     - if code or build files are staged: build, unit tests, smoke test
@@ -408,6 +409,7 @@ def links():
 def coverage():
     start = step("every feature in a guide")
     ok = run([sys.executable, "tests/check_coverage.py"])
+    ok = run([sys.executable, "tests/check_skill.py"]) and ok  # design 0088
     return done(start, run([sys.executable, "tests/check_site.py"]) and ok)
 
 

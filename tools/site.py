@@ -155,6 +155,8 @@ LLMS = [
          "the whole job, one page in order"),
         ("templates/agent-instructions.md", "Agent instructions",
          "what to paste into the application's CLAUDE.md or AGENTS.md"),
+        ("templates/skills/sonde/SKILL.md", "The sonde skill",
+         "how to check work in the running application, loaded when needed"),
         ("AGENTS.md", "Working on Sonde", "for an agent changing Sonde itself"),
     ]),
     ("Guides", [
@@ -214,6 +216,7 @@ def llms(ref):
 FULL = [
     ("docs/guide/for-agents.md", "Adding Sonde to an application"),
     ("templates/agent-instructions.md", "Agent instructions"),
+    ("templates/skills/sonde/SKILL.md", "The sonde skill"),
     ("docs/guide/tools.md", "The built-in tools"),
     ("docs/guide/features.md", "Features"),
     ("docs/guide/reference.md#troubleshooting", "Troubleshooting and limitations"),

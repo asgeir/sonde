@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; phase 1 implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0040](0040-what-the-model-sees.md) (what the model sees), [0027](0027-tool-names-and-token-cost.md) (the instructions' cost), [0046](0046-feedback-when-asked.md) (the template's feedback sentence), [0072](0072-instructions-that-point-to-tools.md) (the instructions) |
@@ -187,6 +187,69 @@ records only that the file of phase 1 is what it serves.
 6. **The survey is corrected** in the same change: the extension is for 2026-07-28 only,
    and Claude Code does not ask for it.
 
+## Implementation notes
+
+### Phase 1, the first measurement (2026-12-09)
+
+The skill is `templates/skills/sonde/SKILL.md` (106 lines, about 1,500 tokens). The short
+part was measured as a separate file, and replaced the template once adopted (below). `tests/check_skill.py`, run in `check.py`'s
+"every feature in a guide" step, holds the skill to the Agent Skills rules and its
+`metadata.sonde-version` to `CMakeLists.txt`. The runner's versions T and S write their
+files into the workspace before each run and remove them after, and give the agent the
+`Skill` tool as its only built-in one. Claude Code listed the skill, and the agent loaded
+it as its first call when it did.
+
+The 20 tasks once in each version, on Haiku, about 4.2 M tokens:
+
+| | T, template | S, short part + skill |
+|---|---|---|
+| Passed | 15 of 20 | 17 of 20 |
+| Stopped by "not this checkout" | 5 | 3 |
+| Passed, of the runs not stopped | 15 of 15 | 17 of 17 |
+| Skill loaded | — | 17 of 20 |
+| Tokens, the 13 tasks clean in both | 1.98 M | 2.19 M (+11%) |
+
+Every failure was the advice's own rule: "`app_info` gives the `executable` you are
+talking to: if it isn't in this checkout, stop and tell me." In the runner it never is:
+the application is built in Sonde's checkout and the agent works in an empty folder. The
+rule is right for a real project; here it is an artefact of the harness, and it fired
+more often when the advice was always loaded (T) than when it was loaded on demand (S).
+
+The tokens don't separate the versions. Each task uses the application, so the skill is
+loaded in most runs, and once loaded costs about what the pasted template does; the
+saving S is for, sessions that never touch the application, is not in these tasks. And
+with one run per task, an 11% difference is within the spread between runs (`open-count`
+took 2 calls in one version and 38 in the other).
+
+### Phase 1, the rerun and adoption (2026-12-09)
+
+Decision 5 was changed (below), and the runner's `CLAUDE.md` gained a line in both
+versions: "This project's build directory is `…`: an application running from there is
+this checkout's." The seven tasks stopped in either version ran again in both: T 7 of 7,
+S 7 of 7, and S loaded the skill in all seven. With the first round's other tasks, both
+versions pass 20 of 20. What each keeps in context in every session: T's `CLAUDE.md`
+about 1,300 tokens; S's short part about 90, and the skill's description about 75. By
+the changed rule, S is adopted:
+
+- `templates/agent-instructions.md` is the short part. The feedback sentence of 0046 is
+  in the skill now.
+- The runner keeps version S, with the template and the skill as shipped; T went with
+  the old template.
+- The Claude Code plugin is `plugins/sonde/` (its `plugin.json` and a copy of
+  `templates/skills/`), and `.claude-plugin/marketplace.json` lists it, so
+  `claude plugin marketplace add asgeir/sonde` and `claude plugin install sonde@sonde`
+  install it. `claude plugin validate` passes both; the skill is `sonde:sonde` there.
+  `tests/check_skill.py` checks that the copy is the template's byte for byte and that
+  `plugin.json`'s version is the project's, and `--update` makes the copy; the release
+  steps in [developing.md](../guide/developing.md) say so.
+- A marketplace installed from GitHub follows `master`, so it may describe tools newer
+  than the Sonde a project builds; the guide says to copy the skill from the Sonde the
+  project fetches to keep them in step. Whether Claude Code can pin a marketplace to a
+  tag was not checked.
+- Not measured: sessions that never touch the application, where S saves the most, and
+  whether agents check their own code changes better with either version, which the
+  tool-list tasks don't ask for.
+
 ## Decisions
 
 1. **Accepted (2026-12-09): the skill as a file first, MCP's extension in phase 2.**
@@ -199,6 +262,11 @@ records only that the file of phase 1 is what it serves.
    copy and checked.
 5. **Accepted (2026-12-09): measured before the template changes,** versions T and S of
    the tool-list tasks on Haiku; S is adopted if it passes as many with fewer tokens.
+   **Changed (2026-12-09), after the first measurement:** the tasks stopped by "not this
+   checkout" run again in both versions, with a line in the workspace's `CLAUDE.md` that
+   says where the project's build is; and the tokens are judged by what each version
+   keeps in context in every session (about 1,300 tokens for T, 160 for S), not by the
+   tasks' totals, which every task's use of the application makes equal.
 6. **Accepted (2026-12-09): the survey is corrected,** in the commit that accepts this
    document.
 

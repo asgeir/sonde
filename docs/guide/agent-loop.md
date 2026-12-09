@@ -271,8 +271,10 @@ to fall back on `sonde` only when they aren't connected.
 ### 4. Tell the agent
 
 Paste [templates/agent-instructions.md](../../templates/agent-instructions.md)
-into your project's `CLAUDE.md` or `AGENTS.md`, adjusting paths and names. It
-tells the agent:
+into your project's `CLAUDE.md` or `AGENTS.md`, adjusting paths and names, and
+install the `sonde` skill ([for agents, step 5](for-agents.md#5-tell-the-next-agent-how-to-use-it)).
+The pasted lines say where `sonde` is and to check work in the running
+application; the skill tells the agent:
 - how to restart the application, talk to it and read its log;
 - how to check a change: reproduce first, then repeat the same steps after
   the fix, and check state and signals, not just screenshots;
