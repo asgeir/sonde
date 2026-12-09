@@ -1,0 +1,16 @@
+{
+  "name": "sonde",
+  "owner": {
+    "name": "Ásgeir Bjarni Ingvarsson"
+  },
+  "metadata": {
+    "description": "Sonde, an MCP server embedded in Qt applications: the skill that tells a coding agent how to check its work in the running application."
+  },
+  "plugins": [
+    {
+      "name": "sonde",
+      "source": "./plugins/sonde",
+      "description": "The sonde skill: run, drive and inspect a Qt application that embeds Sonde, and check a change in it before saying it works."
+    }
+  ]
+}

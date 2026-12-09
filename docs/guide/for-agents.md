@@ -168,11 +168,38 @@ whatever has focus.
 
 ## 5. Tell the next agent how to use it
 
-Paste [templates/agent-instructions.md](../../templates/agent-instructions.md)
+Two parts. Paste [templates/agent-instructions.md](../../templates/agent-instructions.md)
 into the project's `CLAUDE.md` or `AGENTS.md`, with the paths and names
-changed. It says to restart with `build/sonde restart` after each change,
-to check work in the running application before saying it works, and which
-tools answer which questions. The server also sends a short guide to every
+changed: a few lines that say where `sonde` is, what the MCP tools are
+called, to restart with `build/sonde restart` after each change, and to
+check work in the running application before saying it works.
+
+Then install the `sonde` skill, which says how: which tools answer which
+questions, how to check a change, and what to do when a call doesn't return
+([design 0088](../design/0088-a-skill-for-checking-work.md)). An agent keeps
+only its name and description in context, and reads the rest when it needs
+it. In Claude Code, either of:
+
+```bash
+mkdir -p .claude/skills && cp -R build/_deps/sonde-src/templates/skills/sonde .claude/skills/
+```
+
+which copies it from the Sonde that FetchContent fetched (from an installed
+package, `<prefix>/share/sonde/templates/skills/sonde`) into the project, to
+commit with it, at the version of the `sonde` you build; or, for yourself,
+from this repository's plugin marketplace:
+
+```bash
+claude plugin marketplace add asgeir/sonde
+```
+
+```bash
+claude plugin install sonde@sonde
+```
+
+which follows Sonde's `master`, so it may describe tools newer than the
+Sonde you build. Other agents that read Agent Skills take the same folder in
+their own skills directory. The server also sends a short guide to every
 client when it connects.
 
 ## Check your work

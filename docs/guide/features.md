@@ -179,6 +179,9 @@ for [the tour](using.md#the-tour).
 
 ## Running and connecting
 
+- **A skill for coding agents,** `sonde`, that says how to check work in the
+  running application; installed with Sonde and as a Claude Code plugin
+  ([for agents](for-agents.md#5-tell-the-next-agent-how-to-use-it))
 - **HTTP and a local socket,** switched on by environment variables
   ([switch it on](using.md#step-3-switch-it-on))
 - **Building, starting and stopping the application** for the agent
