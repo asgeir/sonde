@@ -186,7 +186,8 @@ def check_tool_commands(work, env, local, port):
                  and t.endswith("\n\n`sonde describe` gives what the server tells every client, then each tool's "
                                 "description and arguments; `sonde describe <tool>` one tool's.\n"))
     expect_sonde(work, env, "describe", what="describe, every tool",
-                 out=lambda t: t.startswith("What the server tells every client when it connects:\n\nUse object_tree")
+                 out=lambda t: t.startswith("What the server tells every client when it connects:\n\nEvents go to")
+                 and "\n\nUse object_tree" in t
                  and "\n\naction_list: List actions\n  " in t and "Arguments:" in t
                  and "\nwindow_resize: " in t)
     expect_sonde(work, env, "describe", "window_resize", "layout_explain", what="describe, two tools in order",

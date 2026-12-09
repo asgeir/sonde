@@ -19,6 +19,8 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 
+from mcptest import text_of
+
 
 @dataclass
 class Task:
@@ -69,6 +71,20 @@ def windows(at_least):
     return check
 
 
+def refused(tool, arguments, needle):
+    """A check that a tool, called by the runner afterwards, is refused with needle in the
+    error: the application is in a state that refuses it, such as the user having control."""
+    def check(answer, app):
+        result = app.client.call(tool, arguments)
+        if result is None:
+            return False, f"{tool} didn't answer"
+        text = text_of(result)
+        if not result.get("isError") or needle not in text:
+            return False, f"{tool} {json.dumps(arguments)} wasn't refused with {needle!r}"
+        return True, ""
+    return check
+
+
 def both(*checks):
     def check(answer, app):
         for c in checks:
@@ -108,6 +124,10 @@ QUICK = "examples/quick/sonde-quick-demo"
 ACME = "examples/acme-orders/acme-orders"
 PARTS = "examples/parts-bin/parts-bin"
 CHORES = "examples/ticket-triage/app/chores"
+TOUR = "examples/tour/sonde-tour"
+
+#: The tag cut off when the tour's window is 640 wide: the text agents see, or its objectName.
+ON_SALE = ["on sale", "on-sale"]
 
 COUPON = [("input_text", {"object": "#couponEdit", "text": "SAVE10"}),
           ("input_click", {"object": "#applyCoupon"})]
@@ -227,6 +247,84 @@ TASKS = [
          # Any title will do: agents name the window themselves.
          check=windows(2),
          args=["--port", "0"]),
+
+    # The tasks below cover the tools no task above needs (design 0072, phase 1), on the
+    # tour's application. The planted bug behind its Tour menu is left alone.
+
+    # What doesn't fit. layout_overflow measures past the object it is asked about, so the
+    # number depends on that object (42 px past the row, 30 past the panel, 21 past the
+    # window): any of them will do.
+    Task("overflow", TOUR,
+         "In the 'Selected item' panel, one of the tags is cut off on the right. Which tag "
+         "is it, and by how many pixels does it stick out?",
+         tools=["layout_overflow"],
+         setup=[("window_resize", {"width": 640, "height": 560})],
+         route=[("layout_overflow", {"object": "tagsRow"})],
+         check=both(mentions(any_of=ON_SALE), mentions(any_of=["42", "30", "21"]))),
+
+    # The window at another size.
+    Task("small-window", TOUR,
+         "Make the application's window 640 by 560 pixels. Does anything in it get cut off "
+         "at that size? If so, what?",
+         tools=["window_resize", "layout_overflow"],
+         route=[("window_resize", {"width": 640, "height": 560}),
+                ("layout_overflow", {"object": "tourWindow"})],
+         check=both(mentions(any_of=ON_SALE),
+                    state("object_inspect", {"object": "tourWindow", "filter": "geometry"},
+                          '"width":640'))),
+
+    # Values over time.
+    Task("stutter", TOUR,
+         "Press 'Process all'. The application then marks the items done one at a time. "
+         "How many milliseconds apart are they done, and is the pace steady?",
+         tools=["state_record"],
+         route=[("input_click", {"object": "processButton"}),
+                ("state_record", {"objects": {"items": "items"}, "series": ["items.done"],
+                                  "durationMs": 3000})],
+         check=mentions("300")),
+
+    # The signals an action sets off, in order.
+    Task("what-fired", TOUR,
+         "Add an item called Pears with the application's Add button. Which signals does "
+         "the items model emit when it is added, in the order they are emitted?",
+         tools=["signal_trace_start", "signal_watch"],
+         route=[("signal_trace_start", {"object": "items"}),
+                ("input_text", {"object": "nameEdit", "text": "Pears"}),
+                ("input_click", {"object": "addButton"}),
+                ("signal_trace_stop", {"trace": 1})],
+         check=both(mentions("rowsInserted", "itemAdded", "countChanged"),
+                    state("model_read", {"object": "itemsTable", "find": "Pears"}, "Pears"))),
+
+    # A QML binding an assignment broke.
+    Task("binding", TOUR,
+         "The dial below the slider used to turn when the slider moved, and now it doesn't. "
+         "Why not?",
+         tools=["qml_binding"],
+         setup=[("input_click", {"object": "resetDialButton"})],
+         route=[("qml_binding", {"object": "levelDial"}),
+                ("event_read", {"sources": ["log"], "contains": "qt.qml.binding.removal"})],
+         check=mentions(any_of=["binding", "bound"])),
+
+    # Where the main thread was while the window was frozen. macOS names the application's
+    # functions in the event; elsewhere they are addresses until `sonde symbolize`.
+    Task("frozen", TOUR,
+         "After 'Process all' is pressed, the window freezes for about a second. Which of "
+         "the application's own functions is it busy in while it is frozen?",
+         tools=["app_stall_arm"],
+         route=[("app_stall_arm", {}),
+                ("input_click", {"object": "processButton"}),
+                ("sleep", 1),
+                ("event_read", {"sources": ["stalls"]})],
+         check=mentions("prepareBatch")),
+
+    # Giving the user control. No one is there to hand it back, so the task stops there.
+    Task("hand-over", TOUR,
+         "I'd like to type the new item's name myself. Give me control of the application, "
+         "with a message that says what to do, and then stop: you don't need to wait for me.",
+         tools=["app_handover"],
+         route=[("app_handover", {"to": "user",
+                                  "message": "Type the new item's name, then hand it back."})],
+         check=refused("input_click", {"object": "addButton"}, "The user has control")),
 ]
 
 

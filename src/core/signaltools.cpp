@@ -656,6 +656,9 @@ void installSignalTools(Server &server)
 {
     if (server.hasTool(QStringLiteral("signal_watch")))
         return; // already installed (installStandardTools may be called more than once)
+    server.appendInstructions(
+            QStringLiteral("signal_watch and signal_trace_start record emissions as events "
+                           "from 'signals'; signal_trace_stop sums a trace up."));
     const auto watches = std::make_shared<Watches>();
     auto *events = new SignalsSource(watches->sink);
     server.addEventSource(events);

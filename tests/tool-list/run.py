@@ -30,10 +30,12 @@ from mcptest import StdioClient, initialize, local_listening, text_of  # noqa: E
 import tasks as task_list  # noqa: E402
 
 EXE = ".exe" if os.name == "nt" else ""
-#: Versions of the list, as environment variables for the application. Version B (short
-#: descriptions) became Sonde's own list after the first runs (design 0039), so there is one;
-#: a future variant adds its own switch here.
-VERSIONS = {"A": {}}
+#: Versions of what the agent sees: "env" for the application, and whether the server's
+#: instructions reach the agent. Version B (short descriptions) became Sonde's own list after
+#: the first runs (design 0039). N is A without the instructions, as a client that ignores
+#: them gives it (design 0072): no_instructions.py takes them out between bridge and client.
+VERSIONS = {"A": {"env": {}, "instructions": True},
+            "N": {"env": {}, "instructions": False}}
 PREAMBLE = ("A Qt application is running, and your tools reach into it. Use them to do the "
             "following. When you are done, give your answer in your final message.\n\n")
 
@@ -52,7 +54,7 @@ class App:
         for name in ("SONDE_HTTP", "SONDE_URL", "SONDE_TOKEN"):
             env.pop(name, None)
         env.update({"QT_QPA_PLATFORM": "offscreen", "SONDE_LOCAL": self.local})
-        env.update(VERSIONS[version])
+        env.update(VERSIONS[version]["env"])
         env.update(task.env)
         command = [self.program(task.app)] + task_list.expand_args(task.args)
         self.proc = subprocess.Popen(command, env=env, cwd=tempfile.gettempdir(),
@@ -62,6 +64,7 @@ class App:
             if self.proc.poll() is not None or time.time() > deadline:
                 raise RuntimeError(f"{task.app} didn't start listening on {self.local}")
             time.sleep(0.1)
+        self.version = version
         self.client = StdioClient([self.bridge(), self.local], stderr=subprocess.DEVNULL)
         self.client.send(initialize("tool-list-runner"))
         if not self.client.wait(1):
@@ -98,8 +101,12 @@ class App:
 
 def run_agent(app, task, args, transcript_path):
     """Runs a fresh Claude Code session on the task; returns its stream-json lines."""
-    config = {"mcpServers": {"sonde": {"type": "stdio", "command": app.bridge(),
-                                       "args": [app.local]}}}
+    command, server_args = app.bridge(), [app.local]
+    if not VERSIONS[app.version]["instructions"]:
+        command, server_args = sys.executable, [os.path.join(HERE, "no_instructions.py"),
+                                                app.bridge(), app.local]
+    config = {"mcpServers": {"sonde": {"type": "stdio", "command": command,
+                                       "args": server_args}}}
     config_path = transcript_path + ".mcp.json"
     with open(config_path, "w") as f:
         json.dump(config, f)
@@ -200,7 +207,8 @@ def main():
     parser.add_argument("--workspace", help="the empty, trusted folder the agents run in")
     parser.add_argument("--results", required=True, help="where transcripts and scores go")
     parser.add_argument("--model", default="claude-haiku-5-5")
-    parser.add_argument("--versions", default="A", help="the versions of the list (only A now)")
+    parser.add_argument("--versions", default="A",
+                        help="A: as built; N: without the instructions; or both, as A,N")
     parser.add_argument("--tasks", help="comma-separated task ids (default: all)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds a run may take")
     parser.add_argument("--claude", default="claude", help="the claude command")
@@ -220,6 +228,9 @@ def main():
         if missing:
             parser.error("no such task: " + ", ".join(sorted(missing)))
     versions = args.versions.split(",")
+    unknown = set(versions) - set(VERSIONS)
+    if unknown:
+        parser.error("no such version: " + ", ".join(sorted(unknown)))
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ("-dry" if args.dry_run else "")
     out_dir = os.path.join(args.results, stamp)
     os.makedirs(out_dir)
