@@ -106,6 +106,26 @@ TEST_F(ActionTest, TriggeringByIdRunsTheCommand)
     EXPECT_EQ(undone, 1);
 }
 
+TEST_F(ActionTest, ClickingAnActionClicksItsButton)
+{
+    // An action on a tool bar is clicked through its button there; one only in a closed
+    // menu isn't shown as a button, and the error says how to run it instead.
+    form->findChild<QToolBar *>(QStringLiteral("mainBar"))->show();
+    const QString clicked = text(QStringLiteral("input_click"),
+                                 { { QStringLiteral("object"), QStringLiteral("undoAction") } });
+    EXPECT_TRUE(clicked.contains(QStringLiteral("QToolButton"))) << clicked.toStdString();
+    EXPECT_EQ(undone, 1);
+
+    QAction *wrap = menu->actions().at(2);
+    wrap->setObjectName(QStringLiteral("wrapAction"));
+    const QJsonObject args{ { QStringLiteral("object"), QStringLiteral("wrapAction") } };
+    EXPECT_TRUE(fails(QStringLiteral("input_click"), args));
+    const QString why = text(QStringLiteral("input_click"), args);
+    EXPECT_TRUE(why.contains(QStringLiteral("isn't shown as a button"))) << why.toStdString();
+    EXPECT_TRUE(why.contains(QStringLiteral("\"method\": \"trigger\""))) << why.toStdString();
+    EXPECT_TRUE(wrap->isChecked());
+}
+
 TEST_F(ActionTest, FiltersByWindowAndText)
 {
     EXPECT_TRUE(text(QStringLiteral("action_list"),

@@ -107,6 +107,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`input_click` on a tool bar's action** clicks its button there; before, it failed with
+  "No integration knows where ... is on screen". An action only in a menu has no button,
+  and the error now says to run it with `object_invoke` and `trigger`
+  ([tools.md](docs/guide/tools.md#menus-toolbars-and-shortcuts)).
+- **`layout_overflow` says how far past the ancestor that clips an item,** when that is
+  nearer than the object asked about: the line's numbers are past the object asked about,
+  which read as how much was cut off
+  ([tools.md](docs/guide/tools.md#what-sticks-out)).
 - **`--json` everywhere it is offered:** `sonde tools --json` prints the tools as the
   server lists them, and `sonde call TOOL --json` prints `{"text": ..., "images": [...]}`
   for a result without structured content, such as a screenshot; both printed text
