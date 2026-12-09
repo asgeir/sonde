@@ -124,6 +124,7 @@ void ServerPrivate::admit(Session &session) const
         return;
     session.admission = Session::Admission::Admitted;
     session.started = QDateTime::currentDateTime();
+    session.listChangesSeen = listChanges;
     session.pendingApproval.reset();
     homeLink->run([server = QPointer<Server>(q), id = session.id, info = session.clientInfo] {
         if (server)

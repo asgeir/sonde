@@ -67,14 +67,19 @@ public:
                 const QJsonObject r = QJsonDocument::fromJson(m_socket.readLine()).object();
                 if (r.value(QStringLiteral("id")).toInt() == id)
                     return r;
+                m_others << r;
             }
             m_socket.waitForReadyRead(50);
         }
         return { };
     }
 
+    /// @brief What arrived while waiting that wasn't the response waited for: notifications.
+    const QList<QJsonObject> &others() const { return m_others; }
+
 private:
     QLocalSocket m_socket; ///< Connection to the server.
+    QList<QJsonObject> m_others; ///< Messages that weren't the response waited for.
 };
 
 /// @brief initialize params.
@@ -489,6 +494,75 @@ TEST(Threading, AppStatusRightAfterALongCallSaysTheMainThreadResponds)
     client.join();
     EXPECT_TRUE(status.value(QStringLiteral("mainThreadResponding")).toBool())
             << QJsonDocument(status).toJson().toStdString();
+}
+
+TEST(Threading, AListenIsToldOnlyOfChangesAfterItBegan)
+{
+    // A tool added before listenLocal() schedules a tools/list_changed that the server's
+    // thread sends on its next turn. A client that listens before that turn has the list
+    // with the tool already, and isn't told of it: only of the change after it began. (The
+    // threaded smoke test on macOS CI, 2026-12-09: the bridge's listen, re-sent at once
+    // after a restart, was told of the application's own start-up.)
+    Server s(ServerThreading::WorkerThread);
+    ToolDefinition early;
+    early.name = QStringLiteral("early");
+    s.addTool(early, [](const QJsonObject &) { return ToolResult::text(QStringLiteral("e")); });
+    const QString name = uniqueName(QStringLiteral("listen"));
+    ASSERT_TRUE(s.listenLocal(name));
+
+    const QJsonObject meta{
+        { QStringLiteral("io.modelcontextprotocol/protocolVersion"), QStringLiteral("2026-07-28") },
+        { QStringLiteral("io.modelcontextprotocol/clientCapabilities"), QJsonObject() },
+        { QStringLiteral("io.modelcontextprotocol/clientInfo"),
+          QJsonObject{ { QStringLiteral("name"), QStringLiteral("t") },
+                       { QStringLiteral("version"), QStringLiteral("1") } } }
+    };
+    std::atomic<bool> listening = false;
+    std::atomic<bool> added = false;
+    std::atomic<bool> done = false;
+    QList<QJsonObject> seen;
+    std::thread client([&] {
+        ThreadClient c(name);
+        c.send(1, QStringLiteral("subscriptions/listen"),
+               { { QStringLiteral("notifications"),
+                   QJsonObject{ { QStringLiteral("toolsListChanged"), true } } },
+                 { QStringLiteral("_meta"), meta } });
+        const auto acknowledged = [&c] {
+            return std::any_of(c.others().cbegin(), c.others().cend(), [](const QJsonObject &m) {
+                return m.value(QStringLiteral("method")).toString()
+                        == QLatin1StringView("notifications/subscriptions/acknowledged");
+            });
+        };
+        QElapsedTimer t;
+        t.start();
+        while (!acknowledged() && t.elapsed() < 5000)
+            c.wait(-1, 20); // reads what arrives; no response has id -1
+        listening = true;
+        while (!added)
+            QThread::msleep(5);
+        // Answered after anything the server's thread sent before.
+        c.request(2, QStringLiteral("tools/list"), { { QStringLiteral("_meta"), meta } });
+        seen = c.others();
+        done = true;
+    });
+    while (!listening)
+        QThread::msleep(5); // the server's thread hasn't had its turn yet
+    spin(100); // now it has: the early change goes out, to sessions from before it only
+    ToolDefinition later;
+    later.name = QStringLiteral("later");
+    s.addTool(later, [](const QJsonObject &) { return ToolResult::text(QStringLiteral("l")); });
+    spin(100);
+    added = true;
+    while (!done)
+        spin(20);
+    client.join();
+    qsizetype changed = 0;
+    for (const QJsonObject &m : std::as_const(seen)) {
+        if (m.value(QStringLiteral("method")).toString()
+            == QLatin1StringView("notifications/tools/list_changed"))
+            ++changed;
+    }
+    EXPECT_EQ(changed, 1);
 }
 
 TEST(Threading, AppStatusInServerThreadModeSaysSo)

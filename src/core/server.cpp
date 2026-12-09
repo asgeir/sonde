@@ -466,6 +466,7 @@ SessionPtr ServerPrivate::createSessionless(const QString &transport)
     s->sessionless = true;
     s->protocolVersion = modernProtocolVersion();
     s->admission = Session::Admission::Admitted; // without admit(): no sessionStarted
+    s->listChangesSeen = listChanges;
     s->started = QDateTime::currentDateTime();
     s->lastActivity.start();
     sessions.insert(s->id, s);
@@ -566,10 +567,14 @@ QJsonObject ServerPrivate::droppedNotice(const QString &id, qint64 dropped) cons
 
 void ServerPrivate::scheduleListChanged(const QString &method)
 {
-    // Coalesced on the sessions' thread, which sends them.
-    ioLink->run([this, method] {
+    // Coalesced on the sessions' thread, which sends them. Counted now, after the catalog that has the change was published: a session or
+    // listen that reads the count as this or later has fetched, or will fetch, that catalog.
+    const quint64 change = ++listChanges;
+    ioLink->run([this, method, change] {
         const bool first = pendingListChanged.isEmpty();
-        pendingListChanged.insert(method);
+        const auto known = pendingListChanged.constFind(method);
+        pendingListChanged.insert(
+                method, known == pendingListChanged.cend() ? change : qMax(*known, change));
         if (!first)
             return;
         QTimer::singleShot(0, ioObject(), [this] {
@@ -579,8 +584,8 @@ void ServerPrivate::scheduleListChanged(const QString &method)
             // sockets from the wrong thread.
             ioLink->run([this] {
                 const auto methods = std::exchange(pendingListChanged, { });
-                for (const QString &m : methods)
-                    notifyListChanged(m);
+                for (auto it = methods.cbegin(); it != methods.cend(); ++it)
+                    notifyListChanged(it.key(), it.value());
             });
         });
     });

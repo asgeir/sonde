@@ -271,6 +271,7 @@ void ServerPrivate::handleListen(const SessionPtr &session, const QJsonValue &id
     Session::Listen listen;
     listen.id = id;
     listen.reply = reply;
+    listen.listChangesSeen = listChanges; // what changed before, its client lists afresh
     // What Sonde agrees to; prompts it has none of, so it doesn't.
     QJsonObject agreed;
     if (asked.value(QStringLiteral("toolsListChanged")).toBool()) {
@@ -314,7 +315,7 @@ void ServerPrivate::endListens(Session &session)
     }
 }
 
-void ServerPrivate::notifyListChanged(const QString &method)
+void ServerPrivate::notifyListChanged(const QString &method, quint64 change)
 {
     const bool toolList = method == QLatin1StringView("notifications/tools/list_changed");
     const bool eventList = method == QLatin1StringView("notifications/events/list_changed");
@@ -323,7 +324,8 @@ void ServerPrivate::notifyListChanged(const QString &method)
         if (s->admission != Session::Admission::Admitted)
             continue;
         if (!s->isModern()) {
-            if (!eventList) // the Events extension is for 2026-07-28 only (0075, decision 5)
+            // The Events extension is for 2026-07-28 only (0075, decision 5).
+            if (!eventList && s->listChangesSeen < change)
                 notify(*s, method, { });
             continue;
         }
@@ -336,7 +338,7 @@ void ServerPrivate::notifyListChanged(const QString &method)
             } else if (eventList) {
                 asked = l.eventsListChanged;
             }
-            if (asked) {
+            if (asked && l.listChangesSeen < change) {
                 notify(*s, method,
                        QJsonObject{ { QStringLiteral("_meta"),
                                       QJsonObject{ { Meta::subscriptionId, l.id } } } });

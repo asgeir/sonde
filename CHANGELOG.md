@@ -107,6 +107,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A client was told of list changes made before it connected,** in WorkerThread mode:
+  tools and resources added before `listen*()` are announced on the server's thread's next
+  turn, and a client that had connected by then was told of them, though its list already
+  had them. A session or a `subscriptions/listen` is now told only of changes after it
+  began ([reference.md](docs/guide/reference.md#if-the-main-thread-blocks-workerthread-mode)).
 - **`input_click` on a tool bar's action** clicks its button there; before, it failed with
   "No integration knows where ... is on screen". An action only in a menu has no button,
   and the error now says to run it with `object_invoke` and `trigger`
