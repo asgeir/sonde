@@ -42,13 +42,19 @@ public:
     QJsonObject request(int id, const QString &method, const QJsonObject &params = { },
                         int timeoutMs = 3000)
     {
+        send(id, method, params);
+        return wait(id, timeoutMs);
+    }
+
+    /// @brief Sends a request without waiting for its response.
+    void send(int id, const QString &method, const QJsonObject &params = { })
+    {
         const QJsonObject message{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
                                    { QStringLiteral("id"), id },
                                    { QStringLiteral("method"), method },
                                    { QStringLiteral("params"), params } };
         m_socket.write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
         m_socket.waitForBytesWritten(1000);
-        return wait(id, timeoutMs);
     }
 
     /// @brief Waits up to @p timeoutMs for the response to request @p id, without sending.
@@ -441,6 +447,48 @@ TEST(Threading, AppStatusReportsABlockWhileItLasts)
                         .toObject()
                         .value(QStringLiteral("mainThreadResponding"))
                         .toBool());
+}
+
+TEST(Threading, AppStatusRightAfterALongCallSaysTheMainThreadResponds)
+{
+    // A call that keeps the main thread busy for longer than app_status's threshold, then
+    // app_status as soon as it is answered. The main thread delivers only posted events, so
+    // its heartbeat timer never fires: as on the macOS CI runner on 2026-12-09, where the main
+    // thread went from tools/list to action_list and back without getting to it, and the
+    // smoke test's app_status said "not responded for 0.3 s". Running calls is responding.
+    Server s(ServerThreading::WorkerThread);
+    installStateTools(s);
+    ToolDefinition busy;
+    busy.name = QStringLiteral("busy");
+    s.addTool(busy, [](const QJsonObject &) {
+        QThread::msleep(400);
+        return ToolResult::text(QStringLiteral("done"));
+    });
+    const QString name = uniqueName(QStringLiteral("busy"));
+    ASSERT_TRUE(s.listenLocal(name));
+
+    std::atomic<bool> done = false;
+    QJsonObject status;
+    std::thread client([&] {
+        ThreadClient c(name);
+        c.request(1, QStringLiteral("initialize"), initializeParams());
+        c.request(2, QStringLiteral("tools/call"),
+                  { { QStringLiteral("name"), QStringLiteral("busy") } });
+        status = c.request(3, QStringLiteral("tools/call"),
+                           { { QStringLiteral("name"), QStringLiteral("app_status") } })
+                         .value(QStringLiteral("result"))
+                         .toObject()
+                         .value(QStringLiteral("structuredContent"))
+                         .toObject();
+        done = true;
+    });
+    while (!done) {
+        QCoreApplication::sendPostedEvents(); // the calls, but no timers
+        QThread::msleep(5);
+    }
+    client.join();
+    EXPECT_TRUE(status.value(QStringLiteral("mainThreadResponding")).toBool())
+            << QJsonDocument(status).toJson().toStdString();
 }
 
 TEST(Threading, AppStatusInServerThreadModeSaysSo)

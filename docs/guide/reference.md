@@ -82,7 +82,10 @@ thread called "sonde-io":
   whether the main thread is responding, how long it has been blocked, how
   many calls are waiting for it, where the main thread is now
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples)), and the last
-  few stalls.
+  few stalls. The main thread counts as responding while its heartbeat, a 100 ms
+  timer, is at most 250 ms late; starting a call, and finishing one added with
+  `addTool()`, count as a heartbeat too, so a long call isn't taken for a block
+  once it is over.
 - `event_read`, `event_wait` and the `events://` resources also answer
   during a block. Events from other threads, such as log messages from a
   network thread, arrive in the meantime, so an agent can watch what the

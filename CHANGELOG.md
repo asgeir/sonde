@@ -107,6 +107,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`app_status` right after a long call** said the main thread had not responded, in
+  WorkerThread mode: a call that kept it busy also kept its heartbeat timer from firing.
+  Starting a call, and finishing a tool added with `addTool()`, now count as a heartbeat
+  ([reference.md](docs/guide/reference.md#if-the-main-thread-blocks-workerthread-mode)).
 - **`--json` everywhere it is offered:** `sonde tools --json` prints the tools as the
   server lists them, and `sonde call TOOL --json` prints `{"text": ..., "images": [...]}`
   for a result without structured content, such as a screenshot; both printed text
