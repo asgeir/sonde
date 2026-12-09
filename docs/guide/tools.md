@@ -1343,6 +1343,13 @@ off, set `SONDE_STACK_SAMPLES=off`, or call
 `server.setStackSampling(Sonde::StackSampling::Off)` in the application.
 `app_status` says whether samples are on, and why not if they're off.
 
+On Linux the signal handler reads the stack with `backtrace()`, which isn't
+guaranteed to be safe there. It can only get stuck in an application whose
+code registers unwind information at run time, such as a JIT, and only if the
+signal comes while that code holds the unwinder's lock. If a handler ever gets
+stuck, Sonde stops waiting for it a tenth of a second after its usual timeout, and takes no
+more samples until the application restarts. `app_status` then says so.
+
 The stacks of the other threads are taken once per stall that lasts 2 s:
 each is suspended for a moment on macOS and Windows, and on Linux gets the
 signal once, with the same effect on its blocking calls, in threads that

@@ -34,7 +34,7 @@ struct RawStack
 /// The rules that keep it safe (design 0016): between suspending the target and resuming
 /// it, or in the signal handler, the code allocates nothing, takes no lock and is not
 /// instrumented by a sanitizer; it reads only the target's own stack, within its bounds.
-class StackCapture
+class SONDE_CORE_EXPORT StackCapture
 {
 public:
     /// @brief Makes the calling thread the target. Call it on that thread. Returns why it
@@ -66,6 +66,15 @@ public:
                                 std::chrono::milliseconds timeout);
     /// @brief Frees what otherThreads() opened.
     static void release(QList<OtherThread> &threads);
+    /// @brief Why sampling has stopped for good (Linux: a sampled thread stopped inside the
+    ///        signal handler, design 0090), or an empty string while it hasn't.
+    static QString stopped();
+    /// @brief Tests only: keeps the Linux signal handler waiting, once it has claimed a
+    ///        request, until called again with false.
+    static void holdHandlerForTest(bool hold);
+    /// @brief Tests only: turns sampling on again after samplingStopped(), once the held
+    ///        handler has finished.
+    static void resumeSamplingForTest();
 };
 
 /// @brief Names frames, and collects the modules they are in, for the samples of one event.

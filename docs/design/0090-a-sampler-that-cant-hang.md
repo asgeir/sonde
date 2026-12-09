@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; phase 1 implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0061](0061-stalls-while-they-last-and-every-thread.md) (every thread, late signals), [0080](0080-what-a-stall-was.md) (a stall's level), [0085](0085-folding-qt-and-sonde-frames.md) (naming) |
@@ -73,7 +73,7 @@ cover. No MCP feature or SEP targets it.
   code, for a deadlock not yet seen. The bounded waits mean the sampler never hangs,
   and the event says when the application has. Phase 1 checks how likely the deadlock
   is: the locks `_Unwind_Find_FDE` takes in the libgcc of Ubuntu 24.04 and Debian 12,
-  the distributions CI and the Docker test use. It records the answer in this document.
+  the distributions CI and the Docker test use (the Docker image turned out to be Debian 13, not 12). It records the answer in this document.
   If a non-recursive lock remains on the common path, the copy-and-unwind design is
   proposed separately.
 
@@ -181,6 +181,47 @@ All accepted on 2026-12-09, as proposed:
 6. **DbgHelp gets a session of its own,** under a duplicated handle; concurrent use by
    the application stays a documented limit.
 7. **Two phases:** Linux and macOS first, then Windows.
+
+## Implementation notes
+
+Phase 1, 2026-12-09.
+
+- **libgcc's locks** (decision 1). Read from the `releases/gcc-12` and `releases/gcc-14`
+  branches of GCC's sources, and glibc's `elf/dl-iteratephdr.c`; not the exact package
+  revisions the distributions ship:
+  - **No frames registered at run time** (the common path): `_Unwind_Find_FDE` takes no
+    libgcc lock in either version. It checks a flag (GCC 12) or an empty b-tree (GCC 14)
+    without locking, then walks the loaded objects with `dl_iterate_phdr`, which takes
+    glibc's `dl_load_write_lock`. That lock is recursive, so a handler on the thread that
+    holds it doesn't deadlock. It can read the loader's list mid-update if the thread was
+    inside `dlopen`, which is unsafe but not a hang.
+  - **Frames registered at run time** (`__register_frame_info`, as JITs use): GCC 12
+    takes a non-recursive `object_mutex` on every lookup. A signal during a throw or a
+    registration deadlocks the handler. GCC 14's lookup is lock-free, but takes
+    `object_mutex` on the first unwind through a registered object, and spins while a
+    writer holds a node lock. Both can hang the handler.
+
+  So the bounded waits cover the case that remains, and `backtrace()` stays. Whether
+  Qt's QML JIT registers frames on Linux wasn't checked: if it does, QML applications are
+  in the second case, and copy-and-unwind becomes worth a design.
+- **The request word.** `g_request` holds the state in its low byte and the thread's id
+  above it. The `Abandoned` state is gone: a request given up goes back to `Idle`, which
+  no late signal can claim.
+- **The eventfd** is created once, non-blocking, in `prepare()`. Each request first
+  drains it.
+- **A stuck handler.** After the timeout and a 100 ms grace period, sampling stops for
+  the process. `StackCapture::stopped()` gives the reason, and `app_status` reports
+  `stackSamples` off with it. The main thread's sampler doesn't put the reason in the
+  stall's event, as the design said; `app_status` is where the reason is shown.
+- **macOS** holds an image with `dlopen(path, RTLD_NOLOAD)` while reading its load
+  commands or a symbol's name, and checks that the address is still in it. The main
+  executable is never unloaded, and isn't reopened.
+- **Tests.** `StackCaptureLinux.AStuckHandlerStopsSamplingInsteadOfHanging` holds the
+  handler with a test hook. `ASignalToAnotherThreadIsIgnored` signals one thread
+  repeatedly while a request for another waits. Both pass on Debian 13 (GCC 14.2, glibc
+  2.41), in both threading modes. There is no macOS test for an unloaded image: once an
+  image is gone, `dladdr()` already finds nothing, so the old code passes too. The race
+  is between `dladdr()` and the read, which a test can't hit on demand.
 
 ## References
 
