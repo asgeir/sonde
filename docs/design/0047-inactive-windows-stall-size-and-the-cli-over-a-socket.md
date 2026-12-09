@@ -6,6 +6,7 @@
 | **Implemented in** | "Say when input went to an inactive window, and fold library frames" and "Call tools over a local socket or in a container, as design 0047 decided" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
+| **Updated by** | [0085](0085-folding-qt-and-sonde-frames.md) (folding Qt's templates and Sonde's frames) |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0040](0040-what-the-model-sees.md) (what the model sees), [0046](0046-feedback-when-asked.md) (feedback when asked) |
 
 ## Summary

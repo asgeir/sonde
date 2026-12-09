@@ -7,6 +7,7 @@
 | **Updated** | 2026-11-30 |
 | **Implemented in** | "Add signal traces and QML binding inspection" (2026-11-30) |
 | **Updates** | [0009](0009-signal-watches.md) (adds a trace beside the watches) |
+| **Updated by** | [0086](0086-traces-in-the-order-signals-began.md) (the signal-spy callbacks) |
 | **Related** | [0022](0022-qml-binding-inspection.md) (the QML debug services), [0005](0005-events.md) (traces report through events), [0008](0008-input-delivery-reports.md) (where input went), [0013](0013-models-state-and-layout.md) (`state_diff`) |
 
 ## Summary
