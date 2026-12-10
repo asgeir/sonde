@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; implemented |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
 | **Related** | [0042](0042-a-focused-set-of-tool-changes.md) (ids through properties), [0050](0050-the-nearest-ancestor-in-a-spec.md) (paths from an id), [0052](0052-objects-that-arent-qobjects.md) (stand-ins) |
@@ -134,6 +134,26 @@ All accepted on 2026-12-10, as proposed:
    otherwise.
 3. **No cap on the registry.**
 4. **The viewer's class-and-name check stays.**
+
+## Implementation notes
+
+Implemented in `src/core/objecttree.cpp`; the tests are in
+`tests/core/test_objecttree.cpp`. Two things differ from the design above.
+
+- **An address Sonde never named is still found,** not refused with "No live object".
+  No id was handed out for it, so the object there now is the only one Sonde can know
+  of; refusing it would only break addresses taken from a debugger, which the design
+  means to keep. It is remembered from then on, as if idFor() had named it.
+- **An object named while it is being destroyed** is remembered as gone. `signal_watch`
+  names `destroyed()`'s argument, the object itself, after `~QObject()` has started. A
+  `QPointer` made then would never go null, and a debug build of Qt asserts. idFor()
+  reads `QObjectData::wasDeleted`, through a pointer to the protected `d_ptr` member
+  (no private header), and records the address without a pointer. The next object
+  there gets `~2`.
+
+The two places that match ids with a regular expression learnt the suffix: the
+viewer's `replaceId()`, so that `@0xabc` doesn't match the start of `@0xabc~2`, and the
+chaos test's harvester.
 
 ## References
 

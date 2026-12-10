@@ -250,7 +250,10 @@ much easier to target.
 
 An id is only accepted while that object still exists. Sonde checks that the
 object is still in the tree before using it, so a stale id gives an error
-rather than a crash.
+rather than a crash. An id is the object's address, and the application may
+later make another object at the same address. That object gets another id,
+the address with a suffix (`@0x7f8e4c00a0~2`), and the old id still gives the
+error "has been destroyed", so a kept id never acts on the wrong object.
 
 ## Coordinates and screenshots
 
