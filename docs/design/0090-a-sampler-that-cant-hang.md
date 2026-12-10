@@ -204,6 +204,22 @@ Phase 1, 2026-12-09.
   So the bounded waits cover the case that remains, and `backtrace()` stays. Whether
   Qt's QML JIT registers frames on Linux wasn't checked: if it does, QML applications are
   in the second case, and copy-and-unwind becomes worth a design.
+- **Who registers frames** (checked 2026-12-10, on Debian 13, aarch64, Qt 6.8.2, Mesa 25.0
+  with LLVM 19, GCC 14's libgcc):
+  - **Qt's QML JIT doesn't.** `libQt6Qml` imports no `__register_frame*`, and its Unix
+    function table (`qv4functiontable_unix.cpp`, the same on 6.8 and `dev`) only writes a
+    perf map when `QV4_PROFILE_WRITE_PERF_MAP` is set. Only 64-bit Windows registers
+    JIT code (`RtlAddFunctionTable`). Unwinding stops at a JIT frame, with no FDE: a
+    shorter stack, not a hang.
+  - **Mesa's llvmpipe does.** An interposer on `__register_frame*` around a surfaceless
+    EGL context saw `libLLVM` call `__register_frame` once for each shader it compiled:
+    three for one triangle, none at context creation. So a Qt Quick application on
+    software OpenGL (VMs, containers, CI, boards without a GPU) is in the second case
+    above from its first frame on. A signal that lands while the sampled thread is
+    inside a registration, which is while it compiles a shader, leaves the handler
+    waiting on a lock its own thread holds: sampling stops, as designed, and that thread
+    stays stuck. Not reproduced as a hang; the window is short, and largest while shaders
+    compile at start-up. Logged in [rough-edges.md](../rough-edges.md).
 - **The request word.** `g_request` holds the state in its low byte and the thread's id
   above it. The `Abandoned` state is gone: a request given up goes back to `Idle`, which
   no late signal can claim.
