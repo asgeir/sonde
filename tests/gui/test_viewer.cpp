@@ -4,10 +4,12 @@
 
 #include "daemonclient.h"
 #include "mirrors.h"
+#include "remotemodel.h"
 #include "upstream.h"
 #include "viewer.h"
 
 #include <sonde/eventsource.h>
+#include <sonde/guitools.h>
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
 #include <sonde/server.h>
@@ -22,6 +24,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QStandardItemModel>
 #include <QtGui/QWindow>
 
 #include <array>
@@ -83,6 +86,7 @@ protected:
     {
         name = uniqueName(QStringLiteral("viewer"));
         installIntrospectionTools(daemon);
+        installModelTools(daemon);
         feed = new EventSource(QStringLiteral("feed"), QStringLiteral("Test events"), &daemon);
         daemon.addEventSource(feed);
         ASSERT_TRUE(daemon.listenLocal(name));
@@ -455,4 +459,89 @@ TEST_F(ViewerTest, BelowFullAWindowCantWriteAndSaysWhy)
               QStringList{ QStringLiteral(
                       "text: object_set isn't available: this endpoint is for monitoring.") });
     EXPECT_NE(target->m_text, QLatin1StringView("written"));
+}
+
+namespace {
+
+/// @brief The window ui_open made, by its title's start @p title, or nullptr.
+QWindow *ownWindow(const QString &title)
+{
+    for (QWindow *w : QGuiApplication::allWindows()) {
+        if (w->property("sondeCreatedWindow").toBool() && w->title().startsWith(title))
+            return w;
+    }
+    return nullptr;
+}
+
+/// @brief An application's model: two columns with headers, and @p rows rows.
+QStandardItemModel *makeModel(int rows)
+{
+    auto *model = new QStandardItemModel(0, 2, QCoreApplication::instance());
+    model->setObjectName(QStringLiteral("vmodel"));
+    model->setHorizontalHeaderLabels({ QStringLiteral("Name"), QStringLiteral("Size") });
+    for (int r = 0; r < rows; ++r) {
+        auto *name = new QStandardItem(QStringLiteral("item %1").arg(r));
+        name->setToolTip(QStringLiteral("tip %1").arg(r));
+        model->appendRow({ name, new QStandardItem(QString::number(r * 10)) });
+    }
+    return model;
+}
+
+} // namespace
+
+TEST_F(ViewerTest, ModelTableShowsTheApplicationsModelAsItChanges)
+{
+    const std::unique_ptr<QStandardItemModel> model(makeModel(3));
+    const QJsonObject r =
+            call(QStringLiteral("ui_open"),
+                 { { QStringLiteral("template"), QStringLiteral("model-table") },
+                   { QStringLiteral("objects"),
+                     QJsonObject{ { QStringLiteral("model"), QStringLiteral("vmodel") } } },
+                   { QStringLiteral("params"),
+                     QJsonObject{ { QStringLiteral("roles"),
+                                    QJsonArray{ QStringLiteral("display"),
+                                                QStringLiteral("toolTip") } } } },
+                   { QStringLiteral("intervalMs"), 50 } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    QWindow *w = ownWindow(QStringLiteral("Model: vmodel"));
+    ASSERT_NE(w, nullptr) << ownTitles().join(u',').toStdString();
+    EXPECT_TRUE(waitFor([w] { return w->property("rows").toInt() == 3; }));
+    EXPECT_EQ(w->property("columns").toInt(), 2);
+
+    // The window's model is the viewer's copy, with the application's headers and roles.
+    ASSERT_EQ(viewer.mirrors()->all().size(), 1);
+    const QList<Viewer::RemoteModel *> copies = viewer.mirrors()->all().constFirst()->models();
+    ASSERT_EQ(copies.size(), 1);
+    const Viewer::RemoteModel *copy = copies.constFirst();
+    EXPECT_EQ(copy->headerData(1, Qt::Horizontal, Qt::DisplayRole).toString(),
+              QLatin1StringView("Size"));
+    EXPECT_EQ(copy->data(copy->index(2, 0), Qt::ToolTipRole).toString(),
+              QLatin1StringView("tip 2"));
+
+    model->appendRow({ new QStandardItem(QStringLiteral("item 3")),
+                       new QStandardItem(QStringLiteral("30")) });
+    EXPECT_TRUE(waitFor([w] { return w->property("rows").toInt() == 4; }));
+    model->item(0, 1)->setText(QStringLiteral("changed"));
+    EXPECT_TRUE(waitFor([copy] {
+        return copy->data(copy->index(0, 1), Qt::DisplayRole).toString()
+                == QLatin1StringView("changed");
+    }));
+    EXPECT_EQ(copy->totalRows(), 4);
+}
+
+TEST_F(ViewerTest, AnObjectWithoutAModelIsSaidSo)
+{
+    QJsonObject r = open(eventsWindow(QStringLiteral("sonde-viewer")), { });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool()) << textOf(r).toStdString();
+    r = call(QStringLiteral("ui_open"),
+             { { QStringLiteral("template"), QStringLiteral("model-table") },
+               { QStringLiteral("objects"),
+                 QJsonObject{ { QStringLiteral("model"), QStringLiteral("vtarget") } } },
+               { QStringLiteral("intervalMs"), 50 } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool()) << textOf(r).toStdString();
+    // The viewer's own log says why the table is empty, once.
+    EXPECT_TRUE(waitFor([] {
+        return ownTitles().join(QLatin1Char('|')).contains(QStringLiteral("The model of vtarget"));
+    })) << ownTitles().join(QLatin1Char('|')).toStdString();
 }

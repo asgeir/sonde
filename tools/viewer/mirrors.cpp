@@ -11,7 +11,10 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaMethod>
 
+#include <QtCore/QPointer>
+
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace Sonde::Viewer {
@@ -129,6 +132,20 @@ QVariantMap Mirror::sondeDescribe() const
     return { { QStringLiteral("className"), m_className }, { QStringLiteral("classes"), classes } };
 }
 
+QObject *Mirror::sondeModel(const QStringList &roles)
+{
+    const QStringList wanted = roles.isEmpty() ? QStringList{ QStringLiteral("display") } : roles;
+    for (RemoteModel *m : std::as_const(m_models)) {
+        if (m->roles() == wanted)
+            return m;
+    }
+    auto *model = new RemoteModel(wanted, this);
+    model->setObjectName(objectName());
+    m_models << model;
+    Q_EMIT modelMade();
+    return model;
+}
+
 QVariant Mirror::updateValue(const QString &key, const QVariant &input)
 {
     QVariant before = value(key);
@@ -179,6 +196,8 @@ Mirror *Mirrors::mirror(const QString &spec, const QString &origin, const QJsonO
         e->mirror->setReadOnly(m_readOnly);
         e->timer = new QTimer(e->mirror);
         connect(e->timer, &QTimer::timeout, this, [this, key] { read(key); });
+        // A window asked for the model: read it now, not at the next tick.
+        connect(e->mirror, &Mirror::modelMade, this, [this, key] { readModels(key); });
     }
     ++e->holds;
     e->mirror->update(structure);
@@ -271,8 +290,47 @@ QList<Mirror *> Mirrors::all() const
     return out;
 }
 
+void Mirrors::readModels(int key)
+{
+    const auto it = m_entries.find(key);
+    if (it == m_entries.end() || it->readingModels || it->finding || it->lost || !it->mirror
+        || it->mirror->models().isEmpty() || !m_client->isReady())
+        return;
+    it->readingModels = true;
+    const QList<RemoteModel *> models = it->mirror->models();
+    const auto waiting = std::make_shared<qsizetype>(models.size());
+    for (RemoteModel *model : models) {
+        m_client->callTool(
+                QStringLiteral("model_read"), model->request(it->mirror->spec()),
+                [this, key, model = QPointer<RemoteModel>(model),
+                 waiting](const QJsonObject &response) {
+                    const auto found = m_entries.find(key);
+                    if (found == m_entries.end())
+                        return;
+                    if (--*waiting == 0)
+                        found->readingModels = false;
+                    if (!model || !found->mirror || response.contains(QStringLiteral("error")))
+                        return; // the connection, not the model: see findAgain()
+                    if (failed(response)) {
+                        const QString why = answerText(response);
+                        if (lost && std::exchange(found->modelError, why) != why) {
+                            lost(QStringLiteral("The model of %1 (%2) can't be read: %3")
+                                         .arg(found->mirror->origin(), found->mirror->spec(), why));
+                        }
+                        return;
+                    }
+                    found->modelError.clear();
+                    model->update(response.value(QStringLiteral("result"))
+                                          .toObject()
+                                          .value(QStringLiteral("structuredContent"))
+                                          .toObject());
+                });
+    }
+}
+
 void Mirrors::read(int key)
 {
+    readModels(key);
     const auto it = m_entries.find(key);
     // Not while the application is away: findAgain() comes first when it is back.
     if (it == m_entries.end() || it->reading || it->finding || !it->mirror || !m_client->isReady())

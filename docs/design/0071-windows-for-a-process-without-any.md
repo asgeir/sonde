@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (phase 1, unreleased; phase 2 not yet) |
+| **Status** | Implemented (phase 1 in 1.14.0; phase 2 unreleased) |
 | **Created** | 2026-12-07 |
-| **Updated** | 2026-12-07 |
+| **Updated** | 2026-12-10 |
 | **Related** | [0011](0011-qml-windows.md) (`ui_open`), [0034](0034-instruments.md) (instruments), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [0051](0051-a-docker-bridge-that-stays.md) (the Docker bridge), [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde in code that isn't Qt), [0027](0027-tool-names-and-token-cost.md) (what the tool list costs) |
 
 ## Summary
@@ -295,7 +295,8 @@ All ten settled as recommended (2026-12-07).
   `sondeMirrors`. A property whose name `QQmlPropertyMap` keeps for itself (`objectName`,
   its methods) isn't in the map; the mirror's own objectName is the object's.
 - **`sonde.describe()`** asks an object for its own answer when it has an invokable
-  `sondeDescribe()`; mirrors have one. That is the only change to Sonde::Quick.
+  `sondeDescribe()`; mirrors have one. That is the only change to Sonde::Quick in phase 1;
+  phase 2 adds `sondeModel()` the same way.
 - **Events** come through the `events://` resources as decided, but only as the signal to
   read: their text isn't events. Each update makes the viewer call `event_read` from the last
   sequence it copied, and the events are emitted again from sources of the same names on the
@@ -306,6 +307,7 @@ All ten settled as recommended (2026-12-07).
 - **Not done:** `sonde.model()` returns null without the message in the window's log;
   `sonde-viewer` has no man page of its own (`sonde view` is in `sonde`'s); and the
   smoke test doesn't run on Windows, where plain-server isn't built with static libraries.
+  Phase 2 did the first two.
 - **Tests:** `tests/gui/test_viewer.cpp` runs the extension against a `Server` in the same
   process: the tools added, none for an application with windows, values read as they
   change, a mirror dropped with its last window, a write, a refused write, `describe()`,
@@ -336,6 +338,34 @@ The review before 1.14.0 found eight faults in phase 1, all fixed:
 - **The relay** waits for the extension's answers before it exits when stdin closes; a batch
   with a call the extension takes gets one array back, the extension's answers joined with
   the application's; `ui_open`'s reply rewrites only whole ids.
+
+### Phase 2: models, 2026-12-10
+
+- **`sonde.model()`** asks an object for a model of its own when it has an invokable
+  `sondeModel(QStringList)`, as `describe()` asks for `sondeDescribe()`; a mirror has one.
+  The argument is the window's `roles` parameter, the roles `model-table` shows: model_read
+  reads named roles, and the copy can only offer QML the roles it read. One copy per set of
+  roles, a child of the mirror, so it goes with it.
+- **The copy** (`tools/viewer/remotemodel.cpp`, a `QAbstractTableModel`) is read with
+  `model_read` on the mirror's timer, at the fastest rate of the windows that show it, and at
+  once when a window asks for it. Rows or columns that come or go reset it; a changed cell
+  or header is signalled as such, so a table doesn't rebuild on every read. It holds what
+  one `model_read` gives: the first 500 rows and 50 columns, the top level only.
+  `totalRows` says how many rows the application's model has.
+- **An object without a model** leaves the copy empty, and `sonde-viewer`'s event source
+  says why, once until it reads again. The design's message for a null `sonde.model()`
+  wasn't needed: `sonde.model()` is never null for a mirror.
+- **The man page:** `sonde __man sonde-viewer`, written at build time with the others from
+  `sonde view`'s catalogue entry, and installed with `sonde-viewer`.
+- **Tests:** `ViewerTest.ModelTableShowsTheApplicationsModelAsItChanges` (rows, headers, a
+  named role, a row added, a cell changed) and `AnObjectWithoutAModelIsSaidSo`; both fail
+  without `sondeModel()`. `Catalogue.TheViewersManPageHasViewsOptions`. The smoke test's
+  daemon, plain-server, has no model, so phase 2 has no smoke check.
+- **Tried on ticket-triage's `chores`**, a widgets application without Qt Quick, through
+  `sonde view`: a window over `choreList` read its two chores, and the third once it was
+  added. It also showed that the viewer's windows can't be listed or captured there,
+  since `chores` has `window_list` and `window_screenshot` of its own: recorded in
+  [rough edges](../rough-edges.md), for a design of its own.
 
 ## References
 

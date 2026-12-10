@@ -104,6 +104,10 @@ function(sonde_install)
         set(share ${PROJECT_BINARY_DIR}/share)
         install(FILES ${share}/man/man1/sonde.1 ${share}/man/man1/sonde-bridge.1
             DESTINATION "${CMAKE_INSTALL_MANDIR}/man1")
+        if(TARGET sonde-viewer)
+            install(FILES ${share}/man/man1/sonde-viewer.1
+                DESTINATION "${CMAKE_INSTALL_MANDIR}/man1")
+        endif()
         install(FILES ${share}/bash-completion/completions/sonde
                       ${share}/bash-completion/completions/sonde-bridge
             DESTINATION "${CMAKE_INSTALL_DATADIR}/bash-completion/completions")

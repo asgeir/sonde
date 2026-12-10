@@ -15,6 +15,8 @@
 
 #include <functional>
 
+#include "remotemodel.h"
+
 namespace Sonde::Viewer {
 
 class DaemonClient;
@@ -49,6 +51,13 @@ public:
     ///        class, and each declaring class with its properties, as describe() gives them
     ///        for a live object (Sonde::Quick calls it by name).
     Q_INVOKABLE QVariantMap sondeDescribe() const;
+    /// @brief What the `sonde` object's model() answers for this mirror: a copy of the
+    ///        application's model (the object, or the model of the view it is) with the roles
+    ///        @p roles, read with model_read at the mirror's rate. One per set of roles; it
+    ///        stays empty if the object has no model, and the window's log says why.
+    Q_INVOKABLE QObject *sondeModel(const QStringList &roles);
+    /// @brief The models sondeModel() made.
+    QList<RemoteModel *> models() const { return m_models; }
 
     /// @brief Writes failed, newest last, for the window's log: "count: why".
     QStringList failedWrites() const { return m_failedWrites; }
@@ -60,6 +69,8 @@ public:
 Q_SIGNALS:
     /// @brief A write the window made failed: the mirror has the application's value again.
     void writeFailed(const QString &property, const QString &why);
+    /// @brief sondeModel() made a model, to be read now.
+    void modelMade();
 
 protected:
     /// @brief A window assigned @p key: written to the application with object_set.
@@ -83,6 +94,7 @@ private:
     QList<QPair<QString, Property>> m_properties; ///< Its properties, in object_inspect's order.
     QStringList m_failedWrites; ///< See failedWrites().
     QString m_readOnly; ///< Why a write fails without asking (see setReadOnly()), or empty.
+    QList<RemoteModel *> m_models; ///< See models(); children of the mirror.
 };
 
 /// @brief The mirrors the viewer's windows use, each read at the fastest rate a window that
@@ -133,12 +145,16 @@ private:
         bool reading = false; ///< Whether a read is on its way: reads don't pile up.
         bool finding = false; ///< Whether findAgain() is looking for it: no reads till then.
         bool lost = false; ///< Whether lost was called for it since it last read.
+        bool readingModels = false; ///< Whether model reads are on their way.
+        QString modelError; ///< What lost last said of its models, to say it once.
     };
 
     /// @brief The key of @p mirror's entry, or -1.
     int keyOf(const Mirror *mirror) const;
-    /// @brief Reads the mirror of entry @p key.
+    /// @brief Reads the mirror of entry @p key, and its models.
     void read(int key);
+    /// @brief Reads the models of entry @p key's mirror with model_read.
+    void readModels(int key);
     /// @brief Sets the timer of entry @p key to its fastest user, or drops it with none.
     void reschedule(int key);
     /// @brief Calls lost once for entry @p key, with @p why.
