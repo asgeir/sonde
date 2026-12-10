@@ -18,7 +18,6 @@
 #include <QtCore/QMap>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
-#include <QtCore/QReadWriteLock>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
 #include <QtCore/QThread>
@@ -30,6 +29,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <shared_mutex>
 #include <utility>
 #include <vector>
 
@@ -297,7 +297,10 @@ public:
     /// @brief Removes @p trace's targets: all, or those of @p sender only.
     void remove(const TraceCounter *trace, QObject *sender = nullptr);
 
-    QReadWriteLock lock; ///< Guards targets.
+    /// Guards targets. Not a QReadWriteLock: signalBegin() reads it on every emission in the
+    /// process, from every thread, and Qt's contended path allocates from a lock-free free
+    /// list that ThreadSanitizer reports racing with itself (seen in the threaded chaos run).
+    std::shared_mutex lock;
     QHash<QObject *, QList<SpyTarget>> targets; ///< By sender.
     /// @brief Counts installations, so a callback can tell its thread's stack of emissions
     ///        from one left over from an earlier one (a set removed mid-emission).
@@ -914,7 +917,7 @@ void signalBegin(QObject *sender, int signalIndex, void **argv)
     QVarLengthArray<Hit, 2> hits;
     const quint64 epoch = registry.epoch.load(std::memory_order_acquire);
     {
-        const QReadLocker lock(&registry.lock);
+        const std::shared_lock lock(registry.lock);
         const auto it = registry.targets.constFind(sender);
         if (it == registry.targets.cend())
             return;
@@ -1010,7 +1013,7 @@ void SpyRegistry::release()
 
 void SpyRegistry::add(QObject *sender, SpyTarget target)
 {
-    const QWriteLocker locker(&lock);
+    const std::unique_lock locker(lock);
     auto it = targets.find(sender);
     if (it == targets.end())
         it = targets.insert(sender, { });
@@ -1019,7 +1022,7 @@ void SpyRegistry::add(QObject *sender, SpyTarget target)
 
 void SpyRegistry::remove(const TraceCounter *trace, QObject *sender)
 {
-    const QWriteLocker locker(&lock);
+    const std::unique_lock locker(lock);
     const auto drop = [trace](QList<SpyTarget> &list) {
         list.removeIf([trace](const SpyTarget &t) { return t.trace.get() == trace; });
     };
