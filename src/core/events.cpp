@@ -394,6 +394,10 @@ ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
                                     .arg(lastSequence()));
     }
 
+    // Where the buffer was before the query: with nothing shown, the reply says it has read up
+    // to here. Read after the query, an event added in between, on another thread, would be
+    // counted as read without being shown, and the next read from lastSequence would skip it.
+    const quint64 before = lastSequence();
     // Ask for one more than the limit to learn whether there are more.
     QList<Event> shown = queryEvents(*filter, limit + 1, !tail);
     const bool more = shown.size() > limit;
@@ -403,7 +407,7 @@ ToolResult ServerPrivate::eventsRead(const QJsonObject &args) const
         shown.removeFirst();
     }
 
-    quint64 last = shown.isEmpty() ? lastSequence() : shown.constLast().sequence;
+    quint64 last = shown.isEmpty() ? before : shown.constLast().sequence;
     if (shown.isEmpty() && tail)
         last = filter->since;
 

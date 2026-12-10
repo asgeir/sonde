@@ -183,6 +183,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   refusal and `sonde trust` name what a template imports from outside the libraries, which
   trust doesn't check
   ([qml-windows.md](docs/guide/qml-windows.md#imports-from-outside-the-libraries)).
+- **`event_read` could skip an event** in WorkerThread mode. A read that found nothing
+  said it had read up to the newest event, taken after the search; one added on another
+  thread in between was never returned, and the next read, from that point, passed it by.
+  `sonde view` lost the first of an application's events this way, which CI's Windows
+  job showed as a failing viewer test
+  ([tools.md](docs/guide/tools.md#the-application-log-and-other-events)).
 - **`sonde view` could show another object's values** once the object a window showed
   was deleted and another was made at the same address. It now says the object went, as
   it does for any it can't read
