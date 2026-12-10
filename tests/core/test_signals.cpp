@@ -13,6 +13,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
+#include <atomic>
 #include <thread>
 
 #include <sonde/objecttree.h>
@@ -660,6 +661,59 @@ TEST_F(TraceTest, HandlersHaveAWellFormedMetaObject)
     stop(t);
     spin(20); // handlers are deleted later
     EXPECT_TRUE(handlers().isEmpty());
+}
+
+namespace {
+
+/// @brief How many "event filter cannot be in a different thread" warnings Qt gave.
+std::atomic<int> &otherThreadFilterWarnings()
+{
+    static std::atomic<int> count{ 0 };
+    return count;
+}
+
+/// @brief Counts those warnings, on any thread.
+void countFilterWarnings(QtMsgType /*type*/, const QMessageLogContext & /*context*/,
+                         const QString &message)
+{
+    if (message.contains(QLatin1String("event filter cannot be in a different thread")))
+        ++otherThreadFilterWarnings();
+}
+
+} // namespace
+
+// A traced object that moves to another thread takes the trace's event filter off as it
+// goes, on its old thread. Ending the trace then doesn't write the filter list that the new
+// thread reads on every event (a data race the chaos test found under ThreadSanitizer), and
+// the new thread isn't warned about a filter of another thread on each event.
+TEST_F(TraceTest, AnObjectThatMovesThreadsTakesTheFilterOffAsItGoes)
+{
+    auto *mover = new QObject(object);
+    mover->setObjectName(QStringLiteral("mover"));
+    const QJsonObject t = start(QStringLiteral("mover"));
+    ASSERT_TRUE(t.contains(QStringLiteral("trace"))) << QJsonDocument(t).toJson().toStdString();
+
+    QThread thread;
+    thread.start();
+    mover->setParent(nullptr);
+    mover->moveToThread(&thread);
+    otherThreadFilterWarnings() = 0;
+    const QtMessageHandler original = qInstallMessageHandler(countFilterWarnings);
+    // Events delivered to it on its new thread while the trace ends on this one.
+    std::atomic<bool> done{ false };
+    std::thread poster([mover, &done] {
+        while (!done)
+            QCoreApplication::postEvent(mover, new QEvent(QEvent::User));
+    });
+    const QString s = summary(stop(t));
+    done = true;
+    poster.join();
+    QMetaObject::invokeMethod(mover, [mover] { delete mover; }, Qt::BlockingQueuedConnection);
+    qInstallMessageHandler(original);
+    thread.quit();
+    thread.wait();
+    EXPECT_EQ(otherThreadFilterWarnings().load(), 0);
+    EXPECT_FALSE(s.isEmpty());
 }
 
 TEST(SignalWatchLifetime, AnEmissionQueuedBeforeTheSourceWentIsDropped)
