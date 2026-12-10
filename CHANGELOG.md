@@ -137,15 +137,20 @@ documents in [docs/design/](docs/design/README.md) say why.
   was deleted and another was made at the same address. It now says the object went, as
   it does for any it can't read
   ([without-qt.md](docs/guide/without-qt.md#watching-a-daemon-sonde-view)).
-- **Stack samples on Linux and macOS are safer** (design
-  [0090](docs/design/0090-a-sampler-that-cant-hang.md), phase 1). On Linux:
+- **Stack samples are safer** (design
+  [0090](docs/design/0090-a-sampler-that-cant-hang.md)). On Linux:
   - a signal that arrived late could put one thread's stack under another thread's name;
   - a step of the wall clock could stretch or cut the wait for a sample;
   - a signal handler that never finished hung the sampler. Now sampling stops instead,
     and `app_status` says why.
 
-  On macOS, naming a frame could read an image that had just been unloaded
-  ([tools.md](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
+  On macOS, naming a frame could read an image that had just been unloaded.
+
+  On Windows (phase 2), the sampler unwound a thread's stack while the thread was
+  suspended. If that thread held a lock the unwinder takes, neither ever ran again. It now
+  copies the stack while the thread is suspended and unwinds the copy after resuming it.
+  Modules are held while they are read, and frames are named in a DbgHelp session of
+  Sonde's own ([tools.md](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
 - **A kept object id could name another object.** An id is the object's address, so
   once the object was deleted, another made at the same address answered to its id,
   and `object_set`, `object_invoke` or a click acted on it. Sonde now refuses an id of

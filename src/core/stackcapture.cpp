@@ -3,6 +3,8 @@
 
 #include "stackcapture_p.h"
 
+#include <QtCore/QHash>
+#include <QtCore/QScopeGuard>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -16,6 +18,7 @@
 #include <atomic>
 #include <cstring>
 #include <thread>
+#include <vector>
 
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 #  include <cxxabi.h>
@@ -631,14 +634,78 @@ int StackCapture::signalNumber()
 namespace {
 
 #  if defined(_M_X64)
-/// @brief Suspends @p thread, unwinds its stack into @p out, and resumes it. The stack is
-///        [@p low, @p high), or (when @p high is 0) the memory region around its stack
-///        pointer, which the kernel gives without anything of the thread's own state.
+/// @brief The most of a stack copied per sample: the default stack size (design 0090).
+constexpr std::size_t kStackCopy = 1024 * 1024;
+/// @brief Room after the copy, so that unwinding a frame cut off at its end reads this
+///        buffer rather than past it; a sample stops before a frame that might.
+constexpr std::size_t kCopySlack = 64 * 1024;
+
+/// @brief Unwinds a stack copied to @p copy (@p size bytes, from @p original, the
+///        stack pointer of @p ctx) into @p out. @p whole: the copy reaches the stack's top.
+///        Runs while every thread runs: the unwinder's locks are never held by a thread
+///        the sampler has stopped. Changes @p ctx (by reference: CONTEXT is 16-byte
+///        aligned, which MSVC can't pass by value).
+void unwindCopy(CONTEXT &ctx, DWORD64 original, const std::byte *copy, std::size_t size, bool whole,
+                RawStack &out)
+{
+    const auto base = reinterpret_cast<DWORD64>(copy);
+    // A frame further than this from the end may have been cut off: stop before it.
+    const DWORD64 end = base + (whole || size < kCopySlack ? size : size - kCopySlack);
+    // Registers that point into the stack (the stack pointer, a frame pointer, and those
+    // restored from it) are moved into the copy, so the unwinder reads the copy.
+    const auto intoCopy = [&ctx, original, size, base] {
+        for (DWORD64 *r : { &ctx.Rsp, &ctx.Rbp, &ctx.Rbx, &ctx.Rsi, &ctx.Rdi, &ctx.R12, &ctx.R13,
+                            &ctx.R14, &ctx.R15 }) {
+            if (*r >= original && *r < original + size)
+                *r = *r - original + base;
+        }
+    };
+    intoCopy();
+    while (out.count < RawStack::kCapacity && ctx.Rip != 0 && ctx.Rsp >= base && ctx.Rsp < end) {
+        out.pcs[static_cast<std::size_t>(out.count++)] = ctx.Rip;
+        // Held while its unwind tables are read: it can't be unloaded meanwhile.
+        HMODULE module = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                           reinterpret_cast<LPCWSTR>(ctx.Rip), &module);
+        DWORD64 imageBase = 0;
+        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
+        bool more = true;
+        if (fn == nullptr) {
+            // A leaf function: its return address is on top of the stack.
+            if (ctx.Rsp + sizeof(DWORD64) > base + size) {
+                more = false;
+            } else {
+                std::memcpy(&ctx.Rip, reinterpret_cast<const void *>(ctx.Rsp), sizeof(DWORD64));
+                ctx.Rsp += sizeof(DWORD64);
+            }
+        } else {
+            void *handlerData = nullptr;
+            DWORD64 establisher = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fn, &ctx, &handlerData,
+                             &establisher, nullptr);
+        }
+        if (module != nullptr)
+            FreeLibrary(module);
+        if (!more)
+            break;
+        intoCopy();
+    }
+}
+
+/// @brief Suspends @p thread, copies its registers and stack, resumes it, and unwinds the
+///        copy into @p out (design 0090). The stack is [@p low, @p high), or (when
+///        @p high is 0) the memory region around its stack pointer, which the kernel
+///        gives without anything of the thread's own state.
 QString suspendAndUnwind(HANDLE thread, ULONG_PTR low, ULONG_PTR high, RawStack &out)
 {
+    // Allocated before the thread stops: only the sampler's thread uses it.
+    thread_local std::vector<std::byte> copy;
+    copy.resize(kStackCopy + kCopySlack);
+    out.count = 0;
+    out.linkRegisterIndex = -1;
     if (SuspendThread(thread) == static_cast<DWORD>(-1))
         return QStringLiteral("the thread couldn't be suspended");
-    // Between here and ResumeThread(): no allocation, no locks.
+    // Between here and ResumeThread(): no allocation, no locks, no unwinding.
     CONTEXT ctx = { };
     ctx.ContextFlags = CONTEXT_FULL;
     // GetThreadContext also waits until the suspension has taken effect.
@@ -650,30 +717,15 @@ QString suspendAndUnwind(HANDLE thread, ULONG_PTR low, ULONG_PTR high, RawStack 
             high = low + region.RegionSize;
         }
     }
-    out.count = 0;
-    out.linkRegisterIndex = -1;
-    while (ok && high != 0 && out.count < RawStack::kCapacity && ctx.Rip != 0) {
-        out.pcs[static_cast<std::size_t>(out.count++)] = ctx.Rip;
-        DWORD64 imageBase = 0;
-        PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr);
-        if (fn == nullptr) {
-            // A leaf function: its return address is on top of the stack.
-            if (ctx.Rsp < low || ctx.Rsp + sizeof(DWORD64) > high)
-                break;
-            ctx.Rip = *reinterpret_cast<const DWORD64 *>(ctx.Rsp);
-            ctx.Rsp += sizeof(DWORD64);
-        } else {
-            void *handlerData = nullptr;
-            DWORD64 establisher = 0;
-            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fn, &ctx, &handlerData,
-                             &establisher, nullptr);
-        }
-        if (ctx.Rsp < low || ctx.Rsp > high)
-            break;
+    std::size_t copied = 0;
+    if (ok && ctx.Rsp >= low && ctx.Rsp < high) {
+        copied = std::min<std::size_t>(high - ctx.Rsp, kStackCopy);
+        std::memcpy(copy.data(), reinterpret_cast<const void *>(ctx.Rsp), copied);
     }
     ResumeThread(thread);
     if (!ok)
         return QStringLiteral("the thread's registers couldn't be read");
+    unwindCopy(ctx, ctx.Rsp, copy.data(), copied, copied == high - ctx.Rsp, out);
     return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
 }
 #  endif
@@ -1075,15 +1127,60 @@ FrameFacts frameFacts(quintptr address)
 
 #elif defined(Q_OS_WIN)
 
-/// @brief Whether DbgHelp is set up for this process (only the sampler thread uses it).
-bool dbgHelpReady()
+/// @brief Sonde's own DbgHelp session, or null (design 0090). Its handle is a duplicate
+///        of the process's, so it is apart from any session the application has.
+///        Modules are loaded into it as frames need them. Only the sampler thread uses it.
+HANDLE dbgHelpSession()
 {
-    static const bool ready = [] {
+    static const HANDLE session = []() -> HANDLE {
+        HANDLE process = nullptr;
+        if (!DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(),
+                             &process, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+            return nullptr;
+        }
         SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES
                       | SYMOPT_FAIL_CRITICAL_ERRORS);
-        return SymInitializeW(GetCurrentProcess(), nullptr, TRUE) != 0;
+        if (!SymInitializeW(process, nullptr, FALSE)) {
+            CloseHandle(process);
+            return nullptr;
+        }
+        return process;
     }();
-    return ready;
+    return session;
+}
+
+/// @brief The size of the PE image at @p base, from its headers.
+DWORD imageSize(quintptr base)
+{
+    const auto *dos = reinterpret_cast<const IMAGE_DOS_HEADER *>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+        return 0;
+    const auto *nt = reinterpret_cast<const IMAGE_NT_HEADERS *>(base + dos->e_lfanew);
+    return nt->OptionalHeader.SizeOfImage;
+}
+
+/// @brief Loads @p module (held by the caller) into @p session, once per base and path:
+///        a module loaded again at the same base from another file replaces the old one.
+bool loadModule(HANDLE session, HMODULE module)
+{
+    static QHash<quintptr, QString> loaded; // sampler thread only
+    const auto base = reinterpret_cast<quintptr>(module);
+    std::array<wchar_t, MAX_PATH> path{ };
+    const DWORD n = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+    const QString name = QString::fromWCharArray(path.data(), static_cast<int>(n));
+    if (const auto it = loaded.constFind(base); it != loaded.constEnd()) {
+        if (*it == name)
+            return true;
+        SymUnloadModule64(session, base);
+        loaded.erase(it);
+    }
+    if (SymLoadModuleExW(session, nullptr, path.data(), nullptr, base, imageSize(base), nullptr, 0)
+                == 0
+        && GetLastError() != ERROR_SUCCESS) {
+        return false;
+    }
+    loaded.insert(base, name);
+    return true;
 }
 
 /// @brief The CodeView signature (GUID and age) of the PE image at @p base, as hex.
@@ -1114,12 +1211,13 @@ QString pdbSignature(quintptr base)
 
 ModuleFacts moduleFacts(quintptr pc)
 {
+    // A reference, held while its headers are read: it can't be unloaded meanwhile.
     HMODULE module = nullptr;
-    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
-                                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCWSTR>(pc), &module)) {
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(pc),
+                            &module)) {
         return { };
     }
+    const auto release = qScopeGuard([module] { FreeLibrary(module); });
     ModuleFacts m;
     m.base = reinterpret_cast<quintptr>(module);
     std::array<wchar_t, MAX_PATH> path{ };
@@ -1133,9 +1231,18 @@ FrameFacts frameFacts(quintptr address)
 {
     // Without a PDB, DbgHelp gives the nearest exported name, however far away: names
     // are taken only from modules whose PDB is loaded, and only within the symbol.
-    if (!dbgHelpReady())
+    const HANDLE process = dbgHelpSession();
+    if (process == nullptr)
         return { };
-    const HANDLE process = GetCurrentProcess();
+    // Held while DbgHelp reads it: it can't be unloaded meanwhile.
+    HMODULE held = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(address), &held)) {
+        return { };
+    }
+    const auto release = qScopeGuard([held] { FreeLibrary(held); });
+    if (!loadModule(process, held))
+        return { };
     constexpr int kMaxName = 512;
     std::array<char, sizeof(SYMBOL_INFOW) + kMaxName * sizeof(wchar_t)> buffer{ };
     auto *symbol = reinterpret_cast<SYMBOL_INFOW *>(buffer.data());
