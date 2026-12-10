@@ -101,6 +101,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     stalleventsource_p.h
     latecalls_p.h
     stalleventsource.cpp
+    ehunwind_p.h
+    ehunwind.cpp
     stackcapture_p.h
     stackcapture.cpp
     stacksampler_p.h

@@ -133,6 +133,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Stack samples on Linux can no longer hang or crash a thread** that registers
+  unwind information at run time, as Mesa's software OpenGL (llvmpipe) does for each
+  shader (design [0093](docs/design/0093-unwinding-a-copy-on-linux.md)). On x86_64 and
+  arm64 the signal handler copies the registers and the stack, and Sonde unwinds the
+  copy afterwards, with its own reader of the unwind tables. Samples also go on past
+  code Qt's QML JIT compiled, where they used to stop
+  ([tools.md](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
+
 - **Tools that did something other than they said** (design
   [0092](docs/design/0092-tools-that-do-what-they-say.md), phase 1). Three calls that
   used to succeed now fail, saying what's wrong: a point with `x` equal to the window's
