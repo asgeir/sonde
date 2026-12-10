@@ -181,12 +181,47 @@ def run_stream_player(env):
         # And as a client of MCP 2026-07-28 over HTTP, without a session (0073, phase 2).
         run_sweep(ModernHttpClient(port), log_path, label="sweep (2026-07-28, HTTP)", events=True)
         check(player.poll() is None, "stream-player: still running after the HTTP sweep")
-    finally:
-        player.terminate()
+        # Narrowed by the bridge, for the agent's sake (design 0081): the application would
+        # answer more, but the bridge lists and passes on only the monitor profile's tools.
+        bridge = ModernStdioClient([program(BRIDGE), "--profile", "monitor", local],
+                                   stderr=subprocess.DEVNULL)
         try:
-            player.wait(10)
-        except subprocess.TimeoutExpired:
-            player.kill()
-            check(False, "stream-player: it quits when asked")
+            run_sweep(bridge, log_path, label="sweep (sonde-bridge --profile monitor)",
+                      profile="monitor")
+        finally:
+            check(bridge.close() == 0, "stream-player: the narrowed bridge exits cleanly")
+    finally:
+        stop_player(player)
+
+    # Each profile below full, as the application's own limit (design 0081): stream-player
+    # started again with SONDE_PROFILE, swept over HTTP.
+    for profile in ("monitor", "observe"):
+        player = subprocess.Popen([program(PLAYER), "--sessions", "1", "--loss", "0", "--jitter", "0"],
+                                  env=dict(player_env, SONDE_PROFILE=profile), stdout=log,
+                                  stderr=subprocess.STDOUT)
+        try:
+            wait_for_port(port, player)
+            client = HttpClient(port)
+            init = client.request("initialize", initialize("smoke")["params"])
+            client.notify("notifications/initialized")
+            check(init["result"].get("instructions", "").startswith("This endpoint is for monitoring"),
+                  f"stream-player ({profile}): the instructions say it only reads")
+            info, _ = client.call("app_info")
+            check(info.get("structuredContent", {}).get("profile") == profile,
+                  f"stream-player ({profile}): app_info says {profile}")
+            run_sweep(client, log_path, label=f"sweep ({profile})", profile=profile)
+            check(player.poll() is None, f"stream-player ({profile}): still running after the sweep")
+        finally:
+            stop_player(player)
+
+
+def stop_player(player):
+    """Asks stream-player to quit, and checks it does."""
+    player.terminate()
+    try:
+        player.wait(10)
+    except subprocess.TimeoutExpired:
+        player.kill()
+        check(False, "stream-player: it quits when asked")
         log.close()
         work.cleanup()

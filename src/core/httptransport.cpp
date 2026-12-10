@@ -47,7 +47,8 @@ struct HttpTransport::Connection
     bool modernStream = false; ///< That request's answer became an SSE stream.
 };
 
-HttpTransport::HttpTransport(ServerPrivate *server) : d(server), m_server(new QTcpServer(this))
+HttpTransport::HttpTransport(ServerPrivate *server, ToolProfile profile)
+    : d(server), m_profile(profile), m_server(new QTcpServer(this))
 {
 
     connect(m_server, &QTcpServer::pendingConnectionAvailable, this,
@@ -85,14 +86,14 @@ HttpTransport::~HttpTransport()
     // Sessions carried by this transport cannot be reached any more.
     const auto sessions = d->sessions;
     for (const SessionPtr &s : sessions) {
-        if (s->transport == QLatin1StringView("http"))
+        if (s->listener == this)
             s->notify = nullptr;
     }
     // A 2026-07-28 request's session is its request's. Ending it writes the end of a
     // subscriptions/listen or events/stream (design 0073), which abort() would throw away
     // while it is still queued; a client that doesn't read is not waited for long.
     for (const SessionPtr &s : sessions) {
-        if (s->sessionless && s->transport == QLatin1StringView("http"))
+        if (s->sessionless && s->listener == this)
             d->endSession(s->id);
     }
     const QDeadlineTimer deadline(kCloseWriteMs);
@@ -327,7 +328,7 @@ void HttpTransport::handleRequest(QTcpSocket *socket, const Request &req)
     } else if (req.method == "DELETE") {
         const QString id = QString::fromLatin1(req.header("mcp-session-id"));
         const SessionPtr session = d->sessions.value(id);
-        if (!session || session->transport != QLatin1StringView("http")) {
+        if (!session || session->listener != this) {
             writeResponse(socket, 404, "Session not found", "text/plain", { }, req);
             return;
         }
@@ -415,7 +416,7 @@ SessionPtr HttpTransport::sessionFor(QTcpSocket *socket, const Request &req,
                               QStringLiteral("initialize must not be part of a batch"), req);
             return nullptr;
         }
-        if (SessionPtr session = d->createSession(QStringLiteral("http"))) {
+        if (SessionPtr session = d->createSession(QStringLiteral("http"), this, m_profile)) {
             session->peer.address = socket->peerAddress(); // for the application (design 0033)
             return session;
         }
@@ -430,7 +431,7 @@ SessionPtr HttpTransport::sessionFor(QTcpSocket *socket, const Request &req,
         return nullptr;
     }
     SessionPtr session = d->sessions.value(id);
-    if (!session || session->transport != QLatin1StringView("http")) {
+    if (!session || session->listener != this) {
         writeJsonRpcError(socket, 404, JsonRpc::InvalidRequest, QStringLiteral("Session not found"),
                           req);
         return nullptr;
@@ -552,7 +553,7 @@ void HttpTransport::handleModernPost(QTcpSocket *socket, const Request &req,
         return;
     }
 
-    const SessionPtr session = d->createSessionless(QStringLiteral("http"));
+    const SessionPtr session = d->createSessionless(QStringLiteral("http"), this, m_profile);
     session->peer.address = socket->peerAddress();
     const auto conn = m_connections.value(socket);
     conn->busy = true; // later pipelined requests wait
@@ -753,7 +754,7 @@ void HttpTransport::handleGet(QTcpSocket *socket, const Request &req)
         return;
     }
     const SessionPtr session = d->sessions.value(id);
-    if (!session || session->transport != QLatin1StringView("http")) {
+    if (!session || session->listener != this) {
         writeResponse(socket, 404, "Session not found", "text/plain", { }, req);
         return;
     }
@@ -843,7 +844,7 @@ void HttpTransport::expireSessions()
     const auto sessions = d->sessions;
     for (const SessionPtr &s : sessions) {
         // A sessionless one lasts as long as its request, and ends with its connection.
-        if (s->transport != QLatin1StringView("http") || s->sessionless || m_streams.value(s->id)
+        if (s->listener != this || s->sessionless || m_streams.value(s->id)
             || !s->activeCalls.isEmpty())
             continue;
         if (s->lastActivity.hasExpired(d->limits.sessionIdleTimeout.count()))

@@ -5,6 +5,7 @@
 ///        in, and the list of connected clients (design 0033).
 
 #include <sonde/global.h>
+#include <sonde/types.h>
 
 #include <QtCore/QDateTime>
 #include <QtCore/QJsonObject>
@@ -50,6 +51,9 @@ struct SessionInfo
     /// @brief The MCP version it speaks: the one negotiated by initialize, or "2026-07-28"
     ///        for a client without the handshake (design 0073). Since 1.15.
     QString protocolVersion;
+    /// @brief What it may do: its listener's profile, or less if the approval said so
+    ///        (design 0081). Since 1.15.
+    ToolProfile profile = ToolProfile::Full;
 };
 
 class SessionRequestPrivate;
@@ -82,8 +86,15 @@ public:
 
     /// @brief Whether it was answered, or can no longer be.
     bool isAnswered() const;
+    /// @brief The profile of the listener it came to: the most approve() can give it
+    ///        (design 0081). Since 1.15.
+    ToolProfile profile() const;
     /// @brief Lets the client in: initialize is answered, and Server::sessionStarted follows.
     void approve() const;
+    /// @brief Lets the client in with at most @p atMost: the listener's profile, if that is
+    ///        lower (design 0081). A session's profile doesn't change while it lasts.
+    ///        Since 1.15.
+    void approve(ToolProfile atMost) const;
     /// @brief Refuses the client: initialize fails with @p reason (or "The user refused
     ///        this client"), and the session ends.
     void deny(const QString &reason = { }) const;

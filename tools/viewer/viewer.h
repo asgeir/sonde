@@ -54,6 +54,10 @@ public:
     void connected() override;
     void disconnected() override;
 
+    /// @brief Narrows the viewer, as `sonde view --profile` does the agent's tools: its
+    ///        windows can't write the application's objects below "full" (design 0081).
+    void setProfileLimit(const QString &profile) { m_profileLimit = profile; }
+
     /// @brief The viewer's own server, for the tests.
     Server &server() { return m_server; }
     /// @brief The mirrors, for the tests; null before the application first connected.
@@ -81,6 +85,9 @@ private:
     void callOwn(const QString &name, const QJsonObject &args,
                  std::function<void(const QJsonObject &response)> reply);
 
+    /// @brief Asks the application which profile the viewer's session has, and makes the
+    ///        mirrors read-only below "full" (design 0081).
+    void learnProfile();
     /// @brief Copies the application's events while a window is open.
     void followEvents();
     /// @brief Reads the events since the last read.
@@ -107,6 +114,7 @@ private:
     qint64 m_lastSequence = -1; ///< The last event copied; -1 before the first read.
     bool m_reading = false; ///< Whether an event_read is on its way.
     bool m_readAgain = false; ///< Whether events came while it was.
+    QString m_profileLimit; ///< See setProfileLimit(); empty for none.
 };
 
 } // namespace Sonde::Viewer

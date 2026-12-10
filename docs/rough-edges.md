@@ -12,6 +12,13 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-10: `sonde call` with `key=value` arguments says only "not JSON".** Checking
+  design [0081](design/0081-tool-profiles.md) on the widgets demo, `sonde --local NAME
+  call input_click object=okButton` failed with "the arguments are not JSON: illegal
+  number at character 0", and exit status 3. It takes one JSON object, so the call had
+  to be `call input_click '{"object": "okButton"}'`, as `sonde help` says. A fix: say in
+  the error that it takes one JSON object, with an example; or accept `key=value` pairs.
+
 - **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
   graphics-scene example, a dynamic property holding 1,000 numbers comes back with its
   first 200 and `"… 800 more"`, as design

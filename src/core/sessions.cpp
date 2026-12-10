@@ -15,7 +15,8 @@ namespace Sonde {
 // SessionRequestPrivate
 // ---------------------------------------------------------------------------
 
-bool SessionRequestPrivate::settle(bool approved, const QString &reason, bool byApplication)
+bool SessionRequestPrivate::settle(bool approved, const QString &reason, bool byApplication,
+                                   ToolProfile granted)
 {
     Continuation continuation;
     QList<std::function<void()>> cancelled;
@@ -36,7 +37,7 @@ bool SessionRequestPrivate::settle(bool approved, const QString &reason, bool by
         });
     }
     if (continuation)
-        continuation(approved, reason);
+        continuation(approved, granted, reason);
     return true;
 }
 
@@ -94,10 +95,21 @@ bool SessionRequest::isAnswered() const
     return !d || d->isAnswered();
 }
 
+ToolProfile SessionRequest::profile() const
+{
+    return d ? d->profile : ToolProfile::Full;
+}
+
 void SessionRequest::approve() const
 {
     if (d)
         d->settle(true, { }, true);
+}
+
+void SessionRequest::approve(ToolProfile atMost) const
+{
+    if (d)
+        d->settle(true, { }, true, atMost);
 }
 
 void SessionRequest::deny(const QString &reason) const
@@ -135,8 +147,10 @@ void ServerPrivate::admit(Session &session) const
 void ServerPrivate::closeSession(const QString &id)
 {
     endSession(id);
-    if (local)
-        local->closeSession(id);
+    for (const auto &transport : local) {
+        if (transport)
+            transport->closeSession(id);
+    }
 }
 
 void ServerPrivate::handleInitializeRequest(const SessionPtr &session, const QJsonValue &id,
@@ -161,7 +175,10 @@ void ServerPrivate::handleInitializeRequest(const SessionPtr &session, const QJs
             [this, id, result, reply](const SessionPtr &s, bool approved, const QString &reason) {
                 if (approved) {
                     admit(*s);
-                    reply(JsonRpc::result(id, result));
+                    // The approval may have lowered the profile, and the instructions with it.
+                    QJsonObject answer = result;
+                    putInstructions(answer, s->profile);
+                    reply(JsonRpc::result(id, answer));
                     settleWaiting(s, { }); // 2026-07-28 requests sent meanwhile
                     return;
                 }
@@ -180,18 +197,23 @@ void ServerPrivate::askApproval(
     request->clientInfo = session->clientInfo;
     request->transport = session->transport;
     request->peer = session->peer;
+    request->profile = session->profile;
     session->pendingApproval = request;
     // As in startMethod(): a std::function inside another, which the analyzer loses track of.
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
     request->arm(
             [this, weak = std::weak_ptr<Session>(session), answered = std::move(answered),
-             io = ioLink](bool approved, const QString &reason) {
-                io->run([this, weak, answered, approved, reason] {
+             io = ioLink](bool approved, ToolProfile granted, const QString &reason) {
+                io->run([this, weak, answered, approved, granted, reason] {
                     const SessionPtr s = weak.lock();
                     if (!s || !sessions.contains(s->id))
                         return; // it went away meanwhile
-                    if (!approved)
+                    if (approved) {
+                        // The approval can only narrow the listener's profile.
+                        s->profile = std::min(s->profile, granted);
+                    } else {
                         s->pendingApproval.reset();
+                    }
                     answered(s, approved, reason);
                 });
             },
@@ -243,7 +265,7 @@ QList<SessionInfo> Server::sessions() const
         for (const SessionPtr &s : std::as_const(d->sessions)) {
             if (s->admission == Session::Admission::Admitted && !s->sessionless) {
                 list.append({ s->id, s->transport, s->clientInfo, s->peer, s->started,
-                              s->protocolVersion });
+                              s->protocolVersion, s->profile });
             }
         }
     });

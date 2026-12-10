@@ -274,6 +274,14 @@ Endpoints::Endpoints(const QJsonObject &config, const QString &root)
     const bool usesInstance =
             (isSet(local) && pyStr(local).contains(QLatin1StringView("{instance")))
             || (isSet(http) && pyStr(http).contains(QLatin1StringView("{instance")));
+    // As the application will have it: the configuration's "env" goes over sonde's own.
+    const QJsonValue profile =
+            config.value(QStringLiteral("env")).toObject().value(QStringLiteral("SONDE_PROFILE"));
+    m_profile = (isSet(profile) ? pyStr(profile) : qEnvironmentVariable("SONDE_PROFILE"))
+                        .trimmed()
+                        .toLower();
+    if (m_profile.isEmpty())
+        m_profile = QStringLiteral("full");
     m_executable = applicationPath(config, root);
     if (usesInstance && !m_executable) {
         fail(QStringLiteral("cannot find the executable %1 to compute {instance}; set "
@@ -370,6 +378,9 @@ QStringList Endpoints::describe() const
         out.append(QStringLiteral("local socket ") + m_local);
     if (m_port)
         out.append(url());
+    // Said only when it isn't the default, so that every session may do everything.
+    if (!out.isEmpty() && m_profile != QLatin1StringView("full"))
+        out.append(QStringLiteral("profile ") + m_profile);
     return out;
 }
 
@@ -387,6 +398,8 @@ void Endpoints::write(const QString &path) const
     // A first choice nobody confirmed may be another checkout's copy: leave it out.
     if (m_port && (m_confirmed || !m_range))
         fields.append(QStringLiteral("  \"url\": ") + pyJson(url()));
+    // What a session of these endpoints may do (design 0081).
+    fields.append(QStringLiteral("  \"profile\": ") + pyJson(m_profile));
     QFile f(path);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text))
         fail(QStringLiteral("cannot write %1: %2").arg(nativePath(path), f.errorString()), 1);
@@ -412,6 +425,8 @@ void showEndpoint(const QJsonObject &config, const Project &project)
                 : QString();
         print(QStringLiteral("url: ") + ends.url() + note);
     }
+    if (ends.profile() != QLatin1StringView("full"))
+        print(QStringLiteral("profile: ") + ends.profile());
 }
 
 } // namespace Sonde::Cli

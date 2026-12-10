@@ -137,6 +137,11 @@ Do:
       box->open();
   });
   ```
+
+  To let a client watch but not act, approve it with a lower profile:
+  `request.approve(Sonde::ToolProfile::Observe)`. A dialog can offer "watch" and
+  "watch and act" this way. Or open the listener with a lower profile in the
+  first place ([profiles](tools.md#profiles-an-endpoint-that-only-watches)).
 - **Show who is connected.** `sessions()` lists the clients that were let in,
   with what they said and what the system says about them;
   `sessionStarted` and `sessionEnded` say when that changes, and

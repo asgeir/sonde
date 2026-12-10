@@ -100,6 +100,7 @@ void installMarkRead(Server &server)
 {
     ToolDefinition def;
     def.name = QStringLiteral("mark_read");
+    def.profile = ToolProfile::Monitor;
     def.title = QStringLiteral("Read timing marks");
     def.description = QStringLiteral("Timing marks (Sonde::mark). Across processes, run "
                                      "`sonde marks`.");

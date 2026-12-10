@@ -95,6 +95,17 @@ int secondsOption(const QString &name, const QString &text)
     return *seconds;
 }
 
+/// @brief The value of --profile, @p text, checked (design 0081); exits with status 2 if it
+///        isn't a profile's name.
+QString profileOption(const QString &text)
+{
+    if (!text.isEmpty() && !Bridge::isProfileName(text)) {
+        printError(QStringLiteral("sonde-bridge: --profile is monitor, observe or full"));
+        exitWith(2);
+    }
+    return text;
+}
+
 /// @brief Seconds the sonde-bridge inside a container waits before answering the client
 ///        itself: never, in practice, since the relay outside does (design 0051).
 constexpr int kInsideAnswerAfterSeconds = 3600;
@@ -106,7 +117,7 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
 ///        @p user if not empty, holding requests @p hold seconds (empty: the default).
 [[noreturn]] void dockerBridge(const QString &target, const QString &socket, const QString &user,
                                int timeout, const QString &hold, const QString &answerAfter,
-                               Bridge::Extension *extension)
+                               const QString &profile, Bridge::Extension *extension)
 {
     if (QStandardPaths::findExecutable(QStringLiteral("docker")).isEmpty())
         fail(QStringLiteral("docker is not on PATH"), 1);
@@ -114,6 +125,7 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
     policy.retry = true;
     policy.reconnect = true;
     policy.seconds = timeout; // the first wait only; afterwards for as long as the client is there
+    policy.profile = profileOption(profile); // narrowed outside: the bridge inside lists all
     if (!hold.isEmpty())
         policy.holdSeconds = secondsOption(QStringLiteral("--hold"), hold);
     if (!answerAfter.isEmpty())
@@ -160,7 +172,7 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
 ///        initialize itself after @p answerAfter seconds (empty: the default) while it
 ///        isn't there yet: the program in "bridge", if set, otherwise in this process.
 [[noreturn]] void runBridge(const QJsonObject &config, const Project &project, const QString &local,
-                            const QString &hold, const QString &answerAfter,
+                            const QString &hold, const QString &answerAfter, const QString &profile,
                             Bridge::Extension *extension)
 {
     // A bridge program of the project's own can't run an extension: it is only a bridge.
@@ -171,11 +183,14 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
             args << QStringLiteral("--hold") << hold;
         if (!answerAfter.isEmpty())
             args << QStringLiteral("--answer-after") << answerAfter;
+        if (!profileOption(profile).isEmpty())
+            args << QStringLiteral("--profile") << profile;
         replaceProcess(QDir(project.root).filePath(program.toString()), args << local);
     }
     Bridge::RetryPolicy policy;
     policy.retry = true;
     policy.reconnect = true;
+    policy.profile = profileOption(profile);
     if (!hold.isEmpty())
         policy.holdSeconds = secondsOption(QStringLiteral("--hold"), hold);
     if (!answerAfter.isEmpty())
@@ -249,12 +264,14 @@ void bridgeCommand(const Options &options, const QStringList &rest, Bridge::Exte
                              .trimmed()
                              .toInt(),
                      arguments.values.value(QStringLiteral("--hold")),
-                     arguments.values.value(QStringLiteral("--answer-after")), extension);
+                     arguments.values.value(QStringLiteral("--answer-after")),
+                     arguments.values.value(QStringLiteral("--profile")), extension);
     }
     if (options.local) {
         // `sonde --local NAME bridge`: that socket, with no project.
         runBridge({ }, Project(), *options.local, arguments.values.value(QStringLiteral("--hold")),
-                  arguments.values.value(QStringLiteral("--answer-after")), extension);
+                  arguments.values.value(QStringLiteral("--answer-after")),
+                  arguments.values.value(QStringLiteral("--profile")), extension);
     }
     const Project project = findProject(options.config);
     const QJsonObject config = loadConfig(project);
@@ -268,7 +285,8 @@ void bridgeCommand(const Options &options, const QStringList &rest, Bridge::Exte
     project.makeState();
     ends.write(project.endpointFile());
     runBridge(config, project, ends.local(), arguments.values.value(QStringLiteral("--hold")),
-              arguments.values.value(QStringLiteral("--answer-after")), extension);
+              arguments.values.value(QStringLiteral("--answer-after")),
+              arguments.values.value(QStringLiteral("--profile")), extension);
 }
 
 } // namespace Sonde::Cli

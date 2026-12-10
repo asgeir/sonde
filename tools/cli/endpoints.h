@@ -80,6 +80,9 @@ public:
     QString local() const { return m_local; }
     /// @brief The HTTP port (with `{instance}`, the first choice until learnPort()), or 0.
     quint16 port() const { return m_port; }
+    /// @brief The profile the application's listeners have (design 0081): SONDE_PROFILE in
+    ///        the configuration's "env" or sonde's environment, else "full".
+    QString profile() const { return m_profile; }
     /// @brief The range `{instance}` chooses from, or nothing without `{instance}`.
     std::optional<std::pair<quint16, quint16>> portRange() const { return m_range; }
 
@@ -88,6 +91,7 @@ private:
     std::optional<QString> m_executable; ///< See executable().
     QString m_local; ///< See local().
     quint16 m_port = 0; ///< See port().
+    QString m_profile; ///< See profile().
     std::optional<std::pair<quint16, quint16>> m_range; ///< See portRange().
     bool m_confirmed = false; ///< Whether a running copy said m_port is its port.
 };

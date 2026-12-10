@@ -2,6 +2,7 @@
 /// @brief The action_list tool: the application's commands (QAction, Qt Quick Controls Action).
 
 #include "inputtools_p.h"
+#include "server_p.h"
 
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
@@ -248,14 +249,16 @@ QObject *Input::actionWithShortcut(QKeyCombination combination, const QWindow *w
 
 void installActionTools(Server &server)
 {
-    server.appendInstructions(
+    // Only for the profiles that list its tools (design 0081).
+    ServerPrivate::get(&server)->appendInstructions(
             QStringLiteral("Menu, toolbar and shortcut commands are actions (QAction, or Action in "
                            "Qt Quick Controls): action_list "
                            "lists them with their menu path, shortcut and state. Run one with "
                            "object_invoke {object: <id>, method: "
                            "'trigger'}, or with input_keys and its shortcut; click through the "
                            "menus instead when the menus themselves "
-                           "are what you are testing."));
+                           "are what you are testing."),
+            ToolProfile::Observe);
     ToolDefinition def;
     def.name = QStringLiteral("action_list");
     def.title = QStringLiteral("List actions");

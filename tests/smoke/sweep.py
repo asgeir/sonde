@@ -72,6 +72,18 @@ CALLS = {
 # Tools left out of the sweep, and why. Empty: every tool is called.
 LEFT_OUT = {}
 
+# The tools of each profile below full (design 0081); full has every tool.
+MONITOR = {"app_info", "app_status", "event_read", "event_wait", "mark_read", "object_inspect"}
+OBSERVE = MONITOR | {
+    "window_list", "window_screenshot", "object_tree", "object_at", "model_read", "action_list",
+    "state_wait", "state_snapshot", "state_diff", "state_record", "layout_explain",
+    "layout_overflow", "qml_binding", "signal_watch", "signal_unwatch", "signal_trace_start",
+    "signal_trace_stop", "app_stall_arm", "ui_template_list"}
+PROFILES = {"monitor": MONITOR, "observe": OBSERVE}
+# What a session of a profile is told when it calls a tool its profile doesn't list.
+REFUSED = {"monitor": "isn't available: this endpoint is for monitoring.",
+           "observe": "isn't available: this endpoint is for observing."}
+
 # Qt's own complaints about an object used from the wrong thread.
 WRONG_THREAD = re.compile(r"(another|different) thread|Timers cannot|QBasicTimer can only")
 
@@ -95,16 +107,33 @@ def fill(value, found):
     return value
 
 
-def run_sweep(client, log_path, label="sweep", events=False):
+def run_sweep(client, log_path, label="sweep", events=False, profile=None):
     """Calls every tool as CALLS says, and checks each call is answered. log_path is the
     application's output, checked for Qt's warnings about threads. label starts each check's
     name. With events (a 2026-07-28 client), also polls every event type of the Events
-    extension (design 0075) for all the sweep left in the buffer."""
+    extension (design 0075) for all the sweep left in the buffer. With profile ("monitor" or
+    "observe"), only that profile's tools are listed and called; each of the others is
+    refused, as a tool error that says why (design 0081)."""
     listed = [t["name"] for t in client.request("tools/list")["result"]["tools"]]
     missing = [t for t in listed if t not in CALLS and t not in LEFT_OUT]
     check(not missing, f"{label}: every tool is in the sweep (missing: {', '.join(missing) or 'none'})")
-    stale = [t for t in CALLS if t not in listed]
+    expected = [t for t in CALLS if profile is None or t in PROFILES[profile]]
+    stale = [t for t in expected if t not in listed]
     check(not stale, f"{label}: every tool in the sweep is served (not served: {', '.join(stale) or 'none'})")
+    if profile is not None:
+        extra = [t for t in listed if t not in PROFILES[profile]]
+        check(not extra, f"{label}: only the {profile} profile's tools are listed "
+              f"(others: {', '.join(extra) or 'none'})")
+        wrong = []
+        for tool in CALLS:
+            if tool in PROFILES[profile]:
+                continue
+            result = client.request("tools/call", {"name": tool, "arguments": {}}).get("result", {})
+            text = "".join(c.get("text", "") for c in result.get("content", []))
+            if not result.get("isError") or text != f"{tool} {REFUSED[profile]}":
+                wrong.append(f"{tool}: {text or result}")
+        check(not wrong, f"{label}: every other tool is refused, saying why"
+              + ("" if not wrong else ": " + "; ".join(wrong)))
 
     found = {}
     for tool, calls in CALLS.items():

@@ -93,7 +93,7 @@ supersedes it.
 | [0078](0078-acting-on-an-inactive-window.md) | Acting on an inactive window | Implemented | 2026-12-08 |
 | [0079](0079-activating-a-window-inside-qt.md) | Activating a window inside Qt only | Implemented | 2026-12-08 |
 | [0080](0080-what-a-stall-was.md) | What a stall was, from its samples | Implemented | 2026-12-09 |
-| [0081](0081-tool-profiles.md) | Tool profiles: what a client may do | Accepted | |
+| [0081](0081-tool-profiles.md) | Tool profiles: what a client may do | Implemented | 2026-12-10 |
 | [0082](0082-cells-in-values.md) | Cells in values: `QModelIndex` as a cell | Implemented | 2026-12-09 |
 | [0083](0083-where-the-events-are-now.md) | Where the events are now: `event_read` with `limit` 0 | Implemented | 2026-12-09 |
 | [0084](0084-a-take-back-button-out-of-the-way.md) | A Take back button out of the way | Implemented | 2026-12-09 |

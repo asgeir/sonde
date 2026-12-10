@@ -177,6 +177,10 @@ QString ToolCall::sessionId() const
 {
     return d ? d->sessionId : QString();
 }
+ToolProfile ToolCall::profile() const
+{
+    return d ? d->profile : ToolProfile::Full;
+}
 bool ToolCall::isFinished() const
 {
     return !d || d->finished;

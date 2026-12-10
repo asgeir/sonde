@@ -12,6 +12,7 @@
 #include "inputtools_p.h"
 #include "clickpoint_p.h"
 #include "objectspec_p.h"
+#include "server_p.h"
 
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
@@ -1285,11 +1286,17 @@ void Input::addTool(Server &server, const char *name, const char *title, const Q
 
 void installInputTools(Server &server)
 {
-    server.appendInstructions(QStringLiteral(
-            "The input_* tools inject synthetic mouse and keyboard events at an object or window "
-            "coordinates; 'ctrl' is Qt's ControlModifier (Command on macOS). Each reply says which "
-            "objects received the event, so a press an overlay caught shows. Check the result "
-            "(window_screenshot, object_inspect, event_wait) rather than assuming it worked."));
+    // Only for the profiles that list its tools (design 0081).
+    ServerPrivate::get(&server)->appendInstructions(
+            QStringLiteral("The input_* tools inject synthetic mouse and keyboard events at an "
+                           "object or window "
+                           "coordinates; 'ctrl' is Qt's ControlModifier (Command on macOS). Each "
+                           "reply says which "
+                           "objects received the event, so a press an overlay caught shows. Check "
+                           "the result "
+                           "(window_screenshot, object_inspect, event_wait) rather than assuming "
+                           "it worked."),
+            ToolProfile::Full);
     installMouseTools(server);
     Input::installKeyboardTools(server);
     Recording::ensureInstalled(server); // a BugRecorder may have made it (design 0092)
