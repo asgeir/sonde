@@ -463,19 +463,29 @@ private:
     /// @brief Compiles @p data as the file @p path would be, without creating it.
     bool compiles(const QByteArray &data, const QString &path, QString *error)
     {
-        // Compiling runs no QML code, so the files it imports needn't be trusted yet.
-        m_guard.end();
+        // Compiling runs no QML code, but resolving an import can load a C++ plugin that a
+        // qmldir names: the guard stays on, and an untrusted import refuses the save, as it
+        // would refuse opening (design 0092).
+        const Locations where = locate();
+        m_guard.begin(where);
+        m_guard.allow(path);
         clearCache();
         QQmlComponent component(engine());
         component.setData(data, QUrl::fromLocalFile(path));
-        m_guard.begin(locate());
+        const QList<TrustFile> untrusted = m_guard.untrusted();
+        m_guard.begin(where); // no longer passes the path
         clearCache();
+        if (!untrusted.isEmpty()) {
+            *error = untrustedReply(QFileInfo(path).completeBaseName(), untrusted, where);
+            return false;
+        }
         if (component.isLoading()) {
             *error = QStringLiteral("it loads something asynchronously (a network import?)");
             return false;
         }
         if (component.isError()) {
-            *error = errorLines(component.errors()).join(u'\n');
+            *error = QStringLiteral("the QML has errors:\n")
+                    + errorLines(component.errors()).join(u'\n');
             return false;
         }
         return true;

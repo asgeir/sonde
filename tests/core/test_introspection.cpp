@@ -499,3 +499,38 @@ TEST_F(IntrospectionTest, Invoke)
                         .value(QStringLiteral("isError"))
                         .toBool());
 }
+
+// Design 0092: a property holding a large list is cut in object_inspect, as text and as
+// structure, with a note saying how to read the rest; a dynamic property's line is cut too.
+TEST_F(IntrospectionTest, InspectCutsLargeValues)
+{
+    QVariantList list;
+    for (int i = 0; i < 10000; ++i)
+        list << i;
+    target->setProperty("big", list);
+    target->setProperty("long", QString(5000, QLatin1Char('x')));
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("target") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("Note: long values are cut to fit the reply: a string "
+                                          "after 2000 characters, a list or map after 200 "
+                                          "elements.")))
+            << t.toStdString();
+    // This server has no qml_eval, so the note doesn't suggest it.
+    EXPECT_FALSE(t.contains(QStringLiteral("qml_eval"))) << t.toStdString();
+    for (const QString &line : t.split(QLatin1Char('\n'))) {
+        EXPECT_LE(line.size(), 260) << line.toStdString();
+    }
+
+    const QJsonObject r = client->callToolWithMeta(
+            QStringLiteral("object_inspect"),
+            { { QStringLiteral("object"), QStringLiteral("target") } }, structuredMeta());
+    const QJsonObject s = r.value(QStringLiteral("structuredContent")).toObject();
+    const QJsonArray big =
+            propertyNamed(s, QStringLiteral("big")).value(QStringLiteral("value")).toArray();
+    ASSERT_EQ(big.size(), 201);
+    EXPECT_EQ(big.last().toString(), QStringLiteral("\u2026 9800 more"));
+    EXPECT_TRUE(propertyNamed(s, QStringLiteral("long"))
+                        .value(QStringLiteral("value"))
+                        .toString()
+                        .endsWith(QStringLiteral("(5000 characters)")));
+}

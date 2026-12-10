@@ -133,10 +133,17 @@ calls, one per template.
 
 A template is QML that stays on disk and runs later, maybe in another
 session or another project. So a template opens only if you trust the
-content of each file it loads, the template and its components:
+content of each file of the libraries it loads: the template and its
+components. What it imports from outside the libraries isn't checked
+([below](#imports-from-outside-the-libraries)).
 
 - **What an agent saves** with `ui_template_save` is trusted in this
-  checkout only, so it can open it straight away.
+  checkout only, so it can open it straight away. The save compiles the QML
+  first, to check it, and with trust on: compiling runs no QML, but resolving
+  an import can load a C++ plugin that a `qmldir` names. So a component it
+  imports that isn't trusted yet refuses the save, with the same reply as
+  opening would give (design
+  [0092](../design/0092-tools-that-do-what-they-say.md)).
 - **Anything else** (a file that arrived with a `git pull` or a clone, a file
   changed since you trusted it, a file an agent wrote without the tool, a
   user template saved while working in another project) is refused, and the
@@ -157,6 +164,25 @@ A link in a library, to a file or to a directory such as `components`, is
 part of the library: what it leads to needs trust like any other file there,
 wherever it is. `--all` leaves links out, so trust a linked file by its name
 once you have read it.
+
+#### Imports from outside the libraries
+
+A template can import a directory by its path, such as
+`import "../../shared"`. Trust covers the files of the libraries only: what
+such an import loads runs as it is when the template opens, trusted or not.
+So the trust refusal lists those directories and files ("They import from
+outside the libraries, which trust doesn't check"), and `sonde trust` names
+each one under the file that imports it:
+
+```text
+trusted /tmp/app/.sonde/qml/outside.qml (project library, sha256 e802df9713b6)
+  it imports /tmp/app/shared, outside the libraries: trust doesn't check what is there
+```
+
+(The checkout's directory is shortened to `/tmp/app`.)
+
+Read what is there too before you trust the template. Imports of modules by
+name (`import QtQuick`) and URLs (`qrc:`) aren't listed.
 
 The trust file is `~/.config/sonde/trust.json`, or `SONDE_TRUST_FILE`. For an
 application in a container, bind-mount your trust file into it and point
@@ -184,7 +210,10 @@ trust->setTrustApproval([&window](const Sonde::TrustRequest &request) {
 
 **What trust protects against, and what not.** It keeps QML that nobody
 chose to run from running by habit: a template that changed in a pull, or one
-saved while an agent was working on something else. It is not a boundary
+saved while an agent was working on something else. Sonde reads a file to
+check it, and the engine reads it again to load it; a program changing the
+file in between could get past the check, but that program could as well
+change what the application runs. It is not a boundary
 against the agent itself, which could run `sonde trust`, click "Trust" in
 your dialog, or pass any QML to `ui_open` as text. If you don't trust
 the agent, run it somewhere isolated, such as a devcontainer. Like the rest

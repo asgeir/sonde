@@ -648,3 +648,27 @@ TEST_F(GuiTest, QuickTableViewScrollsRowsIntoView)
     EXPECT_GE(y, 0);
     EXPECT_LE(y, 80); // inside the 100-pixel view, not 1600 pixels down
 }
+
+// Design 0092: a long cell is cut to fit the reply, and the reply says how to read it.
+TEST_F(ModelTest, ALongCellIsCut)
+{
+    table->item(3, 2)->setText(QString(5000, QLatin1Char('n')));
+    const QJsonObject args{ { QStringLiteral("object"), QStringLiteral("tableView") },
+                            { QStringLiteral("rows"), 5 } };
+    const QString t = text(QStringLiteral("model_read"), args);
+    EXPECT_TRUE(t.contains(QStringLiteral("Long cells are cut to fit the reply")))
+            << t.toStdString();
+    const QJsonObject s = structured(QStringLiteral("model_read"), args);
+    const QString cell = s.value(QStringLiteral("rows"))
+                                 .toArray()
+                                 .at(3)
+                                 .toObject()
+                                 .value(QStringLiteral("cells"))
+                                 .toArray()
+                                 .at(2)
+                                 .toObject()
+                                 .value(QStringLiteral("display"))
+                                 .toString();
+    EXPECT_TRUE(cell.endsWith(QStringLiteral("(5000 characters)"))) << cell.left(80).toStdString();
+    EXPECT_LT(cell.size(), 2100);
+}

@@ -24,6 +24,9 @@ for [the tour](using.md#the-tour).
 - **An object's state:** properties, signals, slots and invokables, which
   properties are bound, and where a QML object is declared
   (`object_inspect`; [which tool](tools.md#which-tool-answers-my-question))
+- **Long values cut to fit:** a long string, list or map, and a reply's values
+  past a megabyte, with a note on how to read the rest
+  ([long values](tools.md#long-values))
 - **What is at a point,** and what else is under it (`object_at`;
   [which tool](tools.md#which-tool-answers-my-question))
 - **Object specs:** naming objects by id, name, class, QML type, property
@@ -45,7 +48,8 @@ for [the tour](using.md#the-tour).
 - **Every action,** with its menu path, shortcut and state, closed menus
   included (`action_list`; [menus](tools.md#menus-toolbars-and-shortcuts))
 - **Graphics View items,** and anything else that isn't a QObject, as
-  stand-ins every tool works on
+  stand-ins every tool works on, clicked where they are drawn and through a
+  view that shows them, with a note when the click missed
   ([Graphics View](tools.md#graphics-view-and-things-that-arent-qobjects))
 - **Where focus really is,** through scenes and proxied widgets
   (`app_info`; [where is focus?](tools.md#where-is-focus))
@@ -145,7 +149,9 @@ for [the tour](using.md#the-tour).
 - **Saved templates,** in the project or the user's library
   (`ui_template_save`; [templates](qml-windows.md#saved-windows-templates))
 - **Trusting templates** before they run, from the command or inside the
-  application (`sonde trust`; [trusting templates](qml-windows.md#trusting-templates))
+  application (`sonde trust`; [trusting templates](qml-windows.md#trusting-templates)),
+  with what they import from outside the libraries named
+  ([outside imports](qml-windows.md#imports-from-outside-the-libraries))
 - **Instruments that come with Sonde:** a strip chart, a timeline, an
   inspector and a model table
   ([instruments](qml-windows.md#instruments-windows-that-come-with-sonde))

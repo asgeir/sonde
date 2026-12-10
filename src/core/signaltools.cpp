@@ -7,6 +7,7 @@
 #include "server_p.h"
 #include "signalcapture_p.h"
 #include "threadport_p.h"
+#include "valuebudget_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/introspectiontools.h>
@@ -81,13 +82,14 @@ QVariantList arguments(const QMetaMethod &signal, void *const *argv)
 QJsonArray toJson(const QVariantList &args, QStringList *texts)
 {
     QJsonArray values;
+    ValueBudget budget; // one emission's arguments (design 0092)
     for (const QVariant &arg : args) {
         QJsonValue v;
         if (arg.metaType() == QMetaType::fromType<QPointer<QObject>>()) {
             QObject *o = arg.value<QPointer<QObject>>().data();
             v = o ? variantToJson(QVariant::fromValue(o)) : QJsonValue::Null;
         } else {
-            v = variantToJson(arg);
+            v = variantToJson(arg, budget);
         }
         values.append(v);
         if (texts)

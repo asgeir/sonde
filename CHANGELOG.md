@@ -164,6 +164,25 @@ documents in [docs/design/](docs/design/README.md) say why.
   holds the input. When the hand-over panel's window closes during the user's turn, the
   `handover` event says so (`windowClosed`)
   ([tools.md](docs/guide/tools.md#where-did-the-input-go)).
+- **A Graphics View item in a zoomed view, or in a second view,** was clicked in the
+  wrong place, and the reply never said the click missed (design
+  [0092](docs/design/0092-tools-that-do-what-they-say.md), phase 3). An item is now aimed
+  where it is drawn, through a view that shows it; one outside every view's visible part
+  is an error; and a click whose point another item covers says it missed
+  ([tools.md](docs/guide/tools.md#graphics-view-and-things-that-arent-qobjects)).
+- **A property holding a large list,** or a long text in a cell, gave megabytes and
+  stalled the application while it was converted. Values now have a size budget: 2,000
+  characters of a string, 200 elements of a list or map, and a megabyte per reply, with a
+  note saying the value was cut. It applies to `object_inspect`, the values `object_set`
+  and `object_invoke` echo, `model_read`, `signal_watch` and `signal_trace`; a dynamic
+  property's line in `object_inspect` is cut at 200 characters, as the others are
+  ([tools.md](docs/guide/tools.md#long-values)).
+- **`ui_template_save` compiled a template with trust off,** so a component it imported
+  that wasn't trusted, which could name a C++ plugin in its `qmldir`, was loaded. Trust now
+  stays on, and such an import refuses the save as it would refuse opening. The trust
+  refusal and `sonde trust` name what a template imports from outside the libraries, which
+  trust doesn't check
+  ([qml-windows.md](docs/guide/qml-windows.md#imports-from-outside-the-libraries)).
 - **`sonde view` could show another object's values** once the object a window showed
   was deleted and another was made at the same address. It now says the object went, as
   it does for any it can't read

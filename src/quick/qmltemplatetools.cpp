@@ -252,7 +252,7 @@ ToolResult saveTemplate(const TemplateEngine &engine, const QJsonObject &args)
                 QStringLiteral("%1 exists; pass 'replace': true to overwrite it").arg(path));
     }
     if (!engine.compiles(data, path, &error))
-        return ToolResult::error(QStringLiteral("Not saved: the QML has errors:\n") + error);
+        return ToolResult::error(QStringLiteral("Not saved: ") + error);
     if (!writeFile(path, data, &error))
         return ToolResult::error(error);
 

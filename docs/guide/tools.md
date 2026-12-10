@@ -328,6 +328,42 @@ enums by name, points, sizes and rects as objects, objects by their id.
 `filter` keeps only the properties whose names contain it. Without the
 flag, `object_inspect` answers in text as before.
 
+### Long values
+
+A property can hold a list of ten thousand elements, or a cell a long text.
+Converting all of it would stall the application and fill the agent's
+context, so values have a size budget (design
+[0092](../design/0092-tools-that-do-what-they-say.md)):
+
+- **A string,** or a byte array's text, is cut after 2,000 characters and
+  ends with `… (N characters)` (`… (N bytes)` for a byte array).
+- **A list or a map** keeps its first 200 elements. A list ends with the
+  element `"… N more"`; a map with the key `"…"`, whose value is `"N more"`.
+- **One reply** stops converting after a megabyte of values: later ones read
+  `"… not read: the reply is full"`.
+
+The budget applies to `object_inspect` (text and structured), the values
+`object_set` and `object_invoke` echo, `model_read`'s cells, and the
+arguments `signal_watch` and `signal_trace` record. A line of
+`object_inspect`'s text shows only the first 200 characters of its value, a
+dynamic property's too. A reply with a cut value says so. On the
+graphics-scene example, with a list of 1,000 numbers in a dynamic property:
+
+```text
+@0x7190d7c30 Lighthouse#lighthouse
+inherits: Lighthouse > QGraphicsObject > QObject
+children: 0
+
+properties:
+  readings (dynamic) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68...
+
+Note: long values are cut to fit the reply: a string after 2000 characters, a list or map after 200 elements.
+```
+
+Where the application has `qml_eval`, the note adds how to read the rest: a
+part at a time, such as `items.slice(200, 400)`. `model_read` says to read
+fewer `rows` at a time. No tool has an argument to lift the budget.
+
 ## What a typical agent session looks like
 
 1. `window_list` and `window_screenshot` to see what is on screen.
@@ -802,8 +838,18 @@ for the item, under the view that shows it (design
 - **`object_at`** in a view gives the topmost item under the point, and
   names up to five others: `also under it: ...`.
 - **The input tools and screenshots** take an item by spec, through the
-  view's scale and scroll. An item gets its events from the scene, not as a
-  QObject, so the delivery report shows the view's viewport.
+  view's scale and scroll, and through its own transformation: an item that
+  ignores the view's zoom (`ItemIgnoresTransformations`) is aimed at where
+  it is drawn. A scene in several views is aimed through the first visible
+  view that shows the item. An item outside every view's visible part is an
+  error, "... is outside the visible part of the view; scroll it into view
+  first": no tool scrolls on its own (design
+  [0092](../design/0092-tools-that-do-what-they-say.md)).
+- **A missed item is reported.** An item gets its events from the scene, not
+  as a QObject, so the delivery report shows the view's viewport. Instead,
+  the tool looks at what is on top at the point before it delivers: if that
+  is neither the item nor inside it, such as another item covering it, the
+  reply ends with "the press did not reach ...".
 - **Parts an application paints itself,** such as the fields of a label,
   appear below their item when the application gives them stand-ins
   ([extending.md](extending.md#showing-things-that-arent-qobjects)).

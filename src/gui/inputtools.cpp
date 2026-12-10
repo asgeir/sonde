@@ -11,6 +11,7 @@
 
 #include "inputtools_p.h"
 #include "clickpoint_p.h"
+#include "objectspec_p.h"
 
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
@@ -189,6 +190,10 @@ struct Target
     QPointF pos; ///< Position in window coordinates.
     QString description; ///< Targeted object, if one was given.
     QPointer<QObject> object; ///< Targeted object, if one was given.
+    /// For a Graphics View item: whether it, or something inside it, was on top at pos
+    /// before delivery (design 0092). The delivery report can't tell: the view gets the
+    /// events, not the item.
+    std::optional<bool> itemOnTop;
 };
 
 /// @brief Keys naming a target in a tool's arguments: {object, x, y} or {toObject, toX, toY}.
@@ -276,6 +281,26 @@ bool checkTarget(const Target &t, QString *error)
     return true;
 }
 
+/// @brief Whether @p object is a Graphics View item, or a stand-in below one.
+bool inGraphicsView(const QObject *object)
+{
+    for (const QObject *o = object; o; o = ObjectTree::treeParent(o)) {
+        if (o->inherits("QGraphicsObject") || o->inherits("QGraphicsView"))
+            return true;
+    }
+    return false;
+}
+
+/// @brief Whether @p object is @p target or inside it, in the tree.
+bool isOrIsInside(const QObject *object, const QObject *target)
+{
+    for (const QObject *o = object; o; o = ObjectTree::treeParent(o)) {
+        if (o == target)
+            return true;
+    }
+    return false;
+}
+
 /// @brief Resolves {window, object, x, y} (or the keys in @p keys) to a window and a point inside it.
 ///
 /// With an object, x/y are relative to its top-left corner, and without them its
@@ -320,19 +345,27 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
     }
     if (!checkTarget(t, error))
         return std::nullopt;
+    if (t.object && inGraphicsView(t.object)) {
+        const QObjectList under = Gui::objectsAt(t.window, t.pos);
+        t.itemOnTop = !under.isEmpty() && isOrIsInside(under.first(), t.object);
+    }
     return t;
 }
 
 /// @brief A note when the tool aimed at an object that the press never reached.
 QString missedTargetNote(const DeliveryRecorder &recorder, const Target &target)
 {
-    if (target.description.isEmpty() || recorder.firstChainReachedTarget())
+    if (target.description.isEmpty())
         return { };
     // A Graphics View item gets its events from the scene, not as a QObject, so the report
-    // only sees the view; that isn't a miss (design 0052).
-    if (target.object
-        && (ObjectTree::isStandIn(target.object) || target.object->inherits("QGraphicsObject")))
-        return { };
+    // only sees the view: what was on top before delivery says (design 0092).
+    if (target.itemOnTop) {
+        if (*target.itemOnTop)
+            return { };
+    } else if (recorder.firstChainReachedTarget()
+               || (target.object && ObjectTree::isStandIn(target.object))) {
+        return { }; // another integration's stand-in: nothing to tell by (design 0052)
+    }
     return QStringLiteral("\nNote: the %1 did not reach %2 or anything inside it; "
                           "something else is receiving input at that point.")
             .arg(recorder.firstChainEvent(), target.description);

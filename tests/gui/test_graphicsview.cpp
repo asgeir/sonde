@@ -7,6 +7,7 @@
 #include <sonde/standin.h>
 #include <sonde/widgetsintegration.h>
 
+#include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
 #include <QtGui/QPainter>
 #include <QtWidgets/QGraphicsProxyWidget>
@@ -395,4 +396,74 @@ TEST_F(GraphicsViewTest, AHiddenItemIsLeftOutOfTheTree)
         }
     }
     EXPECT_TRUE(tree.contains(QStringLiteral("omitted"))) << tree.toStdString();
+}
+
+// Design 0092: an item that ignores transformations is drawn at its position, unscaled. In a
+// zoomed view its scene rectangle is somewhere else, so a click aims where it is drawn.
+TEST_F(GraphicsViewTest, AnItemThatIgnoresTransformationsIsClickedWhereItIsDrawn)
+{
+    auto *pin = scene->addRect(0, 0, 20, 20); // its corner at its position, not its centre
+    pin->setToolTip(QStringLiteral("pin"));
+    pin->setPos(60, 60);
+    pin->setFlag(QGraphicsItem::ItemIgnoresTransformations);
+    pin->setFlag(QGraphicsItem::ItemIsSelectable);
+    view->scale(3, 3);
+    view->centerOn(pin->pos());
+    const QString clicked =
+            text(QStringLiteral("input_click"),
+                 { { QStringLiteral("object"), QStringLiteral("QGraphicsRectItem[toolTip=pin]") },
+                   { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(pin->isSelected()) << clicked.toStdString();
+    EXPECT_FALSE(clicked.contains(QStringLiteral("did not reach"))) << clicked.toStdString();
+}
+
+// Design 0092: a scene shown in two views is clicked through the one that shows the item.
+TEST_F(GraphicsViewTest, AnItemIsClickedThroughAViewThatShowsIt)
+{
+    // The first view shows only the top-left corner of the scene, away from the buoy.
+    view->scale(8, 8);
+    view->centerOn(0, 0);
+    QGraphicsView second(scene.get());
+    second.setWindowTitle(QStringLiteral("Second View"));
+    second.resize(500, 400);
+    second.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&second));
+    const QString clicked =
+            text(QStringLiteral("input_click"),
+                 { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]") },
+                   { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(buoy->isSelected()) << clicked.toStdString();
+    EXPECT_TRUE(clicked.contains(QStringLiteral("Second View"))) << clicked.toStdString();
+}
+
+// Design 0092: an item no view shows fails, rather than clicking outside the viewport.
+TEST_F(GraphicsViewTest, AnItemOutsideTheViewportFails)
+{
+    view->scale(8, 8);
+    view->centerOn(0, 0);
+    const QJsonObject result =
+            call(QStringLiteral("input_click"),
+                 { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]") } });
+    const QString t = result.value(QStringLiteral("content"))
+                              .toArray()
+                              .at(0)
+                              .toObject()
+                              .value(QStringLiteral("text"))
+                              .toString();
+    EXPECT_TRUE(result.value(QStringLiteral("isError")).toBool()) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("outside the visible part of the view; scroll it "
+                                          "into view first")))
+            << t.toStdString();
+    EXPECT_FALSE(buoy->isSelected());
+}
+
+// Design 0092: a click on an item that another item covers says it missed.
+TEST_F(GraphicsViewTest, AClickOnACoveredItemSaysItMissed)
+{
+    other->setPos(buoy->pos()); // the south buoy, under the north one, exactly
+    const QString clicked =
+            text(QStringLiteral("input_click"),
+                 { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=south]") },
+                   { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(clicked.contains(QStringLiteral("did not reach"))) << clicked.toStdString();
 }

@@ -6,6 +6,7 @@
 #include "jsvalues_p.h"
 #include "objectspec_p.h"
 #include "standin_p.h"
+#include "valuebudget_p.h"
 
 #include <sonde/standin.h>
 
@@ -1020,18 +1021,45 @@ QJsonValue placeholderFor(QMetaType type)
     return QStringLiteral("<%1>").arg(QString::fromLatin1(type.name()));
 }
 
-/// @brief variantToJson() with the depth of nesting so far.
-QJsonValue toJson(const QVariant &v, int depth);
+/// @brief variantToJson() with the depth of nesting so far, within @p budget if there is one.
+QJsonValue toJson(const QVariant &v, int depth, ValueBudget *budget);
+
+/// @brief @p s, cut to the budget's length if there is a budget (design 0092).
+QJsonValue stringWithin(const QString &s, ValueBudget *budget)
+{
+    if (!budget)
+        return s;
+    if (s.size() <= ValueBudget::kMaxChars) {
+        budget->spend(s.size());
+        return s;
+    }
+    budget->spend(ValueBudget::kMaxChars);
+    budget->markCut();
+    return s.left(ValueBudget::kMaxChars) + QStringLiteral("… (%1 characters)").arg(s.size());
+}
+
+/// @brief A byte array's text, decoding no more than the budget keeps (design 0092).
+QJsonValue bytesWithin(const QByteArray &bytes, ValueBudget *budget)
+{
+    // At most 4 bytes per character in UTF-8: enough bytes for the characters kept.
+    constexpr qsizetype kMaxBytes = 4 * ValueBudget::kMaxChars;
+    if (!budget || bytes.size() <= ValueBudget::kMaxChars)
+        return stringWithin(QString::fromUtf8(bytes), budget);
+    const QString text = QString::fromUtf8(bytes.first(std::min(bytes.size(), kMaxBytes)));
+    budget->spend(ValueBudget::kMaxChars);
+    budget->markCut();
+    return text.left(ValueBudget::kMaxChars) + QStringLiteral("… (%1 bytes)").arg(bytes.size());
+}
 
 /// @brief The readable properties of a gadget, by name (values converted with toJson()).
-QJsonObject gadgetToJson(const QVariant &v, const QMetaObject *mo, int depth)
+QJsonObject gadgetToJson(const QVariant &v, const QMetaObject *mo, int depth, ValueBudget *budget)
 {
     QJsonObject o;
     for (int i = 0; i < mo->propertyCount(); ++i) {
         const QMetaProperty p = mo->property(i);
         if (p.isReadable()) {
             o.insert(QString::fromLatin1(p.name()),
-                     toJson(p.readOnGadget(v.constData()), depth + 1));
+                     toJson(p.readOnGadget(v.constData()), depth + 1, budget));
         }
     }
     return o;
@@ -1099,7 +1127,7 @@ QJsonValue enumToJson(const QVariant &v)
 /// Elements are converted as they would be on their own (a list of gadgets,
 /// say), rather than to null. Any registered container converts to a
 /// QVariantMap or QVariantList.
-std::optional<QJsonValue> compositeToJson(const QVariant &v, int depth)
+std::optional<QJsonValue> compositeToJson(const QVariant &v, int depth, ValueBudget *budget)
 {
     const QMetaType type = v.metaType();
     const bool isMap = v.canConvert<QVariantMap>();
@@ -1110,23 +1138,48 @@ std::optional<QJsonValue> compositeToJson(const QVariant &v, int depth)
     if (depth >= kMaxJsonDepth)
         return placeholderFor(type);
     if (isGadget)
-        return gadgetToJson(v, type.metaObject(), depth);
+        return gadgetToJson(v, type.metaObject(), depth, budget);
+    // With a budget, the elements past kMaxElements aren't converted (design 0092).
+    const auto more = [budget](qsizetype converted, qsizetype size) {
+        if (!budget || converted < ValueBudget::kMaxElements || converted == size)
+            return false;
+        budget->markCut();
+        return true;
+    };
     if (isMap) {
         QJsonObject o;
         const QVariantMap map = v.toMap();
-        for (auto it = map.begin(); it != map.end(); ++it)
-            o.insert(it.key(), toJson(it.value(), depth + 1));
+        qsizetype converted = 0;
+        for (auto it = map.begin(); it != map.end(); ++it, ++converted) {
+            if (more(converted, map.size())) {
+                o.insert(QStringLiteral("…"),
+                         QStringLiteral("%1 more").arg(map.size() - converted));
+                break;
+            }
+            o.insert(it.key(), toJson(it.value(), depth + 1, budget));
+        }
         return o;
     }
     QJsonArray a;
     const QVariantList list = v.toList();
-    for (const QVariant &element : list)
-        a.append(toJson(element, depth + 1));
+    for (qsizetype i = 0; i < list.size(); ++i) {
+        if (more(i, list.size())) {
+            a.append(QStringLiteral("… %1 more").arg(list.size() - i));
+            break;
+        }
+        a.append(toJson(list.at(i), depth + 1, budget));
+    }
     return a;
 }
 
-QJsonValue toJson(const QVariant &v, int depth)
+QJsonValue toJson(const QVariant &v, int depth, ValueBudget *budget)
 {
+    if (budget && budget->full()) {
+        budget->markCut();
+        return notReadValue();
+    }
+    if (budget)
+        budget->spend(8); // a scalar's text, or a container's brackets: roughly
     if (!v.isValid())
         return { QJsonValue::Null };
     const QMetaType type = v.metaType();
@@ -1138,11 +1191,11 @@ QJsonValue toJson(const QVariant &v, int depth)
     case QMetaType::QJsonValue:
         return v.toJsonValue(); // converted already, such as a signal's cell (design 0082)
     case QMetaType::QUrl:
-        return v.toUrl().toString();
+        return stringWithin(v.toUrl().toString(), budget);
     case QMetaType::QByteArray:
-        return QString::fromUtf8(v.toByteArray());
+        return bytesWithin(v.toByteArray(), budget);
     case QMetaType::QString:
-        return v.toString();
+        return stringWithin(v.toString(), budget);
     default:
         break;
     }
@@ -1157,16 +1210,18 @@ QJsonValue toJson(const QVariant &v, int depth)
     if (auto plain = JsValues::unwrap(v)) {
         if (depth >= kMaxJsonDepth)
             return placeholderFor(type);
-        return toJson(*plain, depth + 1);
+        return toJson(*plain, depth + 1, budget);
     }
-    if (auto composite = compositeToJson(v, depth))
+    if (auto composite = compositeToJson(v, depth, budget))
         return *composite;
 
     QJsonValue j = QJsonValue::fromVariant(v);
+    if (j.isString())
+        return stringWithin(j.toString(), budget);
     if (!j.isNull() || v.isNull())
         return j;
     if (v.canConvert<QString>())
-        return v.toString();
+        return stringWithin(v.toString(), budget);
     return placeholderFor(type);
 }
 
@@ -1174,7 +1229,17 @@ QJsonValue toJson(const QVariant &v, int depth)
 
 QJsonValue variantToJson(const QVariant &v)
 {
-    return toJson(v, 0);
+    return toJson(v, 0, nullptr);
+}
+
+QJsonValue variantToJson(const QVariant &v, ValueBudget &budget)
+{
+    return toJson(v, 0, &budget);
+}
+
+QString notReadValue()
+{
+    return QStringLiteral("… not read: the reply is full");
 }
 
 } // namespace Sonde::ObjectTree
