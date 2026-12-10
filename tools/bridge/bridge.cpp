@@ -1390,6 +1390,7 @@ public:
                         : 2;
             }
             m_ranks.insert(name, rank);
+            m_listed = true;
             if (rank > m_rank)
                 continue;
             if (meta.isEmpty()) {
@@ -1410,18 +1411,31 @@ public:
               std::function<void(const QJsonObject &result)> answer) override
     {
         const QString name = params.value(QStringLiteral("name")).toString();
-        // Only a tool the application listed above the profile: one it doesn't know, it
-        // refuses as it always does.
-        if (m_ranks.value(name, 0) > m_rank) {
-            const QString text = QStringLiteral("%1 isn't available: this endpoint is for %2.")
-                                         .arg(name,
-                                              m_rank == 0 ? QStringLiteral("monitoring")
-                                                          : QStringLiteral("observing"));
+        const QString purpose =
+                m_rank == 0 ? QStringLiteral("monitoring") : QStringLiteral("observing");
+        const auto refuse = [&answer](const QString &text) {
             answer({ { QStringLiteral("content"),
                        QJsonArray{ QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
                                                 { QStringLiteral("text"), text } } } },
                      { QStringLiteral("isError"), true } });
             return true;
+        };
+        const auto rank = m_ranks.constFind(name);
+        if (rank == m_ranks.cend()) {
+            if (m_inner && m_inner->call(params, answer))
+                return true; // the inner extension's own tool, there whatever the profile
+            // Not listed by the application: unknown to it, which refuses as it always
+            // does; or not listed yet, and the profile of a tool isn't known until it is.
+            if (m_listed)
+                return false;
+            return refuse(QStringLiteral("%1 can't be called yet: this endpoint is for %2, and "
+                                         "knows which tools that allows once they are listed. "
+                                         "Ask for tools/list first.")
+                                  .arg(name, purpose));
+        }
+        if (*rank > m_rank) {
+            return refuse(QStringLiteral("%1 isn't available: this endpoint is for %2.")
+                                  .arg(name, purpose));
         }
         return m_inner && m_inner->call(params, std::move(answer));
     }
@@ -1440,6 +1454,7 @@ private:
     qsizetype m_rank; ///< The profile's place in profileNames().
     Extension *m_inner; ///< The extension it narrows, or null.
     QHash<QString, qsizetype> m_ranks; ///< Each listed tool's profile, by name.
+    bool m_listed = false; ///< Whether the application has listed its tools yet.
 };
 
 } // namespace

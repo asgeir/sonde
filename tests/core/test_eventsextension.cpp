@@ -493,6 +493,9 @@ TEST_F(EventsExtensionTest, StreamsHaveALimitOfTheirOwn)
     c.sendRequest(QStringLiteral("events/stream"), params);
     const QJsonObject third = errorOf(c.request(QStringLiteral("events/stream"), params));
     EXPECT_EQ(third.value(QStringLiteral("code")).toInt(), -32025);
+    EXPECT_EQ(third.value(QStringLiteral("message")).toString(),
+              QStringLiteral("Too many open event streams on this connection (2); end one with "
+                             "notifications/cancelled"));
     EXPECT_EQ(third.value(QStringLiteral("data")).toObject(),
               (QJsonObject{ { QStringLiteral("limit"), QStringLiteral("subscriptions") },
                             { QStringLiteral("max"), 2 } }));

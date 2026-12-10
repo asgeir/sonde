@@ -123,7 +123,8 @@ session's profile from `ToolCall::profile()`.
 the rest without asking the application. It is for the agent's sake, a shorter
 list or a session that should only watch; the limit is the application's. It
 asks the application for each tool's profile with `_meta: {"sonde/profiles":
-true}` on its `tools/list`, which other clients don't pay for. In `sonde view`,
+true}` on its `tools/list`, which other clients don't pay for; until that list
+has come, it refuses every call and says to ask for the list first. In `sonde view`,
 below `full`, a window can't write the application's objects: the inspector's
 `describe()` reports every property as not writable, and an assignment fails
 with the same message.

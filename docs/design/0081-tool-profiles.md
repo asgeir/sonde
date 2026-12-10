@@ -367,6 +367,13 @@ What differs from the design, or wasn't in it:
 - **Not limited by profile:** resources (an application's own as well as the event
   sources'), and Sonde's own methods (`sonde/record*`), which record what the user does
   rather than act.
+- **The bridge refuses calls until the tools are listed (the 1.15.0 review, 2026-12-10).**
+  It knew a tool's profile only from the client's `tools/list`, and passed on a tool it
+  didn't know, so a client that called `input_click` without listing first got the click
+  through a `monitor` bridge. Now, before the application's list has come, it refuses
+  every call it can't place, saying to ask for `tools/list` first; the viewer's own tools
+  still go through. After the list, a tool the application didn't list is passed on, and
+  the application refuses it as before. `tests/smoke/streamplayer.py` checks both.
 
 ## References
 

@@ -440,7 +440,11 @@ bool readCie(const unsigned char *cie, const unsigned char *high, Entry &entry)
         return false; // GCC 2's form
     entry.codeAlign = in.uleb();
     entry.dataAlign = in.sleb();
-    entry.returnAddress = static_cast<int>(version == 1 ? in.u8() : in.uleb());
+    // Checked before it is narrowed, so that a corrupt column can't wrap to a negative index.
+    const quint64 returnAddress = version == 1 ? in.u8() : in.uleb();
+    if (returnAddress >= static_cast<quint64>(kRegisters))
+        return false;
+    entry.returnAddress = static_cast<int>(returnAddress);
     if (augmentation[0] == 'z') {
         entry.augmentationData = true;
         const quint64 size = in.uleb();
@@ -471,7 +475,7 @@ bool readCie(const unsigned char *cie, const unsigned char *high, Entry &entry)
     }
     entry.cieBegin = in.at();
     entry.cieEnd = end;
-    return in.ok() && entry.returnAddress < kRegisters;
+    return in.ok();
 }
 
 /// @brief Reads the FDE at @p fde, and its CIE, into @p entry.
