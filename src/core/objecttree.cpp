@@ -21,6 +21,9 @@
 #include <QtCore/QLineF>
 #include <QtCore/QMetaEnum>
 #include <QtCore/QMetaProperty>
+#include <QtCore/QHash>
+#include <QtCore/QMutex>
+#include <QtCore/QPointer>
 #include <QtCore/QPoint>
 #include <QtCore/QRect>
 #include <QtCore/QRegularExpression>
@@ -30,14 +33,59 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 
 namespace Sonde::ObjectTree {
 
 namespace {
+
+/// @brief An object idFor() has named, and how many objects have had its address
+///        (design 0091).
+struct NamedObject
+{
+    QPointer<const QObject> object; ///< Null once the object has gone.
+    int generation = 1; ///< 1 for the first object named at the address, then 2, ...
+};
+
+/// @brief Every address idFor() has named, kept after its object goes, so that another
+///        object at the address never gets the gone one's id.
+struct Names
+{
+    QMutex mutex; ///< Ids are made on other threads too (signal_watch's arguments).
+    QHash<quintptr, NamedObject> byAddress; ///< Guarded by mutex.
+};
+
+/// @brief The process-wide names.
+Names &names()
+{
+    static Names n;
+    return n;
+}
+
+/// @brief The id of generation @p generation at @p address: "@0x7f..", or "@0x7f..~2".
+QString formatId(quintptr address, int generation)
+{
+    QString id = QStringLiteral("@0x%1").arg(address, 0, 16);
+    if (generation > 1)
+        id += u'~' + QString::number(generation);
+    return id;
+}
+
+/// @brief Whether ~QObject() has started on @p object: a QPointer made now would never
+///        go null (and debug builds of Qt assert).
+bool beingDestroyed(const QObject *object)
+{
+    struct Access : QObject
+    {
+        static auto data() { return &Access::d_ptr; }
+    };
+    return (object->*Access::data())->wasDeleted;
+}
 
 /// @brief Registered providers, in registration order.
 struct Registry
@@ -192,7 +240,28 @@ QObjectList children(QObject *object)
 
 QString idFor(const QObject *object)
 {
-    return QStringLiteral("@0x%1").arg(reinterpret_cast<quintptr>(object), 0, 16);
+    const auto address = reinterpret_cast<quintptr>(object);
+    if (!object)
+        return formatId(address, 1);
+    Names &n = names();
+    const QMutexLocker lock(&n.mutex);
+    auto it = n.byAddress.find(address);
+    if (beingDestroyed(object)) {
+        // Named from its destroyed(), say: remembered as gone, so the next object here
+        // gets another id.
+        if (it == n.byAddress.end())
+            it = n.byAddress.insert(address, NamedObject{ });
+        return formatId(address, it->generation);
+    }
+    if (it == n.byAddress.end()) {
+        n.byAddress.insert(address, NamedObject{ object, 1 });
+        return formatId(address, 1);
+    }
+    if (it->object != object) { // the object named here went; this is another
+        it->object = object;
+        ++it->generation;
+    }
+    return formatId(address, it->generation);
 }
 
 /// @brief Breadth-first walk from @p start; @p visit returns true to stop. @return Whether it stopped early.
@@ -597,28 +666,79 @@ QObject *findThroughProperties(quintptr ptr)
     return nullptr;
 }
 
+/// @brief An id taken apart: "@0x7f..~2" is address 0x7f.., generation 2.
+struct ParsedId
+{
+    quintptr address = 0; ///< The object's address.
+    int generation = 1; ///< 1 when the id has no suffix.
+};
+
+/// @brief @p id taken apart, or nothing if it isn't an id's form.
+std::optional<ParsedId> parseId(const QString &id)
+{
+    // "@0x7f..", or "@0x7f..~2" for a later object at an address used before (design 0091).
+    const qsizetype tilde = id.indexOf(u'~');
+    ParsedId parsed;
+    bool ok = false;
+    parsed.address = id.mid(1, tilde < 0 ? -1 : tilde - 1).toULongLong(&ok, 0);
+    if (ok && tilde >= 0)
+        parsed.generation = id.mid(tilde + 1).toInt(&ok);
+    if (!ok || parsed.generation < 1)
+        return std::nullopt;
+    return parsed;
+}
+
+/// @brief What the names say about an id.
+enum class IdState : std::uint8_t {
+    Named, ///< idFor() gave it, and its object hasn't gone: look for it in the tree.
+    NeverNamed, ///< No id was given at the address: look for the object there now.
+    Gone, ///< Its object has gone.
+    NoSuchObject, ///< No such id was ever given.
+};
+
+/// @brief What the names say about @p id.
+IdState stateOf(const ParsedId &id)
+{
+    Names &n = names();
+    const QMutexLocker lock(&n.mutex);
+    const auto it = n.byAddress.constFind(id.address);
+    if (it == n.byAddress.constEnd()) // only "@0x.." can be an address seen elsewhere
+        return id.generation == 1 ? IdState::NeverNamed : IdState::NoSuchObject;
+    if (id.generation < it->generation || (id.generation == it->generation && !it->object))
+        return IdState::Gone;
+    return id.generation == it->generation ? IdState::Named : IdState::NoSuchObject;
+}
+
 /// @brief The object with id @p id ("@0x..."), if it is still in the tree or handed out by a
 ///        property of an object in it (design 0042); never an arbitrary pointer.
 QObject *findById(const QString &id, QString *errorMessage)
 {
-    bool ok = false;
-    const quintptr ptr = id.mid(1).toULongLong(&ok, 0);
+    const std::optional<ParsedId> parsed = parseId(id);
+    const IdState state = parsed ? stateOf(*parsed) : IdState::NoSuchObject;
+    const quintptr address = parsed ? parsed->address : 0;
+    if (state == IdState::Gone) {
+        if (errorMessage)
+            *errorMessage = QStringLiteral("The object with id %1 has been destroyed").arg(id);
+        return nullptr;
+    }
     QObject *found = nullptr;
-    if (ok) {
+    if (state != IdState::NoSuchObject) {
         walk(roots(), [&](QObject *o) {
-            if (reinterpret_cast<quintptr>(o) == ptr) {
+            if (reinterpret_cast<quintptr>(o) == address) {
                 found = o;
                 return true;
             }
             return false;
         });
         if (!found)
-            found = findThroughProperties(ptr);
+            found = findThroughProperties(address);
     }
     if (!found && errorMessage) {
         *errorMessage =
                 QStringLiteral("No live object with id %1 (it may have been destroyed)").arg(id);
     }
+    if (found && state == IdState::NeverNamed)
+        idFor(found); // remember it, so that a later object at its address isn't taken for it
     return found;
 }
 

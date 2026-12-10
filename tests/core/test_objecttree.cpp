@@ -10,6 +10,11 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
+#include <new>
+#include <thread>
+
 using namespace Sonde;
 using namespace Sonde::ObjectTree;
 using namespace SondeTest;
@@ -147,6 +152,91 @@ TEST_F(ObjectTreeTest, FindBySpec)
     EXPECT_TRUE(whyNot(QStringLiteral("@0x1")).contains(QStringLiteral("No live object")));
     EXPECT_FALSE(find(QStringLiteral("@zz")));
     EXPECT_NE(find(QStringLiteral("nope")), nullptr); // an error equals no pointer, not even null
+}
+
+// Design 0091: an id names one object, never another made later at its address.
+TEST_F(ObjectTreeTest, AnIdOfAGoneObjectDoesNotNameTheNextObjectAtItsAddress)
+{
+    const auto whyNot = [](const QString &spec) {
+        const auto found = find(spec);
+        return found ? QString() : found.error().message;
+    };
+    // Another object in the same memory: the address is reused for certain.
+    alignas(TestObject) std::array<std::byte, sizeof(TestObject)> storage{ };
+    auto *first = new (storage.data()) TestObject(root, QStringLiteral("first"));
+    const QString firstId = idFor(first);
+    EXPECT_FALSE(firstId.contains(u'~')); // the first at an address: today's form
+    EXPECT_EQ(idFor(first), firstId); // an object's id doesn't change
+    EXPECT_EQ(find(firstId), first);
+    first->~TestObject();
+
+    auto *second = new (storage.data()) TestObject(root, QStringLiteral("first"));
+    EXPECT_TRUE(whyNot(firstId).contains(QStringLiteral("has been destroyed")))
+            << whyNot(firstId).toStdString();
+    const QString secondId = idFor(second);
+    EXPECT_EQ(secondId, firstId + QStringLiteral("~2"));
+    EXPECT_EQ(find(secondId), second);
+    EXPECT_EQ(find(secondId + QStringLiteral("/^#root")), root); // with a path after it
+    EXPECT_FALSE(find(firstId + QStringLiteral("/^#root")));
+    second->~TestObject();
+}
+
+TEST_F(ObjectTreeTest, AnIdWithAGenerationNotHandedOutIsRefused)
+{
+    const QString id = idFor(cancel);
+    EXPECT_EQ(find(id), cancel);
+    EXPECT_FALSE(find(id + QStringLiteral("~2"))); // no later object there
+    EXPECT_FALSE(find(id + QStringLiteral("~0")));
+    EXPECT_FALSE(find(id + QStringLiteral("~x")));
+    EXPECT_FALSE(find(id + QStringLiteral("~")));
+}
+
+TEST_F(ObjectTreeTest, AnAddressSondeNeverNamedIsStillFound)
+{
+    // From a debugger, say: the object there now is the only one Sonde can know of.
+    auto *fresh = new QObject(root);
+    const QString address = QStringLiteral("@0x%1").arg(reinterpret_cast<quintptr>(fresh), 0, 16);
+    EXPECT_EQ(find(address), fresh);
+    EXPECT_EQ(idFor(fresh), address);
+}
+
+TEST_F(ObjectTreeTest, AnObjectNamedAsItIsDestroyedGivesTheNextAtItsAddressAnotherId)
+{
+    // signal_watch names destroyed()'s argument: the object, as it goes.
+    alignas(QObject) std::array<std::byte, sizeof(QObject)> storage{ };
+    auto *dying = new (storage.data()) QObject(root);
+    QString dyingId;
+    QObject::connect(dying, &QObject::destroyed, root,
+                     [&dyingId](QObject *o) { dyingId = idFor(o); });
+    dying->~QObject();
+    ASSERT_FALSE(dyingId.isEmpty());
+
+    auto *next = new (storage.data()) QObject(root);
+    EXPECT_NE(idFor(next), dyingId);
+    EXPECT_FALSE(find(dyingId));
+    EXPECT_EQ(find(idFor(next)), next);
+    next->~QObject();
+}
+
+TEST_F(ObjectTreeTest, IdsAreMadeOnAnyThread)
+{
+    // signal_watch names objects on the thread that emits; ThreadSanitizer checks this.
+    std::array<QObject *, 64> objects{ };
+    for (QObject *&o : objects)
+        o = new QObject(root);
+    std::array<QString, 64> theirs;
+    std::thread worker([&] {
+        for (std::size_t i = 0; i < objects.size(); ++i)
+            theirs.at(i) = idFor(objects.at(i));
+    });
+    std::array<QString, 64> ours;
+    for (std::size_t i = objects.size(); i-- > 0;)
+        ours.at(i) = idFor(objects.at(i));
+    worker.join();
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        EXPECT_EQ(theirs.at(i), ours.at(i));
+        EXPECT_EQ(find(ours.at(i)), objects.at(i));
+    }
 }
 
 TEST_F(ObjectTreeTest, StarEqualsMatchesPartOfAValueIgnoringCase)

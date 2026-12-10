@@ -23,6 +23,7 @@
 /// | Spec                                  | Meaning |
 /// |---------------------------------------|---------|
 /// | `@0x7f8e4c00a0`                       | an id previously returned by idFor() or the tools |
+/// | `@0x7f8e4c00a0~2`                     | the same, for a later object at an address used before |
 /// | `okButton`                            | first object whose objectName or class is okButton |
 /// | `QPushButton#ok`                      | class (inherits) and objectName |
 /// | `#ok`                                 | objectName only |
@@ -57,13 +58,18 @@ SONDE_CORE_EXPORT QObjectList roots();
 SONDE_CORE_EXPORT QObjectList children(QObject *object);
 
 /// @brief The id of @p object ("@0x..."), accepted by find().
+///
+/// The id is the object's address, and stays the same while the object lives. Sonde
+/// remembers each address it has named, so another object made later at the same
+/// address gets another id: the address with a suffix, "@0x...~2". Thread-safe.
 SONDE_CORE_EXPORT QString idFor(const QObject *object);
 /// @brief Resolves an object spec (see the namespace documentation).
 ///
 /// Ids are only accepted for objects currently reachable from the roots, or
 /// held by a readable QObject-pointer property (or a list of them) of such an
 /// object, up to three properties away, so a stale id never dereferences a
-/// dangling pointer.
+/// dangling pointer. The id of an object that has been destroyed is refused, even when
+/// another object is at its address now.
 /// @return The object, or a failure that says why nothing matched.
 SONDE_CORE_EXPORT Expected<QObject *> find(const QString &spec);
 /// @brief Whether @p object is reachable from the roots (and therefore safe to use).

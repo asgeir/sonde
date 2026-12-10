@@ -239,7 +239,8 @@ What Sonde does to protect you:
   [release.md](release.md#step-2-make-it-an-explicit-opt-in) shows a dialog
   that asks the user.
 - Object ids are checked against the live object tree before use, so a client
-  cannot make Sonde dereference an arbitrary address.
+  cannot make Sonde dereference an arbitrary address. An id of an object that has
+  gone is refused, even when another object is at its address now.
 - `ServerLimits` caps sessions, connections, request size, request time,
   concurrent tool calls and what waits to be written to a client, so a
   misbehaving client gets an error, or is held back, instead of exhausting the

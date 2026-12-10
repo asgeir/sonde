@@ -1445,7 +1445,7 @@ private:
     /// @brief Collects object ids and window titles from results, for later arguments.
     void harvest()
     {
-        static const QRegularExpression idPattern(QStringLiteral("@0x[0-9a-f]+"));
+        static const QRegularExpression idPattern(QStringLiteral("@0x[0-9a-f]+(?:~[0-9]+)?"));
         static const QRegularExpression titlePattern(QStringLiteral("\"([^\"\\n]{1,40})\""));
         for (const auto &c : m_clients) {
             for (const QString &text : c->takeTexts()) {

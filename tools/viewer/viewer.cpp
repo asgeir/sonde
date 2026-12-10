@@ -116,7 +116,7 @@ QString nothing(const QString &name)
 void replaceId(QString &text, const QString &id, const QString &with)
 {
     const QRegularExpression whole(QRegularExpression::escape(id)
-                                   + QStringLiteral("(?![0-9a-fA-F])"));
+                                   + QStringLiteral("(?![0-9a-fA-F~])"));
     text.replace(whole, with);
 }
 
