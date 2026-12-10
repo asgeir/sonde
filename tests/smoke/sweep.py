@@ -19,7 +19,12 @@ CALLS = {
     "window_screenshot": [{}, {"object": "<worker>"}, {"object": "<main>"}],
     "object_tree": [{"depth": 3}, {"root": "<worker>"}, {"root": "<main>"}],
     "object_inspect": [{"object": "<worker>"}, {"object": "<main>"}, {"object": "<ported>"},
-                       {"object": "<snapshot>"}],
+                       {"object": "<snapshot>"},
+                       # One value, a part at a time (design 0094), on each kind of object.
+                       {"object": "<worker>", "property": "queued", "from": 0},
+                       {"object": "<main>", "property": "objectName"},
+                       {"object": "<ported>", "property": "extraCostUs"},
+                       {"object": "<snapshot>", "property": "tickMs"}],
     "object_at": [{"x": 20, "y": 20}],
     "input_move": [{"object": "<worker>"}, {"object": "<main>"}],
     "input_click": [{"object": "<worker>"}, {"object": "<main>"}],

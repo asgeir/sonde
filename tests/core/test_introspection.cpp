@@ -511,11 +511,13 @@ TEST_F(IntrospectionTest, InspectCutsLargeValues)
     target->setProperty("long", QString(5000, QLatin1Char('x')));
     const QString t = text(QStringLiteral("object_inspect"),
                            { { QStringLiteral("object"), QStringLiteral("target") } });
-    EXPECT_TRUE(t.contains(QStringLiteral("Note: long values are cut to fit the reply: a string "
-                                          "after 2000 characters, a list or map after 200 "
-                                          "elements.")))
+    // Design 0094: each cut line says so, and the note says how to read it whole.
+    EXPECT_TRUE(t.contains(QStringLiteral("big (dynamic) = [0,1,2,")));
+    EXPECT_TRUE(t.contains(QStringLiteral("... (cut)")));
+    EXPECT_TRUE(t.contains(QStringLiteral("Note: a value marked (cut) is longer than its line. "
+                                          "Read it whole, a part at a time, with \"property\": "
+                                          "its name, and \"from\".")))
             << t.toStdString();
-    // This server has no qml_eval, so the note doesn't suggest it.
     EXPECT_FALSE(t.contains(QStringLiteral("qml_eval"))) << t.toStdString();
     for (const QString &line : t.split(QLatin1Char('\n'))) {
         EXPECT_LE(line.size(), 260) << line.toStdString();
@@ -533,4 +535,174 @@ TEST_F(IntrospectionTest, InspectCutsLargeValues)
                         .value(QStringLiteral("value"))
                         .toString()
                         .endsWith(QStringLiteral("(5000 characters)")));
+}
+
+// Design 0094: "property" reads one value within the budget, a part at a time; each part
+// says where the next starts, as text and as structure.
+TEST_F(IntrospectionTest, AValueIsReadAPartAtATime)
+{
+    QVariantList list;
+    for (int i = 0; i < 1000; ++i)
+        list << i;
+    target->setProperty("samples", list);
+    const auto part = [this](const QJsonObject &more) {
+        QJsonObject args{ { QStringLiteral("object"), QStringLiteral("target") },
+                          { QStringLiteral("property"), QStringLiteral("samples") } };
+        for (auto it = more.begin(); it != more.end(); ++it)
+            args.insert(it.key(), it.value());
+        return text(QStringLiteral("object_inspect"), args);
+    };
+    QString t = part({ });
+    EXPECT_TRUE(
+            t.startsWith(QStringLiteral("samples: QVariantList, elements 0-199 of 1000\n[0,1,")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral(",199]\n"))) << t.toStdString();
+    EXPECT_TRUE(t.endsWith(QStringLiteral("Read on with \"from\": 200."))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("signals:"))); // the value alone
+
+    t = part({ { QStringLiteral("from"), 200 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("elements 200-399 of 1000\n[200,201,")))
+            << t.toStdString();
+    t = part({ { QStringLiteral("from"), 950 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("elements 950-999 of 1000"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("Read on"))) << t.toStdString();
+
+    const QJsonObject r =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("target") },
+                                       { QStringLiteral("property"), QStringLiteral("samples") },
+                                       { QStringLiteral("from"), 400 } },
+                                     structuredMeta());
+    const QJsonObject s = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(s.value(QStringLiteral("property")).toString(), QStringLiteral("samples"));
+    EXPECT_EQ(s.value(QStringLiteral("unit")).toString(), QStringLiteral("elements"));
+    EXPECT_EQ(s.value(QStringLiteral("size")).toInt(), 1000);
+    EXPECT_EQ(s.value(QStringLiteral("from")).toInt(), 400);
+    EXPECT_EQ(s.value(QStringLiteral("to")).toInt(), 600);
+    const QJsonArray values = s.value(QStringLiteral("value")).toArray();
+    ASSERT_EQ(values.size(), 200);
+    EXPECT_EQ(values.first().toInt(), 400);
+
+    // A short value is read whole, and says nothing more.
+    t = text(QStringLiteral("object_inspect"),
+             { { QStringLiteral("object"), QStringLiteral("target") },
+               { QStringLiteral("property"), QStringLiteral("number") } });
+    EXPECT_EQ(t, QStringLiteral("number: int\n0"));
+}
+
+// Design 0094: a path reads inside a value: a list's index, a map's key (with JSON
+// Pointer's escapes) and a gadget's property; a long string there reads in parts.
+TEST_F(IntrospectionTest, APathReadsInsideAValue)
+{
+    const QString longText = QString(2500, QLatin1Char('a')) + QString(500, QLatin1Char('b'));
+    target->setProperty("notes",
+                        QVariantList{ QStringLiteral("short"),
+                                      QVariantMap{ { QStringLiteral("a/b~c"), longText } } });
+    target->setProperty("area", QRect(1, 2, 30, 40));
+    const auto read = [this](const QString &path, int from = 0) {
+        return text(QStringLiteral("object_inspect"),
+                    { { QStringLiteral("object"), QStringLiteral("target") },
+                      { QStringLiteral("property"), path },
+                      { QStringLiteral("from"), from } });
+    };
+    QString t = read(QStringLiteral("notes"));
+    EXPECT_TRUE(t.startsWith(QStringLiteral("notes: QVariantList, 2 elements\n")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Cut inside this part: notes/1. Read each with "
+                                          "\"property\": its path.")))
+            << t.toStdString();
+    t = read(QStringLiteral("notes/1"));
+    EXPECT_TRUE(t.contains(QStringLiteral("Cut inside this part: notes/1/a~1b~0c.")))
+            << t.toStdString();
+    t = read(QStringLiteral("notes/1/a~1b~0c"), 2000);
+    EXPECT_TRUE(t.startsWith(QStringLiteral("notes/1/a~1b~0c: QString, characters 2000-2999 of "
+                                            "3000\n\"")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QString(500, QLatin1Char('a')) + QString(500, QLatin1Char('b'))));
+    EXPECT_EQ(read(QStringLiteral("area/width")), QStringLiteral("area/width: number\n30"));
+    EXPECT_EQ(read(QStringLiteral("/notes/0")),
+              QStringLiteral("notes/0: QString, 5 characters\n\"short\""));
+}
+
+// Design 0094: a part never splits a character, in a string or a byte array's UTF-8.
+TEST_F(IntrospectionTest, APartDoesntSplitACharacter)
+{
+    target->setProperty("emoji", QString(1999, QLatin1Char('x')) + QStringLiteral("\U0001F600yz"));
+    QString t = text(QStringLiteral("object_inspect"),
+                     { { QStringLiteral("object"), QStringLiteral("target") },
+                       { QStringLiteral("property"), QStringLiteral("emoji") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("characters 0-1998 of 2003"))) << t.toStdString();
+    EXPECT_TRUE(t.endsWith(QStringLiteral("Read on with \"from\": 1999."))) << t.toStdString();
+    // Asked to start inside it, the part starts at the character.
+    t = text(QStringLiteral("object_inspect"),
+             { { QStringLiteral("object"), QStringLiteral("target") },
+               { QStringLiteral("property"), QStringLiteral("emoji") },
+               { QStringLiteral("from"), 2000 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("characters 1999-2002 of 2003\n\"\U0001F600yz\"")))
+            << t.toStdString();
+
+    target->setProperty("utf8", QByteArray(1999, 'x') + QByteArray("\xC3\xA9z"));
+    t = text(QStringLiteral("object_inspect"),
+             { { QStringLiteral("object"), QStringLiteral("target") },
+               { QStringLiteral("property"), QStringLiteral("utf8") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("bytes 0-1998 of 2002"))) << t.toStdString();
+    t = text(QStringLiteral("object_inspect"),
+             { { QStringLiteral("object"), QStringLiteral("target") },
+               { QStringLiteral("property"), QStringLiteral("utf8") },
+               { QStringLiteral("from"), 2000 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("bytes 1999-2001 of 2002\n\"éz\""))) << t.toStdString();
+}
+
+// Design 0094: what can't be read is a tool error that says what there is.
+TEST_F(IntrospectionTest, AWrongPathSaysWhatThereIs)
+{
+    target->setProperty("samples", QVariantList{ 1, 2, 3 });
+    target->setProperty("config", QVariantMap{ { QStringLiteral("host"), QStringLiteral("h") } });
+    const auto error = [this](const QString &path, const QJsonValue &from = QJsonValue()) {
+        QJsonObject args{ { QStringLiteral("object"), QStringLiteral("target") },
+                          { QStringLiteral("property"), path } };
+        if (!from.isNull())
+            args.insert(QStringLiteral("from"), from);
+        const QJsonObject r = client->callTool(QStringLiteral("object_inspect"), args);
+        EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << path.toStdString();
+        return r.value(QStringLiteral("content"))
+                .toArray()
+                .at(0)
+                .toObject()
+                .value(QStringLiteral("text"))
+                .toString();
+    };
+    EXPECT_EQ(error(QStringLiteral("sample")),
+              QStringLiteral("SondeTest::TestObject has no property \"sample\". Properties whose "
+                             "names contain it: samples."));
+    EXPECT_EQ(error(QStringLiteral("samples/3")),
+              QStringLiteral("At samples: \"3\" isn't an index of the QVariantList: it has 3 "
+                             "elements."));
+    EXPECT_EQ(
+            error(QStringLiteral("config/port")),
+            QStringLiteral("At config: The QVariantMap has no key \"port\"; its keys are: host."));
+    EXPECT_EQ(error(QStringLiteral("config/host/0")),
+              QStringLiteral("At config/host: The QString has no parts to read \"0\" in."));
+    EXPECT_EQ(error(QStringLiteral("samples"), 3),
+              QStringLiteral("samples: \"from\" is 3, past the end: the value has 3 elements."));
+    EXPECT_EQ(error(QStringLiteral("samples"), -1),
+              QStringLiteral("\"from\" must be a whole number, 0 or more."));
+    // The schema says an integer, which the server checks before the tool runs.
+    EXPECT_TRUE(error(QStringLiteral("samples"), 1.5)
+                        .startsWith(QStringLiteral("Invalid arguments: argument 'from'")));
+}
+
+// Design 0094: object_set's echo of a cut value points to "property".
+TEST_F(IntrospectionTest, ACutEchoSaysHowToReadOn)
+{
+    QJsonArray list;
+    for (int i = 0; i < 500; ++i)
+        list.append(i);
+    const QString t = text(QStringLiteral("object_set"),
+                           { { QStringLiteral("object"), QStringLiteral("target") },
+                             { QStringLiteral("property"), QStringLiteral("many") },
+                             { QStringLiteral("value"), list } });
+    EXPECT_TRUE(t.contains(QStringLiteral("Read the rest a part at a time with object_inspect's "
+                                          "\"property\" and \"from\".")))
+            << t.toStdString();
 }

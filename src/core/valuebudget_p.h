@@ -7,7 +7,11 @@
 
 #include <QtCore/QJsonValue>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 #include <QtCore/QVariant>
+
+#include <optional>
+#include <utility>
 
 namespace Sonde::ObjectTree {
 
@@ -33,6 +37,8 @@ public:
     void spend(qsizetype chars) { m_left -= chars; }
     /// @brief Notes that a value was cut or left out.
     void markCut() { m_cut = true; }
+    /// @brief Whether a value was cut since the last call, which forgets it (design 0094).
+    bool takeCut() { return std::exchange(m_cut, false); }
 
 private:
     qsizetype m_left = kMaxReply; ///< Characters the reply may still have.
@@ -45,5 +51,29 @@ SONDE_CORE_EXPORT QJsonValue variantToJson(const QVariant &value, ValueBudget &b
 
 /// @brief What a value the reply had no room for reads as.
 SONDE_CORE_EXPORT QString notReadValue();
+
+/// @brief The part of a value object_inspect reads with "from" (design 0094).
+struct ValuePart
+{
+    QJsonValue value; ///< The part, converted within the budget.
+    /// @brief What size, from and to count: "characters", "bytes", "elements" or "keys";
+    ///        empty for a value read whole (a number, a gadget).
+    QString unit;
+    qsizetype size = 0; ///< How many units the whole value has.
+    qsizetype from = 0; ///< The first unit in the part.
+    qsizetype to = 0; ///< One past the last unit in the part.
+    QStringList cutInside; ///< The keys or indices of the part's elements that were cut.
+    QString error; ///< Why there is no part (from past the end); empty otherwise.
+};
+
+/// @brief The part of @p value from unit @p from on, within @p budget: what fits of a
+///        string, a byte array, a list or a map (design 0094). Other values are whole.
+SONDE_CORE_EXPORT ValuePart valuePart(const QVariant &value, qsizetype from, ValueBudget &budget);
+
+/// @brief The element @p key of @p value: a list's index, a map's key, or a gadget's
+///        property (design 0094).
+/// @return The element, or std::nullopt with @p error saying what @p value has instead.
+SONDE_CORE_EXPORT std::optional<QVariant> valueChild(const QVariant &value, const QString &key,
+                                                     QString *error);
 
 } // namespace Sonde::ObjectTree

@@ -12,16 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
-  graphics-scene example, a dynamic property holding 1,000 numbers comes back with its
-  first 200 and `"… 800 more"`, as design
-  [0092](design/0092-tools-that-do-what-they-say.md) says. The design's way to read the
-  rest is `qml_eval` on a slice, but that tool comes with the Quick library, and a widgets
-  application has none, so the rest can't be read at all. The note now suggests `qml_eval`
-  only where the server has it. A fix: a tool or argument that reads part of a value,
-  such as `object_inspect` with a property and a range, weighed against the tool list's
-  token budget.
-
 - **2026-12-09: a QML handler's effect comes before its signal in a trace.** Qt calls a
   QML handler (`onClicked:`) before it calls the signal-spy callback that a trace orders
   by, so what the handler emits is listed first, and not inside the signal. Slots
@@ -39,6 +29,22 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
+  graphics-scene example, a dynamic property holding 1,000 numbers comes back with its
+  first 200 and `"… 800 more"`, as design
+  [0092](design/0092-tools-that-do-what-they-say.md) says. The design's way to read the
+  rest is `qml_eval` on a slice, but that tool comes with the Quick library, and a widgets
+  application has none, so the rest can't be read at all. The note now suggests `qml_eval`
+  only where the server has it. A fix: a tool or argument that reads part of a value,
+  such as `object_inspect` with a property and a range, weighed against the tool list's
+  token budget.
+  Fixed in "Read a long value a part at a time (0094)": `object_inspect` takes
+  `property`, a name or a path into the value, and `from`, as design
+  [0094](design/0094-reading-past-a-cut-value.md) says. Checking it showed the gap was
+  wider: a line of `object_inspect`'s text is cut at 200 characters, silently, so even a
+  300-character string couldn't be read without `qml_eval`. Such a line now ends
+  `... (cut)`.
 
 - **2026-12-10: `sonde call` with `key=value` arguments says only "not JSON".** Checking
   design [0081](design/0081-tool-profiles.md) on the widgets demo, `sonde --local NAME

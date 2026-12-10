@@ -7,6 +7,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **Read a long value a part at a time:** `object_inspect` takes `property`, a property's
+  name or a path into its value (`samples/250`, `geometry/width`), and `from`, where the
+  part starts (design [0094](docs/design/0094-reading-past-a-cut-value.md)). Each part
+  says where the next starts, so an application without Qt Quick can read a whole value.
+  A line of `object_inspect`'s text that is cut at 200 characters now ends `... (cut)`,
+  and the note says how to read it
+  ([tools.md](docs/guide/tools.md#reading-a-long-value-a-part-at-a-time)).
+
 - **Tool profiles** (design [0081](docs/design/0081-tool-profiles.md)): `monitor`,
   `observe` and `full`, nested levels of what a client may do. A listener has one
   (`listenLocal(name, profile)`, `listenHttp(address, port, profile)`, `SONDE_PROFILE`),
@@ -144,6 +152,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A data race when a traced object moves to another thread:** ending the trace wrote
+  the object's event-filter list from the main thread while the object's new thread read
+  it, and that thread warned "event filter cannot be in a different thread" on every
+  event. A trace now takes its filter off as the object moves (design
+  [0092](docs/design/0092-tools-that-do-what-they-say.md), finding 48;
+  [tools.md](docs/guide/tools.md)).
 - **`sonde call` with `key=value` words** said only that the arguments are not JSON. The
   error now gives the JSON object they mean, ready to paste, and other text that isn't
   JSON says the command takes one object, with an example

@@ -1242,6 +1242,309 @@ QString notReadValue()
     return QStringLiteral("… not read: the reply is full");
 }
 
+namespace {
+
+/// @brief What a JavaScript value holds, or @p v itself.
+QVariant plainValue(const QVariant &v)
+{
+    if (auto plain = JsValues::unwrap(v))
+        return *plain;
+    return v;
+}
+
+/// @brief Whether @p type is a gadget's, read by its properties.
+bool isGadgetType(QMetaType type)
+{
+    return (type.flags() & QMetaType::IsGadget) && type.metaObject();
+}
+
+/// @brief Whether toJson() shows @p v as one value, not as its elements: a string, a
+///        number, an enum, an object, geometry and the like.
+bool isLeaf(const QVariant &v)
+{
+    const QMetaType type = v.metaType();
+    if (!v.isValid() || geometryToJson(v) || modelValueToJson(v))
+        return true;
+    switch (type.id()) {
+    case QMetaType::QUrl:
+    case QMetaType::QByteArray:
+    case QMetaType::QString:
+        return true;
+    default:
+        break;
+    }
+    return (type.flags() & (QMetaType::IsEnumeration | QMetaType::PointerToQObject))
+            || type.id() == QMetaType::QObjectStar;
+}
+
+/// @brief @p from moved back to the start of the character it falls inside.
+qsizetype charStart(const QString &s, qsizetype from)
+{
+    return from > 0 && from < s.size() && s.at(from).isLowSurrogate() ? from - 1 : from;
+}
+
+/// @brief @p from moved back to the start of the UTF-8 sequence it falls inside.
+qsizetype utf8Start(const QByteArray &b, qsizetype from)
+{
+    if (from <= 0 || from >= b.size())
+        return from;
+    const auto continues = [&b](qsizetype i) {
+        return (static_cast<unsigned char>(b.at(i)) & 0xC0U) == 0x80U;
+    };
+    qsizetype i = from;
+    while (i > 0 && from - i < 3 && continues(i))
+        --i;
+    return continues(i) ? from : i; // not UTF-8: as asked
+}
+
+/// @brief Sets @p part's size and checks @p from against it.
+bool startPart(ValuePart &part, QString unit, qsizetype size, qsizetype from)
+{
+    part.unit = std::move(unit);
+    part.size = size;
+    part.from = from;
+    if (from > 0 && from >= size) {
+        part.error = QStringLiteral("\"from\" is %1, past the end: the value has %2 %3.")
+                             .arg(from)
+                             .arg(size)
+                             .arg(part.unit);
+        return false;
+    }
+    return true;
+}
+
+/// @brief The elements of @p part from part.from on, converted by @p convert(i) within
+///        @p budget, as many as the budget allows; the ones cut are named by @p keyOf(i).
+template <typename Convert, typename KeyOf>
+QList<QPair<QString, QJsonValue>> partElements(ValuePart &part, ValueBudget &budget,
+                                               Convert convert, KeyOf keyOf)
+{
+    QList<QPair<QString, QJsonValue>> out;
+    const bool wasCut = budget.takeCut();
+    qsizetype i = part.from;
+    for (; i < part.size && i - part.from < ValueBudget::kMaxElements; ++i) {
+        if (budget.full() && i > part.from)
+            break; // the rest is the next part's
+        QJsonValue value = convert(i);
+        if (budget.takeCut())
+            part.cutInside << keyOf(i);
+        out.append({ keyOf(i), std::move(value) });
+    }
+    part.to = i;
+    if (wasCut)
+        budget.markCut();
+    return out;
+}
+
+} // namespace
+
+namespace {
+
+/// @brief The part of @p bytes from @p from on, decoded as UTF-8 without splitting a
+///        character.
+ValuePart bytesPart(const QByteArray &bytes, qsizetype from, ValueBudget &budget)
+{
+    ValuePart part;
+    if (!startPart(part, QStringLiteral("bytes"), bytes.size(), from))
+        return part;
+    part.from = utf8Start(bytes, from);
+    part.to = utf8Start(bytes, std::min(bytes.size(), part.from + ValueBudget::kMaxChars));
+    if (part.to <= part.from) // one long sequence that isn't UTF-8: cut where asked
+        part.to = std::min(bytes.size(), part.from + ValueBudget::kMaxChars);
+    budget.spend(part.to - part.from);
+    part.value = QString::fromUtf8(bytes.mid(part.from, part.to - part.from));
+    return part;
+}
+
+/// @brief The part of @p text from @p from on, without splitting a surrogate pair.
+ValuePart textPart(const QString &text, qsizetype from, ValueBudget &budget)
+{
+    ValuePart part;
+    if (!startPart(part, QStringLiteral("characters"), text.size(), from))
+        return part;
+    part.from = charStart(text, from);
+    part.to = charStart(text, std::min(text.size(), part.from + ValueBudget::kMaxChars));
+    if (part.to <= part.from)
+        part.to = std::min(text.size(), part.from + 2);
+    budget.spend(part.to - part.from);
+    part.value = text.mid(part.from, part.to - part.from);
+    return part;
+}
+
+/// @brief The keys of @p map from @p from on, in order, with their values.
+ValuePart mapPart(const QVariantMap &map, qsizetype from, ValueBudget &budget)
+{
+    ValuePart part;
+    const QStringList keys = map.keys();
+    if (!startPart(part, QStringLiteral("keys"), keys.size(), from))
+        return part;
+    QJsonObject o;
+    const auto elements = partElements(
+            part, budget, [&](qsizetype i) { return toJson(map.value(keys.at(i)), 1, &budget); },
+            [&](qsizetype i) { return keys.at(i); });
+    for (const auto &[key, element] : elements)
+        o.insert(key, element);
+    part.value = o;
+    return part;
+}
+
+/// @brief The elements of @p list from @p from on.
+ValuePart listPart(const QVariantList &list, qsizetype from, ValueBudget &budget)
+{
+    ValuePart part;
+    if (!startPart(part, QStringLiteral("elements"), list.size(), from))
+        return part;
+    QJsonArray a;
+    const auto elements = partElements(
+            part, budget, [&](qsizetype i) { return toJson(list.at(i), 1, &budget); },
+            [](qsizetype i) { return QString::number(i); });
+    for (const auto &element : elements)
+        a.append(element.second);
+    part.value = a;
+    return part;
+}
+
+/// @brief The part of a value that toJson() shows as one JSON value, @p shown: a string's
+///        characters, an array's elements or an object's keys; anything else whole.
+ValuePart shownPart(const QVariant &v, const QJsonValue &shown, qsizetype from, ValueBudget &budget)
+{
+    if (shown.isString())
+        return textPart(shown.toString(), from, budget);
+    if (v.metaType().id() == QMetaType::QJsonValue && shown.isArray())
+        return listPart(shown.toArray().toVariantList(), from, budget);
+    if (v.metaType().id() == QMetaType::QJsonValue && shown.isObject())
+        return mapPart(shown.toObject().toVariantMap(), from, budget);
+    ValuePart part;
+    part.value = toJson(v, 0, &budget); // a number, a gadget, geometry: read whole
+    return part;
+}
+
+/// @brief What @p key names in @p j, an object's key or an array's index, as a variant.
+std::optional<QVariant> jsonChild(const QJsonValue &j, const QString &key, const QString &typeName,
+                                  QString *error)
+{
+    if (j.isObject() && j.toObject().contains(key))
+        return QVariant::fromValue(j.toObject().value(key));
+    if (j.isObject()) {
+        *error = QStringLiteral("The %1 has no key \"%2\"; its keys are: %3.")
+                         .arg(typeName, key, j.toObject().keys().join(QStringLiteral(", ")));
+        return std::nullopt;
+    }
+    bool ok = false;
+    const qsizetype i = key.toLongLong(&ok);
+    if (j.isArray() && ok && i >= 0 && i < j.toArray().size())
+        return QVariant::fromValue(j.toArray().at(i));
+    if (j.isArray()) {
+        *error = QStringLiteral("\"%1\" isn't an index of the list: it has %2 elements.")
+                         .arg(key)
+                         .arg(j.toArray().size());
+        return std::nullopt;
+    }
+    *error = QStringLiteral("The %1 has no parts to read \"%2\" in.").arg(typeName, key);
+    return std::nullopt;
+}
+
+/// @brief The property @p key of the gadget @p v.
+std::optional<QVariant> gadgetChild(const QVariant &v, const QString &key, QString *error)
+{
+    const QMetaObject *mo = v.metaType().metaObject();
+    const int index = mo->indexOfProperty(key.toLatin1().constData());
+    if (index >= 0)
+        return mo->property(index).readOnGadget(v.constData());
+    QStringList names;
+    for (int i = 0; i < mo->propertyCount(); ++i)
+        names << QString::fromLatin1(mo->property(i).name());
+    *error = QStringLiteral("The %1 has no property \"%2\"; it has: %3.")
+                     .arg(QString::fromLatin1(v.metaType().name()), key,
+                          names.join(QStringLiteral(", ")));
+    return std::nullopt;
+}
+
+/// @brief The value of @p key in @p map, named @p typeName.
+std::optional<QVariant> mapChild(const QVariantMap &map, const QString &key,
+                                 const QString &typeName, QString *error)
+{
+    if (map.contains(key))
+        return map.value(key);
+    QStringList keys = map.keys();
+    const qsizetype count = keys.size();
+    if (count > 20)
+        keys = keys.mid(0, 20) << QStringLiteral("… %1 more").arg(count - 20);
+    *error = QStringLiteral("The %1 has no key \"%2\"; its keys are: %3.")
+                     .arg(typeName, key, keys.join(QStringLiteral(", ")));
+    return std::nullopt;
+}
+
+/// @brief The element @p key of @p list, named @p typeName.
+std::optional<QVariant> listChild(const QVariantList &list, const QString &key,
+                                  const QString &typeName, QString *error)
+{
+    bool ok = false;
+    const qsizetype i = key.toLongLong(&ok);
+    if (ok && i >= 0 && i < list.size())
+        return list.at(i);
+    *error = QStringLiteral("\"%1\" isn't an index of the %2: it has %3 elements.")
+                     .arg(key, typeName)
+                     .arg(list.size());
+    return std::nullopt;
+}
+
+/// @brief The part @p key of @p v, a value toJson() shows as one JSON value: geometry or a
+///        model index, by the JSON it shows as; anything else has no parts.
+std::optional<QVariant> leafChild(const QVariant &v, const QString &key, const QString &typeName,
+                                  QString *error)
+{
+    if (auto geometry = geometryToJson(v))
+        return jsonChild(*geometry, key, typeName, error);
+    if (auto modelValue = modelValueToJson(v))
+        return jsonChild(*modelValue, key, typeName, error);
+    const QMetaType type = v.metaType();
+    if (type.id() == QMetaType::QObjectStar || (type.flags() & QMetaType::PointerToQObject)) {
+        *error = QStringLiteral("It's an object: inspect it with its own spec, %1.")
+                         .arg(toJson(v, 0, nullptr).toString());
+        return std::nullopt;
+    }
+    *error = QStringLiteral("The %1 has no parts to read \"%2\" in.").arg(typeName, key);
+    return std::nullopt;
+}
+
+} // namespace
+
+ValuePart valuePart(const QVariant &value, qsizetype from, ValueBudget &budget)
+{
+    const QVariant v = plainValue(value);
+    const QMetaType type = v.metaType();
+    if (type.id() == QMetaType::QByteArray)
+        return bytesPart(v.toByteArray(), from, budget);
+    if (type.id() == QMetaType::QJsonValue)
+        return shownPart(v, v.toJsonValue(), from, budget);
+    if (isGadgetType(type) || isLeaf(v))
+        return shownPart(v, toJson(v, 0, nullptr), from, budget);
+    if (v.canConvert<QVariantMap>())
+        return mapPart(v.toMap(), from, budget);
+    if (v.canConvert<QVariantList>())
+        return listPart(v.toList(), from, budget);
+    return shownPart(v, toJson(v, 0, nullptr), from, budget);
+}
+
+std::optional<QVariant> valueChild(const QVariant &value, const QString &key, QString *error)
+{
+    const QVariant v = plainValue(value);
+    const QMetaType type = v.metaType();
+    const QString typeName = QString::fromLatin1(type.name());
+    if (type.id() == QMetaType::QJsonValue)
+        return jsonChild(v.toJsonValue(), key, typeName, error);
+    if (isLeaf(v))
+        return leafChild(v, key, typeName, error);
+    if (isGadgetType(type))
+        return gadgetChild(v, key, error);
+    if (v.canConvert<QVariantMap>())
+        return mapChild(v.toMap(), key, typeName, error);
+    if (v.canConvert<QVariantList>())
+        return listChild(v.toList(), key, typeName, error);
+    *error = QStringLiteral("The %1 has no parts to read \"%2\" in.").arg(typeName, key);
+    return std::nullopt;
+}
 } // namespace Sonde::ObjectTree
 
 namespace Sonde::JsValues {

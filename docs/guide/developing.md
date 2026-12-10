@@ -608,6 +608,9 @@ memory, CPUs and processes. Only `build-chaos-out/` is mounted.
   --modes 1 <seed>` (the mode it failed in). The timing isn't reproducible, so
   a seed may not fail every time; the operation log is what turns the bug
   into an ordinary test, which is where a chaos failure should end up.
+- **A crash prints a backtrace** of the thread that crashed, with the
+  function and line of each of Sonde's frames, in place of the operation log,
+  which a crashed run can't write. Builds with a sanitizer leave crashes to it.
 - **CI runs it on every push** (the `chaos` job), and nightly with
   AddressSanitizer (the Chaos workflow, which can also be run by hand with
   another variant).

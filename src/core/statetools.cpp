@@ -803,7 +803,7 @@ void installWaitUntil(Server &server)
               Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
             { QStringLiteral("property"),
               Schema::property(JsonType::String,
-                               QStringLiteral("Property name, e.g. 'enabled' or 'text'.")) },
+                               QStringLiteral("Property name, e.g. 'enabled'.")) },
             { QStringLiteral("equals"),
               Schema::anyProperty(QStringLiteral("Until it equals this JSON value.")) },
             { QStringLiteral("notEquals"),

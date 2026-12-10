@@ -993,9 +993,7 @@ void addOpenTool(Server &server, QmlWindows *windows)
               Schema::property(JsonType::String,
                                QStringLiteral("Id or title of a window to replace.")) },
             { QStringLiteral("acceptFocus"),
-              Schema::property(JsonType::Boolean,
-                               QStringLiteral("Let it take keyboard focus, for interactive "
-                                              "controls.")) },
+              Schema::property(JsonType::Boolean, QStringLiteral("Let it take keyboard focus.")) },
     });
     server.addAsyncTool(open, [windows](const ToolCall &call) { windows->open(call); });
 }

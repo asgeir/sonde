@@ -252,10 +252,12 @@ void ViewerExtension::connected()
             // Templates written for the application say so in the viewer too.
             m_server.setServerInfo(m_daemon->serverName(), QStringLiteral(SONDE_VIEWER_VERSION));
             m_subscribed.clear();
+            // First, so the application answers it before the requests that waited for the
+            // connection: a window describes properties as writable by it.
+            learnProfile();
             // After a restart, the objects have new ids: find them by the specs that found
             // them first.
             m_mirrors->findAgain();
-            learnProfile();
             if (!ownWindows().isEmpty())
                 followEvents();
         };

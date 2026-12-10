@@ -60,6 +60,23 @@
 #include <random>
 #include <vector>
 
+// A crash prints a backtrace: glibc's, and only when no sanitizer reports crashes itself.
+#if defined(__has_feature)
+#  if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#    define SONDE_CHAOS_SANITIZED 1
+#  endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#  define SONDE_CHAOS_SANITIZED 1
+#endif
+#if defined(__GLIBC__) && !defined(SONDE_CHAOS_SANITIZED)
+#  define SONDE_CHAOS_BACKTRACE 1
+#  include <array>
+#  include <csignal>
+#  include <execinfo.h>
+#  include <unistd.h>
+#endif
+
 namespace {
 
 /// @brief How long a request may go unanswered before it counts as lost.
@@ -1624,8 +1641,65 @@ private:
 
 } // namespace
 
+#ifdef SONDE_CHAOS_BACKTRACE
+namespace {
+
+/// @brief Writes @p text to stderr, from a signal handler.
+void writeRaw(const char *text, std::size_t size)
+{
+    while (size > 0) {
+        const ssize_t written = ::write(STDERR_FILENO, text, size);
+        if (written <= 0)
+            return;
+        text += written;
+        size -= static_cast<std::size_t>(written);
+    }
+}
+
+/// @brief On a crash: the crashing thread's backtrace to stderr, then the signal's default
+///        action, so the run still fails with its status. run-in-container.sh turns the
+///        addresses into functions and lines.
+void printBacktrace(int signal)
+{
+    static constexpr char kHead[] = "\nsonde_chaos_tests crashed with a signal; backtrace:\n";
+    writeRaw(kHead, sizeof kHead - 1);
+    std::array<void *, 128> frames{ };
+    const int count = ::backtrace(frames.data(), static_cast<int>(frames.size()));
+    ::backtrace_symbols_fd(frames.data(), count, STDERR_FILENO);
+    static constexpr char kTail[] = "end of backtrace\n";
+    writeRaw(kTail, sizeof kTail - 1);
+    std::signal(signal, SIG_DFL);
+    std::raise(signal);
+}
+
+/// @brief Installs printBacktrace() for the crash signals, on its own stack, so a stack
+///        overflow is reported too.
+void installCrashBacktrace()
+{
+    // The first call loads libgcc, which mustn't happen inside the handler.
+    std::array<void *, 1> warm{ };
+    ::backtrace(warm.data(), 1);
+    static std::array<char, 64 * 1024> altStack{ };
+    stack_t stack{ };
+    stack.ss_sp = altStack.data();
+    stack.ss_size = altStack.size();
+    ::sigaltstack(&stack, nullptr);
+    struct sigaction action{ };
+    action.sa_handler = printBacktrace;
+    action.sa_flags = static_cast<int>(static_cast<unsigned>(SA_ONSTACK) | SA_RESETHAND);
+    sigemptyset(&action.sa_mask);
+    for (const int s : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT })
+        ::sigaction(s, &action, nullptr);
+}
+
+} // namespace
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef SONDE_CHAOS_BACKTRACE
+    installCrashBacktrace();
+#endif
     QApplication app(argc, argv);
     QStringList args = QCoreApplication::arguments().mid(1);
     const bool force = args.removeAll(QStringLiteral("--force")) > 0;
