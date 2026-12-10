@@ -1,6 +1,8 @@
 // The hand-over panel, app_handover and the handover events (design 0048).
 
 #include "guifixture.h"
+
+#include <QtCore/QJsonArray>
 #include "handover_p.h"
 
 #include <QtCore/QRegularExpression>
@@ -211,6 +213,14 @@ TEST_F(GuiTest, HandoverPanelGoesWithItsWindow)
 
     window.reset();
     EXPECT_FALSE(panel);
+    // Design 0092: the handover event says so, for an agent waiting on it.
+    const QJsonObject events =
+            call(QStringLiteral("event_read"),
+                 { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } } });
+    const QString said = resultText(events);
+    EXPECT_TRUE(said.contains(QStringLiteral("window closed, so control went back to the agent")))
+            << said.toStdString();
+    EXPECT_TRUE(said.contains(QStringLiteral("\"windowClosed\": true"))) << said.toStdString();
     text(QStringLiteral("input_click"),
          { { QStringLiteral("object"), QStringLiteral("button") },
            { QStringLiteral("settleMs"), 0 } });

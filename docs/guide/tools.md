@@ -741,6 +741,10 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   say what the agent is doing (the user can take control back with the
   button), and `"close"` to remove the panel. `message` is what the
   panel shows, and `window` which window it is in.
+- If the panel's window closes during the user's turn, control goes back to
+  the agent, and the `handover` event says so, with `"windowClosed": true`
+  and what a "show me" turn recorded until then
+  ([0092](../design/0092-tools-that-do-what-they-say.md)).
 - When the user presses "Hand to agent", the `handover` source has an event
   with their reply: `The user handed control to the agent: "done, it
   blinks"`. Pressing the button is a click in the application's window, so
@@ -837,7 +841,9 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
   application. A native drag and drop, between applications, can't be
   driven ([Limitations](reference.md#limitations)).
 - `input_scroll` turns the wheel `deltaY` (and `deltaX`) notches: positive
-  scrolls down (or right), towards the end, as on a page.
+  scrolls down (or right), towards the end, as on a page. It goes through
+  Qt's input path, as a person's wheel does, so a window behind a modal
+  dialog doesn't scroll.
 - All of them take `modifiers` held during it (`shift`, `ctrl`, `alt`,
   `meta`), and release them when it ends, so the application doesn't see
   them held afterwards.
@@ -858,6 +864,25 @@ Input tools wait 100 ms by default (`settleMs`) before replying, so the
 application has time to react and repaint. Then they wait for views that are
 still scrolling, such as a Qt Quick `Flickable` after `input_scroll`, to stop:
 a press on a moving view only stops it. `settleMs: 0` replies at once.
+
+**A dialog the input opened.** When a click or a key opens a modal dialog,
+the reply names it, and its structured content has `waiting` with the
+dialog's `window` and `title`; answer it with the input tools. A dialog
+opened with `exec()` runs an event loop of its own inside the click, which
+doesn't return until the dialog closes; the tool answers anyway, once that
+loop has run for the settle time (at least 100 ms), and the rest of its
+events are delivered when the dialog closes
+([0092](../design/0092-tools-that-do-what-they-say.md)):
+
+```
+Clicked at (160, 52.5) in @0x... QWidget "Form Window" on @0x... QPushButton#button text="&Press"
+Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+  press: @0x... QPushButton#button
+A modal window opened and is waiting for an answer: @0x... QDialog "Save changes?". Its controls are reachable with the input tools; the rest of this call's events are delivered when it closes.
+```
+
+Input aimed at a window a modal dialog blocks reaches nothing, and the reply
+says which dialog holds the input.
 
 The input tools report which objects actually *received* each press, wheel
 turn or key, in the order Qt offered the event to them:

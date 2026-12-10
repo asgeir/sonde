@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phase 1 implemented |
+| **Status** | Accepted; phases 1 and 2 implemented |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
 | **Related** | [0008](0008-input-delivery-reports.md) (delivery reports), [0023](0023-qml-template-library.md) (trust), [0048](0048-handing-control-between-user-and-agent.md) (hand-over), [0052](0052-objects-that-arent-qobjects.md) (stand-ins) |
@@ -280,6 +280,51 @@ Each fix has a test that fails on the code before it, apart from 43, 48, 54 and 
   Rectangle makes its `border` pen the first time it is read, after the service answered,
   and a child added at the end doesn't move the object. No test for the race; the binding
   tests and the tour check the walk still finds the object.
+
+### Phase 2
+
+- **37, the early answer.** `NestedLoopAnswer` arms a timer before an input tool delivers
+  (`input_click`, `input_drag`, `input_keys`, `input_text`) and disarms it after; only a
+  nested event loop can run it in between. The interval is the settle time, at least
+  100 ms, so a short `processEvents()` in a handler doesn't count. The answer finishes the
+  call; `finishAfterSettle()` then skips it, and the keyboard tools release their in-Qt
+  activation (design 0079) themselves, since its summary, which would, never runs.
+  `GuiTest.AClickThatOpensAModalDialogIsAnsweredWhileItIsOpen` clicks a button whose slot
+  runs `QDialog::exec()`, reads the answer from inside the dialog's loop, and clicks the
+  dialog's OK button through Sonde. Before, the call never answered while the dialog was
+  open.
+- **A dialog opened after delivery.** Checking with `build/sonde` found a case the design
+  missed: a menu runs its action, or a handler queues the dialog, after the click's
+  delivery has returned, so the dialog's loop runs during the settle wait and the reply
+  came back as if nothing happened. Each input tool now notes `modalWindow()` when it
+  starts; a different one when it replies is named, with `waiting`. This also covers
+  `QDialog::open()`, which runs no loop (`GuiTest.AClickThatOpensADialogWithOpenNamesIt`).
+  The check found that `QMessageBox::about()` is modeless on macOS, so there was nothing
+  to name.
+- **`waiting.window`** is the id the tree and `window_list` give the window (design 0056):
+  the `QDialog`, not its `QWindow`.
+- **Who did what in the dialog.** `Injecting` and the `DeliveryRecorder` remember the
+  event-loop level (`QThread::loopLevel()`) they began at, and ignore events at a deeper
+  one. Only `exec()` raises the level, not `processEvents()`. No test: a recording counts
+  only spontaneous events, which a test can't make.
+- **45, `input_scroll`.** QtGui exports `qt_handleWheelEvent()` for tests, as it does
+  `qt_handleMouseEvent()`, but it queues the event, where the mouse one delivers at once.
+  So the tool looks up both it and `QWindowSystemInterface::flushWindowSystemEvents()` by
+  symbol name, as `handleFocusWindowChanged()` is looked up (design 0079), and flushes
+  after sending. Without both, it sends the event to the window as before, unless a modal
+  window blocks it. Flushing also delivers anything else the window system has queued,
+  as Qt's next loop iteration would. The Windows names are unchecked until CI's Windows
+  job runs the tests. `GuiTest.AWindowBehindAModalDialogDoesNotScroll` (the list behind the
+  dialog scrolled to 9 before).
+- **The note on a blocked window.** The design said a click already names the modal
+  window; it didn't, it only said the press missed its target. `blockedNote()` follows
+  Qt's rule (an application-modal window blocks every other window, a window-modal one the
+  windows below it) and is added to `input_click`'s and `input_scroll`'s replies.
+- **The pointer's position** is now recorded before an event is delivered: a dialog the
+  event opens may take further clicks meanwhile, and recording it after would undo them.
+- **42.** The panel's `destroyed` handler sends the `handover` event if it was the user's
+  turn, with `windowClosed` and what a "show me" turn recorded until then; the event's
+  schema has the new field. `GuiTest.HandoverPanelGoesWithItsWindow`.
 
 ## References
 

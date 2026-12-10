@@ -20,6 +20,7 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QEventLoop>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
 #include <QtCore/QTimer>
@@ -354,15 +355,15 @@ void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton bu
     if (type == QEvent::MouseButtonPress)
         p.buttons |= button;
     DeliveryRecorder::mark(type);
-    const QPointer<QWindow> window(w); // the event may destroy it
-    {
-        const Injecting injecting;
-        qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), p.buttons,
-                            type == QEvent::MouseMove ? Qt::NoButton : button, type, mods,
-                            nextTimestamp(delta));
-    }
-    p.window = window;
+    // Before delivering: a dialog the event opens may take further input meanwhile, which
+    // must not be undone when this one returns (design 0092). p.window is a QPointer, so a
+    // window the event destroys is forgotten.
+    p.window = w;
     p.pos = pos;
+    const Injecting injecting;
+    qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), p.buttons,
+                        type == QEvent::MouseMove ? Qt::NoButton : button, type, mods,
+                        nextTimestamp(delta));
 }
 
 /// @brief After a mouse action with modifiers @p mods: releases their keys in @p w, as a
@@ -477,15 +478,26 @@ QString describeViews(const QObjectList &views)
     return names.join(QStringLiteral(", "));
 }
 
-/// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started.
+/// @brief `{"window": id, "title": ...}` for the reply's `waiting` (design 0092).
+QJsonObject waitingFor(QWindow *window)
+{
+    // The id the tree and window_list give the window (design 0056), as describeWindow().
+    return { { QStringLiteral("window"), ObjectTree::idFor(Gui::objectForWindow(window)) },
+             { QStringLiteral("title"), window->title() } };
+}
+
+/// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started,
+///        naming a modal window that wasn't @p modalBefore.
 void finishWhenStill(const ToolCall &call, const std::function<QString()> &summary,
-                     const QElapsedTimer &waited, int maxWaitMs, const Inactive &inactive)
+                     const QElapsedTimer &waited, int maxWaitMs, const Inactive &inactive,
+                     const QPointer<QWindow> &modalBefore)
 {
     const QObjectList moving = movingViews();
     if (!moving.isEmpty() && waited.elapsed() < maxWaitMs) {
         QTimer::singleShot(kScrollPollMs, call.context(),
-                           [call, summary, waited, maxWaitMs, inactive] {
-                               finishWhenStill(call, summary, waited, maxWaitMs, inactive);
+                           [call, summary, waited, maxWaitMs, inactive, modalBefore] {
+                               finishWhenStill(call, summary, waited, maxWaitMs, inactive,
+                                               modalBefore);
                            });
         return;
     }
@@ -497,11 +509,51 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     } else if (waited.elapsed() >= kScrollPollMs) {
         text += QStringLiteral("\nWaited %1 ms for scrolling to stop.").arg(waited.elapsed());
     }
-    if (inactive.isEmpty()) {
+    // A modal window the input opened after it was delivered: a menu's action, or a queued
+    // call, runs the dialog's exec() during the settle time (design 0092).
+    QJsonObject structured = inactive.structured;
+    if (QWindow *modal = QGuiApplication::modalWindow(); modal && modal != modalBefore) {
+        text += QStringLiteral("\nA modal window opened and is waiting for an answer: %1. Its "
+                               "controls are reachable with the input tools.")
+                        .arg(Gui::describeWindow(modal));
+        structured.insert(QStringLiteral("waiting"), waitingFor(modal));
+    }
+    if (structured.isEmpty()) {
         call.finish(ToolResult::text(text));
         return;
     }
-    call.finish(ToolResult::structured(inactive.structured).setMessage(text + inactive.text));
+    call.finish(ToolResult::structured(structured).setMessage(text + inactive.text));
+}
+
+/// @brief Whether Qt's modal window @p modal keeps input from @p w: an application-modal
+///        window blocks every other window, a window-modal one the windows it sits on.
+bool blockedBy(const QWindow *modal, const QWindow *w)
+{
+    while (w->parent())
+        w = w->parent();
+    for (const QWindow *p = w; p; p = p->transientParent()) {
+        if (p == modal)
+            return false; // the modal window itself, or a window on top of it
+    }
+    if (modal->modality() == Qt::ApplicationModal)
+        return true;
+    for (const QWindow *p = modal->transientParent(); p; p = p->transientParent()) {
+        if (p == w)
+            return true;
+    }
+    return false;
+}
+
+/// @brief A note if a modal window keeps the input from @p w (design 0092); empty
+///        otherwise. Call before delivering.
+QString blockedNote(QWindow *w)
+{
+    QWindow *modal = QGuiApplication::modalWindow();
+    if (!modal || !w || !blockedBy(modal, w))
+        return { };
+    return QStringLiteral("\nNote: %1 is modal, so Qt gives %2 no input: answer or close it "
+                          "first.")
+            .arg(Gui::describeWindow(modal), Gui::describeWindow(w));
 }
 
 /// @brief A note if the press at @p t lands on a view that is still scrolling, which
@@ -518,6 +570,78 @@ QString movingViewNote(const Target &t)
         }
     }
     return { };
+}
+
+/// @brief Qt's qt_handleWheelEvent(), which QtGui exports for tests as it does
+///        qt_handleMouseEvent(): a wheel event through Qt's input path, which a modal
+///        window blocks as it blocks a click (design 0092).
+using HandleWheel = void (*)(QWindow *window, const QPointF &local, const QPointF &global,
+                             QPoint pixelDelta, QPoint angleDelta, Qt::KeyboardModifiers mods,
+                             Qt::ScrollPhase phase);
+
+/// @brief Finds qt_handleWheelEvent() by its symbol name; nullptr if this Qt doesn't
+///        export it. Looked up rather than linked, so an application on a Qt without it
+///        still starts.
+HandleWheel lookUpHandleWheel()
+{
+#if defined(Q_OS_WIN)
+    // MSVC's name, for x64. Unchecked on Windows so far: if it is wrong, the lookup fails.
+    HMODULE gui = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&QGuiApplication::focusWindow), &gui)) {
+        return nullptr;
+    }
+    return reinterpret_cast<HandleWheel>(GetProcAddress(
+            gui,
+            "?qt_handleWheelEvent@@YAXPEAVQWindow@@AEBVQPointF@@1VQPoint@@2V?$QFlags@"
+            "W4KeyboardModifier@Qt@@@@W4ScrollPhase@Qt@@@Z"));
+#else
+    return reinterpret_cast<HandleWheel>(
+            dlsym(RTLD_DEFAULT,
+                  "_Z19qt_handleWheelEventP7QWindowRK7QPointFS3_6QPointS4_"
+                  "6QFlagsIN2Qt16KeyboardModifierEENS6_11ScrollPhaseE"));
+#endif
+}
+
+/// @brief QWindowSystemInterface::flushWindowSystemEvents(): qt_handleWheelEvent() queues
+///        the event, and this delivers what is queued at once, on the GUI thread.
+using FlushEvents = bool (*)(QEventLoop::ProcessEventsFlags flags);
+
+/// @brief Finds flushWindowSystemEvents() by its symbol name; nullptr if not found.
+FlushEvents lookUpFlushEvents()
+{
+#if defined(Q_OS_WIN)
+    // MSVC's name, for x64. Unchecked on Windows so far: if it is wrong, the lookup fails.
+    HMODULE gui = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&QGuiApplication::focusWindow), &gui)) {
+        return nullptr;
+    }
+    return reinterpret_cast<FlushEvents>(
+            GetProcAddress(gui,
+                           "?flushWindowSystemEvents@QWindowSystemInterface@@SA_NV?$QFlags@"
+                           "W4ProcessEventsFlag@QEventLoop@@@@@Z"));
+#else
+    return reinterpret_cast<FlushEvents>(
+            dlsym(RTLD_DEFAULT,
+                  "_ZN22QWindowSystemInterface23flushWindowSystemEventsE6QFlagsIN10QEventLoop"
+                  "17ProcessEventsFlagEE"));
+#endif
+}
+
+/// @brief Sends a wheel event through Qt's input path and delivers it before returning.
+/// @return False, sending nothing, if this Qt doesn't export both functions it takes.
+bool wheelThroughQt(QWindow *w, const QPointF &pos, QPoint angle, Qt::KeyboardModifiers mods)
+{
+    static const HandleWheel wheel = lookUpHandleWheel();
+    static const FlushEvents flush = lookUpFlushEvents();
+    if (!wheel || !flush)
+        return false;
+    wheel(w, pos, w->mapToGlobal(pos), QPoint(), angle, mods, Qt::NoScrollPhase);
+    flush(QEventLoop::AllEvents);
+    return true;
 }
 
 // --- mouse tools -------------------------------------------------------------
@@ -537,6 +661,7 @@ void mouseClick(const ToolCall &call)
         call.fail(QStringLiteral("Unknown button"));
         return;
     }
+    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     const int count = qBound(1, args.value(QStringLiteral("count")).toInt(1), 3);
     const QString hit = hitDescription(target->window, target->pos);
@@ -544,10 +669,18 @@ void mouseClick(const ToolCall &call)
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods, dblInterval + 1);
-    const QString scrolling = movingViewNote(*target);
+    const QString scrolling = movingViewNote(*target) + blockedNote(target->window);
+    static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
+                                               QStringLiteral("Double-clicked"),
+                                               QStringLiteral("Triple-clicked") };
+    const QString &verb = verbs.at(static_cast<std::size_t>(count - 1));
     QString delivery;
     {
         const DeliveryRecorder recorder(target->object);
+        const NestedLoopAnswer early(call, [&] {
+            return QStringLiteral("%1 at %2 on %3").arg(verb, pointText(*target), hit)
+                    + recorder.report();
+        });
         for (int i = 0; i < count; ++i) {
             mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
             mouse(target->window, QEvent::MouseButtonRelease, target->pos, *button, mods);
@@ -558,17 +691,13 @@ void mouseClick(const ToolCall &call)
     nextTimestamp(dblInterval + 1); // never merge with the next click
     const Inactive inactive = inactiveNote(call, target->window);
 
-    static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
-                                               QStringLiteral("Double-clicked"),
-                                               QStringLiteral("Triple-clicked") };
     finishAfterSettle(
             call,
-            [what = verbs.at(static_cast<std::size_t>(count - 1)), t = *target, hit, delivery,
-             hoverBefore] {
+            [what = verb, t = *target, hit, delivery, hoverBefore] {
                 return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery
                         + hoverLine(hoverBefore, t.window, t.pos);
             },
-            inactive);
+            inactive, modalBefore);
 }
 
 /// @brief The input_move tool.
@@ -582,6 +711,7 @@ void mouseMove(const ToolCall &call)
         return;
     }
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
+    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
     dropModifiers(target->window, mods);
@@ -592,7 +722,7 @@ void mouseMove(const ToolCall &call)
                                .arg(pointText(t), hitDescription(t.window, t.pos))
                         + hoverLine(hoverBefore, t.window, t.pos);
             },
-            inactiveNote(call, target->window));
+            inactiveNote(call, target->window), modalBefore);
 }
 
 /// @brief Resolves both ends of a drag; the end is looked up in the start's window.
@@ -638,20 +768,31 @@ void mouseDrag(const ToolCall &call)
     const int steps = qBound(1, args.value(QStringLiteral("steps")).toInt(10), 200);
 
     const QPointer<QWindow> w = from.window;
+    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(w, QEvent::MouseMove, from.pos, Qt::NoButton, mods, dblInterval + 1);
     QString delivery;
     {
-        const DeliveryRecorder recorder(from.object);
-        mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
-        delivery = recorder.report() + missedTargetNote(recorder, from);
+        // A drag the application starts (QDrag::exec()) runs a loop of its own.
+        const NestedLoopAnswer early(call, [&] {
+            return QStringLiteral("Pressed at %1 to drag to (%2, %3)")
+                           .arg(pointText(from))
+                           .arg(to.pos.x())
+                           .arg(to.pos.y())
+                    + delivery;
+        });
+        {
+            const DeliveryRecorder recorder(from.object);
+            mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
+            delivery = recorder.report() + missedTargetNote(recorder, from);
+        }
+        for (int i = 1; i <= steps; ++i) {
+            const QPointF p = from.pos + (to.pos - from.pos) * (static_cast<double>(i) / steps);
+            mouse(w, QEvent::MouseMove, p, Qt::NoButton, mods, 16);
+        }
+        mouse(w, QEvent::MouseButtonRelease, to.pos, *button, mods);
     }
-    for (int i = 1; i <= steps; ++i) {
-        const QPointF p = from.pos + (to.pos - from.pos) * (static_cast<double>(i) / steps);
-        mouse(w, QEvent::MouseMove, p, Qt::NoButton, mods, 16);
-    }
-    mouse(w, QEvent::MouseButtonRelease, to.pos, *button, mods);
     dropModifiers(w, mods);
     nextTimestamp(dblInterval + 1);
     const Inactive inactive = inactiveNote(call, w);
@@ -667,7 +808,7 @@ void mouseDrag(const ToolCall &call)
                                .arg(windowText(b.window), hitDescription(b.window, b.pos))
                         + delivery + hoverLine(hoverBefore, b.window, b.pos);
             },
-            inactive);
+            inactive, modalBefore);
 }
 
 /// @brief Reads a wheel delta argument (in notches) as an angle delta.
@@ -703,17 +844,25 @@ void mouseScroll(const ToolCall &call)
     }
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     QWindow *w = target->window;
+    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(w, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
-    QWheelEvent ev(target->pos, w->mapToGlobal(target->pos), QPoint(), angle, pointer().buttons,
-                   mods, Qt::NoScrollPhase, false, Qt::MouseEventSynthesizedByApplication);
-    ev.setTimestamp(static_cast<quint64>(nextTimestamp()));
+    const QString blocked = blockedNote(w);
     QString delivery;
     {
         const DeliveryRecorder recorder(target->object);
         DeliveryRecorder::mark(QEvent::Wheel);
-        QCoreApplication::sendEvent(w, &ev);
-        delivery = recorder.report() + missedTargetNote(recorder, *target);
+        const Injecting injecting; // a recording leaves it out
+        // Without Qt's path, the check Qt would make: a window a modal window blocks gets
+        // nothing.
+        if (!wheelThroughQt(w, target->pos, angle, mods) && blocked.isEmpty()) {
+            QWheelEvent ev(target->pos, w->mapToGlobal(target->pos), QPoint(), angle,
+                           pointer().buttons, mods, Qt::NoScrollPhase, false,
+                           Qt::MouseEventSynthesizedByApplication);
+            ev.setTimestamp(static_cast<quint64>(nextTimestamp()));
+            QCoreApplication::sendEvent(w, &ev);
+        }
+        delivery = recorder.report() + missedTargetNote(recorder, *target) + blocked;
     }
     dropModifiers(target->window, mods);
     const Inactive inactive = inactiveNote(call, w);
@@ -726,7 +875,7 @@ void mouseScroll(const ToolCall &call)
                                .arg(pointText(t), hitDescription(t.window, t.pos))
                         + delivery + hoverLine(hoverBefore, t.window, t.pos);
             },
-            inactive);
+            inactive, modalBefore);
 }
 
 // --- registration ------------------------------------------------------------
@@ -814,23 +963,75 @@ QString Input::windowText(QWindow *w)
 }
 
 void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
-                              const Inactive &inactive)
+                              const Inactive &inactive, const QPointer<QWindow> &modalBefore)
 {
+    if (call.isFinished())
+        return; // answered while a nested event loop ran (NestedLoopAnswer), or cancelled
     const int settle = qBound(
             0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
     const int maxWait = settle == 0 ? 0 : kMaxScrollWaitMs;
     if (settle == 0) {
         QElapsedTimer waited;
         waited.start();
-        finishWhenStill(call, summary, waited, maxWait, inactive);
+        finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore);
         return;
     }
     QTimer::singleShot(settle, call.context(),
-                       [call, summary = std::move(summary), maxWait, inactive] {
+                       [call, summary = std::move(summary), maxWait, inactive, modalBefore] {
                            QElapsedTimer waited;
                            waited.start();
-                           finishWhenStill(call, summary, waited, maxWait, inactive);
+                           finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore);
                        });
+}
+
+std::pair<QString, QJsonObject> Input::nestedLoopHolder()
+{
+    QWindow *holder = QGuiApplication::modalWindow();
+    QString what = QStringLiteral("A modal window opened and is waiting for an answer");
+    if (!holder) {
+        const QWindowList windows = QGuiApplication::topLevelWindows();
+        for (QWindow *w : windows) {
+            if (w->isVisible() && w->type() == Qt::Popup) {
+                holder = w;
+                what = QStringLiteral("A popup opened and holds the event loop");
+                break;
+            }
+        }
+    }
+    if (!holder) {
+        return { QStringLiteral("\nThe application runs a nested event loop (a dialog's, a "
+                                "menu's or a drag's); the rest of this call's events are "
+                                "delivered when it ends."),
+                 { } };
+    }
+    return { QStringLiteral("\n%1: %2. Its controls are reachable with the input tools; the "
+                            "rest of this call's events are delivered when it closes.")
+                     .arg(what, Gui::describeWindow(holder)),
+             waitingFor(holder) };
+}
+
+NestedLoopAnswer::NestedLoopAnswer(const ToolCall &call, std::function<QString()> soFar)
+    : m_call(call), m_soFar(std::move(soFar))
+{
+    const int settle = qBound(
+            0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
+    m_timer.setSingleShot(true);
+    QObject::connect(&m_timer, &QTimer::timeout, &m_timer, [this] { answer(); });
+    m_timer.start(qMax(settle, kDefaultSettleMs));
+}
+
+NestedLoopAnswer::~NestedLoopAnswer()
+{
+    m_timer.stop();
+}
+
+void NestedLoopAnswer::answer()
+{
+    if (m_call.isFinished())
+        return;
+    const auto [line, window] = nestedLoopHolder();
+    m_call.finish(ToolResult::structured({ { QStringLiteral("waiting"), window } })
+                          .setMessage(m_soFar() + line));
 }
 
 bool Input::applicationInBackground()

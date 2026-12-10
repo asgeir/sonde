@@ -17,6 +17,8 @@
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
 #include <QtCore/QString>
+#include <QtCore/QThread>
+#include <QtCore/QTimer>
 #include <QtGui/QKeySequence>
 #include <QtGui/QMouseEvent>
 
@@ -83,16 +85,38 @@ inline const QMouseEvent *asMouseEvent(const QEvent *event)
 
 // --- injecting ----------------------------------------------------------------
 
+/// @brief The main thread's event-loop level now: 1 in the application's exec(), 2 in a
+///        dialog's exec() run from there, and so on.
+inline int loopLevel()
+{
+    return QThread::currentThread()->loopLevel();
+}
+
 /// @brief Set while an input tool injects an event, so a recording (design 0035) leaves
 ///        the tools' events out: to Qt they look like the person's.
+///
+/// Held per event-loop level (design 0092): while an injected click runs a dialog's
+/// exec(), what the person does in the dialog is theirs, not the tool's.
 struct Injecting
 {
-    Injecting() { ++depth; }
-    ~Injecting() { --depth; }
+    Injecting()
+    {
+        ++depth;
+        level = loopLevel();
+    }
+    ~Injecting()
+    {
+        --depth;
+        level = m_previousLevel;
+    }
     Q_DISABLE_COPY_MOVE(Injecting)
-    /// @brief Whether a tool is injecting now.
-    static bool active() { return depth > 0; }
+    /// @brief Whether a tool is injecting now, at this event-loop level.
+    static bool active() { return depth > 0 && level == loopLevel(); }
     static inline int depth = 0; ///< Nested injections.
+    static inline int level = 0; ///< The innermost injection's event-loop level.
+
+private:
+    int m_previousLevel = level; ///< The enclosing injection's level.
 };
 
 // --- delivery report -------------------------------------------------------
@@ -124,7 +148,7 @@ class DeliveryRecorder : public QObject
 public:
     /// @brief Starts recording; @p target (optional) is the object the tool aimed at.
     explicit DeliveryRecorder(const QObject *target = nullptr)
-        : m_previous(s_current), m_target(target)
+        : m_previous(s_current), m_target(target), m_level(loopLevel())
     {
         s_current = this;
         QCoreApplication::instance()->installEventFilter(this);
@@ -237,8 +261,9 @@ public:
         if (event->type() == QEvent::Shortcut)
             m_sawShortcut = true;
         const QString label = labelFor(event->type());
+        // A nested event loop's events (a dialog the click opened) aren't this delivery's.
         if (label.isEmpty() || m_chains.isEmpty() || m_count >= kMaxDeliveries
-            || receiver->isWindowType())
+            || receiver->isWindowType() || loopLevel() != m_level)
             return false;
         Chain &chain = m_chains.last();
         if (chain.label.isEmpty())
@@ -310,6 +335,7 @@ private:
     static inline DeliveryRecorder *s_current = nullptr; ///< The innermost live recorder.
     DeliveryRecorder *m_previous = nullptr; ///< The recorder this one hides, if nested.
     const QObject *m_target = nullptr; ///< Compared by address only, never dereferenced.
+    int m_level = 0; ///< The event-loop level it records at.
     QList<Chain> m_chains; ///< One per injected event.
     qsizetype m_count = 0; ///< Deliveries recorded so far.
     bool m_sawShortcut = false; ///< Whether a QEvent::Shortcut was sent.
@@ -344,8 +370,41 @@ QString windowText(QWindow *w);
 /// @param inactive inactiveNote() for the window the events went to, when they were sent:
 ///        if not empty, its text is added to the reply's, and its fields are the structured
 ///        content.
+/// @param modalBefore QGuiApplication::modalWindow() when the tool started: a different one
+///        at the end opened meanwhile, and the reply names it (design 0092).
 void finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
-                       const Inactive &inactive = { });
+                       const Inactive &inactive, const QPointer<QWindow> &modalBefore);
+
+/// @brief Answers an input tool's call if, while it delivers, a nested event loop runs for
+///        the settle time (at least 100 ms): a modal dialog's exec(), a menu's, a drag's
+///        (design 0092). Without it the call would wait until the loop ends, which may be
+///        never for a dialog only the agent can answer.
+///
+/// Made before the tool delivers and destroyed after: only a nested event loop can run its
+/// timer in between. The answer is @p soFar's text, a line naming what holds the loop, and
+/// `waiting` in the structured content. The tool's own answer, later, is ignored
+/// (finishAfterSettle() skips a finished call).
+class NestedLoopAnswer
+{
+public:
+    /// @brief Arms the timer for @p call; @p soFar says what was delivered until now.
+    NestedLoopAnswer(const ToolCall &call, std::function<QString()> soFar);
+    /// @brief Disarms it.
+    ~NestedLoopAnswer();
+    Q_DISABLE_COPY_MOVE(NestedLoopAnswer)
+
+private:
+    /// @brief The timer fired: answer, if the call isn't answered yet.
+    void answer();
+
+    ToolCall m_call; ///< The call.
+    std::function<QString()> m_soFar; ///< What was delivered so far.
+    QTimer m_timer; ///< The settle time.
+};
+
+/// @brief What holds a nested event loop now: a line for a reply (starting with a line
+///        break) and `{"window": id, "title": ...}`, or `{}` if Sonde can't tell.
+std::pair<QString, QJsonObject> nestedLoopHolder();
 
 /// @brief Whether the application is in the background: no window of it is active. On
 ///        offscreen, Qt keeps the application state active with no focus window, so

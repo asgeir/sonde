@@ -153,6 +153,17 @@ documents in [docs/design/](docs/design/README.md) say why.
   type's own file only if that file has the name that was missing, so it doesn't run
   twice; and the QML debug lookup checks the siblings before an object, so it doesn't take
   a sibling for it.
+- **A click that opened a modal dialog** with `exec()` didn't answer until the dialog
+  closed, which only the agent could do (design
+  [0092](docs/design/0092-tools-that-do-what-they-say.md), phase 2). An input tool now
+  answers once the dialog's event loop has run for the settle time, naming the dialog, with
+  `waiting` in its structured content; a dialog opened during the settle time is named
+  too. While it is open, what the person does in it is no longer taken for Sonde's input
+  by a recording. `input_scroll` goes through Qt's input path, so a window behind a modal
+  dialog no longer scrolls, and a click or scroll into such a window says which dialog
+  holds the input. When the hand-over panel's window closes during the user's turn, the
+  `handover` event says so (`windowClosed`)
+  ([tools.md](docs/guide/tools.md#where-did-the-input-go)).
 - **`sonde view` could show another object's values** once the object a window showed
   was deleted and another was made at the same address. It now says the object went, as
   it does for any it can't read
