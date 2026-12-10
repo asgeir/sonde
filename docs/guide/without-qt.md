@@ -218,7 +218,10 @@ options (`--docker`, `--hold`, `--answer-after`):
   again by the spec that found it first, and goes on copying events from the new process.
   An object it can't read, because it went or wasn't found again, is said once, as a
   warning from the event source `sonde-viewer`; the window keeps its last values until the
-  object is back.
+  object is back. An object's id is its address, so another object can later be made at
+  the same address. The viewer takes an object with another class or name there as a new
+  one, and says the old one went. An object the application renames is therefore said to
+  have gone too.
 - **The viewer has a session of its own** with the application, beside the agent's. An
   application that approves its clients (`setSessionApproval()`, see
   [release.md](release.md#step-2-make-it-an-explicit-opt-in)) is asked for it too, as client

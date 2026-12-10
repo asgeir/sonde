@@ -28,6 +28,17 @@ the entry links to it.
   marked "API gap". A fix would be a design of its own: `ResourceTemplate` and
   `Server::addResourceTemplate`.
 
+- **2026-12-10: an object's id can name another object after the first is deleted.**
+  An id is the object's address (`@0x…`), and `findById()` takes whatever live object is
+  at that address now. An agent holding the id of a deleted object can read or change an
+  unrelated one made at the same address, and `sonde view` showed such an object's values
+  in place of the deleted one's. Found as an intermittent failure of
+  `ViewerTest.AnObjectThatGoesIsReported` under load, and made certain by
+  `AnObjectMadeWhereTheLostOneWasIsNotTakenForIt`, which builds another object in the
+  same memory. The viewer now checks the class and name; the ids themselves need a design:
+  for example, remember each id handed out with a `QPointer`, so that an id whose object
+  has gone stays gone.
+
 ## Fixed
 
 - **2026-12-09: `model_read` on parts-bin repeats every custom role in every cell, and

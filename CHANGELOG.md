@@ -133,6 +133,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`sonde view` could show another object's values** once the object a window showed
+  was deleted and another was made at the same address. It now says the object went, as
+  it does for any it can't read
+  ([without-qt.md](docs/guide/without-qt.md#watching-a-daemon-sonde-view)).
 - **Stack samples on Linux and macOS are safer** (design
   [0090](docs/design/0090-a-sampler-that-cant-hang.md), phase 1). On Linux:
   - a signal that arrived late could put one thread's stack under another thread's name;
