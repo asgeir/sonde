@@ -25,6 +25,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <limits>
 #include <utility>
 
@@ -386,6 +387,25 @@ bool takeOneOption(QStringList &args, Options &options)
     return true;
 }
 
+/// @brief The JSON object that @p words mean if each is a key=value pair, such as
+///        `object=okButton x=3`, or std::nullopt. A value is read as JSON where it is
+///        (a number, true, a quoted string), else as a string. `sonde call` takes one JSON
+///        object; this is only for its error, to show the object to give instead.
+std::optional<QJsonObject> pairsAsJson(const QStringList &words)
+{
+    static const QRegularExpression pair(QStringLiteral("^([A-Za-z_][A-Za-z0-9_]*)=(.*)$"),
+                                         QRegularExpression::DotMatchesEverythingOption);
+    QJsonObject object;
+    for (const QString &word : words) {
+        const QRegularExpressionMatch m = pair.match(word);
+        if (!m.hasMatch())
+            return std::nullopt;
+        QString ignored;
+        const auto value = parseJson(m.captured(2).toUtf8(), &ignored);
+        object.insert(m.captured(1), value ? *value : QJsonValue(m.captured(2)));
+    }
+    return object;
+}
 } // namespace
 
 Options takeOptions(QStringList &args, Options options)
@@ -714,14 +734,27 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
     const bool json = words.removeAll(QStringLiteral("--json")) > 0;
     // A word too many was dropped without a word, such as an option after the JSON that
     // isn't one (design 0067).
+    // key=value pairs, as other command lines take them: say what to give instead.
+    if (words.size() > 1) {
+        if (const auto pairs = pairsAsJson(words.mid(1))) {
+            fail(QStringLiteral("sonde call takes the arguments as one JSON object: sonde call "
+                                "%1 '%2'")
+                         .arg(words.first(),
+                              QString::fromUtf8(
+                                      QJsonDocument(*pairs).toJson(QJsonDocument::Compact))));
+        }
+    }
     if (words.isEmpty() || words.size() > 2)
         fail(QStringLiteral("usage: sonde call TOOL ['JSON arguments'] [--json]"));
     QJsonValue arguments = QJsonObject();
     if (words.size() > 1) {
         QString error;
         const auto parsed = parseJson(words.at(1).toUtf8(), &error);
-        if (!parsed)
-            fail(QStringLiteral("the arguments are not JSON: %1").arg(error));
+        if (!parsed) {
+            fail(QStringLiteral("the arguments are not JSON, which sonde call takes as one "
+                                "object, such as '{\"object\": \"okButton\"}': %1")
+                         .arg(error));
+        }
         arguments = *parsed;
     }
     const QJsonObject params{ { QStringLiteral("name"), words.first() },

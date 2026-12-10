@@ -223,6 +223,13 @@ def check_tool_commands(work, env, local, port):
                  out=snapshot_json)
     expect_sonde(work, env, "call", status=3,
                  err="sonde: usage: sonde call TOOL ['JSON arguments'] [--json]\n")
+    # key=value pairs: the error gives the JSON object to use instead.
+    expect_sonde(work, env, "call", "input_click", "object=okButton", "x=3", status=3,
+                 err="sonde: sonde call takes the arguments as one JSON object: sonde call "
+                     "input_click '{\"object\":\"okButton\",\"x\":3}'\n")
+    expect_sonde(work, env, "call", "input_click", "object:okButton", status=3,
+                 err="sonde: the arguments are not JSON, which sonde call takes as one object, "
+                     "such as '{\"object\": \"okButton\"}': illegal number at character 0\n")
     expect_sonde(work, env, "session", "--reset", out="")
     expect_sonde(work, env, "session", status=3, err="sonde: usage: sonde session --reset\n")
     expect_sonde(work, env, "no-such-command", status=3, err="sonde: no command 'no-such-command' (see sonde --help)\n")
