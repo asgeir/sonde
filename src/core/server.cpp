@@ -241,7 +241,11 @@ ServerPrivate::stackSamplers() const
 
 void ServerPrivate::describeStackSampling(QString &text, QJsonObject &fields) const
 {
-    const auto [running, note] = stackSamplers();
+    auto [running, note] = stackSamplers();
+    if (const QString stopped = Detail::StackCapture::stopped(); !stopped.isEmpty()) {
+        running.clear(); // they run, but take nothing any more (design 0090)
+        note = stopped;
+    }
     if (running.empty()) {
         text += QStringLiteral("\nStack samples during stalls: off (%1).").arg(note);
         fields.insert(

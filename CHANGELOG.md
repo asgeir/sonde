@@ -133,6 +133,19 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`sonde view` could show another object's values** once the object a window showed
+  was deleted and another was made at the same address. It now says the object went, as
+  it does for any it can't read
+  ([without-qt.md](docs/guide/without-qt.md#watching-a-daemon-sonde-view)).
+- **Stack samples on Linux and macOS are safer** (design
+  [0090](docs/design/0090-a-sampler-that-cant-hang.md), phase 1). On Linux:
+  - a signal that arrived late could put one thread's stack under another thread's name;
+  - a step of the wall clock could stretch or cut the wait for a sample;
+  - a signal handler that never finished hung the sampler. Now sampling stops instead,
+    and `app_status` says why.
+
+  On macOS, naming a frame could read an image that had just been unloaded
+  ([tools.md](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
 - **A client was told of list changes made before it connected,** in WorkerThread mode:
   tools and resources added before `listen*()` are announced on the server's thread's next
   turn, and a client that had connected by then was told of them, though its list already
