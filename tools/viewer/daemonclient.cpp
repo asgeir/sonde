@@ -157,13 +157,17 @@ bool DaemonClient::onInitialized(const QJsonObject &response)
             { { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
               { QStringLiteral("method"), QStringLiteral("notifications/initialized") } }));
     m_ready = true;
-    for (const int waiting : std::exchange(m_order, { })) {
-        const auto it = m_pending.constFind(waiting);
-        if (it != m_pending.cend())
-            send(waiting, it->method, it->params);
-    }
+    // ready() first: what it asks goes ahead of the requests that waited, which may depend
+    // on it. The viewer learns the session's profile there, before a window that waited
+    // describes an object's properties as writable or not.
+    const QList<int> waitingIds = std::exchange(m_order, { });
     if (ready)
         ready();
+    for (const int waiting : waitingIds) {
+        const auto it = m_pending.constFind(waiting);
+        if (it != m_pending.cend() && !it->sent)
+            send(waiting, it->method, it->params);
+    }
     return true;
 }
 

@@ -51,7 +51,8 @@ public:
     void callTool(const QString &name, const QJsonObject &arguments, Reply reply,
                   const QJsonObject &meta = { });
 
-    /// @brief The session became ready.
+    /// @brief The session became ready. Called before the requests that waited are sent, so
+    ///        what it asks goes first.
     std::function<void()> ready;
     /// @brief The application answered the session's initialize with an error, saying why.
     std::function<void(const QString &why)> refused;
