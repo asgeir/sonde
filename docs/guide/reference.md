@@ -402,7 +402,10 @@ care about.
 
 This works: `sonde-bridge myapp-mcp < requests.jsonl`. When stdin closes, the
 bridge delivers every request, waits for their responses (at most 30
-seconds), then exits.
+seconds), then exits. It exits with status 0 when every request was
+answered, and 1 when one wasn't: it gave up waiting, couldn't connect, or
+the application closed the connection first. A request the application
+never answered gets an error then, so the script hears which.
 
 ## Protocol
 

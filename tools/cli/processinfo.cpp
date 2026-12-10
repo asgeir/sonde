@@ -57,6 +57,7 @@ namespace {
 struct ProcessInfo
 {
     QString started; ///< When it started, as processStartTime() gives it.
+    QString earlier; ///< As sonde before 1.15 recorded it, where that differs (POSIX: lstart).
     bool zombie = false; ///< Whether it has exited, and not been reaped yet.
 };
 
@@ -99,7 +100,17 @@ std::optional<ProcessInfo> info(qint64 pid)
 
 #elif defined(Q_OS_LINUX)
 
-/// @brief The boot time, in seconds since the epoch, from /proc/stat.
+/// @brief This boot's id, which another boot doesn't share.
+QString bootId()
+{
+    QFile f(QStringLiteral("/proc/sys/kernel/random/boot_id"));
+    if (!f.open(QIODevice::ReadOnly))
+        return { };
+    return QString::fromLatin1(f.readAll().trimmed());
+}
+
+/// @brief The boot time, in seconds since the epoch, from /proc/stat. The kernel computes it
+///        from the wall clock, so a step of the clock moves it: only for the form before 1.15.
 qint64 bootTime()
 {
     QFile f(QStringLiteral("/proc/stat"));
@@ -134,8 +145,10 @@ std::optional<ProcessInfo> info(qint64 pid)
     // open. Only when they are gone too has the process let go of its endpoints.
     out.zombie =
             (fields.at(0) == "Z" || fields.at(0) == "X") && fields.at(kThreads).toLongLong() <= 1;
+    // Clock ticks after boot: the wall clock doesn't enter into it.
+    out.started = bootId() + u' ' + QString::fromLatin1(fields.at(kStartTime));
     if (hz > 0)
-        out.started = lstart(bootTime() + fields.at(kStartTime).toLongLong() / hz);
+        out.earlier = lstart(bootTime() + fields.at(kStartTime).toLongLong() / hz);
     return out;
 }
 
@@ -153,8 +166,11 @@ std::optional<ProcessInfo> info(qint64 pid)
         || size == 0) {
         return std::nullopt;
     }
-    return ProcessInfo{ lstart(static_cast<qint64>(process.kp_proc.p_starttime.tv_sec)),
-                        process.kp_proc.p_stat == SZOMB };
+    const timeval &start = process.kp_proc.p_starttime;
+    return ProcessInfo{
+        QStringLiteral("%1.%2").arg(start.tv_sec).arg(start.tv_usec, 6, 10, QLatin1Char('0')),
+        lstart(static_cast<qint64>(start.tv_sec)), process.kp_proc.p_stat == SZOMB
+    };
 }
 
 #else
@@ -162,17 +178,24 @@ std::optional<ProcessInfo> info(qint64 pid)
 /// @brief Process @p pid's state and start, from ps, as the Python `sonde` read them.
 std::optional<ProcessInfo> info(qint64 pid)
 {
-    const auto ps = [pid](const QString &field) {
+    const auto ps = [pid](const QString &field, bool utc) {
         QProcess p;
+        if (utc) {
+            QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+            env.insert(QStringLiteral("TZ"), QStringLiteral("UTC0"));
+            env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+            p.setProcessEnvironment(env);
+        }
         p.start(QStringLiteral("ps"),
                 { QStringLiteral("-o"), field, QStringLiteral("-p"), QString::number(pid) });
         p.waitForFinished(-1);
         return QString::fromLocal8Bit(p.readAllStandardOutput()).trimmed();
     };
-    const QString state = ps(QStringLiteral("stat="));
+    const QString state = ps(QStringLiteral("stat="), false);
     if (state.isEmpty())
         return std::nullopt;
-    return ProcessInfo{ ps(QStringLiteral("lstart=")), state.startsWith(u'Z') };
+    return ProcessInfo{ ps(QStringLiteral("lstart="), true), ps(QStringLiteral("lstart="), false),
+                        state.startsWith(u'Z') };
 }
 
 #endif
@@ -183,6 +206,16 @@ QString processStartTime(qint64 pid)
 {
     const auto found = info(pid);
     return found ? found->started : QString();
+}
+
+bool processStartedAt(qint64 pid, const QString &recorded)
+{
+    if (recorded.isEmpty())
+        return false;
+    const auto found = info(pid);
+    return found
+            && ((!found->started.isEmpty() && found->started == recorded)
+                || (!found->earlier.isEmpty() && found->earlier == recorded));
 }
 
 bool processAlive(qint64 pid)

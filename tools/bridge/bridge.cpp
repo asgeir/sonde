@@ -776,18 +776,20 @@ private:
     void extensionAnswered()
     {
         if (m_exitAfterExtension && m_extensionCalls.isEmpty()) {
-            QCoreApplication::exit(0);
+            QCoreApplication::exit(m_exitStatus);
             return;
         }
         finishIfDone();
     }
 
     /// @brief Exits now, or once the extension has answered the calls it took.
-    void exitOnceExtensionAnswered()
+    /// @param status The exit status: 1 if requests were left unanswered.
+    void exitOnceExtensionAnswered(int status = 0)
     {
         m_exitAfterExtension = true;
+        m_exitStatus = status;
         if (m_extensionCalls.isEmpty())
-            QCoreApplication::exit(0);
+            QCoreApplication::exit(m_exitStatus);
     }
 
     /// @brief Writes @p data, lines of responses and notifications, to the client; a
@@ -1048,8 +1050,28 @@ private:
     void onDisconnected()
     {
         if (!m_policy.reconnect || m_stdinClosed) {
-            (void)std::fprintf(stderr, "sonde-bridge: server closed the connection\n");
-            exitOnceExtensionAnswered(); // its answers don't need the application
+            // What the application never answered, and what never reached it, the client hears
+            // about; and the exit status says it, as when the bridge gives up waiting.
+            QHash<QString, QJsonValue> unanswered = m_outstanding;
+            unanswered.insert(messageIds(std::exchange(m_pending, { }), true));
+            m_outstanding.clear();
+            if (unanswered.isEmpty()) {
+                (void)std::fprintf(stderr, "sonde-bridge: server closed the connection\n");
+            } else {
+                (void)std::fprintf(stderr,
+                                   "sonde-bridge: server closed the connection with %lld "
+                                   "request(s) unanswered\n",
+                                   static_cast<long long>(unanswered.size()));
+            }
+            for (auto it = unanswered.cbegin(); it != unanswered.cend(); ++it) {
+                toClient(notConnectedError(
+                        it.value(),
+                        QStringLiteral("The application closed the connection before answering "
+                                       "(it exited or crashed)."),
+                        m_clientModern));
+            }
+            exitOnceExtensionAnswered(
+                    unanswered.isEmpty() ? 0 : 1); // its answers don't need the application
             return;
         }
         (void)std::fprintf(
@@ -1217,6 +1239,7 @@ private:
     QHash<QString, std::shared_ptr<Join>> m_joins; ///< Requests of a batch sent on to the
     ///< application whose answers wait for the extension's, by idKey().
     bool m_exitAfterExtension = false; ///< Whether to exit once the extension has answered.
+    int m_exitStatus = 0; ///< The status to exit with then.
     bool m_everConnected = false; ///< Whether the first connection succeeded.
     bool m_stdinClosed = false; ///< Whether stdin reached end of file.
     bool m_announcedWait = false; ///< Whether "waiting for ..." was printed.

@@ -95,6 +95,22 @@ log("done", { n: 1 });
           and '    button?: "left" | "right" | "middle" | "back" | "forward";' in out,
           f"sonde types declares the tools and helpers: {out[:300]}")
 
+    # Last, as it ends with the application stopped: a script that restarts twice. Each restart
+    # starts a new copy, which answers; the second once reused the first's QProcess, which
+    # hadn't noticed that copy was stopped. The script stops what it started, so start it again
+    # for the checks after this one.
+    status, out, err = run_script(work, env, """
+restart();
+check(app_info().text.includes("sonde-widgets-demo"), "after the first restart");
+restart();
+check(app_info().text.includes("sonde-widgets-demo"), "after the second restart");
+""", "restart.js", name="restart.js")
+    started = re.findall(r"^started pid (\d+)$", out, re.M)
+    check(status == 0 and len(started) == 2 and started[0] != started[1],
+          f"a script's restart() twice starts two copies (status {status}): {out.strip()[-400:]} {err.strip()[-400:]}")
+    status, out, _ = sonde(work, env, "start", "--no-build")
+    check(status == 0 and "ready:" in out, f"start again after the script (status {status}): {out.strip()[-300:]}")
+
 
 def run_repro_example():
     """The repro-scripts example: repro.js finds acme-orders' bug (exit 4), starts and stops

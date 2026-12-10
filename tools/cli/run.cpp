@@ -115,7 +115,7 @@ std::optional<qint64> readPid(const Project &project)
         return std::nullopt;
     // Without a start time to compare, the pid may now be anyone's: never ours to stop.
     const QString started = record.value(QStringLiteral("started")).toString();
-    if (started.isEmpty() || processStartTime(pid) != started)
+    if (!processStartedAt(pid, started))
         return std::nullopt; // the pid now belongs to another process
     return pid;
 }
@@ -272,8 +272,10 @@ QProcess *startApplication(const QJsonObject &config, const Project &project, co
         static_cast<void>(emptied.open(QIODevice::WriteOnly | QIODevice::Truncate));
     }
     // Never deleted: QProcess's destructor would kill the application, which must keep running
-    // after sonde exits.
-    static auto *const application = new QProcess;
+    // after sonde exits. A new one each time: a script's restart() starts it again after `stop`
+    // ended the earlier copy from outside, and the earlier QProcess, not having noticed, would
+    // refuse to start and report that copy's pid and exit as the new one's.
+    auto *const application = new QProcess;
     application->setProgram(programFor(command.first(), project.root, env));
     application->setArguments(command.mid(1));
     application->setWorkingDirectory(project.root);

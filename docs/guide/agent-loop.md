@@ -428,6 +428,14 @@ answering".** The application exited or restarted while the call was in
 progress. That's expected after a restart; send it again. If it happens
 without a restart, the application crashed: check `sonde log`.
 
+**`sonde status` says "not running" while the copy it started runs.**
+`sonde` stops only the process it started: it records the process's id with
+when it started, and an id whose process started at another time now
+belongs to someone else. Before 1.15, `sonde` on Linux and macOS recorded
+that time as local time, so run with another time zone (`TZ`), or on Linux
+after the clock was corrected, it didn't recognise its own copy. Stop that
+copy yourself once; `sonde` 1.15 records a time that neither changes.
+
 **Windows pop up on your screen while the agent works.** Set
 `"env": {"QT_QPA_PLATFORM": "offscreen"}` in `.sonde/config.json`. Screenshots
 still work, because Sonde renders them itself. Leave it out when you want to
