@@ -221,15 +221,19 @@ public:
     /// this handler at this moment, and Qt's disconnect doesn't wait for that. Once the
     /// object is destroyed, nothing can be.
     ///
-    /// Its signals are disconnected through their handles, so the object is never touched:
-    /// on another thread it may be being destroyed at this moment. The event filter stays,
-    /// and does nothing once the trace is gone. The handler's destroyed connection, made
-    /// when the trace connected the object, deletes it (Trace::connectObject()).
+    /// Its signals are disconnected through their handles, so an object of another thread is
+    /// never touched: it may be being destroyed at this moment. An object of this thread
+    /// loses the event filter too, so retired handlers don't pile up filters on it (design
+    /// 0092); another thread's keeps it, and it does nothing once the trace is gone. The
+    /// handler's destroyed connection, made when the trace connected the object, deletes it
+    /// (Trace::connectObject()).
     void retire()
     {
         for (const QMetaObject::Connection &c : std::as_const(m_signalConnections))
             QObject::disconnect(c);
         m_signalConnections.clear();
+        if (m_senderThread == QThread::currentThread() && m_sender)
+            m_sender->removeEventFilter(this);
         setParent(nullptr); // outlives the trace
     }
 
@@ -239,6 +243,8 @@ private:
 
     QPointer<Trace> m_trace; ///< The trace (also this object's parent).
     QPointer<QObject> m_sender; ///< The traced object.
+    /// Its thread when traced: retire() reads this rather than the object.
+    QThread *m_senderThread = nullptr;
     int m_depth; ///< Below the root.
     bool m_spied; ///< The callbacks record, not the connections.
     QList<QMetaMethod> m_signals; ///< The traced signals, by slot.
@@ -765,6 +771,7 @@ TraceHandler::TraceHandler(Trace *trace, QObject *sender, int depth, QList<QMeta
             ++m_connections;
         }
     }
+    m_senderThread = sender->thread();
     sender->installEventFilter(this);
 }
 

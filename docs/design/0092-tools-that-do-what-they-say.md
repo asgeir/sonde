@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; phase 1 implemented |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
 | **Related** | [0008](0008-input-delivery-reports.md) (delivery reports), [0023](0023-qml-template-library.md) (trust), [0048](0048-handing-control-between-user-and-agent.md) (hand-over), [0052](0052-objects-that-arent-qobjects.md) (stand-ins) |
@@ -226,6 +226,60 @@ All accepted on 2026-12-10, as proposed:
    reply, with no new argument.**
 5. **Trust stays on while saving; outside imports are listed, not refused.**
 6. **The three wrong successes become errors in 1.x.**
+
+## Implementation notes
+
+### Phase 1
+
+Each fix has a test that fails on the code before it, apart from 43, 48, 54 and 56, below.
+
+- **38, modifiers.** A final mouse move with no modifiers doesn't work: Qt drops a move to
+  the point the pointer is already at, and `keyboardModifiers()` keeps the last event's.
+  So each pointer tool ends with a key release for each modifier it held
+  (`dropModifiers()` in `inputtools.cpp`), sent like the tool's other events; `input_keys`
+  and `input_text` release theirs the same way. `GuiTest.ModifiersDoNotOutlastTheTool`.
+- **43, a window destroyed mid-press.** The pressed button is cleared before the window is
+  checked, and recorded as pressed only after the press was delivered. No test: a window
+  can't be destroyed safely inside its own press event from a test.
+- **44.** `checkTarget()` takes `[0, width)`. `GuiTest.APointOnTheFarEdgeIsOutside`.
+- **46.** A new `specError()`, beside `parseSegment()`, says why a spec doesn't parse;
+  `state_wait` calls it for every condition's spec when it starts. A missing object is
+  still a wait: `#noSuchObject` with `gone` is met. `StateTest.ASpecThatDoesNotParseFails`.
+- **47.** The listener connects each intermediate step of the path to a slot that listens
+  again along the whole path (and starts polling if a step can't be heard).
+  `StateTest.RecordFollowsAPathWhoseObjectChanges` replaces the object along the path 50
+  times in one burst and expects 51 changes; the old code heard 12.
+- **48, retired handlers.** A trace's handler removes its event filter when it retires, if
+  its object is on this thread. The second half of the fix, deleting retired handlers and
+  signal watchers whose object is on the main thread, isn't done: a worker thread may emit
+  a main-thread object's signal, and Qt's disconnect doesn't wait for an emission already
+  under way, so the object's thread doesn't make deleting safe. They are kept until their
+  object goes, as before. No test: Qt has no public way to list an object's event filters.
+- **49.** A set of owners whose `destroyed()` is connected, emptied as each goes.
+  `GraphicsViewTest.AnOwnersStandInsComingBackDoNotConnectAgain` (6 connections before, 1
+  now).
+- **50.** `specClassOf()` gives a stand-in's item class; `uniqueSpecFor()` and
+  `describeBrief()` use it. `GraphicsViewTest.ASpecForAnItemNamesItsClass`.
+- **51.** `numberField()` requires each field and checks it is a number; a value that
+  isn't an object gets "Cannot convert ... give an object with x and y".
+  `JsonToVariant.GeometryNeedsEveryField`.
+- **52.** `isHidden()` reads `visible` with `QObject::property()`, which finds a stand-in's
+  dynamic property. `GraphicsViewTest.AHiddenItemIsLeftOutOfTheTree`.
+- **54.** Each round has its own `QTimer`, stopped when the round is answered. No test: it
+  needs a two-minute wait, and the deadline is a constant.
+- **55.** The missing name is read from the ReferenceError, and the expression runs again
+  only if `typeof name !== "undefined"` in the type's own file.
+  `GuiTest.QmlEvalSeesTheImportsOfATypesOwnFile` (an expression that adds 1 and then
+  names nothing either file has added 2 before).
+- **56.** Qt has no public API for an object's QML type or the place it is declared, so the
+  walk can't compare those with what the service says. It compares the siblings instead,
+  up to and including the object: the same object names, in the same order. Qt's service
+  lists every child but contexts, as `serviceChildIndex()` counts them. A sibling added or
+  removed before the object between the question and the answer fails the lookup ("try
+  again") rather than naming the wrong object. Comparing the whole list failed the tour: a
+  Rectangle makes its `border` pen the first time it is read, after the service answered,
+  and a child added at the end doesn't move the object. No test for the race; the binding
+  tests and the tour check the walk still finds the object.
 
 ## References
 

@@ -556,8 +556,16 @@ private:
             return;
         }
         const QPointer<QmlWindows> self(this);
+        // This round's deadline, stopped when it is answered: a later round, which asks
+        // about the components, gets its own (design 0092).
+        auto *deadline = new QTimer(call.context());
+        deadline->setSingleShot(true);
         const TrustRequest request = TrustRequestPrivate::create(
-                name, files, [self, call, files, where, round](bool granted, TrustScope scope) {
+                name, files,
+                [self, call, files, where, round,
+                 deadline = QPointer<QTimer>(deadline)](bool granted, TrustScope scope) {
+                    if (deadline)
+                        deadline->stop();
                     if (!self || call.isFinished())
                         return;
                     if (!granted) {
@@ -577,12 +585,13 @@ private:
                     }
                     self->openTemplate(call, round + 1);
                 });
-        QTimer::singleShot(kTrustAnswerMs, call.context(), [call, request] {
+        QObject::connect(deadline, &QTimer::timeout, deadline, [call, request] {
             TrustRequestPrivate::expire(request);
             call.fail(QStringLiteral("The application asked the user to trust the template, and "
                                      "they didn't answer within %1 minutes")
                               .arg(kTrustAnswerMs / 60000));
         });
+        deadline->start(kTrustAnswerMs);
         call.onCancelled([request] { TrustRequestPrivate::expire(request); });
         TrustRequestPrivate::ask(m_trust, request);
     }

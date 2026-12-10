@@ -87,6 +87,15 @@ bool beingDestroyed(const QObject *object)
     return (object->*Access::data())->wasDeleted;
 }
 
+/// @brief @p o's class, as specs match it: a stand-in's is its item's (design 0092), not
+///        the C++ class StandIn.
+QString classNameOf(const QObject *o)
+{
+    if (const auto *stand = Detail::asStandIn(o))
+        return stand->facts().className;
+    return QString::fromLatin1(o->metaObject()->className());
+}
+
 /// @brief Registered providers, in registration order.
 struct Registry
 {
@@ -311,6 +320,15 @@ QLatin1StringView withoutQmlSuffix(QLatin1StringView name)
             return name.first(at);
     }
     return name;
+}
+
+/// @brief @p o's class as a spec writes it: without a QML type's number, and a stand-in's
+///        item's class rather than StandIn (design 0092).
+QString specClassOf(const QObject *o)
+{
+    if (Detail::asStandIn(o))
+        return classNameOf(o);
+    return withoutQmlSuffix(QLatin1StringView(o->metaObject()->className()));
 }
 
 } // namespace
@@ -811,6 +829,22 @@ QObject *findObject(const QString &spec, QString *errorMessage)
 
 } // namespace
 
+QString specError(const QString &spec)
+{
+    const QString trimmed = spec.trimmed();
+    if (trimmed.isEmpty())
+        return QStringLiteral("Empty object spec");
+    QStringList parts = trimmed.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (!parts.isEmpty() && parts.first().trimmed().startsWith(QLatin1Char('@')))
+        parts.removeFirst(); // an id: whether it names an object is find()'s to say
+    QString error;
+    for (const QString &part : std::as_const(parts)) {
+        if (!parseSegment(part, &error))
+            return error;
+    }
+    return { };
+}
+
 MatchNotes::MatchNotes(std::function<void(const QString &)> sink)
     : m_previous(std::exchange(currentMatchNotes(), this)), m_sink(std::move(sink))
 {
@@ -838,10 +872,7 @@ Expected<QObject *> find(const QString &spec)
 QString describeBrief(const QObject *o)
 {
     SONDE_CHECK_GUI_THREAD();
-    const auto *stand = Detail::asStandIn(o);
-    QString s = idFor(o) + QLatin1Char(' ')
-            + (stand ? stand->facts().className
-                     : QString::fromLatin1(o->metaObject()->className()));
+    QString s = idFor(o) + QLatin1Char(' ') + classNameOf(o);
     if (!o->objectName().isEmpty())
         s += QLatin1Char('#') + o->objectName();
     return s;
@@ -1225,11 +1256,34 @@ bool fail(QString *error, const QString &message)
     return false;
 }
 
+/// @brief @p json as compact JSON text, inside brackets, as conversion errors show a value.
+QString jsonText(const QJsonValue &json)
+{
+    return QString::fromUtf8(QJsonDocument(QJsonArray{ json }).toJson(QJsonDocument::Compact));
+}
+
+/// @brief Reads the number @p key of @p o.
+/// @return False, with @p error set, if it is missing or not a number: a missing field is
+///         not 0 (design 0092).
+bool numberField(const QJsonObject &o, const char *key, double *out, QString *error)
+{
+    const QJsonValue v = o.value(QLatin1StringView(key));
+    if (!v.isDouble()) {
+        return fail(error,
+                    QStringLiteral("'%1' is missing or not a number").arg(QLatin1StringView(key)));
+    }
+    *out = v.toDouble();
+    return true;
+}
+
 /// @brief Reads the number @p key of @p o as an int.
-/// @return False, with @p error set, if it is outside int's range (converting it would be undefined behaviour).
+/// @return False, with @p error set, if it is missing, not a number, or outside int's range
+///         (converting it would be undefined behaviour).
 bool intField(const QJsonObject &o, const char *key, int *out, QString *error)
 {
-    const double d = o.value(QLatin1StringView(key)).toDouble();
+    double d = 0;
+    if (!numberField(o, key, &d, error))
+        return false;
     if (!std::isfinite(d) || d < std::numeric_limits<int>::min()
         || d > std::numeric_limits<int>::max()) {
         return fail(
@@ -1240,52 +1294,91 @@ bool intField(const QJsonObject &o, const char *key, int *out, QString *error)
     return true;
 }
 
-/// @brief Reads the int fields @p keys of @p o into @p out, in order.
-template <std::size_t N>
-bool intFields(const QJsonObject &o, const std::array<const char *, N> &keys,
-               std::array<int, N> *out, QString *error)
+/// @brief Reads the fields @p keys of @p o into @p out, in order, as numbers (Field = double)
+///        or ints.
+template <typename Field, std::size_t N>
+bool fields(const QJsonObject &o, const std::array<const char *, N> &keys,
+            std::array<Field, N> *out, QString *error)
 {
     for (std::size_t i = 0; i < N; ++i) {
-        if (!intField(o, keys.at(i), &out->at(i), error))
-            return false;
+        if constexpr (std::is_same_v<Field, int>) {
+            if (!intField(o, keys.at(i), &out->at(i), error))
+                return false;
+        } else {
+            if (!numberField(o, keys.at(i), &out->at(i), error))
+                return false;
+        }
     }
     return true;
 }
 
-/// @brief jsonToVariant() for the geometry types; std::nullopt if @p type isn't one.
-std::optional<bool> jsonToGeometry(const QJsonObject &o, QMetaType type, QVariant *out,
+/// @brief jsonToVariant() for the geometry types; std::nullopt if @p type isn't one. Every
+///        field must be given, as a number (design 0092).
+std::optional<bool> jsonToGeometry(const QJsonValue &json, QMetaType type, QVariant *out,
                                    QString *error)
 {
-    const auto num = [&o](const char *k) { return o.value(QLatin1StringView(k)).toDouble(); };
-    std::array<int, 2> pair{ };
-    std::array<int, 4> quad{ };
-    switch (type.id()) {
+    static constexpr std::array<const char *, 2> xy{ "x", "y" };
+    static constexpr std::array<const char *, 2> wh{ "width", "height" };
+    static constexpr std::array<const char *, 4> xywh{ "x", "y", "width", "height" };
+    const int id = type.id();
+    const bool point = id == QMetaType::QPoint || id == QMetaType::QPointF;
+    const bool size = id == QMetaType::QSize || id == QMetaType::QSizeF;
+    const bool rect = id == QMetaType::QRect || id == QMetaType::QRectF;
+    if (!point && !size && !rect)
+        return std::nullopt;
+    if (!json.isObject()) {
+        QString fields = QStringLiteral("x, y, width and height");
+        if (point) {
+            fields = QStringLiteral("x and y");
+        } else if (size) {
+            fields = QStringLiteral("width and height");
+        }
+        return fail(error,
+                    QStringLiteral("Cannot convert %1 to %2: give an object with %3")
+                            .arg(jsonText(json), QString::fromLatin1(type.name()), fields));
+    }
+    const QJsonObject o = json.toObject();
+    const auto converted = [&](const QString &why) {
+        return fail(error,
+                    QStringLiteral("Cannot convert to %1: %2")
+                            .arg(QString::fromLatin1(type.name()), why));
+    };
+    QString why;
+    std::array<double, 2> d2{ };
+    std::array<double, 4> d4{ };
+    std::array<int, 2> i2{ };
+    std::array<int, 4> i4{ };
+    switch (id) {
     case QMetaType::QPointF:
-        *out = QPointF(num("x"), num("y"));
+        if (!fields<double, 2>(o, xy, &d2, &why))
+            return converted(why);
+        *out = QPointF(d2.at(0), d2.at(1));
         return true;
     case QMetaType::QSizeF:
-        *out = QSizeF(num("width"), num("height"));
+        if (!fields<double, 2>(o, wh, &d2, &why))
+            return converted(why);
+        *out = QSizeF(d2.at(0), d2.at(1));
         return true;
     case QMetaType::QRectF:
-        *out = QRectF(num("x"), num("y"), num("width"), num("height"));
+        if (!fields<double, 4>(o, xywh, &d4, &why))
+            return converted(why);
+        *out = QRectF(d4.at(0), d4.at(1), d4.at(2), d4.at(3));
         return true;
     case QMetaType::QPoint:
-        if (!intFields<2>(o, { "x", "y" }, &pair, error))
-            return false;
-        *out = QPoint(pair.at(0), pair.at(1));
+        if (!fields<int, 2>(o, xy, &i2, &why))
+            return converted(why);
+        *out = QPoint(i2.at(0), i2.at(1));
         return true;
     case QMetaType::QSize:
-        if (!intFields<2>(o, { "width", "height" }, &pair, error))
-            return false;
-        *out = QSize(pair.at(0), pair.at(1));
+        if (!fields<int, 2>(o, wh, &i2, &why))
+            return converted(why);
+        *out = QSize(i2.at(0), i2.at(1));
         return true;
-    case QMetaType::QRect:
-        if (!intFields<4>(o, { "x", "y", "width", "height" }, &quad, error))
-            return false;
-        *out = QRect(quad.at(0), quad.at(1), quad.at(2), quad.at(3));
+    default: // QRect
+        if (!fields<int, 4>(o, xywh, &i4, &why))
+            return converted(why);
+        *out = QRect(i4.at(0), i4.at(1), i4.at(2), i4.at(3));
         return true;
-    default:
-        return std::nullopt;
     }
 }
 
@@ -1340,7 +1433,7 @@ bool convertJson(const QJsonValue &json, QMetaType type, QVariant *out, QString 
         *out = json.toVariant();
         return true;
     }
-    if (const auto handled = jsonToGeometry(json.toObject(), type, out, error))
+    if (const auto handled = jsonToGeometry(json, type, out, error))
         return *handled;
     if (const auto handled = jsonToEnum(json, type, out, error))
         return *handled;
@@ -1353,9 +1446,7 @@ bool convertJson(const QJsonValue &json, QMetaType type, QVariant *out, QString 
     if (v.metaType() != type && !v.convert(type)) {
         return fail(error,
                     QStringLiteral("Cannot convert %1 to %2")
-                            .arg(QString::fromUtf8(QJsonDocument(QJsonArray{ json })
-                                                           .toJson(QJsonDocument::Compact)),
-                                 QString::fromLatin1(type.name())));
+                            .arg(jsonText(json), QString::fromLatin1(type.name())));
     }
     *out = std::move(v);
     return true;
@@ -1385,7 +1476,7 @@ QStringList ownSpecs(const QObject *o)
                 && !v.contains(QLatin1Char('[')) && !v.contains(QLatin1Char(']'))
                 && !v.contains(QLatin1Char('\n'));
     };
-    const QString cls = withoutQmlSuffix(QLatin1StringView(o->metaObject()->className()));
+    const QString cls = specClassOf(o);
     // Names starting with "qt_" are Qt's own (a spin box's line edit), not the application's.
     if (usable(o->objectName()) && !o->objectName().contains(QLatin1Char('#'))
         && !o->objectName().startsWith(QLatin1StringView("qt_"))) {
@@ -1470,8 +1561,7 @@ QString uniqueSpecFor(const QObject *object)
         QString below = uniqueIn(object, children(a), a);
         if (below.isEmpty()) {
             // Below a named ancestor, the class alone may be enough.
-            const QString cls =
-                    withoutQmlSuffix(QLatin1StringView(object->metaObject()->className()));
+            const QString cls = specClassOf(object);
             const QObjectList found = matchesIn(children(a), cls, a);
             if (found.size() == 1 && found.first() == object)
                 below = cls;

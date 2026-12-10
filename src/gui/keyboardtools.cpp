@@ -108,10 +108,13 @@ void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &te
     }
     sendKey(win, QEvent::KeyPress, key, mods, text);
     sendKey(win, QEvent::KeyRelease, key, mods, text);
+    // The key may have closed the window (ctrl+W): its modifiers are released in the window
+    // that has the focus now, so QGuiApplication::keyboardModifiers() doesn't keep them.
+    QWindow *const releaseIn = win ? win.data() : QGuiApplication::focusWindow();
     for (auto it = order.crbegin(); it != order.crend(); ++it) {
         if (mods & it->first) {
             held &= ~it->first;
-            sendKey(win, QEvent::KeyRelease, it->second, held, { });
+            sendKey(releaseIn, QEvent::KeyRelease, it->second, held, { });
         }
     }
 }
@@ -340,6 +343,10 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
             sendKey(w, QEvent::KeyPress, k.key, k.mods, k.text);
             sendKey(w, QEvent::KeyRelease, k.key, k.mods, k.text);
             ++typed;
+            // A capital's events carry Shift: let go of it, so keyboardModifiers() doesn't
+            // keep it (design 0092).
+            if (k.mods != Qt::NoModifier)
+                sendKey(w, QEvent::KeyRelease, Qt::Key_Shift, Qt::NoModifier, { });
         }
         delivery = recorder.report();
     }

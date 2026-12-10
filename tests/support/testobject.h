@@ -192,6 +192,56 @@ public:
     QStringList m_list; ///< Backing field.
 };
 
+/// @brief Something that moves: a position with a change signal.
+class Mover : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(int x READ x WRITE setX NOTIFY xChanged)
+public:
+    using QObject::QObject;
+    /// @brief The position.
+    int x() const { return m_x; }
+    /// @brief Moves it to @p x.
+    void setX(int x)
+    {
+        if (x != m_x) {
+            m_x = x;
+            emit xChanged();
+        }
+    }
+signals:
+    /// @brief x changed.
+    void xChanged();
+
+private:
+    int m_x = 0; ///< The position.
+};
+
+/// @brief Holds one Mover at a time, with a change signal: a path's middle step.
+class MoverHolder : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QObject *mover READ mover WRITE setMover NOTIFY moverChanged)
+public:
+    using QObject::QObject;
+    /// @brief The mover held.
+    QObject *mover() const { return m_mover; }
+    /// @brief Holds @p mover instead.
+    void setMover(QObject *mover)
+    {
+        if (mover != m_mover) {
+            m_mover = mover;
+            emit moverChanged();
+        }
+    }
+signals:
+    /// @brief mover changed.
+    void moverChanged();
+
+private:
+    QObject *m_mover = nullptr; ///< The mover held.
+};
+
 } // namespace SondeTest
 
 Q_DECLARE_METATYPE(SondeTest::Opaque)

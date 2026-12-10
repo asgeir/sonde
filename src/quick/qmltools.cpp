@@ -12,6 +12,7 @@
 #include <QtCore/QThread>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QSet>
 #include <QtQml/QJSValue>
 #include <QtQml/QQmlContext>
@@ -155,6 +156,26 @@ Evaluation evaluate(QQmlEngine *engine, QQmlContext *context, QObject *scope, co
     return e;
 }
 
+/// @brief The name a ReferenceError's @p message says is not defined; empty if it names none.
+QString missingName(const QString &message)
+{
+    static const QRegularExpression notDefined(
+            QStringLiteral(R"(ReferenceError: ([A-Za-z_$][A-Za-z0-9_$]*) is not defined)"));
+    return notDefined.match(message).captured(1);
+}
+
+/// @brief Whether @p name is defined in @p context, for @p scope. Reading typeof of a plain
+///        name runs no code of the application's (a property's getter runs, as any read does).
+bool definedIn(QQmlEngine *engine, QQmlContext *context, QObject *scope, const QString &name,
+               int timeout)
+{
+    if (name.isEmpty())
+        return false;
+    const Evaluation e = evaluate(engine, context, scope,
+                                  QStringLiteral("typeof %1 !== \"undefined\"").arg(name), timeout);
+    return e.error.isEmpty() && !e.interrupted && e.value.toBool();
+}
+
 /// @brief The qml_eval tool.
 ToolResult qmlEval(const QJsonObject &args)
 {
@@ -187,8 +208,11 @@ ToolResult qmlEval(const QJsonObject &args)
     Evaluation e = evaluate(engine, context, o, source, timeout);
     // A name the declaring file doesn't have may be one the object's own file has: an id or
     // an import of the type's file, as a binding written there would see.
+    // Only when that file has the missing name: the expression ran up to the error, and
+    // running it again repeats what it did (design 0092).
     if (!e.interrupted && e.referenceError) {
-        if (QQmlContext *own = ownFileContext(o))
+        QQmlContext *own = ownFileContext(o);
+        if (own && definedIn(engine, own, o, missingName(e.error), timeout))
             e = evaluate(engine, own, o, source, timeout);
     }
     if (e.interrupted) {

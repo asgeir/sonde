@@ -113,14 +113,21 @@ std::optional<Condition> parseCondition(const QJsonObject &args, QString *error)
         const bool exists = args.contains(QStringLiteral("exists"));
         c.kind = exists ? Condition::Kind::Exists : Condition::Kind::Gone;
         c.spec = args.value(exists ? QStringLiteral("exists") : QStringLiteral("gone")).toString();
-        return c;
+    } else {
+        c.spec = args.value(QStringLiteral("object")).toString();
+        c.property = args.value(QStringLiteral("property")).toString().toLatin1();
+        if (c.spec.isEmpty()) {
+            *error = QStringLiteral("'property' needs 'object'");
+            return std::nullopt;
+        }
     }
-    c.spec = args.value(QStringLiteral("object")).toString();
-    c.property = args.value(QStringLiteral("property")).toString().toLatin1();
-    if (c.spec.isEmpty()) {
-        *error = QStringLiteral("'property' needs 'object'");
+    // A spec that can't match anything would make "gone" true at once (design 0092).
+    if (const QString why = specError(c.spec); !why.isEmpty()) {
+        *error = why;
         return std::nullopt;
     }
+    if (c.kind != Condition::Kind::Property)
+        return c;
     for (const char *test : { "equals", "notEquals", "contains" }) {
         if (args.contains(QLatin1StringView(test))) {
             if (!c.test.isEmpty()) {

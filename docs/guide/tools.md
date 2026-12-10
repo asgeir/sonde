@@ -264,6 +264,9 @@ error "has been destroyed", so a kept id never acts on the wrong object.
   the object's top-left corner. A `QCheckBox` or `QRadioButton` wider than its
   label ignores a click past the label's end, so for those, `object` alone
   clicks the box and label instead of the centre.
+- A window `width` wide holds `x` from 0 to `width - 1`: `x` equal to `width`
+  (or `y` to `height`) is outside it, and refused
+  ([0092](../design/0092-tools-that-do-what-they-say.md)).
 - A widget embedded in a Graphics View scene with a `QGraphicsProxyWidget` is
   in the window of the view that shows it: `object` targets it there, scaled
   and scrolled as the view shows it. Other scene items are stand-ins
@@ -441,6 +444,10 @@ Rather than sleeping, wait for what you need:
   or `equals` / `notEquals` with any JSON value.
 - `state_wait {"exists": "[windowTitle=Export]"}`: until a matching object
   exists, e.g. a dialog opening. `gone` waits until there is none.
+
+A spec that doesn't parse, or is empty, fails at once, rather than waiting
+for an object it can never match
+([0092](../design/0092-tools-that-do-what-they-say.md)).
 
 The object is looked up again every 50 ms, so it may appear later. The
 default timeout is 5 seconds (`timeoutMs`, at most 60). A timeout is not an
@@ -813,7 +820,8 @@ and `installStandardTools()` makes them Qt's own widget dialogs instead.
 own code would, so its change signal is emitted and bindings update. The
 value is JSON, converted to the property's type: an enum or flag by its
 name (`"AlignLeft"`, or `"AlignLeft|AlignTop"` for flags), a geometry as
-`{"x": 10, "y": 20, "width": 200, "height": 30}`, a colour as `"#ff8000"`,
+`{"x": 10, "y": 20, "width": 200, "height": 30}` (every field, as a number:
+a missing one is an error, not 0), a colour as `"#ff8000"`,
 an object pointer as an object spec (or `null`), and a gadget (a
 `Q_GADGET` value) as an object of its properties. `object_invoke` calls a slot or `Q_INVOKABLE`.
 
@@ -831,7 +839,8 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
 - `input_scroll` turns the wheel `deltaY` (and `deltaX`) notches: positive
   scrolls down (or right), towards the end, as on a page.
 - All of them take `modifiers` held during it (`shift`, `ctrl`, `alt`,
-  `meta`).
+  `meta`), and release them when it ends, so the application doesn't see
+  them held afterwards.
 
 **Keys.** `input_keys` takes a `QKeySequence` (`"Ctrl+S"`, `"Down Down
 Return"`), so shortcuts fire, with the application in the background too

@@ -505,6 +505,30 @@ TEST(JsonToVariant, EnumsFlagsAndObjects)
     delete target;
 }
 
+// Design 0092: a missing field isn't 0, and a value that isn't an object isn't empty.
+TEST(JsonToVariant, GeometryNeedsEveryField)
+{
+    QVariant v;
+    QString error;
+    const QJsonObject onlyX{ { QStringLiteral("x"), 10 } };
+    for (const QMetaType type : { QMetaType::fromType<QRect>(), QMetaType::fromType<QRectF>(),
+                                  QMetaType::fromType<QPoint>(), QMetaType::fromType<QPointF>() }) {
+        EXPECT_FALSE(convert(onlyX, type, &v, &error)) << type.name();
+        EXPECT_TRUE(error.contains(QStringLiteral("'y' is missing"))) << error.toStdString();
+    }
+    EXPECT_FALSE(convert(onlyX, QMetaType::fromType<QSize>(), &v, &error));
+    EXPECT_TRUE(error.contains(QStringLiteral("'width' is missing"))) << error.toStdString();
+    const QJsonObject text{ { QStringLiteral("x"), QStringLiteral("10") },
+                            { QStringLiteral("y"), 2 } };
+    EXPECT_FALSE(convert(text, QMetaType::fromType<QPoint>(), &v, &error));
+    for (const QJsonValue &notAnObject :
+         { QJsonValue(QJsonArray{ 10, 20 }), QJsonValue(QStringLiteral("10,20")) }) {
+        EXPECT_FALSE(convert(notAnObject, QMetaType::fromType<QPoint>(), &v, &error));
+        EXPECT_TRUE(error.contains(QStringLiteral("Cannot convert"))) << error.toStdString();
+        EXPECT_TRUE(error.contains(QStringLiteral("x and y"))) << error.toStdString();
+    }
+}
+
 TEST(JsonToVariant, OutOfRangeIntegersAreRejected)
 {
     QVariant v;
