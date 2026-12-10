@@ -221,8 +221,8 @@ an application can leave out what it doesn't use (see
 
 The ideas the tools share (object specs, windows and coordinates, input
 targeting) are explained once, in the server's MCP instructions, rather than in
-every tool. All of it together costs an agent about 6,500 tokens per session: about
-5,800 for the tools and 700 for the server's instructions
+every tool. All of it together costs an agent about 6,700 tokens per session: about
+6,000 for the tools and 700 for the server's instructions
 ([what each group costs](docs/guide/tools.md#groups-and-what-they-cost)).
 [tools.md](docs/guide/tools.md) says what each does, and which tool answers
 which question.

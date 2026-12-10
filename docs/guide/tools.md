@@ -31,22 +31,22 @@ for people, with examples. The `ui_*` tools have a page of their own,
 Tool names are `<group>_<verb>`. The client sends every tool's description and
 schema to the model in each session, so each group costs tokens whether the
 agent uses it or not. Instead of `installStandardTools()`, an application can
-call only the install functions it wants. About 5,800 tokens in all
-(measured for 1.4, with `app_handover`'s added for 1.5 and `app_freeze`'s for 1.11), and about 700 more
-for the server's instructions:
+call only the install functions it wants. About 6,000 tokens in all
+(measured for 1.15, as the list's compact JSON at about 4 bytes a token), and about 700
+more for the server's instructions:
 
 | Group | Tools | Install function | About (tokens) |
 |-------|------:|------------------|------:|
 | `input` | 6 | `installInputTools()` | 1,050 |
 | `ui` | 5 | `installQmlTools()` (Sonde::Quick) | 700 |
-| `object` | 5 | `installIntrospectionTools()`, `installWindowTools()` (`object_at`) | 600 |
+| `object` | 5 | `installIntrospectionTools()`, `installWindowTools()` (`object_at`) | 650 |
 | `state` | 4 | `installStateTools()` | 700 |
 | `event` | 2 | added by the server with its first event source | 450 |
 | `signal` | 4 | `installSignalTools()` | 450 |
-| `model` | 2 | `installModelTools()` | 350 |
+| `model` | 2 | `installModelTools()` | 400 |
 | `window` | 3 | `installWindowTools()` | 350 |
-| `app` | 5 | `installWindowTools()`, `installStateTools()` | 510 |
-| `layout` | 2 | `installWindowTools()` | 250 |
+| `app` | 5 | `installWindowTools()`, `installStateTools()` | 500 |
+| `layout` | 2 | `installWindowTools()` | 300 |
 | `qml` | 2 | `installQmlEvalTool()`, `installQmlBindingTool()` (Sonde::Quick) | 250 |
 | `action` | 1 | `installActionTools()` | 150 |
 | `mark` | 1 | `installStateTools()`; listed only once the application has taken a [timing mark](without-qt.md#timing-marks) | 100 |
