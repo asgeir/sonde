@@ -17,10 +17,18 @@
 #include <QtCore/QThread>
 
 #include <algorithm>
+#include <atomic>
 #include <csignal>
 #include <functional>
+#include <thread>
 
 #include <gtest/gtest.h>
+
+#if defined(Q_OS_LINUX)
+#  include <pthread.h>
+#  include <sys/syscall.h>
+#  include <unistd.h>
+#endif
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -912,3 +920,119 @@ TEST_F(StackSamplesTest, MainThreadSamplingLeavesTheOtherThreadsAlone)
     EXPECT_FALSE(ongoing.data.contains(QStringLiteral("threads")));
     EXPECT_FALSE(ongoing.data.value(QStringLiteral("samples")).toArray().isEmpty());
 }
+
+#if defined(Q_OS_LINUX)
+
+namespace {
+
+/// @brief A thread that runs until told to stop, optionally with Sonde's signal blocked.
+class SpinningThread
+{
+public:
+    explicit SpinningThread(bool blockSignal)
+        : m_thread([this, blockSignal] {
+              if (blockSignal) {
+                  sigset_t set;
+                  sigemptyset(&set);
+                  sigaddset(&set, Detail::StackCapture::signalNumber());
+                  pthread_sigmask(SIG_BLOCK, &set, nullptr);
+              }
+              m_tid.store(static_cast<pid_t>(syscall(SYS_gettid)));
+              while (!m_stop.load())
+                  std::this_thread::yield();
+          })
+    {
+        while (m_tid.load() == 0)
+            std::this_thread::yield();
+    }
+    ~SpinningThread()
+    {
+        m_stop.store(true);
+        m_thread.join();
+    }
+    SpinningThread(const SpinningThread &) = delete;
+    SpinningThread &operator=(const SpinningThread &) = delete;
+    SpinningThread(SpinningThread &&) = delete;
+    SpinningThread &operator=(SpinningThread &&) = delete;
+
+    /// @brief The thread, as StackCapture::captureOther() takes it.
+    Detail::StackCapture::OtherThread other() const
+    {
+        return { static_cast<quint64>(m_tid.load()), QStringLiteral("spinning"), 0 };
+    }
+    /// @brief Its id.
+    pid_t tid() const { return m_tid.load(); }
+
+private:
+    std::atomic<pid_t> m_tid{ 0 };
+    std::atomic<bool> m_stop{ false };
+    std::thread m_thread;
+};
+
+/// @brief Installs Sonde's signal handler, as a stall source does, and leaves no target.
+void installHandler()
+{
+    const QString why = Detail::StackCapture::prepare();
+    ASSERT_TRUE(why.isEmpty()) << why.toStdString();
+    Detail::StackCapture::release();
+}
+
+} // namespace
+
+// Design 0090: a handler that never finishes turns sampling off; the sampler doesn't wait
+// for it, and nothing is sampled again until the application restarts.
+TEST(StackCaptureLinux, AStuckHandlerStopsSamplingInsteadOfHanging)
+{
+    installHandler();
+    const SpinningThread thread(false);
+    Detail::RawStack raw;
+    Detail::StackCapture::holdHandlerForTest(true); // claims the request, then waits
+    QElapsedTimer timer;
+    timer.start();
+    const QString stuck = Detail::StackCapture::captureOther(thread.other(), raw, 2s);
+    const qint64 waited = timer.elapsed();
+    EXPECT_TRUE(stuck.contains(QStringLiteral("stopped inside Sonde's signal handler")))
+            << stuck.toStdString();
+    EXPECT_FALSE(Detail::StackCapture::stopped().isEmpty());
+    EXPECT_LT(waited, 2000 * 2) << "the sampler waited for the stuck handler";
+    const QString after = Detail::StackCapture::captureOther(thread.other(), raw, 2s);
+    EXPECT_TRUE(after.contains(QStringLiteral("stack samples are off"))) << after.toStdString();
+    Detail::StackCapture::holdHandlerForTest(false);
+    Detail::StackCapture::resumeSamplingForTest();
+    EXPECT_TRUE(Detail::StackCapture::stopped().isEmpty());
+    const QString again = Detail::StackCapture::captureOther(thread.other(), raw, 2s);
+    EXPECT_TRUE(again.isEmpty()) << again.toStdString();
+    EXPECT_GT(raw.count, 0);
+}
+
+// Designs 0061 and 0090: a signal that reaches a thread the request isn't for is ignored,
+// so one thread's stack is never reported as another's.
+TEST(StackCaptureLinux, ASignalToAnotherThreadIsIgnored)
+{
+    installHandler();
+    const SpinningThread asked(true); // blocks the signal: the request times out
+    const SpinningThread other(false);
+    std::atomic<bool> done{ false };
+    QString why;
+    Detail::RawStack raw;
+    std::thread sampler([&] {
+        why = Detail::StackCapture::captureOther(asked.other(), raw, 300ms);
+        done.store(true);
+    });
+    // While the request for `asked` waits, `other` is sent the same signal again and again.
+    int sent = 0;
+    while (!done.load()) {
+        syscall(SYS_tgkill, getpid(), other.tid(), Detail::StackCapture::signalNumber());
+        ++sent;
+        std::this_thread::sleep_for(1ms);
+    }
+    sampler.join();
+    EXPECT_GT(sent, 0);
+    EXPECT_TRUE(why.contains(QStringLiteral("didn't take the signal"))) << why.toStdString();
+    // The other thread's handler, which ran meanwhile, left the next request working.
+    const QString next = Detail::StackCapture::captureOther(other.other(), raw, 2s);
+    EXPECT_TRUE(next.isEmpty()) << next.toStdString();
+    EXPECT_GT(raw.count, 0);
+}
+
+#endif

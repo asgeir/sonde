@@ -44,6 +44,14 @@ bool failed(const QJsonObject &response)
                        .toBool();
 }
 
+/// @brief Whether @p structure, object_inspect's answer for @p mirror's id, is still the
+///        object @p mirror shows: the same class and name.
+bool sameObject(const Mirror &mirror, const QJsonObject &structure)
+{
+    return structure.value(QStringLiteral("class")).toString() == mirror.className()
+            && structure.value(QStringLiteral("name")).toString() == mirror.objectName();
+}
+
 /// @brief Whether QQmlPropertyMap keeps @p name for itself: a property or method of its own.
 bool reserved(const QString &name)
 {
@@ -281,6 +289,15 @@ void Mirrors::read(int key)
                                                       .toObject();
                 if (failed(response) || structure.isEmpty()) {
                     reportLost(key, answerText(response));
+                    return;
+                }
+                // An object's id is its address: another object made where this one was
+                // answers to it. A lost object looked for by name may be a new one.
+                if (!found->lost && !sameObject(*found->mirror, structure)) {
+                    reportLost(key,
+                               QStringLiteral("it is gone, and %1 \"%2\" is at its address now")
+                                       .arg(structure.value(QStringLiteral("class")).toString(),
+                                            structure.value(QStringLiteral("name")).toString()));
                     return;
                 }
                 found->lost = false;

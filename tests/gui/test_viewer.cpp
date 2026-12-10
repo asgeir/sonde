@@ -24,6 +24,9 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QWindow>
 
+#include <array>
+#include <cstddef>
+#include <new>
 #include <gtest/gtest.h>
 
 #include <memory>
@@ -332,6 +335,27 @@ TEST_F(ViewerTest, AnObjectThatGoesIsReported)
     EXPECT_TRUE(waitFor([] {
         return ownTitles().join(QLatin1Char('|')).contains(QStringLiteral("vtarget ("));
     })) << ownTitles().join(QLatin1Char('|')).toStdString();
+}
+
+// Another object made where a lost one was, at the same address, isn't taken for it: the
+// window's object is reported gone (an object's id is its address).
+TEST_F(ViewerTest, AnObjectMadeWhereTheLostOneWasIsNotTakenForIt)
+{
+    alignas(TestObject) std::array<std::byte, sizeof(TestObject)> storage{ };
+    auto *original = new (storage.data())
+            TestObject(QCoreApplication::instance(), QStringLiteral("vreused"));
+    QJsonObject r = open(QStringLiteral("import QtQuick\nWindow { visible: true }"),
+                         { { QStringLiteral("target"), QStringLiteral("vreused") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool()) << textOf(r).toStdString();
+    r = open(eventsWindow(QStringLiteral("sonde-viewer")), { });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool()) << textOf(r).toStdString();
+    original->~TestObject();
+    auto *other = new (storage.data()) QObject(QCoreApplication::instance());
+    other->setObjectName(QStringLiteral("somethingElse"));
+    EXPECT_TRUE(waitFor([] {
+        return ownTitles().join(QLatin1Char('|')).contains(QStringLiteral("vreused ("));
+    })) << ownTitles().join(QLatin1Char('|')).toStdString();
+    other->~QObject();
 }
 
 TEST_F(ViewerTest, AfterTheApplicationRestartsTheWindowFollowsTheNewOne)

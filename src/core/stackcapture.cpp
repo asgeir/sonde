@@ -15,6 +15,7 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <thread>
 
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 #  include <cxxabi.h>
@@ -28,10 +29,12 @@
 #  include <ctime>
 #  include <execinfo.h>
 #  include <link.h>
-#  include <semaphore.h>
+#  include <poll.h>
+#  include <sys/eventfd.h>
 #  include <sys/syscall.h>
 #  include <unistd.h>
 #elif defined(Q_OS_MACOS)
+#  include <mach-o/dyld.h>
 #  include <mach-o/loader.h>
 #  include <mach/mach.h>
 #  include <mach/mach_vm.h>
@@ -89,31 +92,53 @@ quintptr lookupAddress(const RawStack &stack, int index)
 // ---------------------------------------------------------------------------------------
 #if defined(Q_OS_LINUX)
 // A signal to the target; the handler records the stack with backtrace(), which follows
-// the unwind tables (frame pointers stop inside Qt's own binaries).
+// the unwind tables (frame pointers stop inside Qt's own binaries). backtrace() isn't
+// async-signal-safe, but on the common path it takes only glibc's recursive loader lock
+// (design 0090); every wait for it is bounded, and a handler that never finishes turns
+// sampling off rather than hanging the sampler.
 
 namespace {
 
 /// @brief Where a request stands; the handler and the sampler agree through it.
-enum RequestState : int {
+enum RequestState : quint64 {
     Idle, ///< Nothing asked.
-    Requested, ///< The signal is sent; the handler may claim it.
+    Requested, ///< The signal is sent; the handler on the thread asked for may claim it.
     Writing, ///< The handler is writing the sample.
     Done, ///< The sample is ready.
-    Abandoned, ///< The sampler gave up waiting; the handler must not write.
 };
 
 /// @brief The frames backtrace() records above the interrupted code: the handler, and
 ///        the kernel's return trampoline.
 constexpr int kHandlerFrames = 2;
 
-std::atomic<int> g_state{ Idle }; // NOLINT: shared with the signal handler
+/// @brief How long the sampler waits, after its timeout, for a handler that has claimed
+///        the request just in time. One that takes longer is stuck (design 0090).
+constexpr std::chrono::milliseconds kHandlerGrace{ 100 };
+
+/// @brief A request as one word, so the handler checks the thread and claims the request
+///        in one step: the state in the low byte, the thread's id above it (design 0090).
+constexpr quint64 request(RequestState state, pid_t tid)
+{
+    return (static_cast<quint64>(static_cast<quint32>(tid)) << 8) | state;
+}
+
+std::atomic<quint64> g_request{ Idle }; // NOLINT: shared with the signal handler
+static_assert(std::atomic<quint64>::is_always_lock_free, "the signal handler needs it");
 RawStack g_buffer; // NOLINT: written only by the handler, read after Done
-sem_t g_done; // NOLINT: posted by the handler (async-signal-safe)
+int g_eventFd = -1; // NOLINT: written by the handler when the sample is ready
 pthread_t g_target; // NOLINT: the thread signalled
 pid_t g_targetTid = 0; // NOLINT: its id
 int g_signal = 0; // NOLINT: the signal used, once installed
 std::atomic<bool> g_targetSet{ false }; // NOLINT: a thread is the target
-std::atomic<pid_t> g_requestTid{ 0 }; // NOLINT: the thread the request is for
+std::atomic<bool> g_stopped{ false }; // NOLINT: a handler never finished; sampling is off
+std::atomic<bool> g_holdForTest{ false }; // NOLINT: tests keep the handler waiting
+
+/// @brief Why there are no samples once a handler has been stuck.
+QString stoppedReason()
+{
+    return QStringLiteral("stack samples are off: a sampled thread stopped inside Sonde's "
+                          "signal handler, and they stay off until the application restarts");
+}
 
 /// @brief The calling thread's id. Async-signal-safe.
 SONDE_NOT_INSTRUMENTED pid_t currentTid()
@@ -121,17 +146,21 @@ SONDE_NOT_INSTRUMENTED pid_t currentTid()
     return static_cast<pid_t>(syscall(SYS_gettid));
 }
 
-/// @brief The signal handler: claims the request, records the stack, and posts.
+/// @brief The signal handler: claims the request if it is for this thread, records the
+///        stack, and says so on the eventfd.
 SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/, void * /*context*/)
 {
-    // Only the thread the request is for: a signal that came late, to a thread an
-    // abandoned request was for, is ignored (design 0061).
-    if (currentTid() != g_requestTid.load())
+    // A signal that came late, for a request already given up, finds the word Idle or
+    // asking another thread, and is ignored (designs 0061, 0090).
+    const pid_t tid = currentTid();
+    quint64 expected = request(Requested, tid);
+    if (!g_request.compare_exchange_strong(expected, request(Writing, tid)))
         return;
-    int expected = Requested;
-    if (!g_state.compare_exchange_strong(expected, Writing))
-        return; // not asked for, or the sampler gave up
     const int savedErrno = errno;
+    while (g_holdForTest.load()) {
+        const timespec pause = { 0, 1000000 };
+        nanosleep(&pause, nullptr);
+    }
     std::array<void *, RawStack::kCapacity + kHandlerFrames> frames{ };
     const int n = backtrace(frames.data(), static_cast<int>(frames.size()));
     g_buffer.count = 0;
@@ -140,8 +169,9 @@ SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/,
         g_buffer.pcs[static_cast<std::size_t>(g_buffer.count++)] =
                 reinterpret_cast<quintptr>(frames[static_cast<std::size_t>(i)]);
     }
-    g_state.store(Done);
-    sem_post(&g_done);
+    g_request.store(request(Done, tid));
+    const quint64 one = 1;
+    [[maybe_unused]] const ssize_t written = write(g_eventFd, &one, sizeof one);
     errno = savedErrno;
 }
 
@@ -153,10 +183,40 @@ int chosenSignal()
     return ok && fromEnv > 0 ? fromEnv : SIGRTMIN + 3;
 }
 
+/// @brief Empties the eventfd of anything a handler wrote for an earlier request.
+void drainEventFd()
+{
+    quint64 value = 0;
+    while (read(g_eventFd, &value, sizeof value) == sizeof value) { }
+}
+
+/// @brief Waits at most @p timeout for a handler to say its sample is ready. poll()'s
+///        timeout is relative and monotonic: a step of the wall clock changes nothing.
+bool waitForHandler(std::chrono::milliseconds timeout)
+{
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point end = Clock::now() + timeout;
+    for (;;) {
+        const auto left = std::max(std::chrono::ceil<std::chrono::milliseconds>(end - Clock::now()),
+                                   std::chrono::milliseconds(0));
+        pollfd fd = { g_eventFd, POLLIN, 0 };
+        const int rc = poll(&fd, 1, static_cast<int>(left.count()));
+        if (rc > 0) {
+            quint64 value = 0;
+            if (read(g_eventFd, &value, sizeof value) == sizeof value)
+                return true;
+        } else if (rc == 0 || errno != EINTR) {
+            return false;
+        }
+    }
+}
+
 } // namespace
 
 QString StackCapture::prepare()
 {
+    if (g_stopped.load())
+        return stoppedReason();
     if (g_targetSet.load())
         return QStringLiteral("another thread's stalls are already being sampled");
     if (g_signal == 0) {
@@ -172,11 +232,15 @@ QString StackCapture::prepare()
                                   "SONDE_STACK_SAMPLES_SIGNAL to a free one")
                     .arg(sig);
         }
+        if (g_eventFd < 0) {
+            g_eventFd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+            if (g_eventFd < 0)
+                return QStringLiteral("no eventfd (%1)").arg(qt_error_string(errno));
+        }
         // backtrace() loads libgcc_s and allocates on its first call: do that here, never
         // in the handler.
         std::array<void *, 4> warm{ };
         backtrace(warm.data(), static_cast<int>(warm.size()));
-        sem_init(&g_done, 0, 0);
         struct sigaction sa = { };
         sa.sa_sigaction = onSampleSignal;
         sa.sa_flags = SA_SIGINFO | SA_RESTART;
@@ -218,32 +282,32 @@ namespace {
 template <typename Send>
 QString requestSample(pid_t tid, Send send, RawStack &out, std::chrono::milliseconds timeout)
 {
-    g_requestTid.store(tid);
-    g_state.store(Requested);
+    if (g_stopped.load())
+        return stoppedReason();
+    drainEventFd();
+    g_request.store(request(Requested, tid));
     if (const int err = send()) {
-        g_state.store(Idle);
+        g_request.store(Idle);
         return QStringLiteral("the signal couldn't be sent (%1)").arg(qt_error_string(err));
     }
-    timespec deadline = { };
-    clock_gettime(CLOCK_REALTIME, &deadline);
-    const auto ms = timeout.count();
-    deadline.tv_sec += static_cast<time_t>(ms / 1000);
-    deadline.tv_nsec += static_cast<long>((ms % 1000) * 1000000);
-    if (deadline.tv_nsec >= 1000000000L) {
-        ++deadline.tv_sec;
-        deadline.tv_nsec -= 1000000000L;
-    }
-    int rc = 0;
-    while ((rc = sem_timedwait(&g_done, &deadline)) == -1 && errno == EINTR) { }
-    if (rc == -1) {
-        int expected = Requested;
-        if (g_state.compare_exchange_strong(expected, Abandoned))
+    if (!waitForHandler(timeout)) {
+        quint64 expected = request(Requested, tid);
+        if (g_request.compare_exchange_strong(expected, Idle))
             return QStringLiteral("the thread didn't take the signal in time (it may block it)");
-        // The handler claimed it just in time: it finishes quickly, and posts.
-        while (sem_wait(&g_done) == -1 && errno == EINTR) { }
+        // The handler claimed it just in time: it finishes quickly, or never.
+        if (!waitForHandler(kHandlerGrace)) {
+            // Its buffer and the word stay the stuck handler's: nothing is sampled again.
+            g_stopped.store(true);
+            return QStringLiteral("the thread stopped inside Sonde's signal handler; stack "
+                                  "samples are off until the application restarts");
+        }
+    }
+    if (g_request.load() != request(Done, tid)) {
+        g_request.store(Idle);
+        return QStringLiteral("the stack couldn't be read");
     }
     out = g_buffer;
-    g_state.store(Idle);
+    g_request.store(Idle);
     return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
 }
 
@@ -293,6 +357,26 @@ QString StackCapture::captureOther(const OtherThread &thread, RawStack &out,
 void StackCapture::release(QList<OtherThread> &threads)
 {
     threads.clear();
+}
+
+QString StackCapture::stopped()
+{
+    return g_stopped.load() ? stoppedReason() : QString();
+}
+
+void StackCapture::holdHandlerForTest(bool hold)
+{
+    g_holdForTest.store(hold);
+}
+
+void StackCapture::resumeSamplingForTest()
+{
+    // Only once the stuck handler has finished: until then the buffer is its.
+    while ((g_request.load() & 0xff) == Writing)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    drainEventFd();
+    g_request.store(Idle);
+    g_stopped.store(false);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -489,6 +573,15 @@ void StackCapture::release(QList<OtherThread> &threads)
     threads.clear();
 }
 
+QString StackCapture::stopped()
+{
+    return { };
+}
+
+void StackCapture::holdHandlerForTest(bool /*hold*/) { }
+
+void StackCapture::resumeSamplingForTest() { }
+
 // ---------------------------------------------------------------------------------------
 #elif defined(Q_OS_WIN)
 // Suspend the target, read its registers, unwind with the image's unwind tables.
@@ -658,6 +751,15 @@ void StackCapture::release(QList<OtherThread> &threads)
     threads.clear();
 }
 
+QString StackCapture::stopped()
+{
+    return { };
+}
+
+void StackCapture::holdHandlerForTest(bool /*hold*/) { }
+
+void StackCapture::resumeSamplingForTest() { }
+
 // ---------------------------------------------------------------------------------------
 #else
 
@@ -692,6 +794,15 @@ void StackCapture::release(QList<OtherThread> &threads)
 {
     threads.clear();
 }
+
+QString StackCapture::stopped()
+{
+    return { };
+}
+
+void StackCapture::holdHandlerForTest(bool /*hold*/) { }
+
+void StackCapture::resumeSamplingForTest() { }
 
 #endif
 // NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)
@@ -883,14 +994,58 @@ quintptr functionStartIn(const MachImage &image, quintptr address)
     return best;
 }
 
+/// @brief The image that contains an address, held loaded while this lives, so that its
+///        headers and symbol names can be read (design 0090). Frames are named after the
+///        sample was taken, and the image may have been unloaded since.
+class HeldImage
+{
+public:
+    explicit HeldImage(quintptr address)
+    {
+        if (dladdr(reinterpret_cast<void *>(address), &m_info) == 0 || m_info.dli_fbase == nullptr)
+            return;
+        // The main executable is never unloaded, and dlopen() may not find it by path.
+        if (m_info.dli_fbase == _dyld_get_image_header(0)) {
+            m_held = true;
+            return;
+        }
+        m_handle = dlopen(m_info.dli_fname, RTLD_LAZY | RTLD_NOLOAD);
+        if (m_handle == nullptr)
+            return; // unloaded since the sample was taken
+        // Held now; the address must still be in the same image.
+        const void *base = m_info.dli_fbase;
+        m_held =
+                dladdr(reinterpret_cast<void *>(address), &m_info) != 0 && m_info.dli_fbase == base;
+    }
+    ~HeldImage()
+    {
+        if (m_handle != nullptr)
+            dlclose(m_handle);
+    }
+    HeldImage(const HeldImage &) = delete;
+    HeldImage &operator=(const HeldImage &) = delete;
+    HeldImage(HeldImage &&) = delete;
+    HeldImage &operator=(HeldImage &&) = delete;
+
+    /// @brief Whether the image is held, and info() describes the address.
+    bool held() const { return m_held; }
+    /// @brief What dladdr() says of the address.
+    const Dl_info &info() const { return m_info; }
+
+private:
+    Dl_info m_info = { };
+    void *m_handle = nullptr;
+    bool m_held = false;
+};
+
 ModuleFacts moduleFacts(quintptr pc)
 {
-    Dl_info info = { };
-    if (dladdr(reinterpret_cast<void *>(pc), &info) == 0 || info.dli_fbase == nullptr)
+    const HeldImage image(pc);
+    if (!image.held())
         return { };
     ModuleFacts m;
-    m.base = reinterpret_cast<quintptr>(info.dli_fbase);
-    m.path = QString::fromLocal8Bit(info.dli_fname);
+    m.base = reinterpret_cast<quintptr>(image.info().dli_fbase);
+    m.path = QString::fromLocal8Bit(image.info().dli_fname);
     m.buildId = machImage(m.base).uuid;
     return m;
 }
@@ -898,10 +1053,10 @@ ModuleFacts moduleFacts(quintptr pc)
 /// @brief The start of the function that contains @p address, or 0 if unknown.
 quintptr functionStart(quintptr address)
 {
-    Dl_info info = { };
-    if (dladdr(reinterpret_cast<void *>(address), &info) == 0 || info.dli_fbase == nullptr)
+    const HeldImage image(address);
+    if (!image.held())
         return 0;
-    return functionStartIn(machImage(reinterpret_cast<quintptr>(info.dli_fbase)), address);
+    return functionStartIn(machImage(reinterpret_cast<quintptr>(image.info().dli_fbase)), address);
 }
 
 FrameFacts frameFacts(quintptr address)
@@ -909,13 +1064,13 @@ FrameFacts frameFacts(quintptr address)
     // Mach-O symbols have no size: dladdr() gives the nearest symbol below, which in a
     // stripped image can be another function. The name is certain only if that symbol
     // starts the very function that contains the address.
-    Dl_info info = { };
-    if (dladdr(reinterpret_cast<void *>(address), &info) == 0 || info.dli_sname == nullptr)
+    const HeldImage image(address);
+    if (!image.held() || image.info().dli_sname == nullptr)
         return { };
     const quintptr start = functionStart(address);
-    if (start == 0 || start != reinterpret_cast<quintptr>(info.dli_saddr))
+    if (start == 0 || start != reinterpret_cast<quintptr>(image.info().dli_saddr))
         return { };
-    return { demangled(info.dli_sname), { }, 0 };
+    return { demangled(image.info().dli_sname), { }, 0 };
 }
 
 #elif defined(Q_OS_WIN)

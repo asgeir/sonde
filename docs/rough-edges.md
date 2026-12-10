@@ -30,6 +30,18 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-10: an object's id can name another object after the first is deleted.**
+  An id is the object's address (`@0x…`), and `findById()` takes whatever live object is
+  at that address now. An agent holding the id of a deleted object can read or change an
+  unrelated one made at the same address, and `sonde view` showed such an object's values
+  in place of the deleted one's. Found as an intermittent failure of
+  `ViewerTest.AnObjectThatGoesIsReported` under load, and made certain by
+  `AnObjectMadeWhereTheLostOneWasIsNotTakenForIt`, which builds another object in the
+  same memory. The viewer now checks the class and name. Fixed by design
+  [0091](design/0091-ids-that-outlive-their-objects.md): Sonde remembers each id it hands
+  out with a `QPointer`, refuses an id whose object has gone, and gives a later object at
+  the address another id (`@0x…~2`).
+
 - **2026-12-09: `model_read` on parts-bin repeats every custom role in every cell, and
   Haiku misreads it.** In the tool-list task `lowest-stock`, Haiku read the 10 µF
   capacitor's 3 as the lowest stock, not the 7805's 2, in 6 of 7 runs; the reply's hint
