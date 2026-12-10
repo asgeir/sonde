@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft |
+| **Status** | Accepted |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
 | **Updates** | [0092](0092-tools-that-do-what-they-say.md) (the size budget, and how to read the rest) |
@@ -183,23 +183,18 @@ line in `test_catalogue.cpp` saying why, as for `model_read`'s roles ([0087](008
 - **Drop the 200-character line cut.** One long property would then crowd out the others
   in the listing. The listing is for an overview; `property` is for one value.
 
-## Open questions
+## Decisions
 
-Each with my recommendation first.
+All accepted on 2026-12-10, as proposed:
 
-1. **Where:** two arguments on `object_inspect` (recommended), or a new tool.
-2. **The path:** a path into the value, with JSON Pointer escapes (recommended), or the
-   property's top level only. Without a path, a long string inside a list can't be read.
-3. **The part's size:** the budget's, with no `count` (recommended), or a `count`
-   argument up to the budget.
-4. **The 200-character line:** keep it, mark it `(cut)` and note how to read on
-   (recommended), or drop it.
-5. **The token budget:** cut words elsewhere first and raise the budget only by the rest
-   (recommended), or raise it by the whole 250 bytes.
+1. **Where:** two arguments on `object_inspect`, `property` and `from`; no new tool.
+2. **The path:** a path into the value, with JSON Pointer escapes.
+3. **The part's size:** the budget's, with no `count`.
+4. **The 200-character line:** kept, marked `(cut)`, with a note on how to read on.
+5. **The token budget:** words cut elsewhere first; the budget raised only by the rest.
 6. **Scope:** properties only; the notes on return values, signal arguments and model
-   cells say why they can't be read on (recommended). Or also split a model cell with a
-   `from` on `model_read`.
-7. **When:** one phase, in 1.15.0, before 0071 phase 2 (recommended).
+   cells say why they can't be read on.
+7. **When:** one phase, in 1.15.0, before 0071 phase 2.
 
 ## References
 
