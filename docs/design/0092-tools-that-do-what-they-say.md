@@ -267,7 +267,10 @@ Each fix has a test that fails on the code before it, apart from 43, 48, 54 and 
   fired on a worker thread, and it was reverted for a while; but the race came back on
   seed 3, and about 50 local runs with the change, under ThreadSanitizer and as x86_64,
   neither raced nor crashed. It came back with "Print a backtrace when the chaos test
-  crashes" (2026-12-10), so another crash shows where.
+  crashes" (2026-12-10), so another crash shows where. The 1.15.0 review found the likely
+  cause, not this change: Sonde put Qt's signal-spy callback set back to null when its
+  last trace ended, and Qt reads the set twice per emission, using the second read
+  without a null check (design 0086's implementation notes).
 - **49.** A set of owners whose `destroyed()` is connected, emptied as each goes.
   `GraphicsViewTest.AnOwnersStandInsComingBackDoNotConnectAgain` (6 connections before, 1
   now).

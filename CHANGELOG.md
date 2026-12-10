@@ -165,6 +165,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Ending a signal trace could crash the application:** Sonde put Qt's signal-spy
+  callbacks back to none, which Qt may read again without checking, so a trace that ended
+  inside a QML handler (during a dialog it opened, say), or while a worker thread emitted
+  a signal, could crash Qt. The last trace now leaves an empty set
+  ([what fired](docs/guide/tools.md#what-fired-signal_trace_start); design
+  [0086](docs/design/0086-traces-in-the-order-signals-began.md)).
+
 - **A data race when a traced object moves to another thread:** ending the trace wrote
   the object's event-filter list from the main thread while the object's new thread read
   it, and that thread warned "event filter cannot be in a different thread" on every
