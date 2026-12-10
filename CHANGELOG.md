@@ -152,6 +152,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A data race when a traced object moves to another thread:** ending the trace wrote
+  the object's event-filter list from the main thread while the object's new thread read
+  it, and that thread warned "event filter cannot be in a different thread" on every
+  event. A trace now takes its filter off as the object moves (design
+  [0092](docs/design/0092-tools-that-do-what-they-say.md), finding 48;
+  [tools.md](docs/guide/tools.md)).
 - **Stack samples on Linux can no longer hang or crash a thread** that registers
   unwind information at run time, as Mesa's software OpenGL (llvmpipe) does for each
   shader (design [0093](docs/design/0093-unwinding-a-copy-on-linux.md)). On x86_64 and

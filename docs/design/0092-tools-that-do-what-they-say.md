@@ -256,6 +256,13 @@ Each fix has a test that fails on the code before it, apart from 43, 48, 54 and 
   a main-thread object's signal, and Qt's disconnect doesn't wait for an emission already
   under way, so the object's thread doesn't make deleting safe. They are kept until their
   object goes, as before. No test: Qt has no public way to list an object's event filters.
+  Later, in "Take a trace's filter off an object as it moves threads" (2026-12-10): the
+  object's thread when traced wasn't enough. The chaos test, under ThreadSanitizer, moved a
+  traced object to a worker thread, and `retire()` then wrote its filter list from the
+  main thread while the worker read it. The handler now takes the filter off on the
+  object's `ThreadChange` event, which Qt sends on the old thread just before the move.
+  `TraceTest.AnObjectThatMovesThreadsTakesTheFilterOffAsItGoes` counts Qt's warnings about
+  a filter of another thread: 29,960 before, none now.
 - **49.** A set of owners whose `destroyed()` is connected, emptied as each goes.
   `GraphicsViewTest.AnOwnersStandInsComingBackDoNotConnectAgain` (6 connections before, 1
   now).
