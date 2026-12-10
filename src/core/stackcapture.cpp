@@ -213,6 +213,7 @@ SONDE_NOT_INSTRUMENTED pid_t currentTid()
 
 /// @brief The signal handler: claims the request if it is for this thread, records the
 ///        stack, and says so on the eventfd.
+// NOLINTNEXTLINE(misc-const-correctness): sa_sigaction's type
 SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/, void *context)
 {
     // A signal that came late, for a request already given up, finds the word Idle or

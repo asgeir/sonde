@@ -1151,7 +1151,7 @@ TEST(StackCaptureOther, ADeepStackGivesAFullSample)
 #if defined(SONDE_EH_UNWIND)
 
 // Design 0093: unwinding the copy gives the frames the thread's own backtrace() gives,
-// from its caller down to the bottom of the stack.
+// from the deepest call of the recursion down to the bottom of the stack.
 TEST(StackCaptureLinux, ASampleHasTheFramesOfTheThreadsOwnBacktrace)
 {
     installHandler();
@@ -1160,19 +1160,24 @@ TEST(StackCaptureLinux, ASampleHasTheFramesOfTheThreadsOwnBacktrace)
     Detail::RawStack raw;
     const QString error = Detail::StackCapture::captureOther(thread, raw, 2s);
     ASSERT_TRUE(error.isEmpty()) << error.toStdString();
-    // The sample has the frames of the wait (yield() and below) on top, where
-    // backtrace() has its call; below them, every caller is the same return address.
-    const std::vector<void *> &own = deep.ownBacktrace();
-    ASSERT_GT(own.size(), 20U);
-    std::vector<quintptr> expected;
-    for (std::size_t i = 1; i < own.size(); ++i)
-        expected.push_back(reinterpret_cast<quintptr>(own[i]));
+    std::vector<quintptr> own;
+    for (void *pc : deep.ownBacktrace())
+        own.push_back(reinterpret_cast<quintptr>(pc));
     const std::vector<quintptr> sampled(raw.pcs.begin(), raw.pcs.begin() + raw.count);
-    ASSERT_GT(sampled.size(), expected.size());
-    EXPECT_LE(sampled.size() - expected.size(), 6U) << "the wait has too many frames";
-    EXPECT_EQ(std::vector<quintptr>(sampled.end() - static_cast<std::ptrdiff_t>(expected.size()),
-                                    sampled.end()),
-              expected);
+    // Above the recursion the two differ: the sample has the wait (yield() and below),
+    // backtrace() its own call (and ThreadSanitizer's interceptor of it). From the first
+    // return into the recursion, which repeats once for each level, they are the same.
+    quintptr recursion = 0;
+    for (const quintptr pc : own) {
+        if (std::count(own.cbegin(), own.cend(), pc) >= 19)
+            recursion = pc;
+    }
+    ASSERT_NE(recursion, 0U) << "backtrace() didn't see the recursion";
+    const auto fromRecursion = [recursion](const std::vector<quintptr> &frames) {
+        return std::vector<quintptr>(std::find(frames.cbegin(), frames.cend(), recursion),
+                                     frames.cend());
+    };
+    EXPECT_EQ(fromRecursion(sampled), fromRecursion(own));
 }
 
 namespace {
@@ -1194,8 +1199,8 @@ std::vector<unsigned char> copyOfOwnFrames()
                 for (int i = 0; i < info->dlpi_phnum; ++i) {
                     if (info->dlpi_phdr[i].p_type != PT_GNU_EH_FRAME)
                         continue;
-                    const auto *header = reinterpret_cast<
-                            const unsigned char *>( // NOLINT(performance-no-int-to-ptr)
+                    // NOLINTNEXTLINE(performance-no-int-to-ptr)
+                    const auto *header = reinterpret_cast<const unsigned char *>(
                             info->dlpi_addr + info->dlpi_phdr[i].p_vaddr);
                     if (header[1] != 0x1b) // eh_frame_ptr: pc-relative, signed 4 bytes
                         return 0;
@@ -1281,7 +1286,8 @@ TEST(StackCaptureLinux, SamplesOfAThreadRegisteringFramesAllComplete)
 // Design 0093: a copy that is nonsense ends the sample; it never reads outside the copy.
 TEST(StackCaptureLinux, UnwindingNonsenseEndsTheSample)
 {
-    std::mt19937_64 random(93); // NOLINT(cert-msc32-c, cert-msc51-cpp): repeatable on purpose
+    // NOLINTNEXTLINE(cert-msc32-c, cert-msc51-cpp, bugprone-random-generator-seed): repeatable
+    std::mt19937_64 random(93);
     std::vector<quintptr> words(4096);
     for (int round = 0; round < 2000; ++round) {
         for (quintptr &w : words)
@@ -1289,14 +1295,14 @@ TEST(StackCaptureLinux, UnwindingNonsenseEndsTheSample)
         // Some words point into the copy, some at code, as on a real stack.
         const auto base = reinterpret_cast<quintptr>(words.data());
         for (std::size_t i = 0; i < words.size(); i += 3)
-            words[i] = base + (random() % (words.size() * sizeof(quintptr)));
+            words.at(i) = base + (random() % (words.size() * sizeof(quintptr)));
         for (std::size_t i = 1; i < words.size(); i += 5)
-            words[i] = reinterpret_cast<quintptr>(&installHandler) + random() % 4096;
+            words.at(i) = reinterpret_cast<quintptr>(&installHandler) + random() % 4096;
         Detail::EhUnwind::Registers regs;
         for (quintptr &r : regs.values)
-            r = words[random() % words.size()];
-        regs.values[Detail::EhUnwind::kStackPointer] = base + 8 * (random() % 64);
-        regs.pc = words[random() % words.size()];
+            r = words.at(random() % words.size());
+        regs.values.at(Detail::EhUnwind::kStackPointer) = base + 8 * (random() % 64);
+        regs.pc = words.at(random() % words.size());
         Detail::RawStack raw;
         Detail::EhUnwind::unwind(regs,
                                  { base, reinterpret_cast<const unsigned char *>(words.data()),

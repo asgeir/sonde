@@ -14,7 +14,7 @@
 #  include <vector>
 
 // This code reads unwind tables and a stack copy by address: these checks don't fit it.
-// NOLINTBEGIN(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity, readability-function-size)
+// NOLINTBEGIN(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-avoid-non-const-global-variables, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity, readability-function-size)
 
 namespace Sonde::Detail::EhUnwind {
 
@@ -49,8 +49,9 @@ quintptr stripSignature(quintptr p)
 {
 #  if defined(Q_PROCESSOR_ARM_64)
     // XPACLRI, as a hint so that any assembler takes it; a no-op where there is no PAC.
-    register quintptr lr asm("x30") = p; // NOLINT(misc-const-correctness): the asm writes it
-    asm("hint #7" : "+r"(lr));
+    // The asm writes lr, and is the only way to strip the signature.
+    register quintptr lr asm("x30") = p; // NOLINT(misc-const-correctness, portability-no-assembler)
+    asm("hint #7" : "+r"(lr)); // NOLINT(portability-no-assembler)
     return lr;
 #  else
     return p;
@@ -767,13 +768,15 @@ void walkStack(const Walk &walk, const Modules &modules)
 /// @brief dl_iterate_phdr()'s callback for the first module: with the loader's lock held,
 ///        so that no module is unloaded while its tables are read, brings the module list
 ///        up to date and unwinds.
-int walkWithLoaderLocked(dl_phdr_info *info, std::size_t size, void *data)
+int walkWithLoaderLocked(
+        dl_phdr_info *info, // NOLINT(misc-const-correctness): dl_iterate_phdr's type
+        std::size_t size, void *data)
 {
     auto *walk = static_cast<Walk *>(data);
     if (walk->walked)
         return 1;
     walk->walked = true;
-    const std::lock_guard lock(g_modulesMutex);
+    const std::scoped_lock lock(g_modulesMutex);
     if (size >= offsetof(dl_phdr_info, dlpi_subs) + sizeof info->dlpi_subs) {
         g_modules.refresh(info->dlpi_adds, info->dlpi_subs);
     } else {
@@ -796,6 +799,6 @@ void unwind(const Registers &regs, const StackCopy &stack, RawStack &out)
 
 } // namespace Sonde::Detail::EhUnwind
 
-// NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity, readability-function-size)
+// NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-avoid-non-const-global-variables, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity, readability-function-size)
 
 #endif
