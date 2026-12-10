@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import time
 
-from mcptest import EXE, HttpClient, ModernHttpClient, ModernStdioClient, check, initialize, wait_for_port
+from mcptest import EXE, HttpClient, ModernHttpClient, ModernStdioClient, check, initialize, text_of, wait_for_port
 from smoke.common import BRIDGE, BUILD, LOCAL, PORT, program
 from smoke.sweep import run_sweep
 
@@ -183,6 +183,25 @@ def run_stream_player(env):
         check(player.poll() is None, "stream-player: still running after the HTTP sweep")
         # Narrowed by the bridge, for the agent's sake (design 0081): the application would
         # answer more, but the bridge lists and passes on only the monitor profile's tools.
+        # Before the tools are listed it can't tell which those are, so it passes on none.
+        bridge = ModernStdioClient([program(BRIDGE), "--profile", "monitor", local],
+                                   stderr=subprocess.DEVNULL)
+        try:
+            def call(tool):
+                result = bridge.request("tools/call", {"name": tool, "arguments": {}})["result"]
+                return result, text_of(result)
+
+            for tool in ("app_info", "object_set"):
+                result, text = call(tool)
+                check(result.get("isError") and text.startswith(f"{tool} can't be called yet")
+                      and "Ask for tools/list first." in text,
+                      f"stream-player: the narrowed bridge refuses {tool} before listing: {text}")
+            bridge.request("tools/list")
+            result, text = call("app_info")
+            check(not result.get("isError"),
+                  f"stream-player: the narrowed bridge passes app_info on once listed: {text}")
+        finally:
+            check(bridge.close() == 0, "stream-player: the first narrowed bridge exits cleanly")
         bridge = ModernStdioClient([program(BRIDGE), "--profile", "monitor", local],
                                    stderr=subprocess.DEVNULL)
         try:

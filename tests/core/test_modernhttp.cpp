@@ -505,10 +505,12 @@ TEST_F(ModernHttpTest, EventsCanBePolledAndStreamed)
     const QByteArray again = modernBody(5, QStringLiteral("events/stream"),
                                         { { QStringLiteral("name"), QStringLiteral("orders") },
                                           { QStringLiteral("cursor"), QJsonValue::Null } });
-    EXPECT_EQ(errorCode(http(port, "POST", "/mcp", modernHeaders(QStringLiteral("events/stream")),
-                             again)
-                                .json()),
-              -32025);
+    const QJsonObject full =
+            http(port, "POST", "/mcp", modernHeaders(QStringLiteral("events/stream")), again)
+                    .json();
+    EXPECT_EQ(errorCode(full), -32025);
+    EXPECT_EQ(full.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")),
+              QStringLiteral("Too many open event streams over HTTP (1); close one"));
     stream.close();
     const ModernPost next(port, again, modernHeaders(QStringLiteral("events/stream")));
     EXPECT_TRUE(next.waitFor(QStringLiteral("notifications/events/active")));
