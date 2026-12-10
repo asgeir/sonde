@@ -12,13 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-10: `sonde call` with `key=value` arguments says only "not JSON".** Checking
-  design [0081](design/0081-tool-profiles.md) on the widgets demo, `sonde --local NAME
-  call input_click object=okButton` failed with "the arguments are not JSON: illegal
-  number at character 0", and exit status 3. It takes one JSON object, so the call had
-  to be `call input_click '{"object": "okButton"}'`, as `sonde help` says. A fix: say in
-  the error that it takes one JSON object, with an example; or accept `key=value` pairs.
-
 - **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
   graphics-scene example, a dynamic property holding 1,000 numbers comes back with its
   first 200 and `"… 800 more"`, as design
@@ -46,6 +39,18 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-10: `sonde call` with `key=value` arguments says only "not JSON".** Checking
+  design [0081](design/0081-tool-profiles.md) on the widgets demo, `sonde --local NAME
+  call input_click object=okButton` failed with "the arguments are not JSON: illegal
+  number at character 0", and exit status 3. It takes one JSON object, so the call had
+  to be `call input_click '{"object": "okButton"}'`, as `sonde help` says. A fix: say in
+  the error that it takes one JSON object, with an example; or accept `key=value` pairs.
+  Fixed in "Say what sonde call takes when given key=value": key=value words now fail
+  with the JSON object they mean, ready to paste (`sonde call input_click
+  '{"object":"okButton"}'`), and other text that isn't JSON says the command takes one
+  object, with an example. Accepting key=value pairs would change the command's
+  interface, which needs a design first; the error was enough here.
 
 - **2026-12-10: the stack sampler can hang a thread of an application on llvmpipe.**
   Checked for design [0090](design/0090-a-sampler-that-cant-hang.md)'s open question

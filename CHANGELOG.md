@@ -144,6 +144,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`sonde call` with `key=value` words** said only that the arguments are not JSON. The
+  error now gives the JSON object they mean, ready to paste, and other text that isn't
+  JSON says the command takes one object, with an example
+  ([using.md](docs/guide/using.md)).
 - **Stack samples on Linux can no longer hang or crash a thread** that registers
   unwind information at run time, as Mesa's software OpenGL (llvmpipe) does for each
   shader (design [0093](docs/design/0093-unwinding-a-copy-on-linux.md)). On x86_64 and
