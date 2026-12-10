@@ -209,6 +209,11 @@ def run_stream_player(env):
             info, _ = client.call("app_info")
             check(info.get("structuredContent", {}).get("profile") == profile,
                   f"stream-player ({profile}): app_info says {profile}")
+            # mark_read is added at the application's first Sonde::mark(), which a slow
+            # start (ThreadSanitizer) makes after this point: the sweep needs it listed.
+            check(wait_until(lambda: "mark_read" in [
+                      t["name"] for t in client.request("tools/list")["result"]["tools"]]),
+                  f"stream-player ({profile}): mark_read is listed once the player marks")
             run_sweep(client, log_path, label=f"sweep ({profile})", profile=profile)
             check(player.poll() is None, f"stream-player ({profile}): still running after the sweep")
         finally:
