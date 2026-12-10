@@ -25,6 +25,13 @@ QHash<const QObject *, QHash<quintptr, StandIn *>> &registry()
     return stands;
 }
 
+/// @brief The owners whose destroyed() is connected to forget their stand-ins.
+QSet<const QObject *> &watchedOwners()
+{
+    static QSet<const QObject *> owners;
+    return owners;
+}
+
 /// @brief The count behind applicationTick().
 std::atomic<quint64> &ticks()
 {
@@ -155,9 +162,12 @@ QObject *standIn(QObject *parent, quintptr key, const StandInFacts &facts)
     if (!stand) {
         stand = new Detail::StandIn(parent, key);
         below.insert(key, stand);
-        if (below.size() == 1) {
-            // Its stand-ins go with it.
+        // Its stand-ins go with it. Connected once per owner: its entry goes when its
+        // stand-ins do, and comes back with the next (design 0092).
+        if (!Detail::watchedOwners().contains(parent)) {
+            Detail::watchedOwners().insert(parent);
             QObject::connect(parent, &QObject::destroyed, [parent] {
+                Detail::watchedOwners().remove(parent);
                 const auto gone = Detail::registry().take(parent);
                 for (Detail::StandIn *s : gone)
                     s->deleteLater();

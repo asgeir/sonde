@@ -1,6 +1,7 @@
 // Graphics View items as stand-ins, and the stand-in API (design 0052).
 
 #include "guifixture.h"
+#include "objectspec_p.h"
 
 #include <sonde/objecttree.h>
 #include <sonde/standin.h>
@@ -47,6 +48,15 @@ public:
     {
         painter->drawRect(boundingRect());
     }
+};
+
+/// @brief A view that says how many connections its destroyed() has.
+class CountingView : public QGraphicsView
+{
+public:
+    using QGraphicsView::QGraphicsView;
+    /// @brief The receivers of destroyed().
+    int destroyedReceivers() const { return receivers(SIGNAL(destroyed(QObject *))); }
 };
 
 /// @brief A scene in a view of its own window: two buoys, a rectangle, a text item and a
@@ -338,4 +348,51 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
     EXPECT_LT(manyItems, fewItems * 16)
             << "2,000 items: " << fewItems << "; 16,000 items: " << manyItems
             << " (CPU: microseconds, or cycles on Windows)";
+}
+
+// Design 0092: the view's destroyed() is connected once, however often its items' stand-ins
+// go and come back.
+TEST_F(GraphicsViewTest, AnOwnersStandInsComingBackDoNotConnectAgain)
+{
+    QGraphicsScene own(0, 0, 100, 100);
+    CountingView counting(&own);
+    auto *item = own.addRect(10, 10, 20, 20);
+    (void)ObjectTree::children(&counting); // makes the item's stand-in
+    const int once = counting.destroyedReceivers();
+    for (int i = 0; i < 5; ++i) {
+        own.removeItem(item);
+        (void)ObjectTree::children(&counting); // forgets it: the view has none now
+        own.addItem(item);
+        (void)ObjectTree::children(&counting); // and makes it again
+    }
+    EXPECT_EQ(counting.destroyedReceivers(), once);
+}
+
+// Design 0092: a spec made for an item names the item's class, not the C++ class StandIn, so
+// it finds the item (a recording aims at it, not at the view).
+TEST_F(GraphicsViewTest, ASpecForAnItemNamesItsClass)
+{
+    QObject *pier = found(QStringLiteral("QGraphicsRectItem[toolTip=pier]"));
+    ASSERT_TRUE(pier);
+    const QString spec = ObjectTree::uniqueSpecFor(pier);
+    EXPECT_TRUE(spec.contains(QStringLiteral("QGraphicsRectItem"))) << spec.toStdString();
+    EXPECT_EQ(found(spec), pier) << spec.toStdString();
+}
+
+// Design 0092: a hidden item is left out of object_tree, as a hidden widget is.
+TEST_F(GraphicsViewTest, AHiddenItemIsLeftOutOfTheTree)
+{
+    const QJsonObject args{ { QStringLiteral("root"), QStringLiteral("harbourView") },
+                            { QStringLiteral("depth"), 4 } };
+    ASSERT_TRUE(text(QStringLiteral("object_tree"), args)
+                        .contains(QStringLiteral("QGraphicsRectItem")));
+    rect->setVisible(false);
+    const QString tree = text(QStringLiteral("object_tree"), args);
+    // Named in the note on what was left out, not as a line of the tree.
+    for (const QString &line : tree.split(QLatin1Char('\n'))) {
+        if (line.trimmed().startsWith(QLatin1Char('@'))) {
+            EXPECT_FALSE(line.contains(QStringLiteral("QGraphicsRectItem"))) << tree.toStdString();
+        }
+    }
+    EXPECT_TRUE(tree.contains(QStringLiteral("omitted"))) << tree.toStdString();
 }

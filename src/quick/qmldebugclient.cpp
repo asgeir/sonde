@@ -165,6 +165,30 @@ int serviceChildIndex(const QObject *object)
     return -1;
 }
 
+/// @brief Whether @p children, as the service listed them, begin as @p object's parent's
+///        children do, as serviceChildIndex() counts them, up to and including @p object:
+///        the same objectNames in the same order. One name alone could take a sibling for
+///        @p object when one before it was added or removed meanwhile (design 0092). Those
+///        after it don't move it, and are often new: a Rectangle makes its border's pen the
+///        first time something reads it, and Qt adds a child at the end.
+bool sameSiblingsBefore(const QObject *object, const QList<ServiceObject> &children)
+{
+    const QObject *parent = object->parent();
+    if (!parent)
+        return false;
+    qsizetype index = 0;
+    for (const QObject *child : parent->children()) {
+        if (qobject_cast<const QQmlContext *>(child))
+            continue;
+        if (index >= children.size() || children.at(index).objectName != child->objectName())
+            return false;
+        if (child == object)
+            return true;
+        ++index;
+    }
+    return false;
+}
+
 /// @brief The client: the socket, the handshake, and the queries in flight.
 class Client : public QObject
 {
@@ -706,8 +730,7 @@ private:
     void walked(int level, int index, const QList<ServiceObject> &children)
     {
         const QObject *expected = m_chain.at(level - 1).data();
-        if (!expected || index < 0 || index >= children.size()
-            || children.at(index).objectName != expected->objectName()) {
+        if (!expected || index < 0 || !sameSiblingsBefore(expected, children)) {
             fail(QStringLiteral("the object tree changed while the QML engine debug service "
                                 "was asked; try again"));
             return;

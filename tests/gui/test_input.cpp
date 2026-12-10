@@ -175,6 +175,49 @@ TEST_F(GuiTest, TargetErrors)
                         .contains(QStringLiteral("not visible")));
 }
 
+// Design 0092: the far edges are a pixel past the window's content.
+TEST_F(GuiTest, APointOnTheFarEdgeIsOutside)
+{
+    const QSize size = form->windowHandle()->size();
+    for (const QJsonObject &at :
+         { QJsonObject{ { QStringLiteral("x"), size.width() }, { QStringLiteral("y"), 1 } },
+           QJsonObject{ { QStringLiteral("x"), 1 }, { QStringLiteral("y"), size.height() } } }) {
+        QJsonObject args = at;
+        args.insert(QStringLiteral("window"), QStringLiteral("form"));
+        EXPECT_TRUE(text(QStringLiteral("input_click"), args).contains(QStringLiteral("outside")));
+    }
+    EXPECT_FALSE(fails(QStringLiteral("input_click"),
+                       { { QStringLiteral("window"), QStringLiteral("form") },
+                         { QStringLiteral("x"), size.width() - 1 },
+                         { QStringLiteral("y"), size.height() - 1 },
+                         { QStringLiteral("settleMs"), 0 } }));
+}
+
+// Design 0092: a tool's modifiers don't stay in QGuiApplication::keyboardModifiers().
+TEST_F(GuiTest, ModifiersDoNotOutlastTheTool)
+{
+    QJsonObject click = centerOf(list);
+    click.insert(QStringLiteral("modifiers"), QJsonArray{ QStringLiteral("ctrl") });
+    click.insert(QStringLiteral("settleMs"), 0);
+    ASSERT_FALSE(fails(QStringLiteral("input_click"), click));
+    EXPECT_EQ(QGuiApplication::keyboardModifiers(), Qt::NoModifier);
+
+    QJsonObject move = centerOf(edit);
+    move.insert(QStringLiteral("modifiers"), QJsonArray{ QStringLiteral("shift") });
+    ASSERT_FALSE(fails(QStringLiteral("input_move"), move));
+    EXPECT_EQ(QGuiApplication::keyboardModifiers(), Qt::NoModifier);
+
+    edit->setFocus();
+    ASSERT_FALSE(fails(QStringLiteral("input_text"),
+                       { { QStringLiteral("object"), QStringLiteral("edit") },
+                         { QStringLiteral("text"), QStringLiteral("Ab") } }));
+    ASSERT_FALSE(fails(QStringLiteral("input_text"),
+                       { { QStringLiteral("object"), QStringLiteral("edit") },
+                         { QStringLiteral("text"), QStringLiteral("aB") } }));
+    EXPECT_EQ(QGuiApplication::keyboardModifiers(), Qt::NoModifier);
+    EXPECT_TRUE(edit->text().endsWith(QStringLiteral("AbaB"))) << edit->text().toStdString();
+}
+
 TEST_F(GuiTest, MoveDragAndScroll)
 {
     QString t = text(QStringLiteral("input_move"),

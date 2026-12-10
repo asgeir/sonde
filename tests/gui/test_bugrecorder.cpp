@@ -338,3 +338,18 @@ TEST(ReproScript, ALineBreakInANoteOrTheHeaderStaysInItsComment)
     }
     EXPECT_TRUE(script.contains(QStringLiteral("// a step with no tool to call: ")));
 }
+
+// Design 0092: a BugRecorder made before the standard tools shares their Recorder, so
+// `sonde record` and the hand-over's recording can't run at once.
+TEST(BugRecorderBeforeTools, OneRecorderServesBoth)
+{
+    Sonde::Server server;
+    const Sonde::BugRecorder bug(server);
+    Sonde::installStandardTools(server);
+    int recorders = 0;
+    for (const QObject *o : server.findChildren<QObject *>(Qt::FindDirectChildrenOnly)) {
+        if (QByteArray(o->metaObject()->className()).endsWith("::Recorder"))
+            ++recorders;
+    }
+    EXPECT_EQ(recorders, 1);
+}

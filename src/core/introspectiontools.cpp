@@ -41,8 +41,9 @@ bool isHidden(const QObject *o)
 {
     if (o->thread() != QThread::currentThread())
         return false;
-    const int vis = o->metaObject()->indexOfProperty("visible");
-    return vis >= 0 && !o->metaObject()->property(vis).read(o).toBool();
+    // property() reads a declared property and a stand-in's dynamic one alike (design 0092).
+    const QVariant visible = o->property("visible");
+    return visible.isValid() && !visible.toBool();
 }
 
 /// @brief "thread NAME", or "an unnamed thread", for a message about @p thread (threadOf()).

@@ -247,17 +247,36 @@ class ChangeListener : public QObject
 {
     Q_OBJECT
 public:
-    /// @brief Calls @p onChange on every change it is connected to; a child of @p parent.
-    ChangeListener(std::function<void()> onChange, QObject *parent)
-        : QObject(parent), m_onChange(std::move(onChange))
+    /// @brief Calls @p onChange on every change it is connected to, and @p onStep first
+    ///        when an object along a path changed; a child of @p parent.
+    ChangeListener(std::function<void()> onChange, std::function<void()> onStep, QObject *parent)
+        : QObject(parent), m_onChange(std::move(onChange)), m_onStep(std::move(onStep))
     {
+    }
+    /// @brief Remembers @p connection, made to one of this object's slots by listenAlong().
+    void add(const QMetaObject::Connection &connection) { m_connections.append(connection); }
+    /// @brief Drops every connection add() remembered.
+    void forget()
+    {
+        for (const QMetaObject::Connection &c : std::as_const(m_connections))
+            QObject::disconnect(c);
+        m_connections.clear();
     }
 public slots:
     /// @brief A watched property changed.
     void changed() { m_onChange(); }
+    /// @brief A property along a path changed: the objects after it may be others now
+    ///        (design 0092).
+    void stepChanged()
+    {
+        m_onStep();
+        m_onChange();
+    }
 
 private:
-    std::function<void()> m_onChange; ///< What to do.
+    std::function<void()> m_onChange; ///< What to do on a change.
+    std::function<void()> m_onStep; ///< What to do first when a step changed.
+    QList<QMetaObject::Connection> m_connections; ///< Made by listenAlong().
 };
 
 /// @brief The recording @p args ask for, or std::nullopt with @p error set.
@@ -323,8 +342,10 @@ std::shared_ptr<Recording> parseRecording(const QJsonObject &args, QString *erro
 ///        @p path ("name.p1.p2..."), so a change anywhere on the way is heard: the item an
 ///        intermediate property holds may change too. @return Whether some step has no change
 ///        signal, so the path must be read at an interval instead.
-bool listenAlong(const QObject *root, const QString &path, const ChangeListener *listener, int slot)
+bool listenAlong(const QObject *root, const QString &path, ChangeListener *listener)
 {
+    static const int changed = ChangeListener::staticMetaObject.indexOfSlot("changed()");
+    static const int stepChanged = ChangeListener::staticMetaObject.indexOfSlot("stepChanged()");
     const QStringList parts = path.split(QLatin1Char('.'));
     const QObject *o = root;
     for (qsizetype i = 1; o && i < parts.size(); ++i) {
@@ -333,7 +354,9 @@ bool listenAlong(const QObject *root, const QString &path, const ChangeListener 
                 index < 0 ? QMetaMethod() : o->metaObject()->property(index).notifySignal();
         if (!notify.isValid())
             return true; // a dynamic property, or one without NOTIFY: read at an interval
-        QMetaObject::connect(o, notify.methodIndex(), listener, slot);
+        // A step before the last holds an object: when it changes, listen along again.
+        listener->add(QMetaObject::connect(o, notify.methodIndex(), listener,
+                                           i + 1 < parts.size() ? stepChanged : changed));
         // Further steps into a gadget or a map change with this property's signal.
         o = o->metaObject()->property(index).read(o).value<QObject *>();
     }
@@ -342,14 +365,14 @@ bool listenAlong(const QObject *root, const QString &path, const ChangeListener 
 
 /// @brief Makes @p listener hear each change along @p rec's paths. @return Whether some path
 ///        has a step without a change signal, and must be read at an interval.
-bool listenForChanges(const Recording &rec, const ChangeListener *listener)
+bool listenForChanges(const Recording &rec, ChangeListener *listener)
 {
+    listener->forget();
     bool polled = false;
-    const int slot = listener->metaObject()->indexOfSlot("changed()");
     for (const Series &s : rec.series) {
         for (const QString &path : s.paths) {
             const QObject *root = rec.objects.value(path.section(QLatin1Char('.'), 0, 0));
-            polled = listenAlong(root, path, listener, slot) || polled;
+            polled = listenAlong(root, path, listener) || polled;
         }
     }
     return polled;
@@ -372,14 +395,24 @@ void record(const ToolCall &call)
     rec->read();
 
     // On each change along a path, where every step has a change signal; else, or with
-    // intervalMs, by reading at an interval.
-    const auto *listener = new ChangeListener([rec] { rec->read(); }, call.context());
-    const bool polled = interval > 0 || listenForChanges(*rec, listener);
-    if (polled) {
-        auto *poll = new QTimer(call.context());
-        QObject::connect(poll, &QTimer::timeout, listener, &ChangeListener::changed);
-        poll->start(interval > 0 ? interval : kPollMs);
-    }
+    // intervalMs, by reading at an interval. When an object along a path changes, the paths
+    // are listened to afresh, so the new object's changes are heard (design 0092).
+    auto *poll = new QTimer(call.context());
+    const auto startPolling = [poll, interval] {
+        if (!poll->isActive())
+            poll->start(interval > 0 ? interval : kPollMs);
+    };
+    const auto listening = std::make_shared<ChangeListener *>(nullptr);
+    auto *listener = new ChangeListener([rec] { rec->read(); },
+                                        [rec, listening, startPolling] {
+                                            if (*listening && listenForChanges(*rec, *listening))
+                                                startPolling();
+                                        },
+                                        call.context());
+    *listening = listener;
+    QObject::connect(poll, &QTimer::timeout, listener, &ChangeListener::changed);
+    if (interval > 0 || listenForChanges(*rec, listener))
+        startPolling();
     QTimer::singleShot(duration, call.context(), [call, rec, listener, duration] {
         listener->disconnect();
         rec->read();

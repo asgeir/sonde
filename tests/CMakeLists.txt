@@ -235,7 +235,8 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
             gui/testlib/components/Greeting.qml
             gui/testlib/components/values/QColor.qml)
     target_include_directories(sonde_gui_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/quick
-                                                       ${PROJECT_SOURCE_DIR}/src/gui)
+                                                       ${PROJECT_SOURCE_DIR}/src/gui
+                                                       ${PROJECT_SOURCE_DIR}/src/core)
     # QML in a QQuickWidget (design 0065), where Qt Quick Widgets is installed.
     find_package(Qt6 6.8 QUIET COMPONENTS QuickWidgets)
     if(Qt6QuickWidgets_FOUND)

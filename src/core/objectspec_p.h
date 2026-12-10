@@ -23,6 +23,11 @@ namespace Sonde::ObjectTree {
 ///        that has one of those. Never an `@0x` id. Empty if there is none.
 SONDE_CORE_EXPORT QString uniqueSpecFor(const QObject *object);
 
+/// @brief Why @p spec can never match anything, because it doesn't parse or is empty;
+///        empty if it parses. Checks only the form, not whether anything matches
+///        (design 0092).
+SONDE_CORE_EXPORT QString specError(const QString &spec);
+
 /// @brief The name of @p object's thread if it isn't the calling thread's ("an unnamed
 ///        thread" for one without a name), else empty (design 0059). Any thread.
 SONDE_CORE_EXPORT QString threadOf(const QObject *object);

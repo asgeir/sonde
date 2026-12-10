@@ -369,6 +369,12 @@ TEST_F(GuiTest, QmlEvalSeesTheImportsOfATypesOwnFile)
             << resultText(leaf).toStdString();
     EXPECT_TRUE(resultText(leaf).contains(QStringLiteral("ui_open")))
             << resultText(leaf).toStdString();
+
+    // Design 0092: a name neither file has isn't run again in the other: what the expression
+    // did before the error is done once.
+    const QJsonObject twice = eval(panel, QStringLiteral("speed = speed + 1, noSuchNameAnywhere"));
+    EXPECT_TRUE(twice.value(QStringLiteral("isError")).toBool()) << resultText(twice).toStdString();
+    EXPECT_EQ(value(panel, QStringLiteral("speed")), QJsonValue(4));
 }
 
 TEST_F(GuiTest, StateRecordFollowsAPathThroughItems)

@@ -133,6 +133,26 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Tools that did something other than they said** (design
+  [0092](docs/design/0092-tools-that-do-what-they-say.md), phase 1). Three calls that
+  used to succeed now fail, saying what's wrong: a point with `x` equal to the window's
+  width (or `y` to its height), which is outside it
+  ([tools.md](docs/guide/tools.md#coordinates-and-screenshots)); `state_wait` with a spec
+  that doesn't parse, or is empty ([tools.md](docs/guide/tools.md#waiting-for-the-application));
+  and a geometry value for `object_set` with a field missing or not a number, which
+  was taken as 0. And without changing what an agent asks for: the pointer tools and
+  `input_keys` and `input_text` no longer leave their modifiers in
+  `QGuiApplication::keyboardModifiers()`; a window destroyed during a press no longer
+  leaves its button held for the next one; a `BugRecorder` made before the standard
+  tools no longer gives two recorders; `state_record` keeps hearing a path after an
+  object along it changes; a trace's handlers no longer leave event filters on their
+  objects; a Graphics View item's spec names the item's class, so a recording aims at
+  it and not at the view; `object_tree` leaves out a hidden item; an item's view
+  connects its `destroyed()` once, not once per time its items come back; a trust
+  request's second round gets its own two minutes; `qml_eval` runs an expression in the
+  type's own file only if that file has the name that was missing, so it doesn't run
+  twice; and the QML debug lookup checks the siblings before an object, so it doesn't take
+  a sibling for it.
 - **`sonde view` could show another object's values** once the object a window showed
   was deleted and another was made at the same address. It now says the object went, as
   it does for any it can't read

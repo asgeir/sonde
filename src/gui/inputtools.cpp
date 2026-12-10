@@ -260,8 +260,10 @@ bool checkTarget(const Target &t, QString *error)
         *error = QStringLiteral("%1 is not visible").arg(Gui::describeWindow(t.window));
         return false;
     }
-    const QRectF bounds(QPointF(0, 0), QSizeF(t.window->size()));
-    if (!bounds.contains(t.pos)) {
+    // [0, width) x [0, height): QRectF::contains() takes the far edges too, a pixel past the
+    // window's content.
+    const QSize size = t.window->size();
+    if (t.pos.x() < 0 || t.pos.y() < 0 || t.pos.x() >= size.width() || t.pos.y() >= size.height()) {
         *error = QStringLiteral("Point (%1, %2) is outside %3 (size %4x%5)")
                          .arg(t.pos.x())
                          .arg(t.pos.y())
@@ -341,20 +343,49 @@ QString missedTargetNote(const DeliveryRecorder &recorder, const Target &target)
 void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton button,
            Qt::KeyboardModifiers mods, int delta = 10)
 {
+    PointerState &p = pointer();
+    // Buttons pressed in a window that has gone since are released with it (design 0092).
+    if (!p.window)
+        p.buttons = Qt::NoButton;
+    if (type == QEvent::MouseButtonRelease)
+        p.buttons &= ~button; // even if the window has gone: nothing else would release it
     if (!w)
         return;
-    if (type == QEvent::MouseButtonPress) {
-        pointer().buttons |= button;
-    } else if (type == QEvent::MouseButtonRelease) {
-        pointer().buttons &= ~button;
-    }
+    if (type == QEvent::MouseButtonPress)
+        p.buttons |= button;
     DeliveryRecorder::mark(type);
-    const Injecting injecting;
-    qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), pointer().buttons,
-                        type == QEvent::MouseMove ? Qt::NoButton : button, type, mods,
-                        nextTimestamp(delta));
-    pointer().window = w;
-    pointer().pos = pos;
+    const QPointer<QWindow> window(w); // the event may destroy it
+    {
+        const Injecting injecting;
+        qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), p.buttons,
+                            type == QEvent::MouseMove ? Qt::NoButton : button, type, mods,
+                            nextTimestamp(delta));
+    }
+    p.window = window;
+    p.pos = pos;
+}
+
+/// @brief After a mouse action with modifiers @p mods: releases their keys in @p w, as a
+///        person's keyboard would, so that QGuiApplication::keyboardModifiers() doesn't keep
+///        them (design 0092). A move wouldn't do: Qt drops one that goes nowhere.
+void dropModifiers(QWindow *w, Qt::KeyboardModifiers mods)
+{
+    if (mods == Qt::NoModifier || !w)
+        return;
+    static constexpr std::array<std::pair<Qt::KeyboardModifier, int>, 4> keys{
+        { { Qt::MetaModifier, Qt::Key_Meta },
+          { Qt::AltModifier, Qt::Key_Alt },
+          { Qt::ControlModifier, Qt::Key_Control },
+          { Qt::ShiftModifier, Qt::Key_Shift } }
+    };
+    const QPointer<QWindow> window(w);
+    for (const auto &[mod, key] : keys) {
+        if ((mods & mod) && window) {
+            mods &= ~mod;
+            const Injecting injecting;
+            qt_handleKeyEvent(window, QEvent::KeyRelease, key, mods, { }, false, 1);
+        }
+    }
 }
 
 /// @brief What the last reply said reacts to hover under the pointer (designs 0053, 0070):
@@ -523,6 +554,7 @@ void mouseClick(const ToolCall &call)
         }
         delivery = recorder.report() + missedTargetNote(recorder, *target) + scrolling;
     }
+    dropModifiers(target->window, mods);
     nextTimestamp(dblInterval + 1); // never merge with the next click
     const Inactive inactive = inactiveNote(call, target->window);
 
@@ -550,8 +582,9 @@ void mouseMove(const ToolCall &call)
         return;
     }
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
-    mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton,
-          parseModifiers(args.value(QStringLiteral("modifiers"))));
+    const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
+    mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
+    dropModifiers(target->window, mods);
     finishAfterSettle(
             call,
             [t = *target, hoverBefore] {
@@ -619,6 +652,7 @@ void mouseDrag(const ToolCall &call)
         mouse(w, QEvent::MouseMove, p, Qt::NoButton, mods, 16);
     }
     mouse(w, QEvent::MouseButtonRelease, to.pos, *button, mods);
+    dropModifiers(w, mods);
     nextTimestamp(dblInterval + 1);
     const Inactive inactive = inactiveNote(call, w);
 
@@ -681,6 +715,7 @@ void mouseScroll(const ToolCall &call)
         QCoreApplication::sendEvent(w, &ev);
         delivery = recorder.report() + missedTargetNote(recorder, *target);
     }
+    dropModifiers(target->window, mods);
     const Inactive inactive = inactiveNote(call, w);
     finishAfterSettle(
             call,
@@ -993,7 +1028,7 @@ void installInputTools(Server &server)
             "(window_screenshot, object_inspect, event_wait) rather than assuming it worked."));
     installMouseTools(server);
     Input::installKeyboardTools(server);
-    installRecording(server);
+    Recording::ensureInstalled(server); // a BugRecorder may have made it (design 0092)
 }
 
 } // namespace Sonde

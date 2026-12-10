@@ -116,6 +116,40 @@ TEST_F(StateTest, RecordFlagsAHitchAndAJump)
             << dump(r);
 }
 
+// Design 0092: when an object along a path changes, the new one's changes are heard, and the
+// old one's are not. Every step has a change signal, so nothing is read at an interval.
+TEST_F(StateTest, RecordFollowsAPathWhoseObjectChanges)
+{
+    auto *holder = new SondeTest::MoverHolder(target);
+    holder->setObjectName(QStringLiteral("holder"));
+    auto *first = new SondeTest::Mover(target);
+    auto *second = new SondeTest::Mover(target);
+    holder->setMover(first);
+    // All at once, once the recording runs: the first mover moves 10 times while held, then
+    // the second is held and moves 40 times, while the first moves on 60 times, unheard.
+    QTimer::singleShot(100, target, [&] {
+        for (int i = 1; i <= 10; ++i)
+            first->setX(i);
+        holder->setMover(second);
+        for (int i = 1; i <= 40; ++i)
+            second->setX(i);
+        for (int i = 1; i <= 60; ++i)
+            first->setX(1000 + i);
+    });
+    const QJsonObject reply =
+            call(QStringLiteral("state_record"),
+                 { { QStringLiteral("objects"),
+                     QJsonObject{ { QStringLiteral("h"), QStringLiteral("holder") } } },
+                   { QStringLiteral("series"), QJsonArray{ QStringLiteral("h.mover.x") } },
+                   { QStringLiteral("durationMs"), 400 } });
+    ASSERT_FALSE(reply.value(QStringLiteral("isError")).toBool()) << replyOf(reply);
+    const QJsonObject r = reply.value(QStringLiteral("structuredContent")).toObject();
+    const QJsonObject series = r.value(QStringLiteral("series")).toArray().at(0).toObject();
+    // 10 moves, the switch, 40 moves: 51 changes. Hearing the first after the switch would
+    // add 60.
+    EXPECT_EQ(series.value(QStringLiteral("changes")).toInt(), 51) << dump(r);
+}
+
 TEST_F(StateTest, RecordJoinsALatitudeAndLongitudeIntoMetres)
 {
     // A coordinate gadget moving about 1.2 m each change, once about 110 m: the largest jump,
@@ -223,6 +257,30 @@ TEST_F(StateTest, TruthyNotEqualsAndListContains)
                               { QStringLiteral("timeoutMs"), 0 } })
                          .value(QStringLiteral("met"))
                          .toBool());
+}
+
+// Design 0092: a spec that doesn't parse fails the call, rather than being "gone" at once.
+TEST_F(StateTest, ASpecThatDoesNotParseFails)
+{
+    for (const QString &key : { QStringLiteral("gone"), QStringLiteral("exists") }) {
+        for (const QJsonValue &spec : { QJsonValue(QStringLiteral("QPushButton[text=Ok")),
+                                        QJsonValue(QString()), QJsonValue(42) }) {
+            const QJsonObject r = call(QStringLiteral("state_wait"),
+                                       { { key, spec }, { QStringLiteral("timeoutMs"), 0 } });
+            EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool())
+                    << key.toStdString() << ' ' << replyOf(r);
+        }
+    }
+    EXPECT_TRUE(call(QStringLiteral("state_wait"),
+                     { { QStringLiteral("object"), QStringLiteral("a[b") },
+                       { QStringLiteral("property"), QStringLiteral("text") } })
+                        .value(QStringLiteral("isError"))
+                        .toBool());
+    // A spec that parses but matches nothing is still "gone".
+    EXPECT_TRUE(structured(QStringLiteral("state_wait"),
+                           { { QStringLiteral("gone"), QStringLiteral("#noSuchObject") } })
+                        .value(QStringLiteral("met"))
+                        .toBool());
 }
 
 TEST_F(StateTest, TimeoutIsAResultNotAnError)
