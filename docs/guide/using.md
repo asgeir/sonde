@@ -368,7 +368,10 @@ build/sonde input_click '{"object": "QPushButton[text=OK]"}'
   went ([0067](../design/0067-where-sonde-saves-images.md)).
 - **Options** such as `--image` and `--url` may come before the command or
   after it: `sonde call window_screenshot '{}' --image shot.png`. A word
-  `sonde call` doesn't expect is an error. `--url` takes an `http://` URL
+  `sonde call` doesn't expect is an error. Its arguments are one JSON object;
+  given `key=value` words instead, as in `sonde call input_click
+  object=okButton`, the error gives the object to use:
+  `sonde call input_click '{"object":"okButton"}'`. `--url` takes an `http://` URL
   only: `sonde` refuses `https://` rather than send the token in plain text.
 - **`--json`** prints a result for a program to read: `sonde call TOOL --json`
   the structured content as it is, or, for a result without it such as a
