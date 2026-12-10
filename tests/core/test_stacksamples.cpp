@@ -1212,7 +1212,11 @@ std::vector<unsigned char> copyOfOwnFrames()
     // Records up to and including the first FDE (an id other than 0), so the FDE's
     // offset back to its CIE holds in the copy.
     const unsigned char *end = frames;
-    for (quint32 length = 0; std::memcpy(&length, end, 4), length != 0;) {
+    for (;;) {
+        quint32 length = 0;
+        std::memcpy(&length, end, 4);
+        if (length == 0)
+            break;
         quint32 id = 0;
         std::memcpy(&id, end + 4, 4);
         end += 4 + length;
