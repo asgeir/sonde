@@ -1,6 +1,6 @@
 {
   "name": "sonde",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "description": "The sonde skill: run, drive and inspect a Qt application that embeds Sonde, and check a change in it before saying it works. The application's MCP connection is the project's .mcp.json.",
   "author": {
     "name": "Ásgeir Bjarni Ingvarsson"

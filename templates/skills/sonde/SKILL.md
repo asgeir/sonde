@@ -3,7 +3,7 @@ name: sonde
 description: Run, drive and inspect a Qt application that embeds Sonde, to reproduce a problem or to check a change in the running application before saying it works. Use after changing the application's code, for layout, state, item models, signals, freezes, and when asked to look at or try the application.
 license: MIT
 metadata:
-  sonde-version: "1.14.0"
+  sonde-version: "1.15.0"
 ---
 
 # Checking work in a running Qt application
