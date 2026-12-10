@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft |
+| **Status** | Accepted |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
 | **Updates** | [0090](0090-a-sampler-that-cant-hang.md) (Linux keeps `backtrace()` in the handler) |
@@ -170,19 +170,15 @@ modes.
 
 ## Decisions
 
-Open, each with the recommendation first:
+All accepted on 2026-12-10, as proposed:
 
 1. **Copy in the handler, unwind afterwards,** on Linux x86_64 and aarch64; other
-   architectures keep `backtrace()`. Or: the libgcc guard; or frame pointers only.
+   architectures keep `backtrace()`.
 2. **Sonde's own `.eh_frame` reader**, with lookup through `.eh_frame_hdr` and no
-   libgcc call. Or: libunwind as a new dependency; or `_Unwind_Find_FDE` for lookup.
-3. **Follow the frame pointer through frames with no unwind information,** which reaches
-   past Qt's QML JIT. Or: end the sample there, as today.
-4. **Copy at most 1 MiB,** as on Windows. Or: less (256 KiB), for less copying per
-   sample; samples of deep stacks would end sooner.
-5. **One phase,** in 1.15.0, before the release review: it fixes a crash and a hang
-   that 1.15's sampler can cause. Or: after 1.15.0, with the rough edge documented in
-   the release.
+   libgcc call.
+3. **Follow the frame pointer through frames with no unwind information.**
+4. **Copy at most 1 MiB,** as on Windows.
+5. **One phase, in 1.15.0,** before the release review.
 
 ## References
 
