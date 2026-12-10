@@ -379,7 +379,8 @@ a call to a tool above it is refused with a tool error, in `dispatch.cpp`. A
 2026-07-28 HTTP request's own: it is admitted at once, isn't counted against
 `maxSessions` or shown in `sessions()` and the session signals, and its calls
 and event streams count against one limit with every other such session's
-(`requestsInFlight()`, `eventStreamsOpen()`). And `notify`, the
+(`requestsInFlight()`, `eventStreamsOpen()`), and so do its open
+`subscriptions/listen` requests (`listensOpen()`), counted apart from the calls. And `notify`, the
 function that sends server-to-client messages, which says whether it wrote the
 message or dropped it above the write mark (design 0074). `notify` is empty when there is
 nowhere to send them, for example an HTTP session with no open GET stream; such

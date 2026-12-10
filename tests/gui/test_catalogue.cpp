@@ -17,7 +17,7 @@ using namespace SondeTest;
 
 namespace {
 
-/// @brief The whole tool list, compact, at most this many bytes (about 5,500 tokens).
+/// @brief The whole tool list, compact, at most this many bytes (about 5,900 tokens).
 ///        Brought down from 29,500 when the tool-list test showed that short
 ///        descriptions work as well (design 0039, docs/field-tests/tool-list.md).
 // 23,100 before app_freeze (design 0063); 23,400 before model_read's "roles" said when to
@@ -25,7 +25,7 @@ namespace {
 constexpr qsizetype kMaxListBytes = 23600;
 /// @brief No one tool larger than this.
 constexpr qsizetype kMaxToolBytes = 1700;
-/// @brief The server's instructions, at most this many bytes (about 600 tokens): every
+/// @brief The server's instructions, at most this many bytes (about 700 tokens): every
 ///        session pays for them, so they say only what no single tool's description can.
 ///        2,600 before the events paragraph and the signals sentence (design 0072), set to
 ///        what they need: the tool-list runs for 0072 found no other gap to pay for.
