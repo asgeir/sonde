@@ -663,6 +663,7 @@ void installObjectInspect(Server &server)
 {
     ToolDefinition def;
     def.name = QStringLiteral("object_inspect");
+    def.profile = ToolProfile::Monitor;
     def.title = QStringLiteral("Inspect object");
     def.description =
             QStringLiteral("An object's class hierarchy, properties with their values, signals, "

@@ -51,6 +51,25 @@ SONDE_CORE_EXPORT QStringList logLevelNames();
 // Tools
 // ---------------------------------------------------------------------------
 
+/// @brief What a session may do to the application (design 0081). Each profile includes
+///        the ones before it; a listener has one, and its sessions get it.
+enum class ToolProfile {
+    /// @brief Cheap reads of what the application publishes or exposes: its events,
+    ///        marks, status and object properties.
+    Monitor,
+    /// @brief Reads that change nothing, whatever they cost: screenshots, tree walks,
+    ///        signal hooks, stack samples on demand.
+    Observe,
+    /// @brief Every installed tool. The default.
+    Full,
+};
+
+/// @brief The name of @p profile: "monitor", "observe" or "full".
+SONDE_CORE_EXPORT QString toolProfileName(ToolProfile profile);
+/// @brief Parses a profile name (case-insensitive).
+/// @return The profile, or std::nullopt for an unknown name.
+SONDE_CORE_EXPORT std::optional<ToolProfile> toolProfileFromName(QStringView name);
+
 /// @brief Describes a tool as advertised in tools/list.
 struct SONDE_CORE_EXPORT ToolDefinition
 {
@@ -60,6 +79,11 @@ struct SONDE_CORE_EXPORT ToolDefinition
     QJsonObject inputSchema; ///< JSON Schema of the arguments; empty means {"type":"object"}.
     QJsonObject outputSchema; ///< Optional JSON Schema of structuredContent.
     QJsonObject annotations; ///< Optional hints (readOnlyHint, destructiveHint, ...).
+    /// @brief The lowest profile that lists the tool (design 0081). Without it, a tool
+    ///        whose readOnlyHint is true is ToolProfile::Observe, and any other
+    ///        ToolProfile::Full: only the application can say a tool is cheap enough for
+    ///        ToolProfile::Monitor. Since 1.15.
+    std::optional<ToolProfile> profile;
 
     /// @brief The definition as a tools/list entry.
     QJsonObject toJson() const;
@@ -170,6 +194,8 @@ public:
     QJsonObject arguments() const;
     /// @brief Id of the MCP session that made the call.
     QString sessionId() const;
+    /// @brief The profile of the session that made the call (design 0081). Since 1.15.
+    ToolProfile profile() const;
 
     /// @brief Whether the call has been answered or cancelled (true for invalid handles).
     bool isFinished() const;

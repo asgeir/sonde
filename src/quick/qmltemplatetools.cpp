@@ -313,6 +313,7 @@ void QmlTemplates::installTemplateTools(Server &server, const TemplateEngine &en
 
     ToolDefinition list;
     list.name = QStringLiteral("ui_template_list");
+    list.profile = ToolProfile::Observe;
     list.title = QStringLiteral("List saved QML windows");
     list.description = QStringLiteral(
             "The saved QML windows (templates) and components: the project's, the user's, and "
@@ -320,6 +321,7 @@ void QmlTemplates::installTemplateTools(Server &server, const TemplateEngine &en
     list.inputSchema = Schema::object({ { QStringLiteral("name"), nameProperty },
                                         { QStringLiteral("component"), componentProperty },
                                         { QStringLiteral("library"), libraryProperty } });
+    list.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(list, [](const QJsonObject &args) { return listTemplates(args); });
 
     ToolDefinition save;

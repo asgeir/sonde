@@ -38,6 +38,7 @@ int main(int argc, char **argv)
     const QCommandLineOption reconnectOption = *options.constFind(QStringLiteral("reconnect"));
     const QCommandLineOption holdOption = *options.constFind(QStringLiteral("hold"));
     const QCommandLineOption answerAfterOption = *options.constFind(QStringLiteral("answer-after"));
+    const QCommandLineOption profileOption = *options.constFind(QStringLiteral("profile"));
     const auto [argument, argumentHelp] = commandLineArgument();
     parser.addPositionalArgument(argument, argumentHelp);
     parser.process(app);
@@ -73,6 +74,13 @@ int main(int argc, char **argv)
             return 2;
         }
         policy.answerAfterSeconds = *after;
+    }
+    if (parser.isSet(profileOption)) {
+        policy.profile = parser.value(profileOption);
+        if (!isProfileName(policy.profile)) {
+            (void)std::fprintf(stderr, "sonde-bridge: --profile is monitor, observe or full\n");
+            return 2;
+        }
     }
     if (policy.reconnect && !parser.isSet(waitTimeoutOption))
         policy.retry = true;

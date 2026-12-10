@@ -171,7 +171,7 @@ void ServerPrivate::handleModernRequest(const SessionPtr &session, const QString
     // Answered at once, approved or not: it reveals the name, version and instructions, and
     // nothing of the application's state (decision 2).
     if (method == QLatin1StringView("server/discover")) {
-        modern(JsonRpc::result(id, discoverResult()));
+        modern(JsonRpc::result(id, discoverResult(*session)));
         return;
     }
     if (isRemoved(method)) {
@@ -233,7 +233,7 @@ void ServerPrivate::routeModern(const SessionPtr &session, const QString &method
     route(session, method, id, params, reply);
 }
 
-QJsonObject ServerPrivate::discoverResult() const
+QJsonObject ServerPrivate::discoverResult(const Session &session) const
 {
     const auto c = currentCatalog();
     // No logging: 2026-07-28 deprecates it, and Sonde sends no log notifications to these
@@ -253,8 +253,7 @@ QJsonObject ServerPrivate::discoverResult() const
                                    QJsonObject{ { QStringLiteral("listChanged"), true } } } } },
           } },
     };
-    if (!c->instructions.isEmpty())
-        result.insert(QStringLiteral("instructions"), c->instructions);
+    putInstructions(result, session.profile);
     return result;
 }
 

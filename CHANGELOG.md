@@ -7,6 +7,17 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **Tool profiles** (design [0081](docs/design/0081-tool-profiles.md)): `monitor`,
+  `observe` and `full`, nested levels of what a client may do. A listener has one
+  (`listenLocal(name, profile)`, `listenHttp(address, port, profile)`, `SONDE_PROFILE`),
+  an HTTP listener may have a token of its own, and the approval handler can lower a
+  client's with `approve(ToolProfile)`. A session lists only its profile's tools, its
+  instructions say it only reads, `app_info` reports the profile, and any other tool is
+  refused with a tool error that says why. `ToolDefinition::profile` sets an
+  application tool's; without it, `readOnlyHint` makes it `observe`. `sonde bridge
+  --profile` and `sonde view --profile` narrow a client further, and `sonde view` doesn't
+  write the application's objects below `full`. `ui_template_list` is now marked
+  read-only ([tools.md](docs/guide/tools.md#profiles-an-endpoint-that-only-watches)).
 - **MCP's conformance suite** runs in CI against a fixture application, for 2025-11-25
   and 2026-07-28 (design [0089](docs/design/0089-the-conformance-suite.md)). Sonde passes
   every scenario either revision requires, apart from what it doesn't offer (prompts,

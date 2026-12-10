@@ -1,6 +1,7 @@
 // The tool catalogue's names and size (design 0027): what every session pays for.
 
 #include "guifixture.h"
+#include "server_p.h"
 
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
@@ -262,5 +263,44 @@ TEST_F(GuiTest, TheTourShowsEveryTool)
                              .match(chapters)
                              .hasMatch())
                 << "TOUR.md leaves out " << leftOutTool.toStdString() << ", but a chapter shows it";
+    }
+}
+
+TEST_F(GuiTest, EveryToolHasTheProfileItsDesignGives)
+{
+    // Design 0081's table. A new tool goes in one of these lists, so that its profile is
+    // chosen, not left to its readOnlyHint.
+    const QStringList monitor{ QStringLiteral("app_info"),   QStringLiteral("app_status"),
+                               QStringLiteral("event_read"), QStringLiteral("event_wait"),
+                               QStringLiteral("mark_read"),  QStringLiteral("object_inspect") };
+    const QStringList observe{
+        QStringLiteral("window_list"),       QStringLiteral("window_screenshot"),
+        QStringLiteral("object_tree"),       QStringLiteral("object_at"),
+        QStringLiteral("model_read"),        QStringLiteral("action_list"),
+        QStringLiteral("state_wait"),        QStringLiteral("state_snapshot"),
+        QStringLiteral("state_diff"),        QStringLiteral("state_record"),
+        QStringLiteral("layout_explain"),    QStringLiteral("layout_overflow"),
+        QStringLiteral("qml_binding"),       QStringLiteral("signal_watch"),
+        QStringLiteral("signal_unwatch"),    QStringLiteral("signal_trace_start"),
+        QStringLiteral("signal_trace_stop"), QStringLiteral("app_stall_arm"),
+        QStringLiteral("ui_template_list"),
+    };
+    const auto catalog = ServerPrivate::get(&server)->currentCatalog();
+    for (auto it = catalog->toolProfiles.cbegin(); it != catalog->toolProfiles.cend(); ++it) {
+        ToolProfile expected = ToolProfile::Full;
+        if (monitor.contains(it.key())) {
+            expected = ToolProfile::Monitor;
+        } else if (observe.contains(it.key())) {
+            expected = ToolProfile::Observe;
+        }
+        EXPECT_EQ(toolProfileName(it.value()).toStdString(),
+                  toolProfileName(expected).toStdString())
+                << it.key().toStdString();
+        // A tool that says it changes nothing isn't left at full.
+        if (catalog->tools.value(it.key())
+                    .annotations.value(QStringLiteral("readOnlyHint"))
+                    .toBool()) {
+            EXPECT_NE(expected, ToolProfile::Full) << it.key().toStdString();
+        }
     }
 }

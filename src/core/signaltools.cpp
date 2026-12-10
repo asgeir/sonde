@@ -658,9 +658,11 @@ void installSignalTools(Server &server)
 {
     if (server.hasTool(QStringLiteral("signal_watch")))
         return; // already installed (installStandardTools may be called more than once)
-    server.appendInstructions(
+    // Only for the profiles that list its tools (design 0081).
+    ServerPrivate::get(&server)->appendInstructions(
             QStringLiteral("signal_watch and signal_trace_start record emissions as events "
-                           "from 'signals'; signal_trace_stop sums a trace up."));
+                           "from 'signals'; signal_trace_stop sums a trace up."),
+            ToolProfile::Observe);
     const auto watches = std::make_shared<Watches>();
     auto *events = new SignalsSource(watches->sink);
     server.addEventSource(events);
@@ -671,6 +673,7 @@ void installSignalTools(Server &server)
 
     ToolDefinition watch;
     watch.name = QStringLiteral("signal_watch");
+    watch.profile = ToolProfile::Observe;
     watch.title = QStringLiteral("Watch a signal");
     watch.description = QStringLiteral(
             "Record each emission of one signal as an event (source 'signals'), with its "
@@ -689,6 +692,7 @@ void installSignalTools(Server &server)
 
     ToolDefinition unwatch;
     unwatch.name = QStringLiteral("signal_unwatch");
+    unwatch.profile = ToolProfile::Observe;
     unwatch.title = QStringLiteral("Stop watching a signal");
     unwatch.description = QStringLiteral("End a watch started with signal_watch, or all of them.");
     unwatch.inputSchema = Schema::object({

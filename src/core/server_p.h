@@ -25,6 +25,7 @@
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
 
+#include <array>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -111,17 +112,21 @@ class SessionRequestPrivate
 {
 public:
     /// @brief What happens on an answer: run on the sessions' thread, with whether the
-    ///        client is let in and, if not, why.
-    using Continuation = std::function<void(bool approved, const QString &reason)>;
+    ///        client is let in, the most it may do, and, if not let in, why.
+    using Continuation =
+            std::function<void(bool approved, ToolProfile granted, const QString &reason)>;
 
     QJsonObject clientInfo; ///< From initialize.
     QString transport; ///< "local" or "http".
     SessionPeer peer; ///< What the operating system says.
+    ToolProfile profile = ToolProfile::Full; ///< The listener's (design 0081).
 
     /// @brief Answers the request, unless it already was. @p byApplication is false for
     ///        the timeout and a client that went away, which run the cancel callbacks.
+    ///        @p granted is the most an approved client may do (design 0081).
     /// @return Whether this was the answer.
-    bool settle(bool approved, const QString &reason, bool byApplication);
+    bool settle(bool approved, const QString &reason, bool byApplication,
+                ToolProfile granted = ToolProfile::Full);
     /// @brief Whether it was answered.
     bool isAnswered() const;
     /// @brief Adds a callback for an answer that isn't the application's.
@@ -172,6 +177,11 @@ struct Session
     QString id; ///< Session id (a UUID).
     Admission admission = Admission::New; ///< Whether its requests are answered.
     QString transport; ///< "http" or "local".
+    /// @brief The listener (an HttpTransport or LocalTransport) that created it: another
+    ///        listener, which may have another profile, doesn't answer for it (design 0081).
+    const QObject *listener = nullptr;
+    /// @brief What it may do: its listener's profile, lowered by the approval (design 0081).
+    ToolProfile profile = ToolProfile::Full;
     /// @brief A 2026-07-28 HTTP request's own, for as long as it is answered: no session to
     ///        the application, which doesn't see it in sessions() or the session signals
     ///        (design 0073, decision 3).
@@ -364,6 +374,7 @@ public:
             guiLink; ///< To the server's thread: the handler and cancel callbacks.
     std::weak_ptr<Session> session; ///< Calling session (may be gone).
     QString sessionId; ///< Id of the calling session.
+    ToolProfile profile = ToolProfile::Full; ///< The calling session's (design 0081).
     QString toolName; ///< Called tool.
     QJsonObject arguments; ///< Call arguments.
     QJsonValue requestId; ///< JSON-RPC request id.
@@ -479,6 +490,15 @@ private:
 class HttpTransport;
 class LocalTransport;
 
+/// @brief Index of @p profile in the per-profile arrays (design 0081).
+constexpr std::size_t profileSlot(ToolProfile profile)
+{
+    return static_cast<std::size_t>(profile);
+}
+/// @brief Every profile, lowest first.
+constexpr std::array<ToolProfile, 3> kAllProfiles{ ToolProfile::Monitor, ToolProfile::Observe,
+                                                   ToolProfile::Full };
+
 /// @brief What dispatch needs to know about the registries, as an immutable snapshot.
 ///
 /// The registries (tools, resources, instructions, server info) belong to the
@@ -491,9 +511,12 @@ struct Catalog
 {
     QString name; ///< serverInfo name.
     QString version; ///< serverInfo version.
-    QString instructions; ///< initialize instructions.
-    QJsonArray toolsList; ///< tools/list entries, by name.
+    /// @brief The instructions for each profile, indexed by ToolProfile (design 0081).
+    std::array<QString, 3> instructions;
+    /// @brief The tools/list entries each profile lists, indexed by ToolProfile.
+    std::array<QJsonArray, 3> toolsList;
     QHash<QString, ToolDefinition> tools; ///< Definitions by name, for argument validation.
+    QHash<QString, ToolProfile> toolProfiles; ///< The lowest profile that lists each tool.
     /// @brief Handlers of the tools that run on the sessions' thread (see ServerPrivate::addThreadSafeTool()).
     QHash<QString, AsyncToolHandler> threadSafeHandlers;
     QJsonArray resourcesList; ///< resources/list entries, by URI.
@@ -617,11 +640,37 @@ public:
                      const ReplyFunction &reply);
     /// @brief The app_status result. Call on the sessions' thread.
     ToolResult appStatus() const;
-    /// @brief Server::httpUrl(), on the sessions' thread.
-    QUrl httpUrlOnIo() const;
+    /// @brief Server::httpUrl(@p profile), on the sessions' thread.
+    QUrl httpUrlOnIo(ToolProfile profile = ToolProfile::Full) const;
+    /// @brief Whether any listener is open. Call on the server's thread.
+    bool isListening() const;
     QString name; ///< serverInfo name.
     QString version; ///< serverInfo version.
-    QString instructions; ///< initialize instructions.
+
+    /// @brief A paragraph of the instructions, and the profiles whose sessions get it
+    ///        (design 0081): those from @c lowest to @c highest.
+    struct Paragraph
+    {
+        QString text; ///< The paragraph.
+        ToolProfile lowest = ToolProfile::Monitor; ///< The lowest profile that gets it.
+        ToolProfile highest = ToolProfile::Full; ///< The highest.
+    };
+    QList<Paragraph> paragraphs; ///< The instructions, in order.
+    /// @brief Adds @p text for the profiles from @p lowest to @p highest, unless the same
+    ///        paragraph is there for them already. Sonde's tool sets use it to say only
+    ///        what a profile's tools can do; Server::appendInstructions() is for every
+    ///        profile.
+    SONDE_CORE_EXPORT void appendInstructions(const QString &text, ToolProfile lowest,
+                                              ToolProfile highest = ToolProfile::Full);
+    /// @brief The instructions a session of @p profile gets.
+    QString instructionsFor(ToolProfile profile) const;
+    /// @brief Sets @p result's "instructions" to those of @p profile, or removes it if
+    ///        there are none.
+    void putInstructions(QJsonObject &result, ToolProfile profile) const;
+    /// @brief The lowest profile that lists a tool defined as @p definition (design 0081).
+    static ToolProfile profileOf(const ToolDefinition &definition);
+    /// @brief Why a session of @p profile can't call @p tool, which it doesn't list.
+    static QString notInProfile(const QString &tool, ToolProfile profile);
 
     /// @brief A registered tool.
     struct ToolEntry
@@ -655,19 +704,27 @@ public:
     std::shared_ptr<const Catalog> currentCatalog() const;
     mutable std::mutex catalogMutex; ///< Guards catalog.
     std::shared_ptr<const Catalog> catalog; ///< The current snapshot (replaced, never changed).
-    std::unique_ptr<HttpTransport> http; ///< HTTP transport, if listening.
-    QString httpToken; ///< Bearer token for HTTP.
-    std::unique_ptr<LocalTransport> local; ///< Local socket transport, if listening.
+    /// @brief The HTTP listener of each profile, if any, indexed by ToolProfile (design 0081).
+    std::array<std::unique_ptr<HttpTransport>, 3> http;
+    /// @brief The bearer token of each profile's HTTP listener; empty for the full one's.
+    std::array<QString, 3> httpTokens;
+    /// @brief The token @p profile's HTTP listener requires: its own, else the full one's.
+    QString httpTokenFor(ToolProfile profile) const;
+    /// @brief The local socket listener of each profile, if any, indexed by ToolProfile.
+    std::array<std::unique_ptr<LocalTransport>, 3> local;
 
     // --- sessions & dispatch
 
-    /// @brief Creates and registers a session for @p transport.
+    /// @brief Creates and registers a session for @p transport, made by @p listener, whose
+    ///        profile it gets.
     /// @return The session, or nullptr if limits.maxSessions has been reached.
-    SessionPtr createSession(const QString &transport);
+    SessionPtr createSession(const QString &transport, const QObject *listener,
+                             ToolProfile profile);
     /// @brief Creates and registers the session of one 2026-07-28 HTTP request, already
     ///        admitted: not counted against limits.maxSessions, and never shown to the
     ///        application (design 0073, decision 3).
-    SessionPtr createSessionless(const QString &transport);
+    SessionPtr createSessionless(const QString &transport, const QObject *listener,
+                                 ToolProfile profile);
     /// @brief The tool calls, resource reads and Sonde's own methods in flight that count
     ///        against limits.maxConcurrentToolCalls with @p session's: its own, or those of
     ///        every sessionless session together (design 0073, decision 3).
@@ -713,7 +770,7 @@ public:
     void routeModern(const SessionPtr &session, const QString &method, const QJsonValue &id,
                      const QJsonObject &params, const ReplyFunction &reply);
     /// @brief The result of server/discover (without the fields every result gets).
-    QJsonObject discoverResult() const;
+    QJsonObject discoverResult(const Session &session) const;
     /// @brief Opens a subscriptions/listen stream: acknowledges what it agrees to.
     void handleListen(const SessionPtr &session, const QJsonValue &id, const QJsonObject &params,
                       const ReplyFunction &reply);
@@ -888,8 +945,11 @@ public:
 class HttpTransport : public QObject
 {
 public:
-    /// @brief Creates the transport for @p server (not listening yet).
-    explicit HttpTransport(ServerPrivate *server);
+    /// @brief Creates the transport for @p server (not listening yet), whose sessions get
+    ///        @p profile.
+    HttpTransport(ServerPrivate *server, ToolProfile profile);
+    /// @brief The profile its sessions get (design 0081).
+    ToolProfile profile() const { return m_profile; }
     /// @brief Closes all connections; sessions lose their streams.
     ~HttpTransport() override;
 
@@ -969,6 +1029,7 @@ private:
     void expireConnections();
 
     ServerPrivate *d; ///< Server implementation.
+    ToolProfile m_profile; ///< The profile its sessions get.
     QTcpServer *m_server = nullptr; ///< Listening socket.
     QString m_path; ///< Endpoint path.
     QString m_token; ///< Required bearer token.
@@ -984,8 +1045,11 @@ private:
 class LocalTransport : public QObject
 {
 public:
-    /// @brief Creates the transport for @p server (not listening yet).
-    explicit LocalTransport(ServerPrivate *server);
+    /// @brief Creates the transport for @p server (not listening yet), whose sessions get
+    ///        @p profile.
+    LocalTransport(ServerPrivate *server, ToolProfile profile);
+    /// @brief The profile its sessions get (design 0081).
+    ToolProfile profile() const { return m_profile; }
     /// @brief Ends all local sessions and closes their sockets.
     ~LocalTransport() override;
 
@@ -1016,6 +1080,7 @@ private:
                      const QJsonArray &batch);
 
     ServerPrivate *d; ///< Server implementation.
+    ToolProfile m_profile; ///< The profile its sessions get.
     QLocalServer *m_server = nullptr; ///< Listening socket.
 };
 

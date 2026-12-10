@@ -7,6 +7,7 @@ for people, with examples. The `ui_*` tools have a page of their own,
 [QML windows and instruments](qml-windows.md).
 
 - [Groups, and what they cost](#groups-and-what-they-cost)
+- [Profiles: an endpoint that only watches](#profiles-an-endpoint-that-only-watches)
 - [Source first, or the running application?](#source-first-or-the-running-application)
 - [Which tool answers my question?](#which-tool-answers-my-question)
 - [Object specs](#object-specs), [Coordinates and screenshots](#coordinates-and-screenshots)
@@ -68,6 +69,64 @@ short on purpose: a
 of each did as well as the full text. Tools were renamed in 0.5 (the
 [changelog](../../CHANGELOG.md#upgrading-from-04) has the old names). See
 [design 0027](../design/0027-tool-names-and-token-cost.md).
+
+## Profiles: an endpoint that only watches
+
+The groups above are chosen once, for every client. A *profile* limits what one
+endpoint's clients may do, so an application can give a developer's agent every
+tool and a dashboard or a second agent a view that never acts (design
+[0081](../design/0081-tool-profiles.md)). There are three, each with the tools of
+the one before:
+
+| Profile | Its tools | What it is for |
+|---------|-----------|----------------|
+| `monitor` | `app_info`, `app_status`, `event_read`, `event_wait`, `mark_read`, `object_inspect` | Cheap reads of what the application publishes: events, marks, its status, an object's properties |
+| `observe` | and `window_list`, `window_screenshot`, `object_tree`, `object_at`, `model_read`, `action_list`, `state_wait`, `state_snapshot`, `state_diff`, `state_record`, `layout_explain`, `layout_overflow`, `qml_binding`, the `signal_*` tools, `app_stall_arm`, `ui_template_list` | Reads that change nothing, though they may cost the application work: a screenshot renders a frame, `signal_watch` hooks every emission |
+| `full` | every tool; the default | Acting on the application |
+
+**Setting it.** A listener has a profile, and its sessions get it. There is one
+listener per transport and profile, so an application can open several:
+
+```cpp
+server.listenLocal(QStringLiteral("myapp-mcp"));  // full, as before
+server.listenHttp(QHostAddress::LocalHost, 8766, Sonde::ToolProfile::Monitor);
+server.setHttpAuthToken(QStringLiteral("dashboard-token"), Sonde::ToolProfile::Monitor);
+```
+
+An HTTP listener with a token of its own takes only that token, so a monitoring
+client never holds the full one; without one, it takes the full listener's.
+`listenFromEnvironment()` reads `SONDE_PROFILE` (`full`, `observe` or `monitor`)
+for the listeners it starts, and opens none if the name is wrong. With `sonde
+start`, put it in the configuration's `"env"`: `sonde status` then says
+`profile monitor`, and `.sonde/state/endpoint.json` has `"profile"`.
+
+An [approval handler](reference.md#security) can lower a client's profile, never
+raise it: `request.approve(Sonde::ToolProfile::Observe)` lets the client in to
+watch. `SessionRequest::profile()` is the listener's, and `SessionInfo::profile`
+what each session got. A session keeps its profile while it lasts.
+
+**What the agent sees.** `tools/list` has only its profile's tools. Below `full`,
+the server's instructions start with "This endpoint is for monitoring: it reads
+the application and never changes it.", and keep only the paragraphs about
+groups it has. `app_info` reports `"profile"`. A call to a tool the profile
+doesn't list fails as a tool error that says why, such as
+`input_click isn't available: this endpoint is for monitoring.`, and `sonde
+call` prints the same. Every event source can be read in every profile.
+
+**Your own tools.** Set `ToolDefinition::profile`. Without it, a tool whose
+`readOnlyHint` annotation is true is `observe`, and any other is `full`: only you
+can say a tool is cheap enough for `monitor`. A handler learns the calling
+session's profile from `ToolCall::profile()`.
+
+**Narrowing a client.** `sonde bridge --profile monitor` (and `sonde-bridge
+--profile`, `sonde view --profile`) lists only that profile's tools and refuses
+the rest without asking the application. It is for the agent's sake, a shorter
+list or a session that should only watch; the limit is the application's. It
+asks the application for each tool's profile with `_meta: {"sonde/profiles":
+true}` on its `tools/list`, which other clients don't pay for. In `sonde view`,
+below `full`, a window can't write the application's objects: the inspector's
+`describe()` reports every property as not writable, and an assignment fails
+with the same message.
 
 ## Source first, or the running application?
 

@@ -236,6 +236,10 @@ for [the tour](using.md#the-tour).
   ([security](reference.md#security))
 - **Approving each client,** and listing and disconnecting them
   ([security](reference.md#security))
+- **Endpoints that only watch:** `monitor` and `observe` profiles, set per
+  listener or lowered by the approval, which list and accept only the tools
+  that don't act on the application
+  ([profiles](tools.md#profiles-an-endpoint-that-only-watches))
 - **Debug builds only,** and an MCP interface for release builds done
   safely ([debug builds](using.md#only-in-debug-builds),
   [release builds](release.md))

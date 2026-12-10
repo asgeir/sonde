@@ -1192,6 +1192,7 @@ void installSignalTraceTools(Server &server, EventSource *events)
 
     ToolDefinition trace;
     trace.name = QStringLiteral("signal_trace_start");
+    trace.profile = ToolProfile::Observe;
     trace.title = QStringLiteral("Trace signals");
     trace.description = QStringLiteral(
             "Record every signal an object and the objects below it emit, without naming them "
@@ -1224,6 +1225,7 @@ void installSignalTraceTools(Server &server, EventSource *events)
 
     ToolDefinition stop;
     stop.name = QStringLiteral("signal_trace_stop");
+    stop.profile = ToolProfile::Observe;
     stop.title = QStringLiteral("Stop a signal trace");
     stop.description = QStringLiteral(
             "End a trace and return its summary: each signal that fired, by object, with its "

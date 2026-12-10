@@ -192,7 +192,7 @@ void ServerPrivate::updateStackSampling()
         why = QStringLiteral("turned off by the application (Server::setStackSampling)");
     } else if (samplesOffByEnvironment()) {
         why = QStringLiteral("turned off by SONDE_STACK_SAMPLES");
-    } else if (!q->isListeningHttp() && !q->isListeningLocal()) {
+    } else if (!isListening()) {
         why = QStringLiteral("the server isn't listening");
     } else if (stallSources.isEmpty()) {
         why = QStringLiteral(
@@ -448,25 +448,31 @@ void ServerPrivate::stopIoThread()
     ioThread.reset();
 }
 
-SessionPtr ServerPrivate::createSession(const QString &transport)
+SessionPtr ServerPrivate::createSession(const QString &transport, const QObject *listener,
+                                        ToolProfile profile)
 {
     if (visibleSessionCount() >= limits.maxSessions)
         return nullptr;
     auto s = std::make_shared<Session>();
     s->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     s->transport = transport;
+    s->listener = listener;
+    s->profile = profile;
     s->lastActivity.start();
     sessions.insert(s->id, s);
     sessionCounter = visibleSessionCount();
     return s;
 }
 
-SessionPtr ServerPrivate::createSessionless(const QString &transport)
+SessionPtr ServerPrivate::createSessionless(const QString &transport, const QObject *listener,
+                                            ToolProfile profile)
 {
     // Bounded by the transport's connections instead: one request each (decision 3).
     auto s = std::make_shared<Session>();
     s->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     s->transport = transport;
+    s->listener = listener;
+    s->profile = profile;
     s->sessionless = true;
     s->protocolVersion = modernProtocolVersion();
     s->admission = Session::Admission::Admitted; // without admit(): no sessionStarted
@@ -522,8 +528,10 @@ void ServerPrivate::endSession(const QString &id)
         if (const auto c = weak.lock())
             c->cancel();
     }
-    if (http)
-        http->sessionEnded(id);
+    for (const auto &transport : http) {
+        if (transport)
+            transport->sessionEnded(id);
+    }
     if (s->pendingApproval) // the client went away while the application was asked
         s->pendingApproval->settle(false, QStringLiteral("The client went away"), false);
     if (s->admission == Session::Admission::Admitted && !s->sessionless) {
@@ -668,43 +676,105 @@ QString Server::serverVersion() const
 void Server::setInstructions(const QString &instructions)
 {
     SONDE_CHECK_THREAD(this);
-    d->instructions = instructions;
+    d->paragraphs.clear();
+    if (!instructions.isEmpty())
+        d->paragraphs.append({ instructions, ToolProfile::Monitor, ToolProfile::Full });
     d->publishCatalog();
 }
 
 void Server::appendInstructions(const QString &paragraph)
 {
     SONDE_CHECK_THREAD(this);
-    if (d->instructions.contains(paragraph))
-        return;
-    if (!d->instructions.isEmpty())
-        d->instructions += QStringLiteral("\n\n");
-    d->instructions += paragraph;
-    d->publishCatalog();
+    d->appendInstructions(paragraph, ToolProfile::Monitor);
 }
 
 QString Server::instructions() const
 {
     SONDE_CHECK_THREAD(this);
-    return d->instructions;
+    return d->instructionsFor(ToolProfile::Full);
+}
+
+void ServerPrivate::appendInstructions(const QString &text, ToolProfile lowest, ToolProfile highest)
+{
+    if (text.isEmpty())
+        return;
+    // Every profile that would get it already does: a tool set installed twice, say.
+    const bool everywhere =
+            std::all_of(kAllProfiles.cbegin(), kAllProfiles.cend(), [&](ToolProfile p) {
+                return p < lowest || p > highest || instructionsFor(p).contains(text);
+            });
+    if (everywhere)
+        return;
+    paragraphs.append({ text, lowest, highest });
+    publishCatalog();
+}
+
+QString ServerPrivate::instructionsFor(ToolProfile profile) const
+{
+    QStringList kept;
+    for (const Paragraph &p : paragraphs) {
+        if (p.lowest <= profile && profile <= p.highest)
+            kept.append(p.text);
+    }
+    // Below full, the agent learns first that it can't act (design 0081, section 5).
+    if (profile != ToolProfile::Full && !kept.isEmpty()) {
+        kept.prepend(QStringLiteral("This endpoint is for monitoring: it reads the application "
+                                    "and never changes it."));
+    }
+    return kept.join(QStringLiteral("\n\n"));
+}
+
+void ServerPrivate::putInstructions(QJsonObject &result, ToolProfile profile) const
+{
+    const QString &text = currentCatalog()->instructions.at(profileSlot(profile));
+    if (text.isEmpty()) {
+        result.remove(QStringLiteral("instructions"));
+    } else {
+        result.insert(QStringLiteral("instructions"), text);
+    }
+}
+
+ToolProfile ServerPrivate::profileOf(const ToolDefinition &definition)
+{
+    if (definition.profile)
+        return *definition.profile;
+    // Without one, only a tool that says it changes nothing leaves full (decision 4).
+    return definition.annotations.value(QStringLiteral("readOnlyHint")).toBool()
+            ? ToolProfile::Observe
+            : ToolProfile::Full;
+}
+
+QString ServerPrivate::notInProfile(const QString &tool, ToolProfile profile)
+{
+    return QStringLiteral("%1 isn't available: this endpoint is for %2.")
+            .arg(tool,
+                 profile == ToolProfile::Monitor ? QStringLiteral("monitoring")
+                                                 : QStringLiteral("observing"));
 }
 
 bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString &path)
+{
+    return listenHttp(address, port, ToolProfile::Full, path);
+}
+
+bool Server::listenHttp(const QHostAddress &address, quint16 port, ToolProfile profile,
+                        const QString &path)
 {
     SONDE_CHECK_THREAD(this);
     d->ensureIoThread();
     bool ok = false;
     // The transport lives, and is created, on the sessions' thread.
     d->runOnIo([&] {
+        auto &current = d->http.at(profileSlot(profile));
         // Keep the current listener until the new one is up, so a failed attempt
         // changes nothing. Restarting on the same port has to release it first.
-        if (d->http && port != 0 && port == d->http->port())
-            d->http.reset();
-        auto transport = std::make_unique<HttpTransport>(d.get());
-        transport->setAuthToken(d->httpToken);
+        if (current && port != 0 && port == current->port())
+            current.reset();
+        auto transport = std::make_unique<HttpTransport>(d.get(), profile);
+        transport->setAuthToken(d->httpTokenFor(profile));
         if (!transport->listen(address, port, path))
             return;
-        d->http = std::move(transport);
+        current = std::move(transport);
         ok = true;
     });
     d->updateStackSampling();
@@ -713,32 +783,48 @@ bool Server::listenHttp(const QHostAddress &address, quint16 port, const QString
 
 bool Server::isListeningHttp() const
 {
+    return isListeningHttp(ToolProfile::Full);
+}
+bool Server::isListeningHttp(ToolProfile profile) const
+{
     SONDE_CHECK_THREAD(this);
     bool listening = false;
-    d->runOnIo([&] { listening = d->http != nullptr; });
+    d->runOnIo([&] { listening = d->http.at(profileSlot(profile)) != nullptr; });
     return listening;
 }
 quint16 Server::httpPort() const
 {
+    return httpPort(ToolProfile::Full);
+}
+quint16 Server::httpPort(ToolProfile profile) const
+{
     SONDE_CHECK_THREAD(this);
     quint16 port = 0;
-    d->runOnIo([&] { port = d->http ? d->http->port() : 0; });
+    d->runOnIo([&] {
+        const auto &http = d->http.at(profileSlot(profile));
+        port = http ? http->port() : 0;
+    });
     return port;
 }
 
 QUrl Server::httpUrl() const
 {
+    return httpUrl(ToolProfile::Full);
+}
+QUrl Server::httpUrl(ToolProfile profile) const
+{
     SONDE_CHECK_THREAD(this);
     QUrl url;
-    d->runOnIo([&] { url = d->httpUrlOnIo(); });
+    d->runOnIo([&] { url = d->httpUrlOnIo(profile); });
     return url;
 }
 
-QUrl ServerPrivate::httpUrlOnIo() const
+QUrl ServerPrivate::httpUrlOnIo(ToolProfile profile) const
 {
-    if (!http)
+    const auto &transport = http.at(profileSlot(profile));
+    if (!transport)
         return { };
-    QHostAddress addr = http->address();
+    QHostAddress addr = transport->address();
     if (addr == QHostAddress::Any || addr == QHostAddress::AnyIPv4
         || addr == QHostAddress::LocalHost) {
         addr = QHostAddress(QHostAddress::LocalHost);
@@ -748,35 +834,67 @@ QUrl ServerPrivate::httpUrlOnIo() const
     QUrl url;
     url.setScheme(QStringLiteral("http"));
     url.setHost(addr.toString());
-    url.setPort(http->port());
-    url.setPath(http->path());
+    url.setPort(transport->port());
+    url.setPath(transport->path());
     return url;
+}
+
+bool ServerPrivate::isListening() const
+{
+    bool listening = false;
+    runOnIo([&] {
+        listening =
+                std::any_of(http.cbegin(), http.cend(), [](const auto &t) { return t != nullptr; })
+                || std::any_of(local.cbegin(), local.cend(),
+                               [](const auto &t) { return t != nullptr; });
+    });
+    return listening;
+}
+
+QString ServerPrivate::httpTokenFor(ToolProfile profile) const
+{
+    const QString &own = httpTokens.at(profileSlot(profile));
+    return own.isEmpty() ? httpTokens.at(profileSlot(ToolProfile::Full)) : own;
 }
 
 void Server::setHttpAuthToken(const QString &token)
 {
+    setHttpAuthToken(token, ToolProfile::Full);
+}
+
+void Server::setHttpAuthToken(const QString &token, ToolProfile profile)
+{
     SONDE_CHECK_THREAD(this);
     d->runOnIo([&] {
-        d->httpToken = token;
-        if (d->http)
-            d->http->setAuthToken(token);
+        d->httpTokens.at(profileSlot(profile)) = token;
+        // The full token is also that of a listener without its own.
+        for (const auto &transport : d->http) {
+            if (transport)
+                transport->setAuthToken(d->httpTokenFor(transport->profile()));
+        }
     });
 }
 
 bool Server::listenLocal(const QString &name)
 {
+    return listenLocal(name, ToolProfile::Full);
+}
+
+bool Server::listenLocal(const QString &name, ToolProfile profile)
+{
     SONDE_CHECK_THREAD(this);
     d->ensureIoThread();
     bool ok = false;
     d->runOnIo([&] {
+        auto &current = d->local.at(profileSlot(profile));
         // As in listenHttp(): keep the current listener unless the new one is up,
         // except when restarting on the same name, which must be released first.
-        if (d->local && d->local->serverName() == name)
-            d->local.reset();
-        auto transport = std::make_unique<LocalTransport>(d.get());
+        if (current && current->serverName() == name)
+            current.reset();
+        auto transport = std::make_unique<LocalTransport>(d.get(), profile);
         if (!transport->listen(name))
             return;
-        d->local = std::move(transport);
+        current = std::move(transport);
         ok = true;
     });
     d->updateStackSampling();
@@ -785,16 +903,27 @@ bool Server::listenLocal(const QString &name)
 
 bool Server::isListeningLocal() const
 {
+    return isListeningLocal(ToolProfile::Full);
+}
+bool Server::isListeningLocal(ToolProfile profile) const
+{
     SONDE_CHECK_THREAD(this);
     bool listening = false;
-    d->runOnIo([&] { listening = d->local != nullptr; });
+    d->runOnIo([&] { listening = d->local.at(profileSlot(profile)) != nullptr; });
     return listening;
 }
 QString Server::localServerName() const
 {
+    return localServerName(ToolProfile::Full);
+}
+QString Server::localServerName(ToolProfile profile) const
+{
     SONDE_CHECK_THREAD(this);
     QString name;
-    d->runOnIo([&] { name = d->local ? d->local->fullServerName() : QString(); });
+    d->runOnIo([&] {
+        const auto &local = d->local.at(profileSlot(profile));
+        name = local ? local->fullServerName() : QString();
+    });
     return name;
 }
 
@@ -864,19 +993,30 @@ std::optional<HttpSetting> httpSetting(const QString &value)
 bool Server::listenFromEnvironment()
 {
     SONDE_CHECK_THREAD(this);
+    ToolProfile profile = ToolProfile::Full;
+    if (const QString name = qEnvironmentVariable("SONDE_PROFILE").trimmed(); !name.isEmpty()) {
+        const auto parsed = toolProfileFromName(name);
+        if (!parsed) {
+            // Not full instead: a typo must not give a client more than was asked for.
+            qWarning("Sonde: cannot listen: SONDE_PROFILE is %s, not full, observe or monitor",
+                     qPrintable(name));
+            return false;
+        }
+        profile = *parsed;
+    }
     bool any = false;
     const QString http = qEnvironmentVariable("SONDE_HTTP").trimmed();
     if (const auto setting = http.isEmpty() ? std::nullopt : httpSetting(http)) {
         // The token first: the transport answers as soon as it listens.
         if (const QString token = qEnvironmentVariable("SONDE_TOKEN"); !token.isEmpty())
-            setHttpAuthToken(token);
-        if (listenHttp(setting->host, setting->port))
+            setHttpAuthToken(token, profile);
+        if (listenHttp(setting->host, setting->port, profile))
             any = true;
     }
 
     // {instance} gives each checkout an endpoint of its own (design 0018).
     const QString local = Instance::expandLocal(qEnvironmentVariable("SONDE_LOCAL").trimmed());
-    if (!local.isEmpty() && listenLocal(local))
+    if (!local.isEmpty() && listenLocal(local, profile))
         any = true;
 
     return any;
@@ -886,8 +1026,10 @@ void Server::close()
 {
     SONDE_CHECK_THREAD(this);
     d->runOnIo([this] {
-        d->http.reset();
-        d->local.reset();
+        for (auto &transport : d->http)
+            transport.reset();
+        for (auto &transport : d->local)
+            transport.reset();
         const auto ids = d->sessions.keys();
         for (const QString &id : ids)
             d->endSession(id);
@@ -997,8 +1139,10 @@ void Server::setLimits(const ServerLimits &limits)
     SONDE_CHECK_THREAD(this);
     d->runOnIo([&] {
         d->limits = limits;
-        if (d->http)
-            d->http->applyLimits();
+        for (const auto &transport : d->http) {
+            if (transport)
+                transport->applyLimits();
+        }
     });
 }
 ServerLimits Server::limits() const
