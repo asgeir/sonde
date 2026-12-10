@@ -462,6 +462,9 @@ each request in the era it comes in, so older clients work as before
   notification stream: it carries the `list_changed` and
   `resources/updated` notifications it asked for, tagged with its request
   id. Prompts Sonde has none of, so it doesn't agree to their notifications.
+  A session may have `maxConcurrentToolCalls` of them open, counted apart
+  from its calls; 2026-07-28 requests over HTTP share one such limit. One
+  more is refused with `-32025` and `data.limit` `subscriptions`.
 - **No log notifications:** 2026-07-28 deprecates them. Events come through
   the [Events extension](#the-events-extension) instead, and stay in
   `event_read`, `event_wait` and the `events://` resources.
@@ -507,7 +510,9 @@ header ([design 0073](../design/0073-mcp-without-a-handshake.md), phase 2).
   before it: progress, a `subscriptions/listen` or an `events/stream`. Then
   it is a server-sent-event stream, and the final response ends it and the
   connection. Closing the connection cancels the request; nothing more is
-  sent for it.
+  sent for it. A stream's answer says `Connection: close`: a request sent
+  behind it on the same connection is dropped, unanswered, and the client
+  sends it again on another.
 - **The application doesn't see these clients:** they aren't in
   `sessions()` and emit no `sessionStarted`, and `ToolCall::sessionId()` is
   empty for their calls. They share one `maxConcurrentToolCalls` between
@@ -567,8 +572,10 @@ versions don't get it; they keep the log notifications and `event_wait`.
   tools make the window active inside Qt only, for the call; the mouse tools
   leave it inactive. An input tool's reply says which
   ([When the window isn't active](tools.md#when-the-window-isnt-active)).
-- Native drag and drop (`QDrag::exec()`) can't be driven: it runs a platform
-  event loop that waits for the real mouse.
+- Native drag and drop (`QDrag::exec()`) can be driven only where Qt runs the
+  drag loop itself and reads Qt's own input, as on X11 (`xcb`) and the
+  `minimal` platform. On Windows and macOS the platform's loop waits for the
+  real mouse, and the `offscreen` platform ends every drag at once.
 - In Qt Quick, `object_at` returns the topmost visible item, which can be a
   decoration such as a focus frame. Target by object spec when that matters.
 - Keyboard input to a Qt Quick window first activates that window (Qt Quick

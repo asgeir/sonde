@@ -252,6 +252,12 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
     endif()
     # The docs whose tool tables test_catalogue.cpp compares with tools/list.
     target_compile_definitions(sonde_gui_tests PRIVATE SONDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    # A drag the application starts, on the minimal platform: offscreen's drag is a stub that
+    # ends at once; minimal has Qt's own, QSimpleDrag, a loop driven by Qt's input as xcb's is.
+    add_test(NAME GuiTest.ADragTheApplicationStartsIsDropped.minimal
+             COMMAND sonde_gui_tests --gtest_filter=GuiTest.ADragTheApplicationStartsIsDropped)
+    set_tests_properties(GuiTest.ADragTheApplicationStartsIsDropped.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
 endif()
 
 # The ticket-triage example (examples/ticket-triage): its ticket server, Chores' own

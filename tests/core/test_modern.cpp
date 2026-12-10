@@ -8,6 +8,8 @@
 
 #include <QtCore/QJsonArray>
 
+#include <algorithm>
+
 #include <gtest/gtest.h>
 
 using namespace Sonde;
@@ -327,6 +329,40 @@ TEST_F(ModernTest, AListenCarriesOnlyWhatItAskedFor)
         EXPECT_NE(c.notifications().at(i).value(QStringLiteral("method")).toString(),
                   QStringLiteral("notifications/resources/list_changed"));
     }
+}
+
+TEST_F(ModernTest, ListensHaveALimit)
+{
+    // Each is held open and gets every change: bounded as event streams are (design 0074).
+    ServerLimits l = server.limits();
+    l.maxConcurrentToolCalls = 2;
+    server.setLimits(l);
+    LocalClient c(name);
+    const QJsonObject tools{ { QStringLiteral("notifications"),
+                               QJsonObject{ { QStringLiteral("toolsListChanged"), true } } } };
+    const int first = c.sendRequest(QStringLiteral("subscriptions/listen"), withMeta(tools));
+    c.sendRequest(QStringLiteral("subscriptions/listen"), withMeta(tools));
+    const QJsonObject third = c.request(QStringLiteral("subscriptions/listen"), withMeta(tools))
+                                      .value(QStringLiteral("error"))
+                                      .toObject();
+    EXPECT_EQ(third.value(QStringLiteral("code")).toInt(), -32025);
+    EXPECT_EQ(third.value(QStringLiteral("data")).toObject(),
+              (QJsonObject{ { QStringLiteral("limit"), QStringLiteral("subscriptions") },
+                            { QStringLiteral("max"), 2 } }));
+    // Ending one makes room.
+    c.notify(QStringLiteral("notifications/cancelled"), { { QStringLiteral("requestId"), first } });
+    c.sendRequest(QStringLiteral("subscriptions/listen"), withMeta(tools));
+    ASSERT_TRUE(
+            c.request(QStringLiteral("tools/list"), withMeta()).contains(QStringLiteral("result")));
+    // The first two, and the one after the cancellation, were acknowledged.
+    const QList<QJsonObject> sent = c.notifications();
+    EXPECT_EQ(std::count_if(sent.cbegin(), sent.cend(),
+                            [](const QJsonObject &n) {
+                                return n.value(QStringLiteral("method")).toString()
+                                        == QLatin1StringView(
+                                                "notifications/subscriptions/acknowledged");
+                            }),
+              3);
 }
 
 TEST_F(ModernTest, ACancelledListenGetsNoAnswerAndNoMoreNotifications)

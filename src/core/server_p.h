@@ -731,6 +731,9 @@ public:
     qsizetype requestsInFlight(const Session &session) const;
     /// @brief The open events/stream requests that count with @p session's, in the same way.
     qsizetype eventStreamsOpen(const Session &session) const;
+    /// @brief The open subscriptions/listen requests that count with @p session's, in the
+    ///        same way.
+    qsizetype listensOpen(const Session &session) const;
     /// @brief The number of sessions the application sees (not the sessionless ones).
     int visibleSessionCount() const;
     /// @brief Ends a session: cancels its calls, closes its stream, emits sessionEnded.

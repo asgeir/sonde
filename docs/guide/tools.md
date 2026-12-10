@@ -980,8 +980,9 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
 - `input_drag` presses at the start, moves to the end (`toX`, `toY`, or
   `toObject`'s centre) in `steps` moves (10 by default), and releases: for
   sliders, scroll bars, splitters, selections and dragging items within the
-  application. A native drag and drop, between applications, can't be
-  driven ([Limitations](reference.md#limitations)).
+  application. A drag the application starts with `QDrag::exec()` is
+  dropped where Qt runs the drag loop itself, as on X11, but not on Windows
+  or macOS ([Limitations](reference.md#limitations)).
 - `input_scroll` turns the wheel `deltaY` (and `deltaX`) notches: positive
   scrolls down (or right), towards the end, as on a page. It goes through
   Qt's input path, as a person's wheel does, so a window behind a modal
