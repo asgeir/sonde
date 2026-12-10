@@ -27,6 +27,9 @@ for [the tour](using.md#the-tour).
 - **Long values cut to fit:** a long string, list or map, and a reply's values
   past a megabyte, with a note on how to read the rest
   ([long values](tools.md#long-values))
+- **A long value a part at a time,** or a path into it, in every application
+  (`object_inspect` with `property` and `from`;
+  [reading a part](tools.md#reading-a-long-value-a-part-at-a-time))
 - **What is at a point,** and what else is under it (`object_at`;
   [which tool](tools.md#which-tool-answers-my-question))
 - **Object specs:** naming objects by id, name, class, QML type, property

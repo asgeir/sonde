@@ -421,7 +421,8 @@ ToolResult modelRead(const QJsonObject &args)
     if (budget.wasCut()) {
         lines << QStringLiteral("Long cells are cut to fit the reply: a text after 2000 "
                                 "characters, a list after 200 elements, and every cell once the "
-                                "reply is full; read fewer 'rows' at a time for those.");
+                                "reply is full. Read fewer 'rows' at a time for those; one "
+                                "cell isn't split.");
     }
     if (!someColumns && columnCount > columns->size())
         lines << QStringLiteral("Only the first %1 columns are shown.").arg(columns->size());

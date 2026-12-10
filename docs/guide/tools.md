@@ -174,7 +174,7 @@ Every tool, in one line each:
 | `object_at` | What object is at a window coordinate |
 | `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end, and each object's actions are counted on one line |
 | `action_list` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
-| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods, or only those whose names contain `filter`. `BINDABLE` properties set by a binding are marked `(bound)` |
+| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods, or only those whose names contain `filter`. `BINDABLE` properties set by a binding are marked `(bound)`. With `property`, one value, or a path into it, a part at a time from `from` ([long values](#reading-a-long-value-a-part-at-a-time)) |
 | `layout_explain` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
 | `layout_overflow` | Which widgets or items below an object stick out of it: side, amount, cause, clipping; and open popups that leave their window or screen |
 | `object_set` | Change a property |
@@ -345,24 +345,61 @@ context, so values have a size budget (design
 The budget applies to `object_inspect` (text and structured), the values
 `object_set` and `object_invoke` echo, `model_read`'s cells, and the
 arguments `signal_watch` and `signal_trace` record. A line of
-`object_inspect`'s text shows only the first 200 characters of its value, a
-dynamic property's too. A reply with a cut value says so. On the
-graphics-scene example, with a list of 1,000 numbers in a dynamic property:
+`object_inspect`'s text shows only the first 200 characters of its value,
+and ends `... (cut)` if there is more. On the graphics-scene example, with a
+list of 1,000 numbers in a dynamic property:
 
 ```text
-@0x7190d7c30 Lighthouse#lighthouse
+@0x7bd3739c0 Lighthouse#lighthouse
 inherits: Lighthouse > QGraphicsObject > QObject
 children: 0
 
 properties:
-  readings (dynamic) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68...
+  readings (dynamic) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68... (cut)
 
-Note: long values are cut to fit the reply: a string after 2000 characters, a list or map after 200 elements.
+Note: a value marked (cut) is longer than its line. Read it whole, a part at a time, with "property": its name, and "from".
 ```
 
-Where the application has `qml_eval`, the note adds how to read the rest: a
-part at a time, such as `items.slice(200, 400)`. `model_read` says to read
-fewer `rows` at a time. No tool has an argument to lift the budget.
+### Reading a long value a part at a time
+
+`object_inspect` with `property` reads one value within the budget
+(design [0094](../design/0094-reading-past-a-cut-value.md)): its first 2,000
+characters, bytes or 200 elements, and where the next part starts. `from`
+starts a part later. The same property, from 200:
+
+```json
+{"object": "lighthouse", "property": "readings", "from": 200}
+```
+
+answers `readings: QVariantList, elements 200-399 of 1000`, then the part,
+then `Read on with "from": 400.` The last part says nothing more:
+
+```text
+readings: QVariantList, elements 990-999 of 1000
+[990,991,992,993,994,995,996,997,998,999]
+```
+
+- **A path** reads inside a value: a list's index, a map's key or a gadget's
+  property, after the property's name: `samples/250`,
+  `config/servers/0/host`, `geometry/width`. A key with `/` or `~` in it is
+  written as in JSON Pointer: `~1` for `/`, `~0` for `~`.
+- **A cut element** inside a part is named, with its path: `Cut inside this
+  part: notes/1. Read each with "property": its path.`
+- **A part never splits a character,** in a string or in a byte array's UTF-8:
+  it starts and ends on one.
+- **Each part is read afresh,** so a value that changes between parts can
+  give parts that don't fit together; the size in each reply shows it.
+- **What can't be read** is a tool error that says what there is: the
+  properties whose names contain the one asked for, a map's keys, a list's
+  size.
+- **As data,** with `_meta: {"sonde/structured": true}`, the reply is
+  `{"property", "type", "unit", "size", "from", "to", "value"}`, with `cut`
+  listing the paths of cut elements.
+
+Only properties can be read again. A cut return value of `object_invoke`
+says that only calling the method again reads the rest. Signal arguments are
+kept only up to the budget. `model_read` reads fewer `rows` at a time, but
+doesn't split one cell.
 
 ## What a typical agent session looks like
 

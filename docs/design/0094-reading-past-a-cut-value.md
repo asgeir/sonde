@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Read a long value a part at a time (0094)" (2026-12-10) |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
 | **Updates** | [0092](0092-tools-that-do-what-they-say.md) (the size budget, and how to read the rest) |
@@ -182,6 +183,41 @@ line in `test_catalogue.cpp` saying why, as for `model_read`'s roles ([0087](008
   in one reply; a part at a time can't.
 - **Drop the 200-character line cut.** One long property would then crowd out the others
   in the listing. The listing is for an overview; `property` is for one value.
+
+## Implementation notes
+
+In "Read a long value a part at a time (0094)" (2026-12-10):
+
+- **Where the code is.** `valuePart()` and `valueChild()` sit beside the budget's
+  `variantToJson()` in `objecttree.cpp` (declared in `valuebudget_p.h`), so a part is
+  classified exactly as a whole value is converted: a gadget before a map, a JavaScript
+  value as what it holds, geometry and model indexes as the JSON they show as. A path
+  goes into those through that JSON, and the reply names such a value's type by its JSON
+  kind (`area/width: number`), not `QJsonValue`. `object_inspect`'s `inspectPart()` reads
+  on the object's thread, or through a thread's port, as the rest of the tool does.
+- **A part stops early when the reply is full.** A part of large elements can reach the
+  megabyte before its 200th element. It then ends at the last element converted, and
+  "Read on" starts the next part there, rather than filling the rest with "not read".
+- **A string read whole still says its length** (`notes/0: QString, 5 characters`): a
+  string always has a unit, so the agent can tell it was read to the end.
+- **`from` that isn't an integer** is refused by the server's schema check before the
+  tool runs ("Invalid arguments: argument 'from' ..."); a negative one by the tool.
+- **The listing's line cut:** `propertyLines()` now marks a line `... (cut)` when its
+  text is longer than 200 characters or the budget cut the value, and one note follows
+  the listing. The `qml_eval` suggestion is gone from `object_inspect` and `object_set`;
+  `object_invoke`'s note keeps it where the server has the tool.
+- **Signal arguments get no note.** The design said their note would say they are kept
+  only to the budget. Their replies list many events, and a cut value already ends with
+  `… (N characters)` or `"… N more"`; the guide says so instead.
+- **The token budget** stayed at 23,600 bytes. The two arguments cost 185 bytes; words
+  were cut from `object_inspect`, `object_tree` (its description and `className`),
+  `input_drag`, `layout_overflow`, `event_wait`, `state_wait`'s `property` and
+  `ui_open`'s `acceptFocus`, none of them wording an agent trial measured. The list is
+  23,560 bytes, leaving room for `ui_template_list`'s `readOnlyHint` from 0081.
+- **Tests:** `IntrospectionTest.AValueIsReadAPartAtATime`, `APathReadsInsideAValue`,
+  `APartDoesntSplitACharacter`, `AWrongPathSaysWhatThereIs`, `ACutEchoSaysHowToReadOn`,
+  and `InspectCutsLargeValues` changed for the new note. The smoke sweep reads a part on
+  each kind of object (a worker's, the main thread's, a port's, a snapshot's).
 
 ## Decisions
 

@@ -68,29 +68,33 @@ interface WindowScreenshotArgs {
 declare function window_screenshot(args?: WindowScreenshotArgs): SondeResult;
 
 interface ObjectTreeArgs {
-    /** Only objects of this class or a subclass, e.g. 'QAction', or of a type written in QML, e.g. 'ControlPanel'. */
+    /** Only this class or its subclasses, e.g. 'QAction', or a QML type, e.g. 'ControlPanel'. */
     className?: string;
     /** Most levels. */
     depth?: number;
     /** Most lines. */
     maxNodes?: number;
-    /** Object spec to start from. */
+    /** Where to start. */
     root?: string;
     /** Skip hidden objects and what is below them. */
     visibleOnly?: boolean;
 }
-/** The QObject tree, as indented lines '@id Class#objectName text="..."', from the top-level windows and the application object, or from root. */
+/** The QObject tree as indented lines '@id Class#objectName text="..."', from the windows and the application object, or root. */
 declare function object_tree(args?: ObjectTreeArgs): SondeResult;
 
 interface ObjectInspectArgs {
     /** Only names containing this, any case. */
     filter?: string;
+    /** Where the part starts. */
+    from?: number;
     /** Include signals, slots and invokables. */
     methods?: boolean;
     /** Object spec. */
     object: string;
+    /** One value, a part at a time: a name or a path (items/3/name). */
+    property?: string;
 }
-/** An object's class hierarchy, properties with their values, signals, slots and invokable methods. */
+/** An object's classes, properties with values, signals, slots and invokables. */
 declare function object_inspect(args: ObjectInspectArgs): SondeResult;
 
 interface ObjectAtArgs {
@@ -198,7 +202,7 @@ interface InputDragArgs {
     /** Y in window coordinates. */
     y?: number;
 }
-/** Press at a point, move to another in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. */
+/** Press, move in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. */
 declare function input_drag(args?: InputDragArgs): SondeResult;
 
 interface InputMoveArgs {
@@ -231,7 +235,7 @@ interface StateWaitArgs {
     notEquals?: unknown;
     /** Object spec. */
     object?: string;
-    /** Property name, e.g. 'enabled' or 'text'. */
+    /** Property name, e.g. 'enabled'. */
     property?: string;
     /** Longest wait. */
     timeoutMs?: number;
@@ -272,7 +276,7 @@ interface EventWaitArgs {
     /** Longest wait. */
     timeoutMs?: number;
 }
-/** Wait for events matching the filter, and return them: note lastSequence (from event_read or another tool's reply), act, then give it as sinceSequence. */
+/** Wait for matching events and return them: note lastSequence (from event_read or another tool's reply), act, then give it as sinceSequence. */
 declare function event_wait(args?: EventWaitArgs): SondeResult;
 
 interface ModelReadArgs {
@@ -391,7 +395,7 @@ interface LayoutOverflowArgs {
     depth?: number;
     /** Most items listed. */
     maxItems?: number;
-    /** Object spec of the panel or window to check. */
+    /** Object spec of the panel or window. */
     object: string;
     /** Also list texts drawn over each other: where, and the share of the smaller. */
     overlaps?: boolean;
@@ -400,7 +404,7 @@ interface LayoutOverflowArgs {
     /** Ignore up to this many pixels. */
     tolerance?: number;
 }
-/** Which widgets or Qt Quick items below an object stick out of it: the side, how far, why (a negative position or margin, larger than the parent) and whether they are clipped. */
+/** Which widgets or Qt Quick items below an object stick out of it: the side, how far, why (a negative position or margin, larger than the parent) and if clipped. */
 declare function layout_overflow(args: LayoutOverflowArgs): SondeResult;
 
 interface SignalWatchArgs {

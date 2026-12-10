@@ -964,8 +964,8 @@ void installMouseTools(Server &server)
             QStringLiteral("Move the pointer (hover) to a window coordinate or an object."),
             pointerSchema({ }), mouseMove);
     addTool(server, "input_drag", "Drag",
-            QStringLiteral("Press at a point, move to another in steps, and release: for sliders, "
-                           "scrollbars, splitters, selections and dragging items."),
+            QStringLiteral("Press, move in steps, and release: for sliders, scrollbars, "
+                           "splitters, selections and dragging items."),
             pointerSchema({
                     { QStringLiteral("toObject"),
                       Schema::property(JsonType::String, QStringLiteral("Drop target spec.")) },

@@ -56,8 +56,8 @@ mcp tools
 ```
 window_list            Top-level windows: id, class, title, type, geometry, visibility and focus.
 window_screenshot      Capture a window, or one object in it, as an image.
-object_tree            The QObject tree, as indented lines '@id Class#objectName text="..."', from the top-level windows and the application object, or from root.
-object_inspect         An object's class hierarchy, properties with their values, signals, slots and invokable methods.
+object_tree            The QObject tree as indented lines '@id Class#objectName text="..."', from the windows and the application object, or root.
+object_inspect         An object's classes, properties with values, signals, slots and invokables.
 object_at              The deepest widget or Qt Quick item at a window coordinate, with its ancestors.
 input_click            Click (or double-click) at a window coordinate or on an object.
 ...

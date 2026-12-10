@@ -7,6 +7,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **Read a long value a part at a time:** `object_inspect` takes `property`, a property's
+  name or a path into its value (`samples/250`, `geometry/width`), and `from`, where the
+  part starts (design [0094](docs/design/0094-reading-past-a-cut-value.md)). Each part
+  says where the next starts, so an application without Qt Quick can read a whole value.
+  A line of `object_inspect`'s text that is cut at 200 characters now ends `... (cut)`,
+  and the note says how to read it
+  ([tools.md](docs/guide/tools.md#reading-a-long-value-a-part-at-a-time)).
+
 - **MCP's conformance suite** runs in CI against a fixture application, for 2025-11-25
   and 2026-07-28 (design [0089](docs/design/0089-the-conformance-suite.md)). Sonde passes
   every scenario either revision requires, apart from what it doesn't offer (prompts,

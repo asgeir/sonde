@@ -503,7 +503,7 @@ void ServerPrivate::registerEventTools()
     wait.name = QStringLiteral("event_wait");
     wait.title = QStringLiteral("Wait for an event");
     wait.description = QStringLiteral(
-            "Wait for events matching the filter, and return them: note lastSequence (from "
+            "Wait for matching events and return them: note lastSequence (from "
             "event_read or another tool's reply), act, then give it as sinceSequence.");
     wait.inputSchema = Schema::object(waitProps);
     wait.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
