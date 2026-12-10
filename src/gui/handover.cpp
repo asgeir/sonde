@@ -354,13 +354,20 @@ QString HandoverState::showIn(QWindow *window)
     m_panel = *panel;
     m_window = window;
     // A panel that goes with its window gives control back to the agent. No changed():
-    // the panel is half destroyed when this runs, and nothing else shows the state.
+    // the panel is half destroyed when this runs, and nothing else shows the state. If it
+    // was the user's turn, the handover event says so, with what they showed until then,
+    // so an agent waiting for it is woken (design 0092).
     connect(m_panel, &QObject::destroyed, this, [this] {
-        stopRecording();
+        const bool wasUsers = userHasControl();
+        QJsonObject recording = stopRecording();
         m_turn = QStringLiteral("agent");
         updateHeldTools();
         if (std::exchange(m_bug, Bug::None) == Bug::Recording)
             Q_EMIT bugAction(QStringLiteral("discard"), QString());
+        if (wasUsers) {
+            recording.insert(QStringLiteral("windowClosed"), true);
+            Q_EMIT handedOver(m_turn, QString(), recording);
+        }
     });
     return { };
 }
@@ -470,12 +477,19 @@ HandoverState *stateOf(Server *server)
                 if (!source)
                     return;
                 const bool toAgent = to == QLatin1StringView("agent");
+                const bool closed = recording.value(QStringLiteral("windowClosed")).toBool();
                 QString message = toAgent ? QStringLiteral("The user handed control to the agent")
                                           : QStringLiteral("The user took control back");
+                if (closed) {
+                    message = QStringLiteral("The hand-over panel's window closed, so control "
+                                             "went back to the agent");
+                }
                 if (!reply.isEmpty())
                     message += QStringLiteral(": \"%1\"").arg(reply);
                 QJsonObject data{ { QStringLiteral("to"), to },
                                   { QStringLiteral("reply"), reply } };
+                if (closed)
+                    data.insert(QStringLiteral("windowClosed"), true);
                 if (recording.contains(QStringLiteral("steps")))
                     message += showedSteps(recording, data);
                 if (recording.value(QStringLiteral("discarded")).toBool()) {
@@ -598,7 +612,11 @@ QJsonObject handoverDataSchema()
                                                      "last step.")) },
               { QStringLiteral("discarded"),
                 property(JsonType::Boolean,
-                         QStringLiteral("True: the user chose not to share what they did.")) } },
+                         QStringLiteral("True: the user chose not to share what they did.")) },
+              { QStringLiteral("windowClosed"),
+                property(JsonType::Boolean,
+                         QStringLiteral("True: the panel's window closed during the user's "
+                                        "turn.")) } },
             { QStringLiteral("to"), QStringLiteral("reply") });
 }
 

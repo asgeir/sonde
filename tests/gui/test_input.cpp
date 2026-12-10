@@ -4,9 +4,12 @@
 
 #include <sonde/objecttree.h>
 
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QTimer>
 #include <QtGui/QAction>
 #include <QtQml/QQmlComponent>
 #include <QtQuick/QQuickItem>
+#include <QtWidgets/QDialog>
 #include <QtWidgets/QGraphicsProxyWidget>
 #include <QtWidgets/QGraphicsScene>
 #include <QtWidgets/QGraphicsView>
@@ -763,4 +766,132 @@ TEST_F(GuiTest, MissedTargetNoteNamesTheEvent)
                              { QStringLiteral("deltaY"), 1 } });
     EXPECT_TRUE(t.contains(QStringLiteral("Note: the wheel event did not reach")))
             << t.toStdString();
+}
+
+// Design 0092: a click whose handler opens a modal dialog with exec() is answered while the
+// dialog is open, naming it, and the agent can answer the dialog with the input tools.
+TEST_F(GuiTest, AClickThatOpensAModalDialogIsAnsweredWhileItIsOpen)
+{
+    QPointer<QDialog> open;
+    bool accepted = false;
+    const QMetaObject::Connection opens = QObject::connect(button, &QPushButton::clicked, [&] {
+        QDialog dialog(form.get());
+        dialog.setObjectName(QStringLiteral("confirmDialog"));
+        dialog.setWindowTitle(QStringLiteral("Save changes?"));
+        auto *ok = new QPushButton(QStringLiteral("OK"), &dialog);
+        ok->setObjectName(QStringLiteral("okButton"));
+        QObject::connect(ok, &QPushButton::clicked, &dialog, &QDialog::accept);
+        open = &dialog;
+        accepted = dialog.exec() == QDialog::Accepted;
+    });
+    const int id = client->sendRequest(
+            QStringLiteral("tools/call"),
+            { { QStringLiteral("name"), QStringLiteral("input_click") },
+              { QStringLiteral("arguments"),
+                QJsonObject{ { QStringLiteral("object"), QStringLiteral("button") } } } });
+    // Runs in the dialog's event loop: the click's answer is there before the dialog closes.
+    QJsonObject first;
+    QJsonObject second;
+    QTimer step;
+    QElapsedTimer since;
+    since.start();
+    bool gaveUp = false;
+    QObject::connect(&step, &QTimer::timeout, [&] {
+        if (open && first.isEmpty() && since.hasExpired(3000)) {
+            gaveUp = true; // never answered while open: close it, so the test fails, not hangs
+            open->reject();
+            return;
+        }
+        if (!open || !client->hasResponse(id) || !first.isEmpty())
+            return;
+        first = client->waitForResponse(id).value(QStringLiteral("result")).toObject();
+        second = call(QStringLiteral("input_click"),
+                      { { QStringLiteral("object"), QStringLiteral("okButton") } });
+    });
+    step.start(5);
+    ASSERT_TRUE(waitUntil([&] { return accepted || gaveUp; }, 5000));
+    step.stop();
+    QObject::disconnect(opens);
+    ASSERT_FALSE(gaveUp) << "the click wasn't answered while the dialog was open";
+
+    const QString text = resultText(first);
+    EXPECT_TRUE(text.startsWith(QStringLiteral("Clicked at"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("A modal window opened"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("Save changes?"))) << text.toStdString();
+    EXPECT_EQ(first.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("waiting"))
+                      .toObject()
+                      .value(QStringLiteral("title"))
+                      .toString(),
+              QStringLiteral("Save changes?"));
+    // The id window_list and the text give it: the QDialog, not its QWindow.
+    const QString waitingId = first.value(QStringLiteral("structuredContent"))
+                                      .toObject()
+                                      .value(QStringLiteral("waiting"))
+                                      .toObject()
+                                      .value(QStringLiteral("window"))
+                                      .toString();
+    EXPECT_TRUE(text.contains(waitingId + QStringLiteral(" QDialog"))) << text.toStdString();
+    EXPECT_FALSE(second.value(QStringLiteral("isError")).toBool())
+            << resultText(second).toStdString();
+    // Only one answer reached the client for the first call: replies come in order, so a
+    // second one would be here before the ping's.
+    ASSERT_FALSE(client->request(QStringLiteral("ping")).isEmpty());
+    EXPECT_FALSE(client->hasResponse(id));
+}
+
+// Design 0092: input_scroll goes through Qt's input path, so a window behind a modal dialog
+// doesn't scroll, and the reply says which window holds the input, as a click's does.
+TEST_F(GuiTest, AWindowBehindAModalDialogDoesNotScroll)
+{
+    QScrollBar *bar = list->verticalScrollBar();
+    bar->setValue(0);
+    QDialog dialog(form.get());
+    dialog.setWindowTitle(QStringLiteral("Hold on"));
+    dialog.setWindowModality(Qt::ApplicationModal);
+    dialog.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&dialog));
+    const QJsonObject args{ { QStringLiteral("object"), QStringLiteral("list") },
+                            { QStringLiteral("deltaY"), 3 } };
+    const QString scrolled = text(QStringLiteral("input_scroll"), args);
+    EXPECT_EQ(bar->value(), 0) << scrolled.toStdString();
+    EXPECT_TRUE(scrolled.contains(QStringLiteral("is modal"))) << scrolled.toStdString();
+    EXPECT_TRUE(scrolled.contains(QStringLiteral("Hold on"))) << scrolled.toStdString();
+    const QString clicked = text(QStringLiteral("input_click"),
+                                 { { QStringLiteral("object"), QStringLiteral("check") } });
+    EXPECT_TRUE(clicked.contains(QStringLiteral("is modal"))) << clicked.toStdString();
+
+    // Once it closes, the same scroll moves the list.
+    dialog.close();
+    (void)text(QStringLiteral("input_scroll"), args);
+    EXPECT_GT(bar->value(), 0);
+}
+
+// Design 0092: a dialog the click opens with open() (window-modal, no nested loop) is named
+// in the reply too.
+TEST_F(GuiTest, AClickThatOpensADialogWithOpenNamesIt)
+{
+    QDialog dialog(form.get());
+    dialog.setWindowTitle(QStringLiteral("Discard draft?"));
+    const QMetaObject::Connection opens =
+            QObject::connect(button, &QPushButton::clicked, &dialog, &QDialog::open);
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    QObject::disconnect(opens);
+    const QString said = resultText(r);
+    EXPECT_TRUE(said.contains(QStringLiteral("A modal window opened"))) << said.toStdString();
+    EXPECT_EQ(r.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("waiting"))
+                      .toObject()
+                      .value(QStringLiteral("title"))
+                      .toString(),
+              QStringLiteral("Discard draft?"));
+    dialog.reject();
+
+    // A click that opens nothing says nothing of the kind.
+    const QString plain = text(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("check") } });
+    EXPECT_FALSE(plain.contains(QStringLiteral("modal"))) << plain.toStdString();
 }

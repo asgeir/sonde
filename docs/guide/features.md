@@ -71,6 +71,8 @@ for [the tour](using.md#the-tour).
   when the target didn't ([where did the input go?](tools.md#where-did-the-input-go))
 - **Waiting for the application to settle** after input, scrolling views
   included ([where did the input go?](tools.md#where-did-the-input-go))
+- **A dialog the input opened,** named in the reply, with an answer while a
+  dialog's `exec()` still runs ([where did the input go?](tools.md#where-did-the-input-go))
 - **Hover:** which items the pointer entered and left, and what stopped it
   ([where is focus?](tools.md#where-is-focus))
 - **Windows at other sizes** (`window_resize`;

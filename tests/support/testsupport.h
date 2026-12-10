@@ -72,6 +72,9 @@ public:
     /// @brief Waits for the response to request @p id.
     QJsonObject waitForResponse(int id, int timeoutMs = 5000);
 
+    /// @brief Whether the response to request @p id has arrived (and not been collected).
+    bool hasResponse(int id) const { return m_responses.contains(id); }
+
     /// @brief Sends a notification (no id).
     void notify(const QString &method, const QJsonObject &params = { });
 

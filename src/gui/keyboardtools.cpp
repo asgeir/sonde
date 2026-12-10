@@ -262,13 +262,25 @@ void keyPress(const ToolCall &call)
     }
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
     whenActive(call, w, [call, w, seq = *seq, repeat](const Activation &activation) {
+        const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
         QString delivery;
         bool shortcutFired = false;
         {
             const DeliveryRecorder recorder;
+            const NestedLoopAnswer early(call, [&] {
+                return QStringLiteral("Pressed %1 in %2.")
+                               .arg(seq.toString(QKeySequence::PortableText), windowText(w))
+                        + recorder.report();
+            });
             pressSequence(w, seq, repeat);
             delivery = recorder.report();
             shortcutFired = recorder.sawShortcut();
+        }
+        if (call.isFinished()) {
+            // Answered while a nested loop ran: finishAfterSettle() won't release it.
+            if (activation)
+                activation->release();
+            return;
         }
         QString missed;
         QJsonObject fields;
@@ -293,7 +305,7 @@ void keyPress(const ToolCall &call)
                         activation->release();
                     return reply;
                 },
-                inactive);
+                inactive, modalBefore);
     });
 }
 
@@ -331,10 +343,15 @@ TypedKey keyForCharacter(const QString &chunk)
 void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &text,
               const Activation &activation)
 {
+    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
     int typed = 0;
     QString delivery;
     {
         const DeliveryRecorder recorder;
+        const NestedLoopAnswer early(call, [&] {
+            return QStringLiteral("Typed %1 character(s) in %2.").arg(typed).arg(windowText(w))
+                    + recorder.report();
+        });
         for (qsizetype i = 0; i < text.size() && w; ++i) {
             QString chunk(text.at(i));
             if (text.at(i).isHighSurrogate() && i + 1 < text.size())
@@ -350,6 +367,12 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
         }
         delivery = recorder.report();
     }
+    if (call.isFinished()) {
+        // Answered while a nested loop ran: finishAfterSettle() won't release it.
+        if (activation)
+            activation->release();
+        return;
+    }
     const Inactive inactive = activation ? insideQtNote(call, w) : inactiveNote(call, w);
     finishAfterSettle(
             call,
@@ -362,7 +385,7 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
                     activation->release();
                 return reply;
             },
-            inactive);
+            inactive, modalBefore);
 }
 
 /// @brief The input_text tool.
