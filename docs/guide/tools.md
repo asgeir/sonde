@@ -227,7 +227,7 @@ Every tool, in one line each:
 
 | Tool | Purpose |
 |------|---------|
-| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object, and where focus really is (`focus`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
+| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object, and where focus really is (`focus`); the session's `profile`, and whether keys from the background act inside Qt (`activateInsideQt`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
 | `window_list` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
 | `window_screenshot` | An image of a window, or of one widget or Qt Quick item: PNG, or JPEG (`format`, `quality`) for photographs and gradients |
@@ -798,17 +798,17 @@ captures that, so read it with `event_read`:
 In the Quick demo, after `qml_eval` set `greetingLabel`'s `color`:
 
 ```
-1 event(s); the buffer holds #1..#3
+1 event(s); the buffer holds #1..#4
 {
     "count": 1,
     "events": [
         {
             "category": "qt.qml.binding.removal",
             "level": "info",
-            "message": "Overwriting binding on Label_QMLTYPE_40::color at :0 that was initially bound at qrc:/qt-project.org/imports/QtQuick/Controls/Basic/Label.qml:12:5",
-            "sequence": 3,
+            "message": "Overwriting binding on Label_QMLTYPE_3::color at sonde:qml_eval:1 that was initially bound at qrc:/qt-project.org/imports/QtQuick/Controls/Basic/Label.qml:12:5",
+            "sequence": 4,
             "source": "log",
-            "timestamp": "2026-12-03T17:58:48.391"
+            "timestamp": "2026-12-10T21:56:22.152"
         }
     ],
     ...
@@ -816,7 +816,7 @@ In the Quick demo, after `qml_eval` set `greetingLabel`'s `color`:
 ```
 
 An assignment from JavaScript in the application's own files names its file
-and line after "at".
+and line after "at"; one made by `qml_eval` is at `sonde:qml_eval`.
 
 How it works, and what it needs:
 
@@ -1262,15 +1262,20 @@ sonde signal_trace_stop '{"trace": 1}'
   [0095](../design/0095-qml-inside-its-signal.md)): what an `onClicked:`
   handler emits, and the bindings that follow, are indented under `clicked`,
   before the slots connected in C++. A binding's `Changed` is under the change
-  it follows. Clicking the QML demo's Greet button:
+  it follows. Clicking the QML demo's Greet button, traced from `mainWindow`
+  with `"exclude": "^(after|before)|^frameSwapped$"` to leave out the
+  window's frames:
 
   ```text
-  #9 @0x90f192ca0 Button_QMLTYPE_9#greetButton clicked()
-    #10 @0x90ec55700 Label_QMLTYPE_8#greetingLabel lineLaidOut("@0x90e676df0")
+  In the order they began:
     ...
-    #15 @0x90ec55700 Label_QMLTYPE_8#greetingLabel textChanged("Hello, world!")
-    #16 @0x90ec55300 Main_QMLTYPE_0#mainWindow countChanged()
-  #17 @0x90ec55400 QQuickColumnLayout implicitWidthChanged()
+    #9 @0x89b152ca0 Button_QMLTYPE_2#greetButton clicked()
+      #10 @0x89aca0900 Label_QMLTYPE_44#greetingLabel lineLaidOut("@0x89a5b32a0")
+      ...
+      #15 @0x89aca0900 Label_QMLTYPE_44#greetingLabel textChanged("Hello, world!")
+      #16 @0x89aca0500 Main_QMLTYPE_0#mainWindow countChanged()
+    #17 @0x89aca0600 QQuickColumnLayout implicitWidthChanged()
+    #18 @0x89aca0900 Label_QMLTYPE_44#greetingLabel widthChanged()
   ```
 
   The layout's change comes after: Qt Quick lays out later, not in the handler.
@@ -1356,14 +1361,17 @@ enable. `installQuickIntegration()` does this for `qt.qml.binding.removal`
 (bindings broken by assignments; see `qml_binding`).
 
 Every event is stored in a buffer (the newest 5000 by default; change this
-with `setEventBufferCapacity()`) and made available in three ways:
+with `setEventBufferCapacity()`) and made available in four ways:
 
 - the `event_read` and `event_wait` tools, which are what agents normally use.
   Before acting, `event_read {"limit": 0}` gives the buffer's `lastSequence` and no
   events; after acting, `event_wait` with that as `sinceSequence` waits for what the
   action caused.
 - MCP log notifications (`notifications/message`), which clients may show.
-  Clients that never set a level receive `info` and above.
+  Clients that never set a level receive `info` and above. MCP 2026-07-28
+  deprecates them, so its clients get none.
+- MCP's Events extension (`events/list`, `events/poll`, `events/stream`), for
+  MCP 2026-07-28 clients ([the Events extension](reference.md#the-events-extension)).
 - a resource per source, e.g. `events://log`, which clients can subscribe to
 
 `installStandardTools()` also adds a `stalls` source. It reports each time

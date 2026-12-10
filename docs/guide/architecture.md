@@ -88,6 +88,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/trust_p.h`, `trust.cpp` | `Sonde::Trust`: the configuration directory, where the project and user QML libraries are, and the trust store (design 0023). In Core, without QtQml, so that the `sonde` command shares them (design 0030) |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
 | `src/core/signaltrace.cpp` | `signal_trace_start`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
+| `src/core/signalspy.cpp`, `signalspy_p.h` | Qt's signal-spy callbacks, found at runtime, that put a trace's emissions in the order they began and nest what QML does for a signal inside it (designs 0086, 0095) |
 | `src/core/trace.cpp`, `trace_p.h` | `SONDE_TRACE`: every request and reply, one JSON line each, with the images saved beside it (design 0056) |
 | `src/gui/sonde/guiintegration.h`, `guiintegration.cpp`, `guiintegration_p.h` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test, also into a window drawn inside an object, design 0065) |
 | `src/gui/sonde/guitools.h`, `windowtools.cpp` | `app_info`, `window_list`, `window_resize`, `window_screenshot`, `object_at`, `layout_explain`, `installStandardTools()` |
@@ -142,6 +143,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `examples/docker/Dockerfile` | Development image: Debian 13 (Qt 6.8), builds and tests Sonde, runs `acme-orders` |
 | `examples/` | Demo applications. `acme-orders` and `pump-monitor` (with its `hub.py`) contain deliberate bugs used by the walkthroughs ([invisible-overlay](../examples/invisible-overlay.md), [packet-lag](../examples/packet-lag.md)); don't "fix" them. `parts-bin` keeps its low-stock rule in the widgets on purpose, for [widgets-to-qml](../examples/widgets-to-qml.md), and its `.sonde/qml/` holds that walkthrough's finished QML port. `repro-scripts` is a repro script for acme-orders' bug, with a throwaway history (`history/*.patch`) to bisect ([commit-that-broke](../examples/commit-that-broke.md)). `tour` is an application with something for every tool, `TOUR.md` for an agent giving a user the tour, and `tour.js`, which the smoke test runs (design 0064); its bug is off until "Plant the bug" turns it on. |
 | `tests/` | Unit tests and the end-to-end smoke test (see [developing.md](developing.md)) |
+| `tests/tour-run/` | The tour with an agent as the user: the container, the user agent and the runner (see [the field test](../field-tests/tour-runs.md)) |
 | `tests/conformance/` | MCP's conformance suite: `fixture.cpp`, the server it tests, `run.py`, the pinned suite (`package.json`) and the expected failures (see [developing.md](developing.md#mcps-conformance-suite)) |
 | `tests/fuzz/` | libFuzzer targets, their seed inputs, and `run.py`, which builds and runs them in a container (see [developing.md, "Fuzzing"](developing.md#fuzzing)) |
 | `tests/qt-next/run.py` | Builds Qt's `dev` branch from source, then builds and tests Sonde against it; run weekly by `qt-next.yml` (see [developing.md, "Qt's next release, weekly"](developing.md#qts-next-release-weekly)) |
@@ -286,7 +288,8 @@ socket go to stdout. Diagnostics go to stderr, because stdout is reserved for
 protocol messages. The bridge remembers the ids of the requests it forwards.
 When stdin closes it still delivers everything it has read, waits for the
 answers to those requests (at most 30 seconds), then exits. It also exits when
-the server disconnects, unless it was started with `--reconnect`:
+the server disconnects, unless it was started with `--reconnect`; then each
+request still unanswered gets an error, and it exits with status 1:
 
 - `Handshake` watches what the client sends and keeps what set the session
   up: `initialize`'s params, whether `notifications/initialized` was sent,
@@ -368,7 +371,11 @@ One connected client: its id, transport, negotiated protocol version, client
 info, log level, resource subscriptions, active tool calls, and, for a client of
 MCP 2026-07-28, its open `subscriptions/listen` requests (`listens`), its open
 `events/stream` requests (`streams`, each with its cursor and heartbeat timer) and
-the requests waiting for approval (`waiting`). A `sessionless` session is a
+the requests waiting for approval (`waiting`). Its `profile` (design 0081) is
+its listener's, or lower if the approval handler lowered it: `tools/list`
+gives the list built for that profile, the instructions are that profile's, and
+a call to a tool above it is refused with a tool error, in `dispatch.cpp`. A
+`sessionless` session is a
 2026-07-28 HTTP request's own: it is admitted at once, isn't counted against
 `maxSessions` or shown in `sessions()` and the session signals, and its calls
 and event streams count against one limit with every other such session's
@@ -725,9 +732,12 @@ differs from its `QObject` tree.
   inside it; it is deleted with the signals source, or when the object
   goes.
 - **Ids** (`@0x…`) are pointer values. `find()` never casts an id to a
-  pointer: it walks the tree comparing addresses, so an id for a deleted
-  object simply isn't found. This is a security rule as well as a correctness
-  one. A client must not be able to make the process read arbitrary memory.
+  pointer: it walks the tree comparing addresses. This is a security rule as
+  well as a correctness one. A client must not be able to make the process
+  read arbitrary memory. An address can be reused, so `idFor()` remembers
+  each address it named with a `QPointer` and a generation (design 0091): an
+  id whose object has gone is refused, and a new object at the same address
+  is named `@0x…~2`.
 - **QVariant ⇄ JSON** (`variantToJson`, `jsonToVariant`) handles geometry
   types, enums and flags by key name (including enums in `Qt::`, via
   `metaEnumFor`), `QObject*` as ids, gadgets as objects of their properties
@@ -735,7 +745,11 @@ differs from its `QObject` tree.
   `QVariantList`) element by element, so that a gadget in a list isn't lost to
   `QJsonValue::fromVariant`'s null. It falls back to `QJsonValue::fromVariant`
   or string conversion. Nesting is cut off at 16 levels, since a gadget's
-  property can hold another of its kind.
+  property can hold another of its kind. A `QModelIndex`, a
+  `QPersistentModelIndex` or a `QItemSelection` is written as a cell or
+  ranges of cells, at most 50 ranges (design 0082). Every conversion a tool
+  makes runs within a `ValueBudget`: 2,000 characters of a string, 200
+  elements of a list or map, and a megabyte per reply (design 0092).
 
 ## The GUI layer
 
@@ -847,9 +861,14 @@ mapping whenever it is not 1:1.
   synthetic, increasing event clock. After every click the clock jumps past
   the double-click interval, so two separate `input_click` calls are never
   merged into a double click.
-- Keyboard tools first activate the target window if it is not active (Qt
-  Quick only delivers keys to an active window), waiting up to 500 ms in
-  `whenActive()`.
+- Keyboard tools first make the target window active (Qt Quick only
+  delivers keys to an active window), in `whenActive()`. While another of
+  the application's windows is active they ask the platform, and wait up to
+  500 ms. From the background they don't, since that would take the keyboard
+  from the person or be refused: the window is made active inside Qt only,
+  for the call (`InsideQtActivation`, design 0079), or, with
+  `SONDE_ACTIVATE_INSIDE_QT=0`, the keys are sent at once and the reply says
+  what that changed (design 0078).
 - Every input tool is asynchronous. It injects the events, waits `settleMs`
   (100 ms by default) so the application can react, then builds its reply,
   e.g. what is now under the pointer or what has focus. Windows can close
@@ -875,6 +894,12 @@ mapping whenever it is not 1:1.
   Recording stops after 256 deliveries. A recorder only lives for the
   synchronous injection, but a handler can run a nested event loop (a modal
   `exec()`), so recorders nest: `s_current` points at the innermost one.
+- A call that enters a nested event loop, such as a modal dialog's `exec()`,
+  is answered from inside it once the loop has run for the settle time
+  (`NestedLoopAnswer`, design 0092): the reply names the dialog and has
+  `waiting`. `input_drag` sends its moves and release one at a time, each
+  carrying on from inside such a loop, so a drag the application starts with
+  `QDrag::exec()` is finished where Qt runs the drag loop itself.
 
 ### Widgets and Quick integrations
 
@@ -996,7 +1021,9 @@ Keep these true when you change the code. Reviewers check them
 
    Never add locking elsewhere as a substitute for moving work to the right
    thread.
-2. **Every request gets exactly one response**, and cancelled requests get none.
+2. **Every request gets exactly one response**, and cancelled requests get none,
+   except an HTTP `POST` that held only the cancelled request, which is answered
+   `-31004` so the connection isn't left waiting (design 0074).
 3. **Never call into the server from the message handler**: queue instead.
    `EventBuffer::record()` is the one exception, because it only does
    bookkeeping and queues the rest.

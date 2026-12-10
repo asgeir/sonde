@@ -195,7 +195,7 @@ Linux). On Debian and Ubuntu that needs `libgrpc++-dev`, `libprotobuf-dev` and
 A process with no windows has no `ui_open`: an agent can't open a strip chart or an
 inspector over its objects. `sonde view` gives it one. It is `sonde bridge` that can draw:
 the MCP client starts it instead of the bridge, and it relays in the same way, with the same
-options (`--docker`, `--hold`, `--answer-after`):
+options (`--docker`, `--hold`, `--answer-after`, `--profile`):
 
 ```json
 { "mcpServers": { "server": { "command": "build/sonde", "args": ["view"] } } }
@@ -211,7 +211,9 @@ options (`--docker`, `--hold`, `--answer-after`):
   `target.applied`, `target.geometry.width`. The viewer reads them with `object_inspect`
   every `intervalMs`: a template's own setting (the instruments' is 100 ms), or `ui_open`'s
   `intervalMs` for a window of your own (250 ms by default). Assigning a property writes it
-  with `object_set`; if the application refuses, the copy goes back to its value.
+  with `object_set`; if the application refuses, the copy goes back to its value. Below the
+  `full` [profile](tools.md#profiles-an-endpoint-that-only-watches), the lower of the
+  application's for the session and `--profile`'s, it doesn't write.
 - **Events are the application's.** `sonde.event` and `sonde.recentEvents()` give its
   events, so `timeline` shows its log, signals and stalls.
 - **When the application restarts,** the windows stay open. The viewer finds each object

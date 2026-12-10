@@ -64,10 +64,15 @@ thread called "sonde-io":
   blocked.
 - Tool handlers, resource readers and cancel callbacks still run on the
   `Server`'s thread, so your tools need no changes.
+- Tools and resources added before `listen*()` are announced on the
+  server's thread's next turn. A session, or a `subscriptions/listen`, is
+  told only of changes made after it began, so a client isn't told of what
+  its first list already had.
 - A tool call made during a block waits. If your thread doesn't start it
   within 5 s (`ServerLimits::guiResponseTimeout`), the call fails with an
   error that says the main thread seems blocked, and the handler never runs.
-  Resource reads work the same way.
+  Resource reads, and Sonde's own methods that need your thread, work the
+  same way.
 - A call that started in time may take as long as it needs, while your
   thread keeps responding. If your thread stops responding while the call
   is in flight, such as a method `object_invoke` called that deadlocks,
@@ -258,7 +263,7 @@ What Sonde does to protect you:
   | `maxHttpConnections` | 32 |
   | `maxRequestBytes` | 4 MiB |
   | `requestTimeout` | 30 s, to send a whole HTTP request |
-  | `maxConcurrentToolCalls` | 16 per session, tool calls and resource reads together; 2026-07-28 requests over HTTP have no session, and share one limit |
+  | `maxConcurrentToolCalls` | 16 per session, tool calls, resource reads and Sonde's own methods together; 2026-07-28 requests over HTTP have no session, and share one limit |
   | `sessionIdleTimeout` | 30 min (0: sessions never expire) |
   | `guiResponseTimeout` | 5 s (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
   | `blockedCallTimeout` | 30 s (WorkerThread mode: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call; 0 waits forever) |
@@ -317,8 +322,8 @@ notification stream open; change the time with
 ### Requests fail with 503 "Too many sessions" or "Too many connections", or a tool says "Too many tool calls in progress"
 
 A `ServerLimits` limit was reached. Clients that never send `DELETE` leave
-their sessions open until they time out. Resource reads count with tool calls
-against `maxConcurrentToolCalls`. Raise the limit with `setLimits()` if you
+their sessions open until they time out. Resource reads and Sonde's own
+methods count with tool calls against `maxConcurrentToolCalls`. Raise the limit with `setLimits()` if you
 really need more.
 
 ### A cancelled HTTP request is answered with error -31004
@@ -571,18 +576,22 @@ versions don't get it; they keep the log notifications and `event_wait`.
   event loop that waits for the real mouse.
 - In Qt Quick, `object_at` returns the topmost visible item, which can be a
   decoration such as a focus frame. Target by object spec when that matters.
-- Keyboard input to a Qt Quick window first activates that window (Qt Quick
-  only delivers keys to an active window). On a desktop this may bring the
-  window to the front.
+- Keyboard input to a window first makes it active (Qt Quick only delivers
+  keys to an active window). Sonde asks the platform only while another of
+  the application's windows is active; from the background the window is
+  made active inside Qt only, for the call
+  ([When the window isn't active](tools.md#when-the-window-isnt-active)).
 - Input goes through `qt_handleMouseEvent` and `qt_handleKeyEvent`, the
   QtGui entry points QtTest uses, so it gets real `QGuiApplication`
   processing (double-clicks, enter and leave, popups, modality, shortcuts).
-  They are exported but not documented API. Wheel events are plain
-  `QWheelEvent`s.
+  They are exported but not documented API. Wheel events go through
+  `qt_handleWheelEvent` the same way, or, in a Qt that doesn't export it, are
+  sent as plain `QWheelEvent`s.
 - For a window no integration handles, screenshots fall back to
   `QScreen::grabWindow()`, which may need screen-recording permission on
   macOS.
-- Prompts and completions (other parts of MCP) are not implemented.
+- Prompts, completions, resource templates, sampling, elicitation and
+  multi round-trip requests (other parts of MCP) are not implemented.
 - `action_list`, `object_tree` and the other tools see only objects
   reachable from the windows and the application object. An action or model
   owned by nothing (created with no parent, held only by a pointer in your

@@ -36,6 +36,12 @@ mcp.addTool(def, [&doc](const QJsonObject &args) {
 
 Things to know:
 
+- **Profiles.** `readOnlyHint: true` puts the tool in the `observe`
+  [profile](tools.md#profiles-an-endpoint-that-only-watches), so a listener
+  that only lets clients watch lists it; a tool without it is `full`. Set
+  `ToolDefinition::profile` to choose: `monitor` for a tool that reads
+  without changing what it reads.
+
 - **Schemas.** `inputSchema` is a JSON Schema object. The helpers in
   `<sonde/schema.h>` build the common shapes: `Schema::object(properties,
   required)`, `Schema::property(type, description)`,

@@ -79,7 +79,11 @@ Not every item applies to every change. Skip the ones that don't.
 
 - [ ] Every request (a message with an `id`) gets **exactly one** response on
       every path: success, error, early return, and asynchronous completion.
-      Cancelled requests get none.
+      Cancelled requests get none, except an HTTP `POST` that held only the
+      cancelled request, which gets `-31004`.
+- [ ] A new tool has the right profile: `monitor`, `observe` (what
+      `readOnlyHint` gives) or `full`, set with `ToolDefinition::profile` when
+      the hint isn't enough ([profiles](tools.md#profiles-an-endpoint-that-only-watches)).
 - [ ] Problems the model should see and correct are **tool errors**
       (`ToolResult::error`). JSON-RPC errors are for protocol problems: unknown
       method, unknown tool, malformed message.

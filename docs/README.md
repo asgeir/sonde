@@ -41,6 +41,7 @@ release; [Using Sonde in a release build](guide/release.md) explains how.
 | See how Sonde did in a field test on a large real application (Wireshark) | [Field test: Sonde on Wireshark](field-tests/wireshark.md) |
 | See what agents needed from Sonde in an application whose work runs on worker threads | [Field test: a pipeline with worker threads](field-tests/stream-player.md) |
 | See how well agents find and use Sonde's tools, and why the list is short | [Field test: how well the tool list works](field-tests/tool-list.md) |
+| See whether the guided tour works with an agent as the user | [Field test: the tour with an agent as the user](field-tests/tour-runs.md) |
 | Find an example application to try or copy from            | [../examples/README.md](../examples/README.md): every example, what it shows, and how to run it |
 | Get a one-page overview                                    | [../README.md](../README.md) (the repository README) |
 | Look up a class or function                                | [api-reference.md](api-reference.md), then the [API reference](https://asgeir.github.io/sonde/api/) for the latest release, or generate it: `cmake --build build --target docs` and open `build/docs/html/index.html` |
