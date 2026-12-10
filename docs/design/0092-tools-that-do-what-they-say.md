@@ -1,0 +1,237 @@
+# 0092: Tools that do what they say
+
+| | |
+|---|---|
+| **Status** | Accepted |
+| **Created** | 2026-12-10 |
+| **Updated** | 2026-12-10 |
+| **Related** | [0008](0008-input-delivery-reports.md) (delivery reports), [0023](0023-qml-template-library.md) (trust), [0048](0048-handing-control-between-user-and-agent.md) (hand-over), [0052](0052-objects-that-arent-qobjects.md) (stand-ins) |
+
+## Summary
+
+The repository review of 2026-12-07 found 22 places where a tool does something other
+than what it says. On 2026-12-10 each was checked against master by reading the code:
+none is fixed, and two are only partly as reported. Most are fixed without changing
+what a tool accepts or replies. Six change what an agent sees, and need decisions:
+
+- an input tool whose click opens a modal dialog answers once the dialog is up, instead
+  of when the dialog closes;
+- `input_scroll` goes through Qt's input path, so a window behind a modal dialog is not
+  scrolled;
+- a click on a Graphics View item aims through a view that shows it, and a click that
+  misses the item says so;
+- values in replies have a size budget;
+- a hand-over panel destroyed with its window sends the `handover` event;
+- trust stays on while a template is saved, and the guide says what trust doesn't cover.
+
+Three fixes turn a wrong success into an error. They are listed too, because a call that
+worked before now fails.
+
+## Motivation
+
+These are the findings in the group "Tools behaving wrongly" of the review. Numbers are
+the review's. Each was checked against `059beda` by reading the code; nothing was run.
+
+**What an agent sees today.** The worst ones are:
+- **A click that opens a modal dialog never answers** until someone closes the dialog
+  (37). The click is delivered synchronously, so `QDialog::exec()` runs inside Sonde's
+  call, and the reply is only prepared after it returns. The session doesn't hang:
+  calls made meanwhile run inside the dialog's event loop and are answered. So an agent
+  that guesses can click OK, and then gets the first reply, out of order, describing the
+  window as it was before the dialog. One that doesn't guess waits for its client's
+  timeout. Meanwhile a recording counts the person's clicks in the dialog as Sonde's own,
+  and leaves them out.
+- **`object_set geometry {"x": 10}` succeeds** and collapses the widget to `QRect(10,0,0,0)`
+  (51): missing fields become 0.
+- **`state_wait` with `gone` and a spec that doesn't parse** succeeds at once (46): a
+  parse error and "nothing matches" are the same failure.
+- **A Graphics View item in a zoomed view, or one shown in a second view,** is clicked
+  in the wrong place (39, 40), and the reply never says the click missed it.
+- **`object_inspect` of a property holding a large list,** or `model_read` of long
+  texts, gives megabytes, and the application stalls while converting it (53).
+
+## The MCP specification
+
+Checked on 2026-12-10, from [the survey](../research/mcp-seps-2026-12.md) and the
+specification revision 2026-07-28:
+
+- **Tasks** ([SEP-2663](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2663),
+  Final, Beta, for 2026-07-28 only). A tool call may answer with a handle that the client
+  polls. That would fit a click whose effects take a while, but no client Sonde's users
+  run polls tasks yet, and the survey keeps it on "watch". Not used: decision 1 answers
+  early instead, and a call that later moves to Tasks can keep the same reply text.
+- **Progress notifications** (`notifications/progress`, core). They report while a call
+  runs; they don't end it. They don't help when the agent needs the reply to act on the
+  dialog. Not used.
+- **Resource links** (`resource_link` content, core). A large value could be given as a
+  link the client reads when it wants. Each value would need a resource with a lifetime,
+  and an agent that wants the value pays a second round trip. Not used: decision 4 cuts
+  values and says how to read more.
+- Nothing in MCP covers input, geometry or trust. Not applicable.
+
+## Design
+
+### Answering while a modal dialog is open (37)
+
+Before it delivers a press, a key or a release, an input tool arms its settle timer, as
+it does now after delivery. If the timer fires while the delivery hasn't returned, Qt is
+running a nested event loop inside it: a dialog's `exec()`, a menu's, or a drag's. The
+tool answers then, with:
+
+- what it delivered so far and where it landed, as today;
+- a line naming what holds the loop: `QGuiApplication::modalWindow()`, else the active
+  popup, else "a nested event loop";
+- in the structured content, `"waiting": {"window": "<id>", "title": "..."}`.
+
+For example: `Clicked at (120, 40) in mainWindow on QPushButton#save. A modal dialog
+opened and is waiting for an answer: @0x6000... QMessageBox "Save changes?". Its
+buttons are reachable with the input tools.`
+
+When the delivery returns later, the tool doesn't answer again: a call answers once
+(`ToolCall` already ignores a second answer). A release still due when the loop started
+is delivered when it returns, as Qt would. The press that opened a menu on press leaves
+the release for after the menu closes, at the press's position, as now.
+
+While the loop runs, the recorder doesn't count the user's input as Sonde's own. The
+`Injecting` mark is held per event-loop level, not for the whole call.
+
+### `input_scroll` through Qt's input path (45)
+
+`input_scroll` sends its `QWheelEvent` straight to the window, so a QML window behind a
+modal dialog scrolls. It resolves Qt's `handleWheelEvent` the way `focusWindowChanged()`
+already resolves its private functions. Where that isn't available, it checks
+`QGuiApplication::modalWindow()` itself. A blocked window gets the delivery report's
+"nothing received it" and a line naming the modal window, as a click does. It is marked
+as injected, so a recording leaves it out.
+
+### Graphics View items: a view that shows the item, and misses reported (39, 40)
+
+- **The rectangle** comes from `item->deviceTransform(view->viewportTransform())`, which
+  handles `ItemIgnoresTransformations`.
+- **The view** is the first of the scene's views that is visible and whose viewport
+  meets the item's rectangle; if none does, the first visible view; if none is visible,
+  the first. Proxy widgets already work this way (`shownIn()`). The tree keeps items
+  under the first view, so ids and specs don't change.
+- **An item outside its view's viewport** fails the call: "SomeItem is outside the
+  visible part of the view; scroll it into view first". No tool scrolls on its own.
+- **A miss is reported.** The delivery note "the press did not reach …" is turned off
+  for every Graphics View target today. It is turned on: the press missed when the item
+  under the point is neither the target nor inside it.
+
+### A size budget for values (53)
+
+`variantToJson` gets a budget, passed by each tool, and stops converting when it runs
+out, rather than converting everything and cutting the text:
+
+- **A string, or a byte array's text,** longer than 2,000 characters is cut, and ends
+  with `… (N characters)`.
+- **A list or a map** with more than 200 elements keeps the first 200, and ends with an
+  element `"… N more"`.
+- **One reply** stops converting after 1 MB of text: later values read `"… not read:
+  the reply is full"`.
+
+The text replies keep their 200-character cut. The same cut now applies to dynamic
+properties, which have none today. A cut value says how to read the rest: `qml_eval`
+on a slice, or `model_read` over fewer `rows`. No tool gains an argument.
+
+The budget applies to `object_inspect` (text and structured), the echoes of `object_set`
+and `object_invoke`, `model_read` cells, and the arguments that `signal_watch` and
+`signal_trace` record.
+
+### The hand-over event when the panel dies (42)
+
+When the hand-over panel is destroyed with its window, the turn goes back to the agent,
+as now, and the `handover` event is sent: turn `agent`, the steps recorded so far, and
+`"windowClosed": true`. An agent waiting on `event_wait` for it is woken.
+
+### Trust while saving a template (57, 58)
+
+- **57:** `ui_template_save` compiles the template to check it with the trust guard off.
+  Compiling runs no QML, but resolving an import can load a C++ plugin that a `qmldir`
+  names. A cloned project's library could therefore run native code when an agent saves
+  a template that imports it. The guard stays on: an import that isn't trusted yet makes
+  the save fail with the trust refusal, as opening it would.
+- **58, the double read:** the guard hashes a file, and the engine reads it again. Only
+  a writer active at that moment can use the gap, and 0023 excludes the one writer that
+  could, the agent. It is written down in [qml-windows.md](../guide/qml-windows.md), not
+  changed.
+- **58, imports from outside the libraries** are never checked: a trusted template with
+  `import "../shared"` runs whatever is there later. The trust refusal and `sonde trust`
+  list those outside files, so the user sees what they are trusting. The guide says so.
+  The guide's "only if you trust the content of each file it loads" overstates it today.
+
+### Calls that used to succeed and now fail
+
+- **44:** `x == width` or `y == height` is outside the window: the range is `[0, width)`.
+- **46:** `state_wait` checks each spec's syntax when it starts, and fails on one that
+  doesn't parse, or is empty.
+- **51:** a geometry value (`QRect`, `QPoint`, `QSize` and the rest) needs every field,
+  as a number, and fails with the existing "Cannot convert" message otherwise.
+
+Each turns a wrong success into an error that says what's wrong. 1.x keeps the tools'
+arguments and replies; it doesn't promise to keep a bug.
+
+### Fixes that change nothing an agent asked for
+
+| # | What | Fix |
+|---|---|---|
+| 38 | A tool's modifiers stay in `keyboardModifiers()`; a window closed by ctrl+W skips the releases | A final event with no modifiers, after each action |
+| 41 | A `BugRecorder` made before `installStandardTools` gives two Recorders | `installInputTools` uses the one there is |
+| 43 | A window destroyed mid-press leaves the button pressed | Clear the button before the window check |
+| 47 | `state_record` stops hearing a path once an object along it changes | Listen again when a step of the path changes |
+| 48 | Retired trace handlers and signal watchers are kept until their object goes | Remove the filter at once; delete those whose sender is on the main thread |
+| 49 | The stand-in owner's `destroyed` connection is added again each time | Connect once per owner |
+| 50 | `uniqueSpecFor` names a stand-in by its C++ class, so a recording aims at the view | Use the stand-in's class |
+| 52 | `object_tree` lists a hidden stand-in | Read its dynamic `visible` |
+| 54 | A trust request's later round is ended by the first round's timer, and its grant is lost | One deadline per call |
+| 55 | `qml_eval` runs an expression twice when it retries after a ReferenceError | Retry only if the missing name is defined in the other context, checked without side effects |
+| 56 | The QML debug walk can take a sibling for the object | Compare type and source location too |
+
+## Phases
+
+1. **The fixes in the table, and the three calls that now fail.** Internal, one PR.
+2. **Modal dialogs and `input_scroll`** (37, 45), and the hand-over event (42).
+3. **Graphics View geometry, the size budget, and trust** (39, 40, 53, 57, 58).
+
+Each phase has tests that fail before it: a dialog opened by a click, a zoomed view
+with an item that ignores transformations, an item in a second view, a list of 10,000
+elements, a template importing a plugin.
+
+## Alternatives considered
+
+- **Answer a click inside a dialog with Tasks.** The best fit later; no client polls
+  tasks today.
+- **Deliver clicks with a posted event, so the tool returns before the dialog opens.**
+  The delivery report (0008) needs the delivery to happen inside the call. The reply
+  would then describe nothing.
+- **Scroll a Graphics View item into view before clicking it.** It changes the
+  application's state behind the agent's back; failing with a reason lets the agent
+  choose.
+- **A `full` argument on `object_inspect`** for values past the budget. More tool-list
+  tokens for a rare need that `qml_eval` and `model_read` already cover.
+- **Refuse templates that import from outside the libraries.** It would break templates
+  that share a project's components. Showing the files lets the user decide.
+
+## Decisions
+
+All accepted on 2026-12-10, as proposed:
+
+1. **An input tool answers once a nested event loop has run for its settle time,**
+   naming the modal window.
+2. **`input_scroll` goes through Qt's input path,** and a blocked window reports that
+   nothing received the wheel.
+3. **Graphics View items are aimed through a view that shows them; outside the viewport
+   fails, and misses are reported.**
+4. **A size budget: 2,000 characters per string, 200 elements per container, 1 MB per
+   reply, with no new argument.**
+5. **Trust stays on while saving; outside imports are listed, not refused.**
+6. **The three wrong successes become errors in 1.x.**
+
+## References
+
+- The review's findings 37 to 58, checked against `059beda` on 2026-12-10.
+- `src/gui/inputtools.cpp`, `src/gui/keyboardtools.cpp`, `src/gui/handover.cpp`,
+  `src/widgets/graphicsitems.cpp`, `src/core/objecttree.cpp`, `src/core/statetools.cpp`,
+  `src/core/staterecord.cpp`, `src/core/signaltrace.cpp`, `src/core/signaltools.cpp`,
+  `src/core/standin.cpp`, `src/quick/qmlwindowtools.cpp`, `src/quick/qmltools.cpp`,
+  `src/quick/qmldebugclient.cpp`, `src/quick/qmltemplates.cpp`

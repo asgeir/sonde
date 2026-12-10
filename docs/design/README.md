@@ -104,6 +104,7 @@ supersedes it.
 | [0089](0089-the-conformance-suite.md) | Running MCP's conformance suite | Accepted; phase 1 implemented | |
 | [0090](0090-a-sampler-that-cant-hang.md) | A stack sampler that can't hang the application | Accepted; phase 1 implemented | |
 | [0091](0091-ids-that-outlive-their-objects.md) | Ids that outlive their objects | Accepted; implemented | |
+| [0092](0092-tools-that-do-what-they-say.md) | Tools that do what they say | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
