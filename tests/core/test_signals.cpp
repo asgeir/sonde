@@ -499,11 +499,14 @@ QList<QJsonObject> traceEvents(LocalClient &client, const QJsonValue &since)
     return found;
 }
 
-/// @brief The set installed in Qt now, if Qt's variable was found.
+/// @brief The set installed in Qt now, if Qt's variable was found and the set has
+///        callbacks: when its last trace ends, Sonde leaves a set without any, never
+///        nullptr, which Qt may be about to use.
 Detail::SignalSpyCallbacks *installedSet()
 {
     const auto *set = Detail::signalSpyCallbackSet();
-    return set ? set->load() : nullptr;
+    Detail::SignalSpyCallbacks *installed = set ? set->load() : nullptr;
+    return installed && installed->signalBegin ? installed : nullptr;
 }
 
 } // namespace
@@ -546,7 +549,7 @@ TEST_F(TraceTest, ASignalEmittedInsideASlotComesAfterItsCause)
             << s.toStdString();
     EXPECT_TRUE(s.contains(QStringLiteral("\n  #3 ") + emitter + QStringLiteral(" pinged(1")))
             << s.toStdString();
-    EXPECT_EQ(installedSet(), nullptr); // removed with the last trace
+    EXPECT_EQ(installedSet(), nullptr); // Sonde's callbacks went with the last trace
 }
 
 TEST_F(TraceTest, NestingOnAWorkerThreadIsItsOwn)
@@ -579,7 +582,7 @@ TEST_F(TraceTest, AnotherToolsCallbacksAreLeftAlone)
     if (!installed)
         GTEST_SKIP() << "this Qt doesn't export qt_signal_spy_callback_set";
     static Detail::SignalSpyCallbacks other; // a tool's: calls nothing
-    installed->store(&other);
+    Detail::SignalSpyCallbacks *const before = installed->exchange(&other);
     const QJsonObject r = call(QStringLiteral("signal_trace_start"),
                                { { QStringLiteral("object"), QStringLiteral("emitter") } });
     const QJsonObject t = r.value(QStringLiteral("structuredContent")).toObject();
@@ -591,7 +594,7 @@ TEST_F(TraceTest, AnotherToolsCallbacksAreLeftAlone)
     object->poke();
     const QJsonObject result = stop(t);
     EXPECT_EQ(installed->load(), &other);
-    installed->store(nullptr);
+    installed->store(before);
     EXPECT_EQ(result.value(QStringLiteral("structuredContent"))
                       .toObject()
                       .value(QStringLiteral("order"))

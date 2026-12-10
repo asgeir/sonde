@@ -132,15 +132,15 @@ TEST_F(QmlTraceTest, ATraceThatUsesConnectionsIsInTheOrderHeard)
     auto *installed = Detail::signalSpyCallbackSet();
     if (!installed)
         GTEST_SKIP() << "this Qt doesn't export qt_signal_spy_callback_set";
-    Detail::SignalSpyCallbacks *none = nullptr;
-    ASSERT_TRUE(installed->compare_exchange_strong(none, otherTool()));
+    // Over what is there: nothing, or the set Sonde leaves after a trace.
+    Detail::SignalSpyCallbacks *const before = installed->exchange(otherTool());
     QObject *traced = create("    signal fired()\n"
                              "    property int value: 0\n"
                              "    onFired: value = 2\n");
     ASSERT_TRUE(traced);
     const QStringList lines = trace([traced] { QMetaObject::invokeMethod(traced, "fired"); });
     Detail::SignalSpyCallbacks *ours = otherTool();
-    EXPECT_TRUE(installed->compare_exchange_strong(ours, nullptr));
+    EXPECT_TRUE(installed->compare_exchange_strong(ours, before));
     EXPECT_EQ(order, QStringLiteral("heard"));
     EXPECT_EQ(lines, QStringList()) << "a trace in the order heard lists no emissions";
 }
@@ -167,4 +167,36 @@ TEST_F(QmlTraceTest, AnotherToolsFunctionInTheCallIntoQmlIsLeftAlone)
         GTEST_SKIP() << "this Qt's signal-spy callbacks aren't available";
     EXPECT_EQ(lines,
               (QStringList{ QStringLiteral("#1 fired()"), QStringLiteral("  #2 valueChanged()") }));
+}
+
+TEST_F(QmlTraceTest, ATraceThatEndsInsideAQmlHandlerLeavesQtACallbackSet)
+{
+    // Qt loads its signal-spy callback set again after QtCore's call into QML, and uses it
+    // without checking it for null. A trace that ends inside a QML handler (here in a C++
+    // slot of a signal the handler emits; in an application, during a dialog's exec() run
+    // from one) must leave Qt a set to load, or Qt crashes when the handler returns.
+    const auto *installed = Detail::signalSpyCallbackSet();
+    if (!installed)
+        GTEST_SKIP() << "this Qt doesn't export qt_signal_spy_callback_set";
+    QObject *traced = create("    signal fired()\n"
+                             "    onFired: objectName = 'stopping'\n");
+    ASSERT_TRUE(traced);
+    const QJsonObject t = call(QStringLiteral("signal_trace_start"),
+                               { { QStringLiteral("object"), QStringLiteral("traced") } })
+                                  .value(QStringLiteral("structuredContent"))
+                                  .toObject();
+    if (installed->load() == nullptr)
+        GTEST_SKIP() << "the trace didn't take Qt's signal-spy callbacks";
+    bool stopped = false;
+    QObject::connect(traced, &QObject::objectNameChanged, traced, [&] {
+        stopped = true;
+        call(QStringLiteral("signal_trace_stop"),
+             { { QStringLiteral("trace"), t.value(QStringLiteral("trace")) } });
+    });
+    QMetaObject::invokeMethod(traced, "fired"); // crashed here when the set went back to null
+    EXPECT_TRUE(stopped);
+    const Detail::SignalSpyCallbacks *left = installed->load();
+    ASSERT_NE(left, nullptr) << "Qt was left no set to load";
+    EXPECT_EQ(left->signalBegin, nullptr);
+    EXPECT_EQ(left->signalEnd, nullptr);
 }

@@ -1045,6 +1045,19 @@ SignalSpyCallbacks *spyCallbacks()
     return &set;
 }
 
+/// @brief The set Sonde leaves when its last trace ends: no callbacks.
+///
+/// Never nullptr: QMetaObject::activate() reads the set once to choose to call the
+/// callbacks, and doActivate() reads it again later, after QtCore's call into QML, and
+/// uses it without checking it for null. A set taken away in between, by a trace that
+/// ended inside a QML handler or on another thread, crashed Qt. Qt checks each callback
+/// for null, so this set does nothing.
+SignalSpyCallbacks *inertCallbacks()
+{
+    static SignalSpyCallbacks set{ nullptr, nullptr, nullptr, nullptr };
+    return &set;
+}
+
 /// @brief QML's own call, which the wrapper replaced; written on the main thread only.
 std::atomic<DeclarativeSignalEmitted> &qmlCall()
 {
@@ -1098,9 +1111,12 @@ QString SpyRegistry::acquire()
     if (!installed)
         return QStringLiteral("this Qt doesn't export its signal-spy callbacks");
     epoch.fetch_add(1, std::memory_order_acq_rel);
-    SignalSpyCallbacks *none = nullptr;
-    if (!installed->compare_exchange_strong(none, spyCallbacks(), std::memory_order_acq_rel))
+    // Free when nothing is installed, or Sonde's inert set is (left by an earlier trace).
+    SignalSpyCallbacks *free = installed->load(std::memory_order_acquire);
+    if ((free != nullptr && free != inertCallbacks())
+        || !installed->compare_exchange_strong(free, spyCallbacks(), std::memory_order_acq_rel)) {
         return QStringLiteral("another tool holds Qt's signal-spy callbacks");
+    }
     m_users = 1;
     wrapQmlCall();
     return { };
@@ -1113,9 +1129,10 @@ void SpyRegistry::release()
     --m_users;
     if (m_users > 0)
         return;
+    // Not nullptr, which Qt may still be about to use: see inertCallbacks().
     if (std::atomic<SignalSpyCallbacks *> *installed = signalSpyCallbackSet()) {
         SignalSpyCallbacks *ours = spyCallbacks();
-        installed->compare_exchange_strong(ours, nullptr, std::memory_order_acq_rel);
+        installed->compare_exchange_strong(ours, inertCallbacks(), std::memory_order_acq_rel);
     }
 }
 

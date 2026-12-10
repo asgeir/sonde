@@ -217,6 +217,19 @@ Implemented on 2026-12-09, in `src/core/signalspy.cpp` (the lookup) and
   signal, and not inside it. `tests/gui/test_signaltrace.cpp` records this, and the guide
   says so. Slots connected in C++ are nested. Design
   [0095](0095-qml-inside-its-signal.md) fixed it (2026-12-10).
+- **Never null again (the 1.15.0 review, 2026-12-10):** section 3's "removes it" crashed
+  Qt. `QMetaObject::activate()` reads the set once to choose to call the callbacks, and
+  `doActivate()` reads it again later, after QtCore's call into QML, and uses it without
+  checking it for null. So a trace that ended inside a QML handler (during a dialog's
+  `exec()` run from one, say) crashed Qt when the handler returned, and one that ended
+  while a worker thread emitted could crash that thread: likely the chaos test's crashes
+  in `doActivate()` on a worker's timer, which 0092 had put down to its event-filter fix.
+  The last trace now leaves a set of Sonde's with no callbacks, which Qt skips, and a
+  trace takes the callbacks when that set or none is installed. Without a trace, every
+  emission then costs Qt two more null checks. Shown on Qt 6.12 with a program whose QML
+  handler removed the set (a crash; none without the removal), and by
+  `QmlTraceTest.ATraceThatEndsInsideAQmlHandlerLeavesQtACallbackSet`, which crashed the
+  test program before.
 - **Checked by hand** on the tour with `build/sonde`: a click on "Add" with an empty name
   lists `messageChanged("Type a name first")` inside `clicked(false)`.
 - **Not run here:** the chaos test under ThreadSanitizer. The unit tests cover a worker's
