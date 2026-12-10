@@ -1350,6 +1350,15 @@ signal comes while that code holds the unwinder's lock. If a handler ever gets
 stuck, Sonde stops waiting for it a tenth of a second after its usual timeout, and takes no
 more samples until the application restarts. `app_status` then says so.
 
+On Windows the sampler suspends the thread only long enough to copy its
+registers and stack, at most 1 MiB of it, and unwinds the copy once the
+thread runs again. A stack deeper than that gives the frames that fit, which
+are almost always more than the 64 a sample keeps. Sonde names frames with a
+DbgHelp session of its own, apart from any the application has. DbgHelp's
+functions aren't thread-safe, though, so an application that calls DbgHelp on
+another thread while Sonde names frames can still clash with it. Crash
+reporters usually do so only while the process crashes.
+
 The stacks of the other threads are taken once per stall that lasts 2 s:
 each is suspended for a moment on macOS and Windows, and on Linux gets the
 signal once, with the same effect on its blocking calls, in threads that
