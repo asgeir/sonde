@@ -38,6 +38,8 @@
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
+
+#include <ctime>
 #include <QtCore/QtEndian>
 
 #include <gtest/gtest.h>
@@ -402,6 +404,74 @@ TEST(Cli, ThisProcessIsAliveAndHasAStartTime)
     EXPECT_EQ(processStartTime(self), started); // the same every time
     EXPECT_FALSE(processAlive(0));
 }
+
+#ifndef Q_OS_WIN
+/// @brief Sets TZ for the life of the object, and puts it back after.
+class TimeZoneSet
+{
+public:
+    /// @brief Sets TZ to @p zone.
+    explicit TimeZoneSet(const char *zone) : m_had(qEnvironmentVariableIsSet("TZ"))
+    {
+        m_was = qgetenv("TZ");
+        qputenv("TZ", zone);
+        tzset();
+    }
+    /// @brief Puts TZ back as it was.
+    ~TimeZoneSet()
+    {
+        if (m_had) {
+            qputenv("TZ", m_was);
+        } else {
+            qunsetenv("TZ");
+        }
+        tzset();
+    }
+    Q_DISABLE_COPY_MOVE(TimeZoneSet)
+
+private:
+    bool m_had; ///< Whether TZ was set before.
+    QByteArray m_was; ///< What it was.
+};
+
+TEST(Cli, AStartTimeIsTheSameInAnotherTimeZone)
+{
+    // `sonde start` and `sonde stop` may run in shells with different time zones.
+    const qint64 self = QCoreApplication::applicationPid();
+    QString east;
+    QString west;
+    {
+        const TimeZoneSet zone("XST-5");
+        east = processStartTime(self);
+    }
+    {
+        const TimeZoneSet zone("YST7");
+        west = processStartTime(self);
+    }
+    EXPECT_FALSE(east.isEmpty());
+    EXPECT_EQ(east, west);
+    EXPECT_TRUE(processStartedAt(self, east));
+    EXPECT_FALSE(processStartedAt(self, QString()));
+    EXPECT_FALSE(processStartedAt(self, QStringLiteral("something else")));
+}
+
+TEST(Cli, AStartTimeRecordedTheOldWayStillMatches)
+{
+    // Before 1.15 the pid file held the start as `ps -o lstart=` gives it, in local time.
+    const qint64 self = QCoreApplication::applicationPid();
+    QProcess ps;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+    ps.setProcessEnvironment(env);
+    ps.start(QStringLiteral("ps"),
+             { QStringLiteral("-o"), QStringLiteral("lstart="), QStringLiteral("-p"),
+               QString::number(self) });
+    ASSERT_TRUE(ps.waitForFinished(10000));
+    const QString old = QString::fromLocal8Bit(ps.readAllStandardOutput()).trimmed();
+    ASSERT_FALSE(old.isEmpty());
+    EXPECT_TRUE(processStartedAt(self, old)) << qPrintable(old);
+}
+#endif
 
 TEST(Cli, HoldSecondsAreBetween0And3600)
 {

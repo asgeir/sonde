@@ -183,6 +183,20 @@ documents in [docs/design/](docs/design/README.md) say why.
   refusal and `sonde trust` name what a template imports from outside the libraries, which
   trust doesn't check
   ([qml-windows.md](docs/guide/qml-windows.md#imports-from-outside-the-libraries)).
+- **A script's second `restart()` didn't start the application.** `sonde run`
+  reused the process object of the copy before, which hadn't noticed that `stop` ended
+  it; the script failed with that copy's exit status. Each start now has its own
+  ([repro-scripts.md](docs/guide/repro-scripts.md)).
+- **`sonde` could lose track of the copy it started** on Linux and macOS: it recorded
+  the process's start time as local time, so `sonde stop` and `sonde status` run with
+  another `TZ`, or on Linux after the clock was set, took it for someone else's process.
+  It now records the start in a form neither changes (the boot's id and the ticks after
+  boot on Linux, the kernel's start time on macOS), and still reads the old form
+  ([agent-loop.md](docs/guide/agent-loop.md#things-that-go-wrong)).
+- **`sonde-bridge` exited with status 0 when the application closed the connection**
+  with requests unanswered, and without `--reconnect` the client never heard about
+  them. Each now gets an error, and the status is 1
+  ([reference.md](docs/guide/reference.md#piping-a-script-into-sonde-bridge)).
 - **`event_read` could skip an event** in WorkerThread mode. A read that found nothing
   said it had read up to the newest event, taken after the search; one added on another
   thread in between was never returned, and the next read, from that point, passed it by.
@@ -289,6 +303,10 @@ Limits in the protocol layer, from the full review of 2026-12-07 (design
   expire.
 
 ### Development
+
+- CI's lint job installs LLVM from apt.llvm.org's repository, with the signing key's
+  fingerprint checked, instead of running the site's `llvm.sh` as root
+  ([developing.md](docs/guide/developing.md#tests)).
 
 - The tour with an agent as the user (design
   [0076](docs/design/0076-the-tour-with-an-agent-as-the-user.md), phase 1,

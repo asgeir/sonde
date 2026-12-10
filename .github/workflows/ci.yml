@@ -215,11 +215,26 @@ jobs:
       - name: Check formatting
         run: python tools/check.py format-check
 
+      # From apt.llvm.org's repository, with its signing key checked against the fingerprint
+      # the site publishes, rather than by running its llvm.sh as root unread.
       - name: Install LLVM ${{ env.LLVM_VERSION }}
+        env:
+          LLVM_KEY_FINGERPRINT: 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
         run: |
-          wget -q https://apt.llvm.org/llvm.sh
-          sudo bash llvm.sh "$LLVM_VERSION"
-          sudo apt-get install -y "clang-tidy-$LLVM_VERSION"
+          key="$RUNNER_TEMP/llvm-snapshot.gpg.key"
+          wget -qO "$key" https://apt.llvm.org/llvm-snapshot.gpg.key
+          keys=$(gpg --show-keys --with-colons "$key" | grep -c '^pub:')
+          fingerprint=$(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" { print $10; exit }')
+          if [ "$keys" != 1 ] || [ "$fingerprint" != "$LLVM_KEY_FINGERPRINT" ]; then
+            echo "::error::apt.llvm.org's key is not the one expected ($keys key(s), $fingerprint)"
+            exit 1
+          fi
+          gpg --dearmor < "$key" | sudo tee /usr/share/keyrings/apt.llvm.org.gpg > /dev/null
+          codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+          echo "deb [signed-by=/usr/share/keyrings/apt.llvm.org.gpg] http://apt.llvm.org/$codename/ llvm-toolchain-$codename-$LLVM_VERSION main" \
+            | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y "clang-$LLVM_VERSION" "clang-tidy-$LLVM_VERSION"
 
       - name: Install Doxygen ${{ env.DOXYGEN_VERSION }}
         run: |

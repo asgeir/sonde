@@ -208,6 +208,42 @@ def run_bridge():
           f"bridge answers every piped request after stdin closes (got ids {sorted(answered)})")
 
 
+def run_bridge_application_exits(env):
+    """sonde-bridge without --reconnect, when the application exits with a request in flight:
+    the client gets an error for it, and the bridge exits with status 1, not 0."""
+    print("sonde-bridge when the application exits")
+    local = LOCAL + "-exits"
+    demo = subprocess.Popen([program(DEMO), "--local", local], env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    bridge = StdioClient([program(BRIDGE), "--wait", local], stderr=subprocess.DEVNULL)
+    try:
+        bridge.send(initialize("smoke"))
+        r, _ = bridge.receive(lambda m: m.get("id") == 1)
+        check(r is not None and "result" in r, "initialize through the bridge")
+        bridge.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        bridge.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                     "params": {"name": "event_wait", "arguments": {"contains": "never", "timeoutMs": 60000}}})
+        # The application reads requests in order: once the ping is answered, it has the wait.
+        bridge.send({"jsonrpc": "2.0", "id": 3, "method": "ping"})
+        r, _ = bridge.receive(lambda m: m.get("id") == 3)
+        check(r is not None and "result" in r, "the ping after the wait is answered")
+        demo.kill()
+        demo.wait(5)
+        r, _ = bridge.receive(lambda m: m.get("id") == 2)
+        check(r is not None and r.get("error", {}).get("code") == -32000,
+              f"the request the exit left unanswered gets an error ({r})")
+        try:
+            status = bridge.proc.wait(10)
+        except subprocess.TimeoutExpired:
+            status = None
+        check(status == 1, f"and the bridge exits with status 1 (status {status})")
+    finally:
+        if demo.poll() is None:
+            demo.kill()
+            demo.wait(5)
+        bridge.close()
+
+
 def run_reconnect(env, project=False):
     """sonde-bridge --reconnect: one client connection across application restarts. With
     project, the same bridge in sonde's process: `sonde bridge` on a project (design 0030)."""

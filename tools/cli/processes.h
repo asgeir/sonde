@@ -41,11 +41,17 @@ private:
             m_flags{ }; ///< Each handle's flags before (Windows).
 };
 
-/// @brief When process @p pid started, as `ps -o lstart=` gives it on POSIX (local time,
-///        "Tue Dec  1 13:04:05 2026") or as Windows' creation time (a FILETIME, in decimal),
-///        or an empty string if it is unknown. The same text the Python `sonde` recorded, so
-///        either reads the other's pid file.
+/// @brief When process @p pid started, or an empty string if it is unknown. In a form that
+///        neither the time zone nor a step of the clock changes: on Linux the boot's id and the
+///        start in clock ticks after boot, on macOS the kernel's start time in seconds and
+///        microseconds, on Windows the creation time (a FILETIME, in decimal), elsewhere what
+///        `ps -o lstart=` gives in UTC.
 QString processStartTime(qint64 pid);
+
+/// @brief Whether process @p pid started when @p recorded says: processStartTime() as it was
+///        then, or, from a pid file written before 1.15, the start as `ps -o lstart=` gave it
+///        in local time ("Tue Dec  1 13:04:05 2026").
+bool processStartedAt(qint64 pid, const QString &recorded);
 
 /// @brief Whether process @p pid exists and is ours to signal: not gone, not another user's,
 ///        and not a zombie. A process that is exiting is alive until it is a zombie with no
