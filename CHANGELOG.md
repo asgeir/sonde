@@ -151,6 +151,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   copies the stack while the thread is suspended and unwinds the copy after resuming it.
   Modules are held while they are read, and frames are named in a DbgHelp session of
   Sonde's own ([tools.md](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
+- **A kept object id could name another object.** An id is the object's address, so
+  once the object was deleted, another made at the same address answered to its id,
+  and `object_set`, `object_invoke` or a click acted on it. Sonde now refuses an id of
+  an object that has gone, and gives a later object at a used address an id with a
+  suffix, `@0x…~2` (design 0091,
+  [tools.md](docs/guide/tools.md#object-specs)).
 - **A client was told of list changes made before it connected,** in WorkerThread mode:
   tools and resources added before `listen*()` are announced on the server's thread's next
   turn, and a client that had connected by then was told of them, though its list already
