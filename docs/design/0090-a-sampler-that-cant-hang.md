@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phase 1 implemented |
+| **Status** | Accepted; implemented |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-09 |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0061](0061-stalls-while-they-last-and-every-thread.md) (every thread, late signals), [0080](0080-what-a-stall-was.md) (a stall's level), [0085](0085-folding-qt-and-sonde-frames.md) (naming) |
@@ -222,6 +222,29 @@ Phase 1, 2026-12-09.
   2.41), in both threading modes. There is no macOS test for an unloaded image: once an
   image is gone, `dladdr()` already finds nothing, so the old code passes too. The race
   is between `dladdr()` and the read, which a test can't hit on demand.
+
+Phase 2 (Windows), 2026-12-10. Written on macOS, so it was compiled and run only by CI's
+Windows job.
+
+- **Registers, not words, are moved into the copy.** The design rewrote every word of the
+  copy that points into the original stack. Instead, after each unwinding step, the
+  sampler moves each register that points into the original stack (`Rsp`, `Rbp`, and the
+  other non-volatile registers, which a step restores from the stack) into the copy.
+  The unwinder reads memory only through those registers, so that is enough. It also
+  costs nothing per word, and never changes data that only looks like a stack address.
+- **The copy's end.** The buffer has 64 KiB of slack past the 1 MiB copy. When the copy
+  doesn't reach the stack's top, unwinding stops 64 KiB before its end, so a frame cut
+  off by the copy is never read past the buffer.
+- **Modules are held while unwinding,** too: `GetModuleHandleExW` takes a reference to the
+  module of each frame before `RtlLookupFunctionEntry`, and `FreeLibrary` drops it after
+  `RtlVirtualUnwind`. The thread is running by then, so its module could otherwise be
+  unloaded between the two.
+- **DbgHelp's session.** `SymSetOptions` is global to DbgHelp, not per session, so
+  Sonde's options still apply to the application's session. They were applied before this
+  change too. A module loaded again at the same base from another file is unloaded from
+  the session and loaded again.
+- **Test.** `StackCaptureOther.ADeepStackGivesAFullSample` samples a thread 200 calls
+  deep and expects 64 frames. It runs on macOS too, where it checks the test itself.
 
 ## References
 

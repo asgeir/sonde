@@ -28,6 +28,10 @@
 #  include <pthread.h>
 #  include <sys/syscall.h>
 #  include <unistd.h>
+#elif defined(Q_OS_MACOS)
+#  include <pthread.h>
+#elif defined(Q_OS_WIN)
+#  include <qt_windows.h>
 #endif
 
 using namespace Sonde;
@@ -1033,6 +1037,87 @@ TEST(StackCaptureLinux, ASignalToAnotherThreadIsIgnored)
     const QString next = Detail::StackCapture::captureOther(other.other(), raw, 2s);
     EXPECT_TRUE(next.isEmpty()) << next.toStdString();
     EXPECT_GT(raw.count, 0);
+}
+
+#endif
+
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+
+namespace {
+
+#  if defined(_MSC_VER)
+#    define SONDE_TEST_NOINLINE __declspec(noinline)
+#  else
+#    define SONDE_TEST_NOINLINE __attribute__((noinline))
+#  endif
+
+/// @brief The system's id of the calling thread, as StackCapture::otherThreads() gives it.
+quint64 currentThreadId()
+{
+#  if defined(Q_OS_WIN)
+    return GetCurrentThreadId();
+#  else
+    quint64 id = 0;
+    pthread_threadid_np(nullptr, &id);
+    return id;
+#  endif
+}
+
+/// @brief A thread @p depth calls deep, waiting there until it is destroyed.
+class DeepThread
+{
+public:
+    explicit DeepThread(int depth) : m_thread([this, depth] { recurse(depth); })
+    {
+        while (m_id.load() == 0)
+            std::this_thread::yield();
+    }
+    ~DeepThread()
+    {
+        m_stop.store(true);
+        m_thread.join();
+    }
+    DeepThread(const DeepThread &) = delete;
+    DeepThread &operator=(const DeepThread &) = delete;
+
+    /// @brief Its id.
+    quint64 id() const { return m_id.load(); }
+
+private:
+    /// @brief Calls itself @p depth times, then waits; not a tail call, so every level
+    ///        is a frame.
+    SONDE_TEST_NOINLINE int recurse(int depth)
+    {
+        if (depth == 0) {
+            m_id.store(currentThreadId());
+            while (!m_stop.load())
+                std::this_thread::yield();
+            return 0;
+        }
+        const volatile int kept = depth;
+        return recurse(depth - 1) + kept;
+    }
+
+    std::atomic<quint64> m_id{ 0 }; ///< Set once it is deep.
+    std::atomic<bool> m_stop{ false }; ///< Tells it to return.
+    std::thread m_thread; ///< The thread (last: it uses the others).
+};
+
+} // namespace
+
+// Design 0090: Windows unwinds a copy of the stack; a deep one still gives a full sample.
+TEST(StackCaptureOther, ADeepStackGivesAFullSample)
+{
+    const DeepThread deep(200);
+    QList<Detail::StackCapture::OtherThread> threads = Detail::StackCapture::otherThreads(512);
+    const auto it = std::find_if(threads.cbegin(), threads.cend(),
+                                 [&deep](const auto &t) { return t.id == deep.id(); });
+    ASSERT_NE(it, threads.cend()) << "the deep thread isn't listed";
+    Detail::RawStack raw;
+    const QString error = Detail::StackCapture::captureOther(*it, raw, 2s);
+    Detail::StackCapture::release(threads);
+    EXPECT_TRUE(error.isEmpty()) << error.toStdString();
+    EXPECT_EQ(raw.count, Detail::RawStack::kCapacity);
 }
 
 #endif
