@@ -25,6 +25,8 @@
 #include <QtWidgets/QGraphicsView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QMenuBar>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QTextEdit>
 #include <QtWidgets/QRadioButton>
@@ -40,6 +42,7 @@
 #include <QtWidgets/QWidget>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace Sonde {
@@ -330,6 +333,13 @@ public:
                 return failure(why);
             return shown;
         }
+        // An action in an open menu or a menu bar: its entry there. A tool bar's button is
+        // a widget of its own, which input_click finds from the action.
+        if (auto *action = qobject_cast<QAction *>(object)) {
+            if (const auto entry = menuEntry(action))
+                return *entry;
+            return notHandled();
+        }
         const auto *w = qobject_cast<QWidget *>(object);
         if (!w)
             return notHandled();
@@ -340,6 +350,33 @@ public:
         if (!shown.window)
             return failure(why);
         return shown;
+    }
+
+    /// @brief Where @p action is shown as an entry of a visible menu or menu bar: the first
+    ///        such entry, or nothing.
+    static std::optional<ScreenRect> menuEntry(QAction *action)
+    {
+        if (!action->isVisible() || action->isSeparator())
+            return std::nullopt;
+        for (QObject *o : action->associatedObjects()) {
+            QRect rect;
+            const QWidget *shownBy = nullptr;
+            if (const auto *menu = qobject_cast<const QMenu *>(o); menu && menu->isVisible()) {
+                rect = menu->actionGeometry(action);
+                shownBy = menu;
+            } else if (const auto *bar = qobject_cast<const QMenuBar *>(o);
+                       bar && bar->isVisible()) {
+                rect = bar->actionGeometry(action);
+                shownBy = bar;
+            }
+            if (!shownBy || rect.isEmpty())
+                continue;
+            QString why;
+            const ScreenRect shown = shownIn(shownBy, QRectF(rect), &why);
+            if (shown.window)
+                return shown;
+        }
+        return std::nullopt;
     }
 
     Expected<QObject *> createHandoverPanel(QWindow *window, QObject *state) override

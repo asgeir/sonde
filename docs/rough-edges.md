@@ -22,15 +22,6 @@ the entry links to it.
   such as `object_inspect` with a property and a range, weighed against the tool list's
   token budget.
 
-- **2026-12-10: `input_click` can't aim at an action in an open menu.** With the File
-  menu of the widgets demo open, `input_click {"object": "QAction[text=&About]"}` still
-  says the action "isn't shown as a button" and to "click through its menu", which is
-  what is open. Clicking the menu at the item's position (`{"object": "QMenu", "x": 40,
-  "y": 34}`, found from the menu's geometry) works. Found checking design
-  [0092](design/0092-tools-that-do-what-they-say.md)'s phase 2 with `build/sonde`. A fix:
-  aim at the action's rectangle in a visible `QMenu` that holds it
-  (`QMenu::actionGeometry()`), as for a tool bar's button.
-
 - **2026-12-09: a QML handler's effect comes before its signal in a trace.** Qt calls a
   QML handler (`onClicked:`) before it calls the signal-spy callback that a trace orders
   by, so what the handler emits is listed first, and not inside the signal. Slots
@@ -48,6 +39,20 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-10: `input_click` can't aim at an action in an open menu.** With the File
+  menu of the widgets demo open, `input_click {"object": "QAction[text=&About]"}` still
+  says the action "isn't shown as a button" and to "click through its menu", which is
+  what is open. Clicking the menu at the item's position (`{"object": "QMenu", "x": 40,
+  "y": 34}`, found from the menu's geometry) works. Found checking design
+  [0092](design/0092-tools-that-do-what-they-say.md)'s phase 2 with `build/sonde`. A fix:
+  aim at the action's rectangle in a visible `QMenu` that holds it
+  (`QMenu::actionGeometry()`), as for a tool bar's button.
+  Fixed in "Click an action in an open menu or the menu bar": the Widgets integration
+  gives such an action its entry's rectangle, from the menu bar too, and the reply
+  doesn't call the menu's press a miss. Its test then found that with Qt 6.8 a click in
+  a menu opened without the pointer moving closed it without choosing: `input_click`
+  now moves into a menu in steps.
 
 - **2026-12-10: an object's id can name another object after the first is deleted.**
   An id is the object's address (`@0x…`), and `findById()` takes whatever live object is

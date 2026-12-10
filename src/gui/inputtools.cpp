@@ -31,6 +31,7 @@
 #include <QtGui/QWheelEvent>
 #include <QtGui/QWindow>
 
+#include <algorithm>
 #include <array>
 #if defined(Q_OS_WIN)
 #  include <qt_windows.h>
@@ -191,8 +192,9 @@ struct Target
     QString description; ///< Targeted object, if one was given.
     QPointer<QObject> object; ///< Targeted object, if one was given.
     /// For a Graphics View item: whether it, or something inside it, was on top at pos
-    /// before delivery (design 0092). The delivery report can't tell: the view gets the
-    /// events, not the item.
+    /// before delivery (design 0092); for an action in a menu, whether a menu or menu bar
+    /// that shows it was. The delivery report can't tell: the view or the menu gets the
+    /// events, not the item or the action.
     std::optional<bool> itemOnTop;
 };
 
@@ -348,6 +350,14 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
     if (t.object && inGraphicsView(t.object)) {
         const QObjectList under = Gui::objectsAt(t.window, t.pos);
         t.itemOnTop = !under.isEmpty() && isOrIsInside(under.first(), t.object);
+    } else if (const auto *action = qobject_cast<const QAction *>(t.object)) {
+        // An entry of a menu or menu bar: the widget that shows it gets the events, so the
+        // action counts as hit when that widget, or something inside it, is on top.
+        const QObject *top = Gui::objectAt(t.window, t.pos);
+        const QObjectList shownBy = action->associatedObjects();
+        t.itemOnTop = top && std::any_of(shownBy.cbegin(), shownBy.cend(), [top](const QObject *o) {
+                          return isOrIsInside(top, o);
+                      });
     }
     return t;
 }
@@ -679,6 +689,26 @@ bool wheelThroughQt(QWindow *w, const QPointF &pos, QPoint angle, Qt::KeyboardMo
 
 // --- mouse tools -------------------------------------------------------------
 
+/// @brief Moves the pointer to @p pos before a click, as a hand would. Into a menu (a QMenu),
+///        it comes in a few steps: Qt 6.8's menus ignore a press, and close, until the pointer
+///        has moved several times since the menu opened, which a single move after one opened
+///        from the keyboard or by object_invoke isn't.
+/// @param delta The milliseconds before the first move.
+void approach(QWindow *w, const QPointF &pos, Qt::KeyboardModifiers mods, int delta)
+{
+    const QObject *top = Gui::objectAt(w, pos);
+    if (top && top->inherits("QMenu")) {
+        constexpr int kSteps = 8; // QMenu wants more than 6 motions after the pointer enters
+        // From the left, or from the right near the menu's left edge: inside it either way.
+        const qreal side = pos.x() >= kSteps ? -1 : 1;
+        for (int i = kSteps; i > 0; --i) {
+            mouse(w, QEvent::MouseMove, pos + QPointF(side * i, 0), Qt::NoButton, mods, delta);
+            delta = 10;
+        }
+    }
+    mouse(w, QEvent::MouseMove, pos, Qt::NoButton, mods, delta);
+}
+
 /// @brief The input_click tool.
 void mouseClick(const ToolCall &call)
 {
@@ -701,7 +731,7 @@ void mouseClick(const ToolCall &call)
 
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
-    mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods, dblInterval + 1);
+    approach(target->window, target->pos, mods, dblInterval + 1);
     const QString scrolling = movingViewNote(*target) + blockedNote(target->window);
     static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
                                                QStringLiteral("Double-clicked"),

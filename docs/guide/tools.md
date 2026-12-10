@@ -1200,11 +1200,15 @@ To run a command there are two ways, which test different things:
   disabled.
 - `input_keys` with its shortcut goes through Qt's shortcut handling, as a
   user's key press would.
-- `input_click` on the action clicks its button, where it has one, such as on
-  a tool bar. An action only in a menu has none, and the error says to use
-  `trigger`.
+- `input_click` on the action clicks its entry in an open menu or in the
+  menu bar, or its button, such as on a tool bar. An action only in a closed
+  menu is shown nowhere, and the error says to use `trigger`.
 
-To test the menus themselves, click through them with the mouse tools.
+To test the menus themselves, click through them: `input_click` on a menu's
+own entry (its `menuAction()`, such as `QAction[text=&File]`) opens it, and
+then on the action inside. Into a menu, `input_click` moves the pointer in a
+few steps before it presses, as a hand does: with Qt 6.8, a menu closes on a
+press that comes before the pointer has moved in it several times.
 
 `object_tree` helps here too. Its note about hidden subtrees names them,
 closed menus with actions first, for example:
