@@ -152,12 +152,6 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
-- **A data race when a traced object moves to another thread:** ending the trace wrote
-  the object's event-filter list from the main thread while the object's new thread read
-  it, and that thread warned "event filter cannot be in a different thread" on every
-  event. A trace now takes its filter off as the object moves (design
-  [0092](docs/design/0092-tools-that-do-what-they-say.md), finding 48;
-  [tools.md](docs/guide/tools.md)).
 - **`sonde call` with `key=value` words** said only that the arguments are not JSON. The
   error now gives the JSON object they mean, ready to paste, and other text that isn't
   JSON says the command takes one object, with an example

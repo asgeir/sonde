@@ -243,9 +243,7 @@ private:
 
     QPointer<Trace> m_trace; ///< The trace (also this object's parent).
     QPointer<QObject> m_sender; ///< The traced object.
-    /// Its thread when traced, while it has this handler's event filter: retire() reads this
-    /// rather than the object. Null once the object moved to another thread, which took the
-    /// filter off (eventFilter()).
+    /// Its thread when traced: retire() reads this rather than the object.
     QThread *m_senderThread = nullptr;
     int m_depth; ///< Below the root.
     bool m_spied; ///< The callbacks record, not the connections.
@@ -800,16 +798,6 @@ int TraceHandler::qt_metacall(QMetaObject::Call call, int id, void **argv)
 
 bool TraceHandler::eventFilter(QObject *watched, QEvent *event)
 {
-    if (event->type() == QEvent::ThreadChange && watched == m_sender) {
-        // The object is moving to another thread: Qt sends this on its old thread, this
-        // handler's, just before it goes. Take the filter off now, where the filter list may
-        // be written. Once the object is gone, its new thread reads the list on every event,
-        // so retire() mustn't write it; and Qt would only warn about a filter of another
-        // thread there.
-        watched->removeEventFilter(this);
-        m_senderThread = nullptr;
-        return false;
-    }
     if (event->type() == QEvent::ChildAdded && m_trace)
         m_trace->scheduleRescan(watched);
     return false;
