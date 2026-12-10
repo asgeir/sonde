@@ -7,6 +7,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **Models in `sonde view`'s windows:** `sonde.model()` gives a window a copy of the
+  application's model, read with `model_read` at the window's rate, so the `model-table`
+  instrument works over a daemon's models (design
+  [0071](docs/design/0071-windows-for-a-process-without-any.md), phase 2;
+  [watching a daemon](docs/guide/without-qt.md#watching-a-daemon-sonde-view)).
+  `sonde-viewer` has a man page of its own
+  ([man pages](docs/guide/reference.md#the-sonde-command-man-pages-and-completions)).
 - **Read a long value a part at a time:** `object_inspect` takes `property`, a property's
   name or a path into its value (`samples/250`, `geometry/width`), and `from`, where the
   part starts (design [0094](docs/design/0094-reading-past-a-cut-value.md)). Each part

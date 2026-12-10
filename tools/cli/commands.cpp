@@ -229,7 +229,8 @@ void addToolCommands(QList<CommandDoc> &list)
                          "it adds ui_open, ui_close, the ui_template tools, window_list and "
                          "window_screenshot: their windows open in sonde-viewer, over copies "
                          "of the application's objects read with object_inspect every intervalMs "
-                         "and written with object_set, and with the application's events. An "
+                         "and written with object_set, its models read with model_read, and "
+                         "with the application's events. An "
                          "application with windows of its own gets nothing added (design "
                          "0071).") });
 

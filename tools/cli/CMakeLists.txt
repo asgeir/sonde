@@ -98,6 +98,7 @@ if(NOT WIN32)
         foreach(spec
                 "man/man1/sonde.1|__man|sonde"
                 "man/man1/sonde-bridge.1|__man|sonde-bridge"
+                "man/man1/sonde-viewer.1|__man|sonde-viewer"
                 "bash-completion/completions/sonde|completion|bash"
                 "bash-completion/completions/sonde-bridge|completion|bash"
                 "zsh/site-functions/_sonde|completion|zsh")

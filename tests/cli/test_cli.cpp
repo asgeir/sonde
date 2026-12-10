@@ -846,6 +846,23 @@ TEST(Catalogue, TheBridgesManPageHasEveryOption)
     }
 }
 
+TEST(Catalogue, TheViewersManPageHasViewsOptions)
+{
+    const QString man = Sonde::Cli::manPage(QStringLiteral("sonde-viewer")).value_or(QString());
+    ASSERT_TRUE(man.startsWith(QStringLiteral(".TH SONDE\\-VIEWER 1")));
+    const Sonde::Cli::CommandDoc *view = Sonde::Cli::command(QStringLiteral("view"));
+    ASSERT_NE(view, nullptr);
+    for (const auto &[flag, help] : view->spec.flags) {
+        EXPECT_TRUE(man.contains(QString(flag).replace(u'-', QStringLiteral("\\-"))))
+                << flag.toStdString();
+    }
+    for (const Sonde::Cli::ValueOption &v : view->spec.values) {
+        EXPECT_TRUE(man.contains(QString(v.name).replace(u'-', QStringLiteral("\\-"))))
+                << v.name.toStdString();
+    }
+    EXPECT_TRUE(man.contains(QStringLiteral("model_read"))) << "what sonde view does, in full";
+}
+
 TEST(Catalogue, BashOffersANameFromTheApplicationWithoutRunningIt)
 {
 #ifdef Q_OS_WIN

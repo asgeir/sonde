@@ -127,7 +127,7 @@ int run(QStringList args)
         // Hidden: the build writes the man pages with it (design 0036).
         const auto page = manPage(rest.value(0));
         if (!page)
-            fail(QStringLiteral("usage: sonde __man sonde|sonde-bridge"));
+            fail(QStringLiteral("usage: sonde __man sonde|sonde-bridge|sonde-viewer"));
         write(*page);
 #ifdef SONDE_SCRIPTING
     } else if (command == QLatin1StringView("run")) {
