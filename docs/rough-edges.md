@@ -18,9 +18,10 @@ the entry links to it.
   but Mesa's llvmpipe does, once for each shader it compiles. A sample taken while the
   thread is in that registration waits on libgcc's lock from inside the signal handler;
   Sonde stops sampling, as 0090 designed, but the thread stays stuck. Seen with an
-  interposer on `__register_frame` (Debian 13, Mesa 25.0, LLVM 19), not as a hang. A fix
-  needs a design: unwind outside the handler (copy the stack, as 0090 phase 2 does on
-  Windows), or don't sample while frames are being registered.
+  interposer on `__register_frame` (Debian 13, Mesa 25.0, LLVM 19), and reproduced: a
+  thread registering frames in a loop, sampled with `backtrace()` in the handler, hung
+  or crashed within tens of samples. Design
+  [0093](design/0093-unwinding-a-copy-on-linux.md) proposes unwinding a copy instead.
 
 - **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
   graphics-scene example, a dynamic property holding 1,000 numbers comes back with its
