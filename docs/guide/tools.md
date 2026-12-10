@@ -1257,9 +1257,22 @@ sonde signal_trace_stop '{"trace": 1}'
   The summary lists the first 40 emissions this way. `in` is on the same
   thread only. Sonde uses Qt's signal-spy callbacks for this, while a trace
   runs.
-- **A QML handler runs before its signal begins,** as far as Qt tells Sonde:
-  what an `onClicked:` handler emits is listed before `clicked`, and not
-  inside it. Slots connected in C++ are nested as above.
+- **What QML does for a signal is inside it too** (design
+  [0095](../design/0095-qml-inside-its-signal.md)): what an `onClicked:`
+  handler emits, and the bindings that follow, are indented under `clicked`,
+  before the slots connected in C++. A binding's `Changed` is under the change
+  it follows. Clicking the QML demo's Greet button:
+
+  ```text
+  #9 @0x90f192ca0 Button_QMLTYPE_9#greetButton clicked()
+    #10 @0x90ec55700 Label_QMLTYPE_8#greetingLabel lineLaidOut("@0x90e676df0")
+    ...
+    #15 @0x90ec55700 Label_QMLTYPE_8#greetingLabel textChanged("Hello, world!")
+    #16 @0x90ec55300 Main_QMLTYPE_0#mainWindow countChanged()
+  #17 @0x90ec55400 QQuickColumnLayout implicitWidthChanged()
+  ```
+
+  The layout's change comes after: Qt Quick lays out later, not in the handler.
 - **When another tool holds Qt's signal-spy callbacks** (Qt Test's `-vs`,
   GammaRay), or the Qt doesn't export them, the trace hears each signal
   through a connection instead, after the slots the application connected
