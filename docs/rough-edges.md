@@ -12,6 +12,16 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-10: the stack sampler can hang a thread of an application on llvmpipe.**
+  Checked for design [0090](design/0090-a-sampler-that-cant-hang.md)'s open question
+  (see its implementation notes): Qt's QML JIT registers no frames with libgcc on Linux,
+  but Mesa's llvmpipe does, once for each shader it compiles. A sample taken while the
+  thread is in that registration waits on libgcc's lock from inside the signal handler;
+  Sonde stops sampling, as 0090 designed, but the thread stays stuck. Seen with an
+  interposer on `__register_frame` (Debian 13, Mesa 25.0, LLVM 19), not as a hang. A fix
+  needs a design: unwind outside the handler (copy the stack, as 0090 phase 2 does on
+  Windows), or don't sample while frames are being registered.
+
 - **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
   graphics-scene example, a dynamic property holding 1,000 numbers comes back with its
   first 200 and `"… 800 more"`, as design
