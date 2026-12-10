@@ -264,6 +264,8 @@ def main():
                            os.path.join("bash-completion", "completions", "sonde"),
                            os.path.join("bash-completion", "completions", "sonde-bridge"),
                            os.path.join("zsh", "site-functions", "_sonde")]
+            if os.path.isfile(os.path.join(prefix, "bin", "sonde-viewer")):
+                shell_files.append(os.path.join("man", "man1", "sonde-viewer.1"))
             missing = [f for f in shell_files if not os.path.isfile(os.path.join(share, f))]
             check(not missing, f"the man pages and completions are installed: missing {missing}" if missing
                   else "the man pages and completions are installed")

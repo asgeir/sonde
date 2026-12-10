@@ -96,8 +96,9 @@ thread called "sonde-io":
 
 ## The sonde command: man pages and completions
 
-`man sonde` describes every command, and `man sonde-bridge` the bridge. The
-package installs both, with completions for bash and zsh that complete
+`man sonde` describes every command, `man sonde-bridge` the bridge, and
+`man sonde-viewer` the program `sonde view` runs. The package installs them
+(`sonde-viewer`'s where it is built), with completions for bash and zsh that complete
 commands, options, files, and tool names from the running application.
 Windows and cross-compiled builds have no man pages or completions; use
 `sonde --help`, which says the same.

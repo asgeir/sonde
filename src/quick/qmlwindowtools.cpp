@@ -224,6 +224,19 @@ public:
     /// such a model as its own either; one QML took already (JavaScriptOwnership) is left.
     Q_INVOKABLE QObject *model(QObject *object) const
     {
+        // An object that stands for another (sonde-viewer's mirrors, design 0071) gives a
+        // model of its own, with the roles the window shows ('roles' in its params).
+        if (object && object->metaObject()->indexOfMethod("sondeModel(QStringList)") >= 0) {
+            QObject *own = nullptr;
+            const QStringList roles = m_params.value(QStringLiteral("roles")).toStringList();
+            if (QMetaObject::invokeMethod(object, "sondeModel", Qt::DirectConnection,
+                                          Q_RETURN_ARG(QObject *, own),
+                                          Q_ARG(QStringList, roles))) {
+                if (own)
+                    QJSEngine::setObjectOwnership(own, QJSEngine::CppOwnership);
+                return own;
+            }
+        }
         QObject *m = Gui::modelFor(object);
         if (m && QJSEngine::objectOwnership(m) == QJSEngine::CppOwnership)
             QJSEngine::setObjectOwnership(m, QJSEngine::CppOwnership); // set, so it stays

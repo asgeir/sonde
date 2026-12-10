@@ -227,8 +227,17 @@ options (`--docker`, `--hold`, `--answer-after`):
   [release.md](release.md#step-2-make-it-an-explicit-opt-in)) is asked for it too, as client
   `sonde-viewer`; if it refuses, the event source `sonde-viewer` says why, and `ui_open`
   over its objects fails.
-- **What it can't do yet:** `sonde.model()` is null in the viewer, so `model-table` has
-  nothing to show; and the windows take no input from the agent.
+- **Models are copies too.** `sonde.model()` gives a window a copy of the application's
+  model (the object, or the model of the view it is), read with `model_read` at the
+  window's rate, so `model-table` shows it as it changes. It reads the roles the window
+  shows, its `roles` parameter (`["display"]` by default), and at most the first 500 rows
+  and 50 columns; `totalRows` on the copy says how many rows there are. Only the top level
+  of a tree. An object that isn't a model or a view with one leaves the table empty, and
+  the event source `sonde-viewer` says why, once.
+- **What it can't do yet:** the windows take no input from the agent. An application with
+  windows of its own lists `window_list` and `window_screenshot` itself, so those reach the
+  application, not the viewer's windows
+  ([rough edges](../rough-edges.md)).
 
 With the plain server running (`SONDE_LOCAL=ps-server`), an agent's call such as:
 

@@ -1,5 +1,5 @@
 /// @file manpage.cpp
-/// @brief The man pages of `sonde` and `sonde-bridge` (design 0036).
+/// @brief The man pages of `sonde`, `sonde-bridge` and `sonde-viewer` (design 0036).
 
 #include "manpage.h"
 
@@ -194,6 +194,34 @@ QString bridgePage()
     return out;
 }
 
+/// @brief sonde-viewer's man page: `sonde view`'s program (design 0071).
+QString viewerPage()
+{
+    const CommandDoc *view = command(QStringLiteral("view"));
+    QString out = header(QStringLiteral("sonde-viewer"));
+    out += QStringLiteral(".SH NAME\nsonde\\-viewer \\- the program sonde view runs: a sonde "
+                          "bridge that can draw windows\n");
+    out += QStringLiteral(".SH SYNOPSIS\n.B sonde\\-viewer\n[\\fIoptions\\fR]\n");
+    out += QStringLiteral(".SH DESCRIPTION\n")
+            + prose(QStringLiteral("Run it as sonde view, which finds it beside sonde or on PATH "
+                                   "and passes "
+                                   "it its arguments: an MCP client starts it as a stdio server, "
+                                   "as it would "
+                                   "sonde-bridge.\n\n")
+                    + (view ? view->details : QString()));
+    out += QStringLiteral(".SH OPTIONS\n");
+    if (view)
+        out += options(*view);
+    out += QStringLiteral(".SH EXAMPLES\n.TP\n")
+            + bold(QStringLiteral("claude mcp add myapp -- sonde view")) + u'\n'
+            + filled(QStringLiteral("Connect Claude Code to the project's application, with "
+                                    "windows of its own over the application's objects."))
+            + u'\n';
+    out += QStringLiteral(".SH \"SEE ALSO\"\n.BR sonde (1),\n.BR sonde\\-bridge (1)\n.PP\n"
+                          "The guides: https://asgeir.github.io/sonde/\n");
+    return out;
+}
+
 } // namespace
 
 namespace {
@@ -214,6 +242,8 @@ std::optional<QString> manPage(const QString &program)
         return tidy(sondePage());
     if (program == QLatin1StringView("sonde-bridge"))
         return tidy(bridgePage());
+    if (program == QLatin1StringView("sonde-viewer"))
+        return tidy(viewerPage());
     return std::nullopt;
 }
 

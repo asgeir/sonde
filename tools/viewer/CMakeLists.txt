@@ -6,6 +6,8 @@ add_library(sonde_viewer_core STATIC
     daemonclient.cpp
     mirrors.h
     mirrors.cpp
+    remotemodel.h
+    remotemodel.cpp
     viewer.h
     viewer.cpp)
 target_include_directories(sonde_viewer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

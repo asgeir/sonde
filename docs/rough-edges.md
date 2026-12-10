@@ -12,6 +12,17 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-10: `sonde view`'s windows can't be seen over an application with windows of
+  its own.** Checking design [0071](design/0071-windows-for-a-process-without-any.md)'s
+  phase 2 on ticket-triage's `chores`, a widgets application without Qt Quick: the viewer
+  added `ui_open` and the `ui_template` tools, but `chores` lists `window_list` and
+  `window_screenshot` itself, so those calls reach the application, which doesn't know the
+  viewer's windows. `window_screenshot {"window": "Model: choreList"}` said no window
+  matches, though `ui_open`'s reply says `window_screenshot` works on it. A fix: the
+  viewer answers `window_list` and `window_screenshot` for its own windows too, adding its
+  windows to the application's list; a design of its own, since it changes how a tool the
+  application has is answered.
+
 - **2026-12-09: `Server` can't register a resource template.** MCP's conformance suite
   reads `test://template/123/data` from the template `test://template/{id}/data`; Sonde has
   only resources with fixed URIs, so an application can't offer one resource per object

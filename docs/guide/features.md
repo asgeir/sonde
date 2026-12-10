@@ -267,8 +267,8 @@ for [the tour](using.md#the-tour).
 - **A gRPC server's loop,** woken through its completion queue (`<sonde/grpc.h>`;
   [without Qt](without-qt.md#a-grpc-servers-completion-queue))
 - **Windows for a process without any:** `sonde view` relays as `sonde bridge` does and
-  adds `ui_open` and the window tools, over copies of the application's objects
-  (`SONDE_BUILD_VIEWER`; [watching a daemon](without-qt.md#watching-a-daemon-sonde-view))
+  adds `ui_open` and the window tools, over copies of the application's objects and
+  models (`SONDE_BUILD_VIEWER`; [watching a daemon](without-qt.md#watching-a-daemon-sonde-view))
 
 ## Building and packaging
 
