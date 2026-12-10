@@ -107,6 +107,7 @@ supersedes it.
 | [0092](0092-tools-that-do-what-they-say.md) | Tools that do what they say | Accepted; implemented | |
 | [0093](0093-unwinding-a-copy-on-linux.md) | Unwinding a copy of the stack on Linux | Implemented | |
 | [0094](0094-reading-past-a-cut-value.md) | Reading past a cut value | Implemented | |
+| [0095](0095-qml-inside-its-signal.md) | What QML does, inside the signal that caused it | Implemented | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

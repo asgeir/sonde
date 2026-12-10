@@ -23,14 +23,6 @@ the entry links to it.
   windows to the application's list; a design of its own, since it changes how a tool the
   application has is answered.
 
-- **2026-12-09: a QML handler's effect comes before its signal in a trace.** Qt calls a
-  QML handler (`onClicked:`) before it calls the signal-spy callback that a trace orders
-  by, so what the handler emits is listed first, and not inside the signal. Slots
-  connected in C++ are nested. Found implementing design
-  [0086](design/0086-traces-in-the-order-signals-began.md), recorded in `tests/gui/test_signaltrace.cpp`, and said in
-  [tools.md](guide/tools.md#what-fired-signal_trace_start). A fix would mean hooking QML's
-  own signal handling: a design of its own, if it is worth it.
-
 - **2026-12-09: `Server` can't register a resource template.** MCP's conformance suite
   reads `test://template/123/data` from the template `test://template/{id}/data`; Sonde has
   only resources with fixed URIs, so an application can't offer one resource per object
@@ -40,6 +32,17 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-09: a QML handler's effect came before its signal in a trace.** Qt calls a
+  QML handler (`onClicked:`) before it calls the signal-spy callback that a trace orders
+  by, so what the handler emitted was listed first, and not inside the signal. Slots
+  connected in C++ are nested. Found implementing design
+  [0086](design/0086-traces-in-the-order-signals-began.md), recorded in `tests/gui/test_signaltrace.cpp`, and said in
+  [tools.md](guide/tools.md#what-fired-signal_trace_start). A fix would mean hooking QML's
+  own signal handling: a design of its own, if it is worth it. Bindings were out of order
+  too: a binding's `Changed` came before the change it follows. Fixed by design
+  [0095](design/0095-qml-inside-its-signal.md), which wraps QtCore's one call into QML:
+  what QML does for a signal is now inside it.
 
 - **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
   graphics-scene example, a dynamic property holding 1,000 numbers comes back with its

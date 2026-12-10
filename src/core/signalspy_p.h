@@ -1,13 +1,18 @@
 #pragma once
 
 /// @file signalspy_p.h
-/// @brief Private: Qt's signal-spy callbacks, found at runtime (design 0086).
+/// @brief Private: Qt's signal-spy callbacks (design 0086), and QtCore's call into QML
+///        (design 0095), found at runtime.
 
 #include <sonde/sonde_core_export.h>
 
 #include <QtCore/QObject>
 
 #include <atomic>
+
+QT_BEGIN_NAMESPACE
+class QAbstractDeclarativeData;
+QT_END_NAMESPACE
 
 namespace Sonde::Detail {
 
@@ -34,5 +39,19 @@ struct SignalSpyCallbacks
 /// one. Looked up once by its exported name; nullptr if this Qt doesn't export it (a static
 /// build, or a renamed symbol).
 SONDE_CORE_EXPORT std::atomic<SignalSpyCallbacks *> *signalSpyCallbackSet();
+
+/// @brief The type of QtCore's QAbstractDeclarativeData::signalEmitted (qobject_p.h): the
+///        function QMetaObject::activate() calls, before the signal-spy begin callback, for
+///        a signal with a QML connection. QtQml sets it to the function that runs the
+///        signal's handlers and updates the bindings that depend on it.
+using DeclarativeSignalEmitted = void (*)(QAbstractDeclarativeData *data, QObject *sender,
+                                          int signalIndex, void **argv);
+
+/// @brief QAbstractDeclarativeData::signalEmitted, the variable: nullptr if this Qt doesn't
+///        export it (a static build, a namespaced Qt, or a renamed symbol).
+///
+/// A plain function pointer, which QtCore reads and QtQml writes without synchronisation.
+/// Looked up once by its exported name.
+SONDE_CORE_EXPORT DeclarativeSignalEmitted *declarativeSignalEmitted();
 
 } // namespace Sonde::Detail

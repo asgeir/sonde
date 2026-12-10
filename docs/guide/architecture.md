@@ -683,6 +683,12 @@ one slot per traced signal, named after it, so the method index that
   an emission from a worker thread copies its arguments there and posts the
   rest. Traces share `signal_watch`'s `SignalCapture` helpers and its
   recursion guard.
+- **The order** comes from Qt's signal-spy callbacks, found by name in
+  `signalspy.cpp` and installed while a trace runs (design 0086): each
+  emission is numbered as it begins, on a per-thread stack. QtCore calls into
+  QML before the begin callback, so Sonde also wraps that call
+  (`QAbstractDeclarativeData::signalEmitted`, design 0095), and a QML
+  handler's emissions are nested inside their signal.
 - A trace ends on its timer, on `signal_trace_stop`, or with its root. It
   then deletes its handlers later (never during an emission), emits its
   summary as an event, and the registry keeps the last 8 summaries.

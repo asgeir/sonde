@@ -79,6 +79,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **What QML does for a signal is inside it in a trace:** a QML handler's emissions, and
+  the bindings that follow, are listed after the signal and indented under it, as a C++
+  slot's are. They came first before, and a binding's `Changed` even came before the change
+  it follows (design [0095](docs/design/0095-qml-inside-its-signal.md);
+  [what fired](docs/guide/tools.md#what-fired-signal_trace_start)).
+
 - **`templates/agent-instructions.md` is a few lines,** where the project's file says
   where `sonde` is and to check work in the running application, and points to the
   `sonde` skill, which has the rest (design

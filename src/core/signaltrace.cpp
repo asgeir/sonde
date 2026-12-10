@@ -36,6 +36,8 @@
 namespace Sonde {
 
 using namespace ObjectTree;
+using Detail::declarativeSignalEmitted;
+using Detail::DeclarativeSignalEmitted;
 using Detail::SignalSpyCallbacks;
 using Detail::signalSpyCallbackSet;
 
@@ -912,10 +914,48 @@ qint64 enclosingEmission(const std::vector<SpyFrame> &stack, std::size_t below,
     return 0;
 }
 
-/// @brief Qt's begin callback: before the first slot of every emission in the process.
-// Qt's BeginCallback: its parameters can't be const.
+/// @brief An emission QML's call began (design 0095), whose begin callback, next on this
+///        thread, is the same emission again.
+struct PendingBegin
+{
+    QObject *sender = nullptr; ///< Whose signal; nullptr if none is pending.
+    int signalIndex = -1; ///< Which.
+};
+
+/// @brief This thread's pending begin.
+PendingBegin &pendingBegin()
+{
+    thread_local PendingBegin pending;
+    return pending;
+}
+
+/// @brief Takes this thread's pending begin, if any. @return Whether it is @p sender's
+///        @p signalIndex: the begin callback of an emission QML's call began already.
+///
+/// The callback after QML's call is that emission's begin, unless the set was installed
+/// after QMetaObject::activate() looked for it: then the emission has no begin or end
+/// callback, and its frame, on top of the stack, is dropped here.
+bool takePending(const QObject *sender, int signalIndex)
+{
+    PendingBegin &pending = pendingBegin();
+    if (!pending.sender)
+        return false;
+    const PendingBegin was = std::exchange(pending, { });
+    if (was.sender == sender && was.signalIndex == signalIndex)
+        return true;
+    std::vector<SpyFrame> &stack = spyStack();
+    if (!stack.empty() && stack.back().sender == was.sender
+        && stack.back().signalIndex == was.signalIndex) {
+        stack.pop_back();
+    }
+    return false;
+}
+
+/// @brief Records the beginning of an emission in the traces that follow it.
+/// @return Whether it pushed a frame on this thread's stack.
+// Qt's argv: it can't be const.
 // NOLINTNEXTLINE(misc-const-correctness)
-void signalBegin(QObject *sender, int signalIndex, void **argv)
+bool beginEmission(QObject *sender, int signalIndex, void **argv)
 {
     SpyRegistry &registry = SpyRegistry::get();
     /// One trace that follows this signal.
@@ -932,7 +972,7 @@ void signalBegin(QObject *sender, int signalIndex, void **argv)
         const std::shared_lock lock(registry.lock);
         const auto it = registry.targets.constFind(sender);
         if (it == registry.targets.cend())
-            return;
+            return false;
         for (const SpyTarget &target : *it) {
             const auto slot = target.slotOf.constFind(signalIndex);
             if (slot == target.slotOf.cend() || target.trace->ended.load())
@@ -944,7 +984,7 @@ void signalBegin(QObject *sender, int signalIndex, void **argv)
         }
     }
     if (hits.isEmpty())
-        return;
+        return false;
     std::vector<SpyFrame> &stack = spyStack();
     while (!stack.empty() && stack.back().epoch != epoch)
         stack.pop_back(); // left by an earlier installation, removed mid-emission
@@ -952,7 +992,7 @@ void signalBegin(QObject *sender, int signalIndex, void **argv)
     stack.push_back({ sender, signalIndex, epoch, { } });
     const SignalCapture::Guard guard;
     if (!guard.active())
-        return; // emitted by Sonde's own recording
+        return true; // emitted by Sonde's own recording
     for (const Hit &hit : hits) {
         const qint64 number = ++hit.trace->emissions;
         const qint64 in = enclosingEmission(stack, at, hit.trace.get(), epoch);
@@ -974,6 +1014,17 @@ void signalBegin(QObject *sender, int signalIndex, void **argv)
                     Qt::QueuedConnection);
         }
     }
+    return true;
+}
+
+/// @brief Qt's begin callback: before the first slot of every emission in the process.
+// Qt's BeginCallback: its parameters can't be const.
+// NOLINTNEXTLINE(misc-const-correctness)
+void signalBegin(QObject *sender, int signalIndex, void **argv)
+{
+    if (takePending(sender, signalIndex))
+        return; // QML's call began it (design 0095)
+    beginEmission(sender, signalIndex, argv);
 }
 
 /// @brief Qt's end callback: after the last slot of every emission in the process.
@@ -981,6 +1032,7 @@ void signalBegin(QObject *sender, int signalIndex, void **argv)
 // NOLINTNEXTLINE(misc-const-correctness)
 void signalEnd(QObject *sender, int signalIndex)
 {
+    takePending(nullptr, -1); // an abandoned one: see takePending()
     std::vector<SpyFrame> &stack = spyStack();
     if (!stack.empty() && stack.back().sender == sender && stack.back().signalIndex == signalIndex)
         stack.pop_back();
@@ -991,6 +1043,49 @@ SignalSpyCallbacks *spyCallbacks()
 {
     static SignalSpyCallbacks set{ &signalBegin, nullptr, &signalEnd, nullptr };
     return &set;
+}
+
+/// @brief QML's own call, which the wrapper replaced; written on the main thread only.
+std::atomic<DeclarativeSignalEmitted> &qmlCall()
+{
+    static std::atomic<DeclarativeSignalEmitted> call{ nullptr };
+    return call;
+}
+
+/// @brief Sonde's wrapper of QtCore's call into QML (design 0095): begins the emission
+///        before QML runs its handlers and bindings, so what they emit is nested inside it.
+// QtCore's DeclarativeSignalEmitted: its parameters can't be const.
+// NOLINTNEXTLINE(misc-const-correctness)
+void qmlSignalEmitted(QAbstractDeclarativeData *data, QObject *sender, int signalIndex, void **argv)
+{
+    bool begun = false;
+    if (signalSpyCallbackSet()->load(std::memory_order_acquire) == spyCallbacks()) {
+        takePending(nullptr, -1);
+        begun = beginEmission(sender, signalIndex, argv);
+    }
+    if (const DeclarativeSignalEmitted qml = qmlCall().load(std::memory_order_acquire))
+        qml(data, sender, signalIndex, argv);
+    if (begun)
+        pendingBegin() = { sender, signalIndex };
+}
+
+/// @brief Wraps QtCore's call into QML, once QtQml has set it (design 0095). Main thread.
+///
+/// Never taken out: with no trace, the wrapper calls QML's function at once. Another tool's
+/// function there is left alone, since it may call Sonde's in turn; QtQml's own, put back,
+/// is wrapped again.
+void wrapQmlCall()
+{
+    DeclarativeSignalEmitted *const call = declarativeSignalEmitted();
+    if (!call)
+        return;
+    // A plain read and write, as QtQml's own (design 0095, section 4).
+    const DeclarativeSignalEmitted current = *call;
+    const DeclarativeSignalEmitted wrapped = qmlCall().load(std::memory_order_acquire);
+    if (!current || current == &qmlSignalEmitted || (wrapped && current != wrapped))
+        return;
+    qmlCall().store(current, std::memory_order_release);
+    *call = &qmlSignalEmitted;
 }
 
 QString SpyRegistry::acquire()
@@ -1007,6 +1102,7 @@ QString SpyRegistry::acquire()
     if (!installed->compare_exchange_strong(none, spyCallbacks(), std::memory_order_acq_rel))
         return QStringLiteral("another tool holds Qt's signal-spy callbacks");
     m_users = 1;
+    wrapQmlCall();
     return { };
 }
 
