@@ -12,17 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-10: the stack sampler can hang a thread of an application on llvmpipe.**
-  Checked for design [0090](design/0090-a-sampler-that-cant-hang.md)'s open question
-  (see its implementation notes): Qt's QML JIT registers no frames with libgcc on Linux,
-  but Mesa's llvmpipe does, once for each shader it compiles. A sample taken while the
-  thread is in that registration waits on libgcc's lock from inside the signal handler;
-  Sonde stops sampling, as 0090 designed, but the thread stays stuck. Seen with an
-  interposer on `__register_frame` (Debian 13, Mesa 25.0, LLVM 19), and reproduced: a
-  thread registering frames in a loop, sampled with `backtrace()` in the handler, hung
-  or crashed within tens of samples. Design
-  [0093](design/0093-unwinding-a-copy-on-linux.md) proposes unwinding a copy instead.
-
 - **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
   graphics-scene example, a dynamic property holding 1,000 numbers comes back with its
   first 200 and `"… 800 more"`, as design
@@ -50,6 +39,18 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-10: the stack sampler can hang a thread of an application on llvmpipe.**
+  Checked for design [0090](design/0090-a-sampler-that-cant-hang.md)'s open question
+  (see its implementation notes): Qt's QML JIT registers no frames with libgcc on Linux,
+  but Mesa's llvmpipe does, once for each shader it compiles. A sample taken while the
+  thread is in that registration waits on libgcc's lock from inside the signal handler;
+  Sonde stops sampling, as 0090 designed, but the thread stays stuck. Seen with an
+  interposer on `__register_frame` (Debian 13, Mesa 25.0, LLVM 19), and reproduced: a
+  thread registering frames in a loop, sampled with `backtrace()` in the handler, hung
+  or crashed within tens of samples. Fixed by design
+  [0093](design/0093-unwinding-a-copy-on-linux.md): on x86_64 and arm64 the handler
+  copies the registers and the stack, and Sonde unwinds the copy afterwards.
 
 - **2026-12-10: `input_click` can't aim at an action in an open menu.** With the File
   menu of the widgets demo open, `input_click {"object": "QAction[text=&About]"}` still

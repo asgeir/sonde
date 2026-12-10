@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
+| **Implemented in** | "Unwind a copy of the stack on Linux (0093)" (2026-12-10) |
 | **Updates** | [0090](0090-a-sampler-that-cant-hang.md) (Linux keeps `backtrace()` in the handler) |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0061](0061-stalls-while-they-last-and-every-thread.md) (every thread), [0085](0085-folding-qt-and-sonde-frames.md) (naming) |
 
@@ -167,6 +168,36 @@ modes.
   the ones a stall needs.
 - **Leave it, and document it.** A crash or a hung thread from a diagnostic tool, in a
   common set-up, is worse than no samples.
+
+## Implementation notes
+
+"Unwind a copy of the stack on Linux (0093)" (2026-12-10):
+
+- **The copy is made with `process_vm_readv()`, not a loop within known bounds.** The
+  sampler knows a thread other than the target only by its id, and
+  `pthread_getattr_np()` needs a `pthread_t`. The system call, on the process itself,
+  copies from the stack pointer up and stops at the first page that can't be read
+  (checked: two readable pages before a `PROT_NONE` one give two pages), so the handler
+  needs no bounds and can't fault. `prepare()` tries it once; where a seccomp filter
+  forbids it, the handler calls `backtrace()` as before, and `tools.md` says so.
+- **The unwinding holds the loader's lock.** It runs inside a `dl_iterate_phdr()`
+  callback, so no module is unloaded while its tables are read. The list of modules is
+  kept between samples, and made again when the loader's counters (`dlpi_adds`,
+  `dlpi_subs`) move.
+- **Frame for frame, the same as `backtrace()`.** A thread 20 calls deep takes its own
+  `backtrace()` and waits; a sample of it ends with exactly those return addresses.
+- **Past the JIT, checked.** On the old code a sample of a thread in JIT-compiled
+  JavaScript was one frame, the JIT's; now it reaches `QJSEngine::evaluate()`.
+- **The reproduction needed one FDE, not a whole `.eh_frame`.** Registering all of the
+  test program's unwind information spends nearly all of each registration walking
+  thousands of entries outside libgcc's lock, and 2,000 samples on the old code all
+  completed. Registering one CIE and FDE, as a JIT does for a function, failed on the old
+  code three times in three, each within 2 s, once with a `SIGILL` from libgcc's
+  assertion.
+- **A test of this kind needs care with incremental builds.** The old code was checked
+  by building a copy of the tree with the old `stackcapture.cpp`; ninja compares times,
+  so switching trees without touching the file silently built the new code, which made
+  the JIT test look as if the old code passed it.
 
 ## Decisions
 

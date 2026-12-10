@@ -224,6 +224,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_qmltemplates.cpp
         gui/test_instruments.cpp
         gui/test_catalogue.cpp
+        gui/test_jitstacks.cpp
     )
     target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
     # A template library compiled into the tests, for addTemplateLibrary() (design 0034).

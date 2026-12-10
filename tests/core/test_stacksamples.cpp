@@ -4,6 +4,7 @@
 #include <sonde/server.h>
 #include <sonde/stalleventsource.h>
 
+#include "ehunwind_p.h"
 #include "server_p.h"
 #include "stackcapture_p.h"
 #include "stacksampler_p.h"
@@ -20,14 +21,21 @@
 #include <atomic>
 #include <csignal>
 #include <functional>
+#include <memory>
 #include <thread>
 
 #include <gtest/gtest.h>
 
 #if defined(Q_OS_LINUX)
+#  include <execinfo.h>
+#  include <link.h>
 #  include <pthread.h>
 #  include <sys/syscall.h>
 #  include <unistd.h>
+
+#  include <cstring>
+#  include <random>
+#  include <vector>
 #elif defined(Q_OS_MACOS)
 #  include <pthread.h>
 #elif defined(Q_OS_WIN)
@@ -1041,7 +1049,7 @@ TEST(StackCaptureLinux, ASignalToAnotherThreadIsIgnored)
 
 #endif
 
-#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN) || defined(SONDE_EH_UNWIND)
 
 namespace {
 
@@ -1056,6 +1064,8 @@ quint64 currentThreadId()
 {
 #  if defined(Q_OS_WIN)
     return GetCurrentThreadId();
+#  elif defined(Q_OS_LINUX)
+    return static_cast<quint64>(syscall(SYS_gettid));
 #  else
     quint64 id = 0;
     pthread_threadid_np(nullptr, &id);
@@ -1082,6 +1092,10 @@ public:
 
     /// @brief Its id.
     quint64 id() const { return m_id.load(); }
+#  if defined(Q_OS_LINUX)
+    /// @brief The thread's own backtrace(), taken where it waits, innermost first.
+    const std::vector<void *> &ownBacktrace() const { return m_backtrace; }
+#  endif
 
 private:
     /// @brief Calls itself @p depth times, then waits; not a tail call, so every level
@@ -1089,6 +1103,11 @@ private:
     SONDE_TEST_NOINLINE int recurse(int depth)
     {
         if (depth == 0) {
+#  if defined(Q_OS_LINUX)
+            m_backtrace.resize(Detail::RawStack::kCapacity);
+            m_backtrace.resize(static_cast<std::size_t>(
+                    backtrace(m_backtrace.data(), static_cast<int>(m_backtrace.size()))));
+#  endif
             m_id.store(currentThreadId());
             while (!m_stop.load())
                 std::this_thread::yield();
@@ -1098,6 +1117,9 @@ private:
         return recurse(depth - 1) + kept;
     }
 
+#  if defined(Q_OS_LINUX)
+    std::vector<void *> m_backtrace; ///< Set before m_id.
+#  endif
     std::atomic<quint64> m_id{ 0 }; ///< Set once it is deep.
     std::atomic<bool> m_stop{ false }; ///< Tells it to return.
     std::thread m_thread; ///< The thread (last: it uses the others).
@@ -1105,9 +1127,13 @@ private:
 
 } // namespace
 
-// Design 0090: Windows unwinds a copy of the stack; a deep one still gives a full sample.
+// Designs 0090 and 0093: Windows and Linux unwind a copy of the stack; a deep one still
+// gives a full sample.
 TEST(StackCaptureOther, ADeepStackGivesAFullSample)
 {
+#  if defined(Q_OS_LINUX)
+    installHandler(); // what a stall source does first
+#  endif
     const DeepThread deep(200);
     QList<Detail::StackCapture::OtherThread> threads = Detail::StackCapture::otherThreads(512);
     const auto it = std::find_if(threads.cbegin(), threads.cend(),
@@ -1118,6 +1144,163 @@ TEST(StackCaptureOther, ADeepStackGivesAFullSample)
     Detail::StackCapture::release(threads);
     EXPECT_TRUE(error.isEmpty()) << error.toStdString();
     EXPECT_EQ(raw.count, Detail::RawStack::kCapacity);
+}
+
+#endif
+
+#if defined(SONDE_EH_UNWIND)
+
+// Design 0093: unwinding the copy gives the frames the thread's own backtrace() gives,
+// from its caller down to the bottom of the stack.
+TEST(StackCaptureLinux, ASampleHasTheFramesOfTheThreadsOwnBacktrace)
+{
+    installHandler();
+    const DeepThread deep(20);
+    const Detail::StackCapture::OtherThread thread{ deep.id(), QStringLiteral("deep"), 0 };
+    Detail::RawStack raw;
+    const QString error = Detail::StackCapture::captureOther(thread, raw, 2s);
+    ASSERT_TRUE(error.isEmpty()) << error.toStdString();
+    // The sample has the frames of the wait (yield() and below) on top, where
+    // backtrace() has its call; below them, every caller is the same return address.
+    const std::vector<void *> &own = deep.ownBacktrace();
+    ASSERT_GT(own.size(), 20U);
+    std::vector<quintptr> expected;
+    for (std::size_t i = 1; i < own.size(); ++i)
+        expected.push_back(reinterpret_cast<quintptr>(own[i]));
+    const std::vector<quintptr> sampled(raw.pcs.begin(), raw.pcs.begin() + raw.count);
+    ASSERT_GT(sampled.size(), expected.size());
+    EXPECT_LE(sampled.size() - expected.size(), 6U) << "the wait has too many frames";
+    EXPECT_EQ(std::vector<quintptr>(sampled.end() - static_cast<std::ptrdiff_t>(expected.size()),
+                                    sampled.end()),
+              expected);
+}
+
+namespace {
+
+extern "C" void __register_frame(void *); // NOLINT: libgcc's, as LLVM's JIT calls it
+extern "C" void __deregister_frame(void *); // NOLINT
+
+/// @brief A copy of the start of this program's `.eh_frame`, to its first FDE, with a
+///        terminator: unwind information for one function, as a JIT registers it. (All of
+///        it would make each registration mostly a walk of thousands of entries, outside
+///        libgcc's lock.)
+std::vector<unsigned char> copyOfOwnFrames()
+{
+    const unsigned char *frames = nullptr;
+    dl_iterate_phdr(
+            [](dl_phdr_info *info, std::size_t, void *data) {
+                if (info->dlpi_name != nullptr && info->dlpi_name[0] != 0)
+                    return 0; // the program itself only
+                for (int i = 0; i < info->dlpi_phnum; ++i) {
+                    if (info->dlpi_phdr[i].p_type != PT_GNU_EH_FRAME)
+                        continue;
+                    const auto *header = reinterpret_cast<
+                            const unsigned char *>( // NOLINT(performance-no-int-to-ptr)
+                            info->dlpi_addr + info->dlpi_phdr[i].p_vaddr);
+                    if (header[1] != 0x1b) // eh_frame_ptr: pc-relative, signed 4 bytes
+                        return 0;
+                    qint32 offset = 0;
+                    std::memcpy(&offset, header + 4, 4);
+                    *static_cast<const unsigned char **>(data) = header + 4 + offset;
+                    return 1;
+                }
+                return 0;
+            },
+            static_cast<void *>(&frames));
+    if (frames == nullptr)
+        return { };
+    // Records up to and including the first FDE (an id other than 0), so the FDE's
+    // offset back to its CIE holds in the copy.
+    const unsigned char *end = frames;
+    for (quint32 length = 0; std::memcpy(&length, end, 4), length != 0;) {
+        quint32 id = 0;
+        std::memcpy(&id, end + 4, 4);
+        end += 4 + length;
+        if (id != 0)
+            break;
+    }
+    std::vector<unsigned char> copy(frames, end);
+    copy.resize(copy.size() + 4); // the terminator
+    return copy;
+}
+
+} // namespace
+
+// Design 0093: a thread registering frames with libgcc, as Mesa's llvmpipe does for each
+// shader, is sampled again and again; unwinding in the handler hung or crashed it within
+// tens of samples. Every sample is taken, and the thread goes on registering.
+TEST(StackCaptureLinux, SamplesOfAThreadRegisteringFramesAllComplete)
+{
+    installHandler();
+    // Kept past the test: a registrar stuck in the handler never returns to free it.
+    static std::vector<unsigned char> frames = copyOfOwnFrames();
+    ASSERT_FALSE(frames.empty()) << "this program has no .eh_frame";
+    // Shared with the registrar, which outlives the test if it gets stuck.
+    struct Shared
+    {
+        std::atomic<pid_t> tid{ 0 };
+        std::atomic<bool> stop{ false };
+        std::atomic<quint64> registrations{ 0 };
+    };
+    const auto shared = std::make_shared<Shared>();
+    std::thread registrar([shared] {
+        shared->tid.store(static_cast<pid_t>(syscall(SYS_gettid)));
+        while (!shared->stop.load()) {
+            __register_frame(frames.data());
+            __deregister_frame(frames.data());
+            shared->registrations.fetch_add(1);
+        }
+    });
+    while (shared->tid.load() == 0)
+        std::this_thread::yield();
+    const Detail::StackCapture::OtherThread thread{ static_cast<quint64>(shared->tid.load()),
+                                                    QStringLiteral("registrar"), 0 };
+    int taken = 0;
+    QString error;
+    Detail::RawStack raw;
+    for (int i = 0; i < 2000 && error.isEmpty(); ++i) {
+        error = Detail::StackCapture::captureOther(thread, raw, 2s);
+        taken += error.isEmpty() && raw.count > 0 ? 1 : 0;
+    }
+    shared->stop.store(true);
+    if (!Detail::StackCapture::stopped().isEmpty()) {
+        registrar.detach(); // stuck in the handler for good: it can't be joined
+        FAIL() << "the registering thread stopped inside the signal handler: "
+               << error.toStdString();
+    }
+    registrar.join();
+    EXPECT_TRUE(error.isEmpty()) << error.toStdString();
+    EXPECT_EQ(taken, 2000);
+    EXPECT_GT(shared->registrations.load(), 0U);
+}
+
+// Design 0093: a copy that is nonsense ends the sample; it never reads outside the copy.
+TEST(StackCaptureLinux, UnwindingNonsenseEndsTheSample)
+{
+    std::mt19937_64 random(93); // NOLINT(cert-msc32-c, cert-msc51-cpp): repeatable on purpose
+    std::vector<quintptr> words(4096);
+    for (int round = 0; round < 2000; ++round) {
+        for (quintptr &w : words)
+            w = random();
+        // Some words point into the copy, some at code, as on a real stack.
+        const auto base = reinterpret_cast<quintptr>(words.data());
+        for (std::size_t i = 0; i < words.size(); i += 3)
+            words[i] = base + (random() % (words.size() * sizeof(quintptr)));
+        for (std::size_t i = 1; i < words.size(); i += 5)
+            words[i] = reinterpret_cast<quintptr>(&installHandler) + random() % 4096;
+        Detail::EhUnwind::Registers regs;
+        for (quintptr &r : regs.values)
+            r = words[random() % words.size()];
+        regs.values[Detail::EhUnwind::kStackPointer] = base + 8 * (random() % 64);
+        regs.pc = words[random() % words.size()];
+        Detail::RawStack raw;
+        Detail::EhUnwind::unwind(regs,
+                                 { base, reinterpret_cast<const unsigned char *>(words.data()),
+                                   words.size() * sizeof(quintptr) },
+                                 raw);
+        ASSERT_GE(raw.count, 1);
+        ASSERT_LE(raw.count, Detail::RawStack::kCapacity);
+    }
 }
 
 #endif

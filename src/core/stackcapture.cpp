@@ -2,6 +2,7 @@
 /// @brief Private: Sonde::Detail::StackCapture, FrameNamer and formatSamples() (design 0016).
 
 #include "stackcapture_p.h"
+#include "ehunwind_p.h"
 
 #include <QtCore/QHash>
 #include <QtCore/QScopeGuard>
@@ -35,6 +36,8 @@
 #  include <poll.h>
 #  include <sys/eventfd.h>
 #  include <sys/syscall.h>
+#  include <sys/uio.h>
+#  include <ucontext.h>
 #  include <unistd.h>
 #elif defined(Q_OS_MACOS)
 #  include <mach-o/dyld.h>
@@ -94,11 +97,13 @@ quintptr lookupAddress(const RawStack &stack, int index)
 // NOLINTBEGIN(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)
 // ---------------------------------------------------------------------------------------
 #if defined(Q_OS_LINUX)
-// A signal to the target; the handler records the stack with backtrace(), which follows
-// the unwind tables (frame pointers stop inside Qt's own binaries). backtrace() isn't
-// async-signal-safe, but on the common path it takes only glibc's recursive loader lock
-// (design 0090); every wait for it is bounded, and a handler that never finishes turns
-// sampling off rather than hanging the sampler.
+// A signal to the target. On x86_64 and aarch64 the handler copies the registers and the
+// stack, and the sampler unwinds the copy once the thread runs again, with the unwind
+// tables (design 0093): the handler calls no unwinder, which can deadlock or crash when it
+// interrupts code registering frames, as Mesa's llvmpipe does. Elsewhere, or where the
+// copy can't be made, the handler records the stack with backtrace(), which isn't
+// async-signal-safe (design 0090). Either way every wait for the handler is bounded, and a
+// handler that never finishes turns sampling off rather than hanging the sampler.
 
 namespace {
 
@@ -136,6 +141,63 @@ std::atomic<bool> g_targetSet{ false }; // NOLINT: a thread is the target
 std::atomic<bool> g_stopped{ false }; // NOLINT: a handler never finished; sampling is off
 std::atomic<bool> g_holdForTest{ false }; // NOLINT: tests keep the handler waiting
 
+#  if defined(SONDE_EH_UNWIND)
+/// @brief The most of a stack the handler copies (design 0093, as on Windows).
+constexpr std::size_t kStackCopyBytes = std::size_t{ 1 } << 20;
+std::array<unsigned char, kStackCopyBytes> g_stackCopy; // NOLINT: written by the handler
+EhUnwind::Registers g_registers; // NOLINT: written by the handler
+quintptr g_stackAddress = 0; // NOLINT: where the copy starts in the thread's stack
+std::size_t g_stackSize = 0; // NOLINT: how much was copied
+bool g_copyStacks = false; // NOLINT: the handler copies, rather than call backtrace()
+
+/// @brief Copies the interrupted registers from the handler's @p context into g_registers.
+SONDE_NOT_INSTRUMENTED void copyRegisters(const void *context)
+{
+    const auto *uc = static_cast<const ucontext_t *>(context);
+#    if defined(Q_PROCESSOR_X86_64)
+    // By DWARF number: rax, rdx, rcx, rbx, rsi, rdi, rbp, rsp, r8-r15, then the return
+    // address column, which holds rip.
+    static constexpr std::array<int, EhUnwind::kRegisters> kOrder = {
+        REG_RAX, REG_RDX, REG_RCX, REG_RBX, REG_RSI, REG_RDI, REG_RBP, REG_RSP, REG_R8,
+        REG_R9,  REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15, REG_RIP,
+    };
+    for (std::size_t i = 0; i < kOrder.size(); ++i)
+        g_registers.values[i] = static_cast<quintptr>(uc->uc_mcontext.gregs[kOrder[i]]);
+    g_registers.pc = static_cast<quintptr>(uc->uc_mcontext.gregs[REG_RIP]);
+#    else
+    for (std::size_t i = 0; i < 31; ++i)
+        g_registers.values[i] = uc->uc_mcontext.regs[i];
+    g_registers.values[EhUnwind::kStackPointer] = uc->uc_mcontext.sp;
+    g_registers.pc = uc->uc_mcontext.pc;
+#    endif
+}
+
+/// @brief Copies the stack from the interrupted stack pointer up, at most kStackCopyBytes,
+///        stopping at the first page that can't be read. A system call: it can't fault.
+SONDE_NOT_INSTRUMENTED void copyStack()
+{
+    const quintptr sp = g_registers.values[EhUnwind::kStackPointer];
+    iovec local = { g_stackCopy.data(), g_stackCopy.size() };
+    iovec remote = { reinterpret_cast<void *>(sp), g_stackCopy.size() };
+    const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+    g_stackAddress = sp;
+    g_stackSize = copied > 0 ? static_cast<std::size_t>(copied) : 0;
+}
+
+/// @brief Whether the handler can copy stacks: process_vm_readv() on the process itself
+///        works (a seccomp filter may forbid it, as some sandboxes do).
+bool canCopyStacks()
+{
+    std::array<unsigned char, 64> source{ 1 };
+    std::array<unsigned char, 64> target{ };
+    iovec local = { target.data(), target.size() };
+    iovec remote = { source.data(), source.size() };
+    return syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0)
+            == static_cast<long>(target.size())
+            && target[0] == 1;
+}
+#  endif
+
 /// @brief Why there are no samples once a handler has been stuck.
 QString stoppedReason()
 {
@@ -151,7 +213,7 @@ SONDE_NOT_INSTRUMENTED pid_t currentTid()
 
 /// @brief The signal handler: claims the request if it is for this thread, records the
 ///        stack, and says so on the eventfd.
-SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/, void * /*context*/)
+SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/, void *context)
 {
     // A signal that came late, for a request already given up, finds the word Idle or
     // asking another thread, and is ignored (designs 0061, 0090).
@@ -164,6 +226,19 @@ SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/,
         const timespec pause = { 0, 1000000 };
         nanosleep(&pause, nullptr);
     }
+#  if defined(SONDE_EH_UNWIND)
+    if (g_copyStacks) {
+        copyRegisters(context);
+        copyStack();
+        g_request.store(request(Done, tid));
+        const quint64 one = 1;
+        [[maybe_unused]] const ssize_t written = write(g_eventFd, &one, sizeof one);
+        errno = savedErrno;
+        return;
+    }
+#  else
+    Q_UNUSED(context)
+#  endif
     std::array<void *, RawStack::kCapacity + kHandlerFrames> frames{ };
     const int n = backtrace(frames.data(), static_cast<int>(frames.size()));
     g_buffer.count = 0;
@@ -240,8 +315,11 @@ QString StackCapture::prepare()
             if (g_eventFd < 0)
                 return QStringLiteral("no eventfd (%1)").arg(qt_error_string(errno));
         }
+#  if defined(SONDE_EH_UNWIND)
+        g_copyStacks = canCopyStacks();
+#  endif
         // backtrace() loads libgcc_s and allocates on its first call: do that here, never
-        // in the handler.
+        // in the handler, which may call it.
         std::array<void *, 4> warm{ };
         backtrace(warm.data(), static_cast<int>(warm.size()));
         struct sigaction sa = { };
@@ -309,7 +387,16 @@ QString requestSample(pid_t tid, Send send, RawStack &out, std::chrono::millisec
         g_request.store(Idle);
         return QStringLiteral("the stack couldn't be read");
     }
+#  if defined(SONDE_EH_UNWIND)
+    if (g_copyStacks) {
+        // The copy stays the sampler's until the word is Idle: no handler writes it.
+        EhUnwind::unwind(g_registers, { g_stackAddress, g_stackCopy.data(), g_stackSize }, out);
+    } else {
+        out = g_buffer;
+    }
+#  else
     out = g_buffer;
+#  endif
     g_request.store(Idle);
     return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
 }

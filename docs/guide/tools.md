@@ -1430,12 +1430,22 @@ off, set `SONDE_STACK_SAMPLES=off`, or call
 `server.setStackSampling(Sonde::StackSampling::Off)` in the application.
 `app_status` says whether samples are on, and why not if they're off.
 
-On Linux the signal handler reads the stack with `backtrace()`, which isn't
-guaranteed to be safe there. It can only get stuck in an application whose
-code registers unwind information at run time, such as a JIT, and only if the
-signal comes while that code holds the unwinder's lock. If a handler ever gets
-stuck, Sonde stops waiting for it a tenth of a second after its usual timeout, and takes no
-more samples until the application restarts. `app_status` then says so.
+On Linux, on x86_64 and arm64, the signal handler only copies the thread's
+registers and its stack, at most 1 MiB of it, and Sonde unwinds the copy once
+the thread runs again, with the unwind tables of each module. The handler calls
+no unwinder, so it is safe even while the thread registers unwind information
+at run time, as Mesa's software OpenGL (llvmpipe) does for each shader it
+compiles. Code with no unwind tables, such as what Qt's QML JIT compiles, is
+followed by its frame pointer, so a sample goes on past JavaScript into the C++
+that called it.
+
+The copy is made with the `process_vm_readv()` system call. Where a sandbox
+forbids it, and on other processors, the handler reads the stack with
+`backtrace()`, which isn't guaranteed to be safe there: it can get stuck if
+the signal comes while the thread registers unwind information.
+If a handler ever gets stuck, Sonde stops waiting for it a tenth of a second
+after its usual timeout, and takes no more samples until the application
+restarts. `app_status` then says so.
 
 On Windows the sampler suspends the thread only long enough to copy its
 registers and stack, at most 1 MiB of it, and unwinds the copy once the
