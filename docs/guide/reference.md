@@ -16,6 +16,7 @@ optional.
 | `SONDE_HTTP` | `listenFromEnvironment()` | Listen for HTTP on a port, or `host:port`; `{instance}` picks a port for this build ([Step 3](using.md#step-3-switch-it-on)) |
 | `SONDE_LOCAL` | `listenFromEnvironment()` | Listen on a local socket with this name; may contain `{instance}` ([Step 3](using.md#step-3-switch-it-on)) |
 | `SONDE_TOKEN` | `listenFromEnvironment()` | Require `Authorization: Bearer <token>` on HTTP requests ([Security](#security)) |
+| `SONDE_PROFILE` | `listenFromEnvironment()`, `sonde start` | `full` (the default), `observe` or `monitor`: what the listeners' clients may do ([profiles](tools.md#profiles-an-endpoint-that-only-watches)) |
 | `SONDE_THREADED` | every `Server` created without a threading argument | `1`: start in WorkerThread mode, as `Server(ServerThreading::WorkerThread)` does ([Step 3](using.md#step-3-switch-it-on)) |
 | `SONDE_NON_NATIVE_DIALOGS` | `installStandardTools()` | `1`: use Qt's own file and colour dialogs, which the tools can reach ([Native dialogs](tools.md#native-dialogs)) |
 | `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](tools.md#where-the-main-thread-was-stack-samples)); `main`: only the main thread's, none of the other threads ([every thread](tools.md#a-stall-that-lasts-and-every-thread)) |
@@ -225,6 +226,10 @@ What Sonde does to protect you:
   rebinding. Requests from `localhost` pages are allowed.
 - The local socket can only be opened by the user who started the application.
 - `SONDE_TOKEN` or `setHttpAuthToken()` adds a bearer token to HTTP.
+- **Profiles** limit what an endpoint's clients may do: a `monitor` or
+  `observe` listener's clients can't act on the application, whatever they
+  call ([profiles](tools.md#profiles-an-endpoint-that-only-watches)). An
+  approval handler can lower a client's profile with `approve(ToolProfile)`.
 - **Approving clients** (`<sonde/session.h>`): with `setSessionApproval()`,
   set before listening, each new client waits until your handler calls
   `approve()` or `deny()` on its `SessionRequest`, which says what the

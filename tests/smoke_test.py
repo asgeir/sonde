@@ -30,6 +30,7 @@ def main():
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env.pop("SONDE_HTTP", None)
     env.pop("SONDE_LOCAL", None)
+    env.pop("SONDE_PROFILE", None)
     demo = subprocess.Popen([program(DEMO),
                              "--port", str(PORT), "--local", LOCAL],
                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

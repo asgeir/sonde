@@ -255,6 +255,7 @@ void ViewerExtension::connected()
             // After a restart, the objects have new ids: find them by the specs that found
             // them first.
             m_mirrors->findAgain();
+            learnProfile();
             if (!ownWindows().isEmpty())
                 followEvents();
         };
@@ -277,6 +278,33 @@ void ViewerExtension::connected()
         };
     }
     m_daemon->open();
+}
+
+void ViewerExtension::learnProfile()
+{
+    // The lower of the application's profile for this session and --profile's (design 0081).
+    m_daemon->callTool(QStringLiteral("app_info"), { }, [this](const QJsonObject &response) {
+        const QString told = response.value(QStringLiteral("result"))
+                                     .toObject()
+                                     .value(QStringLiteral("structuredContent"))
+                                     .toObject()
+                                     .value(QStringLiteral("profile"))
+                                     .toString(QStringLiteral("full")); // before 1.15
+        const QStringList order{ QStringLiteral("monitor"), QStringLiteral("observe"),
+                                 QStringLiteral("full") };
+        // A profile this viewer doesn't know (-1): don't write.
+        qsizetype rank = std::max<qsizetype>(order.indexOf(told), 0);
+        if (const qsizetype limit = order.indexOf(m_profileLimit); limit >= 0)
+            rank = std::min(rank, limit);
+        if (!m_mirrors)
+            return;
+        m_mirrors->setReadOnly(
+                rank == order.size() - 1
+                        ? QString()
+                        : QStringLiteral("object_set isn't available: this endpoint is for %1.")
+                                  .arg(rank == 0 ? QStringLiteral("monitoring")
+                                                 : QStringLiteral("observing")));
+    });
 }
 
 void ViewerExtension::disconnected()

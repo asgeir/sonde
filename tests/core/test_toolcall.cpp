@@ -325,8 +325,9 @@ TEST(Catalog, IsAnImmutableSnapshotReplacedOnEveryChange)
     EXPECT_NE(before, after);
     EXPECT_FALSE(before->tools.contains(QStringLiteral("added"))); // the old snapshot is unchanged
     EXPECT_TRUE(after->tools.contains(QStringLiteral("added")));
-    EXPECT_EQ(after->toolsList.size(), after->tools.size());
-    EXPECT_EQ(after->instructions, QStringLiteral("read me"));
+    const auto full = profileSlot(ToolProfile::Full);
+    EXPECT_EQ(after->toolsList.at(full).size(), after->tools.size());
+    EXPECT_EQ(after->instructions.at(full), QStringLiteral("read me"));
     EXPECT_EQ(after->name, QStringLiteral("catalog-test"));
 
     s.removeTool(QStringLiteral("added"));

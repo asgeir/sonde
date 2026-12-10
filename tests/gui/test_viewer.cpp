@@ -421,3 +421,38 @@ TEST_F(ViewerTest, ARefusedSessionIsReported)
     call(QStringLiteral("ui_close"), { { QStringLiteral("all"), true } });
     viewer.disconnected();
 }
+
+TEST_F(ViewerTest, BelowFullAWindowCantWriteAndSaysWhy)
+{
+    // What app_info says of the session's profile (design 0081): the viewer asks it.
+    ToolDefinition info;
+    info.name = QStringLiteral("app_info");
+    info.profile = ToolProfile::Monitor;
+    daemon.addAsyncTool(info, [](const ToolCall &c) {
+        c.finish(ToolResult::structured(
+                { { QStringLiteral("profile"), toolProfileName(c.profile()) } }));
+    });
+    const QString monitor = uniqueName(QStringLiteral("viewer-monitor"));
+    ASSERT_TRUE(daemon.listenLocal(monitor, ToolProfile::Monitor));
+    viewer.disconnected();
+    viewer.setUpstreamFactory(
+            [monitor] { return std::make_unique<Bridge::LocalUpstream>(monitor); });
+    viewer.connected();
+
+    const QJsonObject r = open(QStringLiteral("import QtQuick\nWindow { visible: true; title: "
+                                              "sonde.describe(target).classes[0].properties"
+                                              ".find(p => p.name === 'text').writable }"),
+                               { { QStringLiteral("target"), QStringLiteral("vtarget") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    EXPECT_TRUE(waitFor([] { return ownTitles() == QStringList{ QStringLiteral("false") }; }))
+            << ownTitles().join(u',').toStdString();
+    ASSERT_EQ(viewer.mirrors()->all().size(), 1);
+    Viewer::Mirror *mirror = viewer.mirrors()->all().constFirst();
+    // Through the meta-object, as a window's assignment is.
+    mirror->setProperty("text", QStringLiteral("written"));
+    EXPECT_EQ(mirror->failedWrites(),
+              QStringList{ QStringLiteral(
+                      "text: object_set isn't available: this endpoint is for monitoring.") });
+    EXPECT_NE(target->m_text, QLatin1StringView("written"));
+}

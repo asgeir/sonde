@@ -12,6 +12,13 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-10: `sonde call` with `key=value` arguments says only "not JSON".** Checking
+  design [0081](design/0081-tool-profiles.md) on the widgets demo, `sonde --local NAME
+  call input_click object=okButton` failed with "the arguments are not JSON: illegal
+  number at character 0", and exit status 3. It takes one JSON object, so the call had
+  to be `call input_click '{"object": "okButton"}'`, as `sonde help` says. A fix: say in
+  the error that it takes one JSON object, with an example; or accept `key=value` pairs.
+
 - **2026-12-09: a QML handler's effect comes before its signal in a trace.** Qt calls a
   QML handler (`onClicked:`) before it calls the signal-spy callback that a trace orders
   by, so what the handler emits is listed first, and not inside the signal. Slots

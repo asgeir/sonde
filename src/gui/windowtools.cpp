@@ -8,6 +8,7 @@
 #include "inputtools_p.h"
 #include "instance_p.h"
 #include "overflowtools_p.h"
+#include "server_p.h"
 
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
@@ -107,18 +108,29 @@ QJsonObject windowJson(QWindow *w)
 // --- app_info ------------------------------------------------------------
 
 /// @brief The endpoints @p server listens on, so a client can tell which copy it reached.
-QJsonObject endpointsJson(const Server &server)
+QJsonObject endpointsJson(const Server &server, ToolProfile profile)
 {
-    QJsonObject endpoints;
-    if (server.isListeningLocal())
-        endpoints.insert(QStringLiteral("local"), server.localServerName());
-    if (server.isListeningHttp())
-        endpoints.insert(QStringLiteral("http"), server.httpUrl().toString());
+    // The full listeners as "local" and "http", as before profiles; the others under their
+    // profile's name. A session learns only of those that can do no more than it can.
+    const auto listeners = [&server](ToolProfile p) {
+        QJsonObject endpoints;
+        if (server.isListeningLocal(p))
+            endpoints.insert(QStringLiteral("local"), server.localServerName(p));
+        if (server.isListeningHttp(p))
+            endpoints.insert(QStringLiteral("http"), server.httpUrl(p).toString());
+        return endpoints;
+    };
+    QJsonObject endpoints =
+            profile == ToolProfile::Full ? listeners(ToolProfile::Full) : QJsonObject();
+    for (const ToolProfile p : { ToolProfile::Monitor, ToolProfile::Observe }) {
+        if (const QJsonObject those = listeners(p); p <= profile && !those.isEmpty())
+            endpoints.insert(toolProfileName(p), those);
+    }
     return endpoints;
 }
 
-/// @brief The app_info tool.
-ToolResult appInfo(const Server &server)
+/// @brief The app_info tool, for a session of @p profile.
+ToolResult appInfo(const Server &server, ToolProfile profile)
 {
     QJsonArray screens;
     for (const QScreen *s : QGuiApplication::screens()) {
@@ -145,7 +157,9 @@ ToolResult appInfo(const Server &server)
         // Which tool names to expect (design 0027): 2 since the 0.5 renames.
         { QStringLiteral("toolCatalogue"), 2 },
         { QStringLiteral("sondeVersion"), QStringLiteral(SONDE_VERSION_STRING) },
-        { QStringLiteral("endpoints"), endpointsJson(server) },
+        { QStringLiteral("endpoints"), endpointsJson(server, profile) },
+        // What this session may do (design 0081).
+        { QStringLiteral("profile"), toolProfileName(profile) },
         { QStringLiteral("screens"), screens },
     };
     if (QWindow *w = QGuiApplication::focusWindow())
@@ -173,13 +187,15 @@ void installAppInfo(Server &server)
 {
     ToolDefinition def;
     def.name = QStringLiteral("app_info");
+    def.profile = ToolProfile::Monitor;
     def.title = QStringLiteral("Application info");
     def.description = QStringLiteral(
             "Application name/version, process id, Qt version, platform, screens, focus window "
             "and focused object.");
     def.inputSchema = Schema::object({ });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    server.addTool(def, [&server](const QJsonObject & /*args*/) { return appInfo(server); });
+    server.addAsyncTool(
+            def, [&server](const ToolCall &call) { call.finish(appInfo(server, call.profile())); });
 }
 
 // --- window_list --------------------------------------------------------
@@ -802,11 +818,16 @@ bool hasLogSource(const Server &server)
 
 void installWindowTools(Server &server)
 {
-    server.appendInstructions(QStringLiteral(
-            "Use window_list to see the application's windows and window_screenshot to look at "
-            "them. Tools that take a window accept a window id from window_list, a title or an "
-            "objectName, and default to the focused window (else the main one). Coordinates are "
-            "logical pixels from the top-left corner of the window's content."));
+    // Only for the profiles that list its tools (design 0081).
+    ServerPrivate::get(&server)->appendInstructions(
+            QStringLiteral("Use window_list to see the application's windows and window_screenshot "
+                           "to look at "
+                           "them. Tools that take a window accept a window id from window_list, a "
+                           "title or an "
+                           "objectName, and default to the focused window (else the main one). "
+                           "Coordinates are "
+                           "logical pixels from the top-left corner of the window's content."),
+            ToolProfile::Observe);
     installAppInfo(server);
     installListWindows(server);
     installWindowResize(server);

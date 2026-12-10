@@ -1023,13 +1023,18 @@ QmlTemplateTrust *installQmlWindowTools(Server &server)
     auto *windows = new QmlWindows(&server);
     addOpenTool(server, windows);
     installTemplateTools(server, windows->templateEngine());
-    server.appendInstructions(QStringLiteral(
-            "ui_open shows a window you write in QML inside the application, bound to live "
-            "objects. Before writing one, look in ui_template_list: Sonde's own instruments "
-            "(strip-chart, timeline, inspector, model-table) chart, trace and tabulate any "
-            "object, and saved templates are in the 'project' (.sonde/qml/) and 'user' "
-            "libraries. A saved template opens only once the user trusts its files; the reply "
-            "says what they should run."));
+    // Only for the profiles that list its tools (design 0081).
+    ServerPrivate::get(&server)->appendInstructions(
+            QStringLiteral(
+                    "ui_open shows a window you write in QML inside the application, bound to live "
+                    "objects. Before writing one, look in ui_template_list: Sonde's own "
+                    "instruments "
+                    "(strip-chart, timeline, inspector, model-table) chart, trace and tabulate any "
+                    "object, and saved templates are in the 'project' (.sonde/qml/) and 'user' "
+                    "libraries. A saved template opens only once the user trusts its files; the "
+                    "reply "
+                    "says what they should run."),
+            ToolProfile::Full);
 
     ToolDefinition close;
     close.name = QStringLiteral("ui_close");

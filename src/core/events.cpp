@@ -484,6 +484,7 @@ void ServerPrivate::registerEventTools()
                                       QStringLiteral("Only events after this one, oldest first.")));
     ToolDefinition read;
     read.name = QStringLiteral("event_read");
+    read.profile = ToolProfile::Monitor;
     read.title = QStringLiteral("Read events");
     read.description = QStringLiteral("Read buffered events, newest last: sequence, time, "
                                       "level, source, category and message.");
@@ -501,6 +502,7 @@ void ServerPrivate::registerEventTools()
                      Schema::property(JsonType::Integer, QStringLiteral("Longest wait.")));
     ToolDefinition wait;
     wait.name = QStringLiteral("event_wait");
+    wait.profile = ToolProfile::Monitor;
     wait.title = QStringLiteral("Wait for an event");
     wait.description = QStringLiteral(
             "Wait for matching events and return them: note lastSequence (from "

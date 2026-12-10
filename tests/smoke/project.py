@@ -28,7 +28,8 @@ def endpoint_file(work):
 
 def check_endpoint_file(work, what, **expected):
     """Checks work's endpoint.json has exactly the keys in expected, with those values (an
-    executable compared as a path)."""
+    executable compared as a path). Its profile is "full" unless expected says otherwise."""
+    expected.setdefault("profile", "full")
     found = endpoint_file(work)
     ok = set(found) == set(expected) and all(
         same_path(found[k], v) if k == "executable" else matches_value(v, found[k]) for k, v in expected.items())
@@ -778,7 +779,8 @@ def check_bridge_commands():
     """`sonde bridge`'s arguments and errors, and `--docker` with a stand-in docker (POSIX)."""
     print("sonde bridge's arguments")
     usage = ("usage: sonde bridge [-h] [--hold HOLD] [--answer-after SECONDS]\n"
-             "                    [--docker CONTAINER] [--user USER] [--timeout TIMEOUT]\n"
+             "                    [--profile PROFILE] [--docker CONTAINER] [--user USER]\n"
+             "                    [--timeout TIMEOUT]\n"
              "                    [socket]\n")
     with tempfile.TemporaryDirectory() as work:
         env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
@@ -793,6 +795,7 @@ options:
   --hold HOLD           passed on to sonde-bridge --hold
   --answer-after SECONDS
                         passed on to sonde-bridge --answer-after
+  --profile PROFILE     monitor or observe: list only that profile's tools (design 0081)
   --docker CONTAINER
   --user USER           with --docker: the user the application runs as
   --timeout TIMEOUT     with --docker: seconds to wait for the first container

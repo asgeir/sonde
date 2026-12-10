@@ -164,6 +164,22 @@ public:
     ///        (an empty token disables the check). May be called before or after listenHttp().
     void setHttpAuthToken(const QString &token);
 
+    /// @brief Starts (or restarts) the HTTP listener of @p profile, whose sessions get that
+    ///        profile (design 0081). There is one HTTP listener per profile; listenHttp()
+    ///        without a profile is the ToolProfile::Full one. Since 1.15.
+    bool listenHttp(const QHostAddress &address, quint16 port, ToolProfile profile,
+                    const QString &path = QStringLiteral("/mcp"));
+    /// @brief Whether @p profile's HTTP listener is open. Since 1.15.
+    bool isListeningHttp(ToolProfile profile) const;
+    /// @brief The port of @p profile's HTTP listener, or 0. Since 1.15.
+    quint16 httpPort(ToolProfile profile) const;
+    /// @brief The URL of @p profile's HTTP listener, or an empty URL. Since 1.15.
+    QUrl httpUrl(ToolProfile profile) const;
+    /// @brief The token of @p profile's HTTP listener. Without one of its own (an empty
+    ///        @p token), it requires the ToolProfile::Full listener's, so a monitoring
+    ///        client can be given a token that opens only its own listener. Since 1.15.
+    void setHttpAuthToken(const QString &token, ToolProfile profile);
+
     /// @brief Starts (or restarts) the local socket transport.
     ///
     /// Socket access is restricted to the current user. A stale socket file
@@ -175,12 +191,22 @@ public:
     bool isListeningLocal() const;
     /// @brief The full socket path or pipe name, or an empty string.
     QString localServerName() const;
+    /// @brief Starts (or restarts) the local socket listener of @p profile (design 0081).
+    ///        listenLocal() without a profile is the ToolProfile::Full one. Since 1.15.
+    bool listenLocal(const QString &name, ToolProfile profile);
+    /// @brief Whether @p profile's local socket listener is open. Since 1.15.
+    bool isListeningLocal(ToolProfile profile) const;
+    /// @brief The socket path or pipe name of @p profile's local listener, or an empty
+    ///        string. Since 1.15.
+    QString localServerName(ToolProfile profile) const;
 
     /// @brief Starts the listeners configured by environment variables.
     ///
     /// - `SONDE_HTTP`: `<port>` or `<host>:<port>` (host defaults to 127.0.0.1)
     /// - `SONDE_LOCAL`: local socket name
     /// - `SONDE_TOKEN`: bearer token for HTTP
+    /// - `SONDE_PROFILE`: `full` (the default), `observe` or `monitor`: the profile of
+    ///   the listeners it starts (design 0081)
     ///
     /// For development setups with several checkouts, `{instance}` in
     /// `SONDE_LOCAL` is replaced by instanceKey(), e.g. `myapp-mcp-{instance}`,

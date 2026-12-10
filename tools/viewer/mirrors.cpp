@@ -115,7 +115,8 @@ QVariantMap Mirror::sondeDescribe() const
         }
         *entry << QVariantMap{ { QStringLiteral("name"), name },
                                { QStringLiteral("type"), p.type },
-                               { QStringLiteral("writable"), p.writable && p.shown },
+                               { QStringLiteral("writable"),
+                                 p.writable && p.shown && m_readOnly.isEmpty() },
                                { QStringLiteral("notifies"), true } };
     }
     // object_inspect lists a class's bases' properties first: the most derived class last.
@@ -133,6 +134,12 @@ QVariant Mirror::updateValue(const QString &key, const QVariant &input)
     QVariant before = value(key);
     if (!m_client)
         return before;
+    if (!m_readOnly.isEmpty()) {
+        // Refused here, as the application would refuse object_set (design 0081).
+        m_failedWrites << key + QStringLiteral(": ") + m_readOnly;
+        Q_EMIT writeFailed(key, m_readOnly);
+        return before;
+    }
     const QJsonObject arguments{ { QStringLiteral("object"), m_spec },
                                  { QStringLiteral("property"), key },
                                  { QStringLiteral("value"), ObjectTree::variantToJson(input) } };
@@ -169,6 +176,7 @@ Mirror *Mirrors::mirror(const QString &spec, const QString &origin, const QJsonO
         key = ++m_nextKey;
         e = m_entries.insert(key, Entry());
         e->mirror = new Mirror(spec, origin, m_client, m_root);
+        e->mirror->setReadOnly(m_readOnly);
         e->timer = new QTimer(e->mirror);
         connect(e->timer, &QTimer::timeout, this, [this, key] { read(key); });
     }
@@ -337,6 +345,15 @@ void Mirrors::reschedule(int key)
     const int fastest = *std::min_element(it->users.cbegin(), it->users.cend());
     if (it->timer->interval() != fastest || !it->timer->isActive())
         it->timer->start(fastest);
+}
+
+void Mirrors::setReadOnly(const QString &why)
+{
+    m_readOnly = why;
+    for (const Entry &e : std::as_const(m_entries)) {
+        if (e.mirror)
+            e.mirror->setReadOnly(why);
+    }
 }
 
 } // namespace Sonde::Viewer

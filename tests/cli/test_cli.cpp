@@ -287,7 +287,7 @@ TEST(Cli, EndpointsResolveTheInstance)
     ASSERT_TRUE(f.open(QIODevice::ReadOnly | QIODevice::Text));
     EXPECT_EQ(QString::fromUtf8(f.readAll()),
               QStringLiteral("{\n  \"instance\": \"%1\",\n  \"executable\": \"%2\",\n"
-                             "  \"local\": \"app-%1\"\n}\n")
+                             "  \"local\": \"app-%1\",\n  \"profile\": \"full\"\n}\n")
                       .arg(key, exe));
 
     const Endpoints fixed(object(R"({"run": ["nowhere-to-be-found"], "http": "0.0.0.0:8123"})"),
@@ -295,6 +295,14 @@ TEST(Cli, EndpointsResolveTheInstance)
     EXPECT_EQ(fixed.instance(), QString());
     EXPECT_EQ(fixed.url(), QStringLiteral("http://127.0.0.1:8123/mcp"));
     EXPECT_EQ(fixed.describe(), QStringList({ QStringLiteral("http://127.0.0.1:8123/mcp") }));
+    // A profile below full, from the configuration's "env" (design 0081), is said.
+    const Endpoints watched(object(R"({"run": ["a"], "http": 8123,
+                                "env": {"SONDE_PROFILE": "Monitor"}})"),
+                            root);
+    EXPECT_EQ(watched.profile(), QStringLiteral("monitor"));
+    EXPECT_EQ(watched.describe(),
+              QStringList({ QStringLiteral("http://127.0.0.1:8123/mcp"),
+                            QStringLiteral("profile monitor") }));
 
     EXPECT_EQ(failure([&] { Endpoints(object(R"({"run": ["a"], "http": "x"})"), root); }),
               QStringLiteral("\"http\": 'x' is not a port, \"<host>:<port>\", or an {instance} "

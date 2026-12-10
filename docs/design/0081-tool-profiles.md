@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (not implemented) |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-10 |
 | **Related** | [0027](0027-tool-names-and-token-cost.md) (tool groups, and what the list costs), [0033](0033-approving-clients.md) (approving clients), [0069](0069-trusting-the-endpoint-file.md) (the endpoint file), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`), [0072](0072-instructions-that-point-to-tools.md) (instructions that point to tools), [0016](0016-main-thread-stack-samples.md) (stack samples) |
 
 ## Summary
@@ -313,6 +313,60 @@ Each with a recommendation first. All six recommendations were accepted on 2026-
   (classes, every property, signals, slots) to show one value. Reading only the named
   properties would cut the probe effect further. That is a separate change; it helps
   every profile.
+
+## Implementation notes
+
+Implemented on 2026-12-10. The server is in `src/core/server.cpp` (listeners,
+instructions), `dispatch.cpp` (the catalog per profile, `tools/list`, the refusal) and
+`sessions.cpp` (the approval); the bridge's narrowing in `tools/bridge/bridge.cpp`, the
+viewer's in `tools/viewer/`. The tests are `tests/core/test_profiles.cpp`, the profile
+check in `tests/gui/test_catalogue.cpp`, a viewer test in `tests/gui/test_viewer.cpp`,
+and three sweeps of stream-player in the smoke test (`monitor` and `observe` from
+`SONDE_PROFILE`, and `sonde-bridge --profile monitor` against a `full` endpoint).
+
+What differs from the design, or wasn't in it:
+
+- **The getters follow the existing names:** `isListeningHttp(profile)`,
+  `isListeningLocal(profile)`, `httpPort(profile)`, `httpUrl(profile)` and
+  `localServerName(profile)`, overloads of the functions there are, rather than a new
+  `isListening(profile)`.
+- **A session is answered only by the listener that made it.** HTTP sessions were found
+  by id in one table for the server; a `full` session's id sent to the `monitor` port is
+  now "Session not found", so a monitoring client that learns an id gains nothing.
+- **How a narrowing client learns each tool's profile.** The bridge can't tell `monitor`
+  from `observe` by `readOnlyHint`. Each `tools/list` entry carrying its profile in
+  `_meta` would cost every session about 350 bytes of the tool list (11 tools whose
+  profile isn't what their hint implies), for a feature few clients use. Instead a
+  client asks: a `tools/list` request with `_meta: {"sonde/profiles": true}` gets
+  `_meta["sonde/profile"]` on each entry. The bridge adds it to the client's requests
+  only under `--profile`, and takes it out of the answer. Against a server older than
+  1.15 it falls back to the hint.
+- **`signal_watch`, `signal_unwatch`, the trace tools and `app_stall_arm`** set
+  `profile = Observe` explicitly, since they have no `readOnlyHint` (section 4).
+- **Instructions per profile.** Each tool set says which profiles its paragraph is for
+  (`ServerPrivate::appendInstructions(text, lowest, highest)`); `Server::appendInstructions()`
+  is for every profile, and `Server::instructions()` gives the `full` text. A paragraph
+  goes with its group, so the `monitor` instructions keep the object-spec paragraph,
+  which also names `object_tree` and `object_set`.
+- **`app_info`'s `endpoints`** keeps `local` and `http` for the `full` listeners, as
+  before, and lists the others under their profile's name. A session sees only the
+  endpoints that can do no more than it can: a monitoring client doesn't learn the full
+  socket's name.
+- **A wrong `SONDE_PROFILE`** opens no listener, with a warning, rather than falling back
+  to `full`: a typo must not give a client more than was asked for.
+- **`sonde`'s side.** The endpoint file always has `"profile"`; `sonde status`, `sonde
+  start` and `sonde endpoint` mention it only when it isn't `full`, so their output is
+  unchanged by default. The profile comes from `SONDE_PROFILE` in the configuration's
+  `"env"` or `sonde`'s environment, not from the application, which could open listeners
+  of other profiles in its own code.
+- **The viewer.** Sonde's own instruments never write, so "read-only below `full`" is the
+  mirrors': `describe()` reports no property writable, and an assignment fails at once
+  with "object_set isn't available: this endpoint is for monitoring.", in the window's
+  log of failed writes. The viewer asks `app_info` for its own session's profile, and
+  takes the lower of that and `--profile`.
+- **Not limited by profile:** resources (an application's own as well as the event
+  sources'), and Sonde's own methods (`sonde/record*`), which record what the user does
+  rather than act.
 
 ## References
 

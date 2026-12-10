@@ -25,7 +25,8 @@ constexpr int kCloseWriteMs = 200;
 
 } // namespace
 
-LocalTransport::LocalTransport(ServerPrivate *server) : d(server), m_server(new QLocalServer(this))
+LocalTransport::LocalTransport(ServerPrivate *server, ToolProfile profile)
+    : d(server), m_profile(profile), m_server(new QLocalServer(this))
 {
 
     m_server->setSocketOptions(QLocalServer::UserAccessOption);
@@ -128,7 +129,7 @@ struct LocalTransport::Connection
 void LocalTransport::onNewConnection()
 {
     while (QLocalSocket *socket = m_server->nextPendingConnection()) {
-        const SessionPtr session = d->createSession(QStringLiteral("local"));
+        const SessionPtr session = d->createSession(QStringLiteral("local"), this, m_profile);
         if (!session) {
             // Over the session limit: say why, then close.
             socket->write(QJsonDocument(JsonRpc::error(QJsonValue::Null, JsonRpc::InternalError,

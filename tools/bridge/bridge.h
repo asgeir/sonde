@@ -39,7 +39,12 @@ struct RetryPolicy
     ///< the server is away.
     int answerAfterSeconds = kDefaultAnswerAfterSeconds; ///< When retrying: how long before
     ///< the bridge answers initialize itself, while the server isn't there (design 0038).
+    QString profile; ///< "monitor" or "observe" to list only that profile's tools, and
+    ///< refuse the rest without asking the application (design 0081); empty for all of them.
 };
+
+/// @brief Whether @p name is a profile --profile takes: "monitor", "observe" or "full".
+bool isProfileName(const QString &name);
 
 /// @brief One of sonde-bridge's command-line options, as its parser and sonde's man page for
 ///        it describe it (design 0036).
@@ -99,6 +104,12 @@ public:
     /// @brief The tools to list after the application's @p tools, in the answer to the
     ///        client's tools/list.
     virtual QJsonArray toolsToAdd(const QJsonArray &tools) = 0;
+    /// @brief Which of the application's @p tools to list to the client: all, unless the
+    ///        extension narrows them (design 0081).
+    virtual QJsonArray toolsToKeep(const QJsonArray &tools) { return tools; }
+    /// @brief Whether the client's tools/list requests ask the application for each tool's
+    ///        profile, as `_meta["sonde/profiles"]` (design 0081).
+    virtual bool wantsToolProfiles() const { return false; }
     /// @brief Takes the client's tools/call with @p params if it is for a tool this added,
     ///        and gives its result to @p answer once, now or later.
     /// @return Whether it took the call; if not, the call goes to the application.

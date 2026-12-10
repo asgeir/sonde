@@ -303,7 +303,7 @@ void ServerPrivate::startCounted(const SessionPtr &session, const QString &metho
 
 void ServerPrivate::addMethod(const QString &methodName, MethodHandler handler)
 {
-    ownMethods.insert(methodName, std::move(handler));
+    ownMethods.emplace(methodName, std::move(handler)); // insert() would copy it
     publishCatalog();
 }
 
@@ -435,8 +435,28 @@ QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method
     static const QHash<QString, Handler> handlers{
         { QStringLiteral("ping"), empty },
         { QStringLiteral("tools/list"),
-          [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
-              return QJsonObject{ { QStringLiteral("tools"), d->currentCatalog()->toolsList } };
+          [](ServerPrivate *d, Session &s, const QJsonObject &p) -> QJsonValue {
+              const auto c = d->currentCatalog();
+              const QJsonArray &listed = c->toolsList.at(profileSlot(s.profile));
+              // Asked for by a client that narrows itself to a profile (sonde bridge
+              // --profile): each tool's, which costs the other sessions nothing (design 0081).
+              if (!p.value(QStringLiteral("_meta"))
+                           .toObject()
+                           .value(QStringLiteral("sonde/profiles"))
+                           .toBool()) {
+                  return QJsonObject{ { QStringLiteral("tools"), listed } };
+              }
+              QJsonArray marked;
+              for (const auto &t : listed) {
+                  QJsonObject tool = t.toObject();
+                  QJsonObject meta = tool.value(QStringLiteral("_meta")).toObject();
+                  meta.insert(QStringLiteral("sonde/profile"),
+                              toolProfileName(c->toolProfiles.value(
+                                      tool.value(QStringLiteral("name")).toString())));
+                  tool.insert(QStringLiteral("_meta"), meta);
+                  marked.append(tool);
+              }
+              return QJsonObject{ { QStringLiteral("tools"), marked } };
           } },
         { QStringLiteral("resources/list"),
           [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
@@ -503,8 +523,7 @@ QJsonObject ServerPrivate::handleInitialize(Session &session, const QJsonObject 
           QJsonObject{ { QStringLiteral("name"), c->name },
                        { QStringLiteral("version"), c->version } } },
     };
-    if (!c->instructions.isEmpty())
-        result.insert(QStringLiteral("instructions"), c->instructions);
+    putInstructions(result, session.profile);
     return result;
 }
 
@@ -517,6 +536,12 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     if (it == c->tools.cend()) {
         reply(JsonRpc::error(id, JsonRpc::InvalidParams,
                              QStringLiteral("Unknown tool: %1").arg(toolName)));
+        return;
+    }
+    // A tool the session's profile doesn't list: an error that says why (design 0081).
+    if (c->toolProfiles.value(toolName, ToolProfile::Full) > session->profile) {
+        reply(JsonRpc::result(
+                id, ToolResult::error(notInProfile(toolName, session->profile)).toJson()));
         return;
     }
 
@@ -559,6 +584,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->guiLink = homeLink;
     call->session = session;
     call->sessionId = session->sessionless ? QString() : session->id; // decision 3 of 0073
+    call->profile = session->profile;
     call->toolName = toolName;
     call->arguments = args;
     call->requestId = id;
@@ -696,7 +722,8 @@ void ServerPrivate::publishCatalog()
     auto c = std::make_shared<Catalog>();
     c->name = name;
     c->version = version;
-    c->instructions = instructions;
+    for (const ToolProfile profile : kAllProfiles)
+        c->instructions.at(profileSlot(profile)) = instructionsFor(profile);
     // An application's tools first, in the order added; then Sonde's, in their order.
     QList<const ToolEntry *> listed;
     for (const auto &t : std::as_const(tools))
@@ -707,10 +734,14 @@ void ServerPrivate::publishCatalog()
     };
     std::sort(listed.begin(), listed.end(),
               [&rank](const ToolEntry *a, const ToolEntry *b) { return rank(a) < rank(b); });
-    for (const ToolEntry *t : std::as_const(listed))
-        c->toolsList.append(t->definition.toJson());
+    for (const ToolEntry *t : std::as_const(listed)) {
+        const QJsonObject entry = t->definition.toJson();
+        for (std::size_t p = profileSlot(profileOf(t->definition)); p < c->toolsList.size(); ++p)
+            c->toolsList.at(p).append(entry);
+    }
     for (const auto &t : std::as_const(tools)) {
         c->tools.insert(t.definition.name, t.definition);
+        c->toolProfiles.insert(t.definition.name, profileOf(t.definition));
         if (t.threadSafe)
             c->threadSafeHandlers.insert(t.definition.name, t.handler);
     }

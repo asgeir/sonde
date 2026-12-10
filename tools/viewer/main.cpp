@@ -5,7 +5,9 @@
 
 #include "viewer.h"
 
+#include "arguments.h"
 #include "bridgecommand.h"
+#include "commands.h"
 #include "common.h"
 
 #include <QtGui/QGuiApplication>
@@ -28,7 +30,7 @@ int main(int argc, char **argv)
         if (args.contains(QStringLiteral("--help")) || args.contains(QStringLiteral("-h"))) {
             print(QStringLiteral(
                     "usage: sonde view [--docker CONTAINER [SOCKET] [--user USER] [--timeout "
-                    "SECONDS]] [--hold SECONDS] [--answer-after SECONDS]\n"
+                    "SECONDS]] [--hold SECONDS] [--answer-after SECONDS] [--profile PROFILE]\n"
                     "Relays an MCP client to this checkout's application, as `sonde bridge` "
                     "does, and adds the window tools (ui_open and the rest) an application "
                     "without windows lacks: their windows open here, over the application's "
@@ -36,6 +38,9 @@ int main(int argc, char **argv)
             return 0;
         }
         Sonde::Viewer::ViewerExtension viewer;
+        // The bridge narrows the agent's tools to --profile; the viewer, its windows' writes.
+        viewer.setProfileLimit(parseArguments(command(QStringLiteral("view"))->spec, args)
+                                       .values.value(QStringLiteral("--profile")));
         QString error;
         if (!viewer.start(&error))
             fail(error, 1);

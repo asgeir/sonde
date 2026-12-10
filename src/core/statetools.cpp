@@ -612,6 +612,7 @@ void installAppStatus(Server &server)
 {
     ToolDefinition def;
     def.name = QStringLiteral("app_status");
+    def.profile = ToolProfile::Monitor;
     def.title = QStringLiteral("Is the application responding?");
     def.description = QStringLiteral(
             "Whether the main thread is responding; if not, for how long and how many calls "
@@ -635,6 +636,7 @@ void installStallArm(Server &server)
     static constexpr int kMaxForMs = 60000;
     ToolDefinition def;
     def.name = QStringLiteral("app_stall_arm");
+    def.profile = ToolProfile::Observe;
     def.title = QStringLiteral("Sample stalls closely");
     def.description = QStringLiteral(
             "Before an action that may freeze the UI: sample stalls often, for a while.");
@@ -878,12 +880,14 @@ void installStateTools(Server &server)
 {
     if (server.hasTool(QStringLiteral("state_wait")))
         return;
-    server.appendInstructions(
+    // Only for the profiles that list its tools (design 0081).
+    ServerPrivate::get(&server)->appendInstructions(
             QStringLiteral("To wait for the application, use state_wait (a property value, an "
                            "object appearing or going) or "
                            "event_wait (a log line or signal) rather than sleeping. To see what "
                            "an action changed, take a "
-                           "state_snapshot before it and call state_diff after it."));
+                           "state_snapshot before it and call state_diff after it."),
+            ToolProfile::Observe);
     installWaitUntil(server);
     installStateRecord(server);
     installSnapshots(server);

@@ -45,6 +45,23 @@ QStringList logLevelNames()
     return names;
 }
 
+/// @brief Names of the tool profiles, indexed by ToolProfile.
+constexpr std::array<const char *, 3> kProfileNames{ "monitor", "observe", "full" };
+
+QString toolProfileName(ToolProfile profile)
+{
+    return QString::fromLatin1(kProfileNames.at(static_cast<std::size_t>(profile)));
+}
+
+std::optional<ToolProfile> toolProfileFromName(QStringView name)
+{
+    for (std::size_t i = 0; i < kProfileNames.size(); ++i) {
+        if (name.compare(QLatin1StringView(kProfileNames.at(i)), Qt::CaseInsensitive) == 0)
+            return static_cast<ToolProfile>(i);
+    }
+    return std::nullopt;
+}
+
 // ---------------------------------------------------------------------------
 
 QJsonObject ToolDefinition::toJson() const

@@ -2,6 +2,7 @@
 /// @brief The model_read / model_locate tools: the data in item models, and where cells are shown.
 
 #include "modelargs_p.h"
+#include "server_p.h"
 #include "valuebudget_p.h"
 
 #include <sonde/guiintegration.h>
@@ -576,11 +577,13 @@ void installModelTools(Server &server)
     // object_invoke takes cells for QModelIndex parameters of views, too (design 0037).
     ModelArgs::setModelResolver(Gui::modelFor);
 
-    server.appendInstructions(
+    // Only for the profiles that list its tools (design 0081).
+    ServerPrivate::get(&server)->appendInstructions(
             QStringLiteral("Tables, lists, trees and combo boxes show item models, whose data is "
                            "not in object_inspect: read it with "
                            "model_read (on the view), and find where a cell is on screen with "
-                           "model_locate before clicking it."));
+                           "model_locate before clicking it."),
+            ToolProfile::Observe);
 
     ToolDefinition read;
     read.name = QStringLiteral("model_read");

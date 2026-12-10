@@ -278,7 +278,7 @@ class Bridge : public QObject
 public:
     /// @brief A bridge to @p upstream, with what @p extension adds (may be null).
     Bridge(std::unique_ptr<Upstream> upstream, RetryPolicy policy, Extension *extension)
-        : m_up(std::move(upstream)), m_policy(policy), m_extension(extension)
+        : m_up(std::move(upstream)), m_policy(std::move(policy)), m_extension(extension)
     {
         m_retry.setSingleShot(true);
         m_retry.setInterval(kRetryIntervalMs);
@@ -304,7 +304,7 @@ public:
     /// @brief Forwards one line read from stdin (newline included).
     void onStdinLine(const QByteArray &received)
     {
-        const QByteArray line = takeExtensionCalls(received);
+        const QByteArray line = askForToolProfiles(takeExtensionCalls(received));
         if (line.isEmpty())
             return; // the extension took all of it
         const QHash<QString, QJsonValue> ids = messageIds(line, true);
@@ -725,6 +725,33 @@ private:
         return QJsonDocument(rest).toJson(QJsonDocument::Compact) + '\n';
     }
 
+    /// @brief @p line, with its tools/list requests asking for each tool's profile, if the
+    ///        extension wants them (design 0081).
+    QByteArray askForToolProfiles(const QByteArray &line) const
+    {
+        if (!m_extension || !m_extension->wantsToolProfiles() || !line.contains("tools/list"))
+            return line;
+        const auto ask = [](QJsonObject m) {
+            if (m.value(QStringLiteral("method")).toString() != QLatin1StringView("tools/list"))
+                return m;
+            QJsonObject params = m.value(QStringLiteral("params")).toObject();
+            QJsonObject meta = params.value(QStringLiteral("_meta")).toObject();
+            meta.insert(QStringLiteral("sonde/profiles"), true);
+            params.insert(QStringLiteral("_meta"), meta);
+            m.insert(QStringLiteral("params"), params);
+            return m;
+        };
+        const QJsonDocument doc = QJsonDocument::fromJson(line);
+        if (doc.isObject())
+            return jsonLine(ask(doc.object()));
+        if (!doc.isArray())
+            return line;
+        QJsonArray out;
+        for (const auto &v : doc.array())
+            out.append(ask(v.toObject()));
+        return QJsonDocument(out).toJson(QJsonDocument::Compact) + '\n';
+    }
+
     /// @brief Whether @p m is a tools/call request.
     static bool isToolCall(const QJsonObject &m)
     {
@@ -839,7 +866,8 @@ private:
         QJsonObject result = m.value(QStringLiteral("result")).toObject();
         if (result.isEmpty())
             return m; // an error
-        QJsonArray tools = result.value(QStringLiteral("tools")).toArray();
+        QJsonArray tools =
+                m_extension->toolsToKeep(result.value(QStringLiteral("tools")).toArray());
         const QJsonArray added = m_extension->toolsToAdd(tools);
         for (const auto &tool : added)
             tools.append(tool);
@@ -1300,6 +1328,10 @@ QList<OptionDoc> commandLineOptions()
           QStringLiteral("With --reconnect: how long to hold requests while the application is "
                          "away (default %1).")
                   .arg(kDefaultHoldSeconds) },
+        { QStringLiteral("profile"), QStringLiteral("profile"),
+          QStringLiteral("monitor or observe: list only that profile's tools, and refuse the "
+                         "others without asking the application. The application's own "
+                         "profile is the limit; this narrows it for the agent's sake.") },
     };
 }
 
@@ -1318,6 +1350,103 @@ QStringList protocolVersions()
     // Every Sonde 1.x server speaks these (tests/cli checks the server still does).
     return { QStringLiteral("2025-11-25"), QStringLiteral("2025-06-18"),
              QStringLiteral("2025-03-26"), QStringLiteral("2024-11-05") };
+}
+
+namespace {
+
+/// @brief The profiles, lowest first (design 0081).
+const QStringList &profileNames()
+{
+    static const QStringList names{ QStringLiteral("monitor"), QStringLiteral("observe"),
+                                    QStringLiteral("full") };
+    return names;
+}
+
+/// @brief Lists only the tools of a profile, and refuses the others itself (design 0081);
+///        what another extension (sonde-viewer's) adds is listed whatever the profile.
+class ProfileFilter : public Extension
+{
+public:
+    /// @brief Narrows to the profile at @p rank in profileNames(), around @p inner (or null).
+    ProfileFilter(qsizetype rank, Extension *inner) : m_rank(rank), m_inner(inner) { }
+
+    QJsonArray toolsToKeep(const QJsonArray &tools) override
+    {
+        QJsonArray kept;
+        for (const auto &t : tools) {
+            QJsonObject tool = t.toObject();
+            const QString name = tool.value(QStringLiteral("name")).toString();
+            QJsonObject meta = tool.value(QStringLiteral("_meta")).toObject();
+            // The application says, when asked; an older one doesn't, and the rule it would
+            // apply is the guess: read-only tools observe, the rest act.
+            qsizetype rank =
+                    profileNames().indexOf(meta.take(QStringLiteral("sonde/profile")).toString());
+            if (rank < 0) {
+                rank = tool.value(QStringLiteral("annotations"))
+                                .toObject()
+                                .value(QStringLiteral("readOnlyHint"))
+                                .toBool()
+                        ? 1
+                        : 2;
+            }
+            m_ranks.insert(name, rank);
+            if (rank > m_rank)
+                continue;
+            if (meta.isEmpty()) {
+                tool.remove(QStringLiteral("_meta"));
+            } else {
+                tool.insert(QStringLiteral("_meta"), meta);
+            }
+            kept.append(tool);
+        }
+        return m_inner ? m_inner->toolsToKeep(kept) : kept;
+    }
+    QJsonArray toolsToAdd(const QJsonArray &tools) override
+    {
+        return m_inner ? m_inner->toolsToAdd(tools) : QJsonArray();
+    }
+    bool wantsToolProfiles() const override { return true; }
+    bool call(const QJsonObject &params,
+              std::function<void(const QJsonObject &result)> answer) override
+    {
+        const QString name = params.value(QStringLiteral("name")).toString();
+        // Only a tool the application listed above the profile: one it doesn't know, it
+        // refuses as it always does.
+        if (m_ranks.value(name, 0) > m_rank) {
+            const QString text = QStringLiteral("%1 isn't available: this endpoint is for %2.")
+                                         .arg(name,
+                                              m_rank == 0 ? QStringLiteral("monitoring")
+                                                          : QStringLiteral("observing"));
+            answer({ { QStringLiteral("content"),
+                       QJsonArray{ QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
+                                                { QStringLiteral("text"), text } } } },
+                     { QStringLiteral("isError"), true } });
+            return true;
+        }
+        return m_inner && m_inner->call(params, std::move(answer));
+    }
+    void connected() override
+    {
+        if (m_inner)
+            m_inner->connected();
+    }
+    void disconnected() override
+    {
+        if (m_inner)
+            m_inner->disconnected();
+    }
+
+private:
+    qsizetype m_rank; ///< The profile's place in profileNames().
+    Extension *m_inner; ///< The extension it narrows, or null.
+    QHash<QString, qsizetype> m_ranks; ///< Each listed tool's profile, by name.
+};
+
+} // namespace
+
+bool isProfileName(const QString &name)
+{
+    return profileNames().contains(name);
 }
 
 std::optional<int> holdSeconds(const QString &text)
@@ -1383,11 +1512,29 @@ std::unique_ptr<Upstream> Extension::newUpstream() const
     return m_factory ? m_factory() : nullptr;
 }
 
+namespace {
+
+/// @brief @p extension, narrowed to @p policy's profile if it has one; @p filter keeps the
+///        narrowing alive.
+Extension *narrowed(const RetryPolicy &policy, Extension *extension,
+                    std::unique_ptr<ProfileFilter> &filter)
+{
+    const qsizetype rank = profileNames().indexOf(policy.profile);
+    if (rank < 0 || rank == profileNames().size() - 1)
+        return extension; // none, or full: nothing to narrow
+    filter = std::make_unique<ProfileFilter>(rank, extension);
+    return filter.get();
+}
+
+} // namespace
+
 int run(const QString &name, const RetryPolicy &policy, Extension *extension)
 {
     if (extension)
         extension->setUpstreamFactory([name] { return std::make_unique<LocalUpstream>(name); });
-    Bridge bridge(std::make_unique<LocalUpstream>(name), policy, extension);
+    std::unique_ptr<ProfileFilter> filter;
+    Bridge bridge(std::make_unique<LocalUpstream>(name), policy,
+                  narrowed(policy, extension, filter));
     return runBridge(bridge);
 }
 
@@ -1395,7 +1542,9 @@ int run(FindCommand find, const RetryPolicy &policy, Extension *extension)
 {
     if (extension)
         extension->setUpstreamFactory([find] { return std::make_unique<ProcessUpstream>(find); });
-    Bridge bridge(std::make_unique<ProcessUpstream>(std::move(find)), policy, extension);
+    std::unique_ptr<ProfileFilter> filter;
+    Bridge bridge(std::make_unique<ProcessUpstream>(std::move(find)), policy,
+                  narrowed(policy, extension, filter));
     return runBridge(bridge);
 }
 

@@ -52,6 +52,10 @@ public:
 
     /// @brief Writes failed, newest last, for the window's log: "count: why".
     QStringList failedWrites() const { return m_failedWrites; }
+    /// @brief Makes every property read-only, saying @p why a write fails, or writable
+    ///        again with an empty @p why: the viewer's session is below the full profile
+    ///        (design 0081).
+    void setReadOnly(const QString &why) { m_readOnly = why; }
 
 Q_SIGNALS:
     /// @brief A write the window made failed: the mirror has the application's value again.
@@ -78,6 +82,7 @@ private:
     QString m_className; ///< The object's class.
     QList<QPair<QString, Property>> m_properties; ///< Its properties, in object_inspect's order.
     QStringList m_failedWrites; ///< See failedWrites().
+    QString m_readOnly; ///< Why a write fails without asking (see setReadOnly()), or empty.
 };
 
 /// @brief The mirrors the viewer's windows use, each read at the fastest rate a window that
@@ -108,6 +113,9 @@ public:
 
     /// @brief Every mirror, for the tests.
     QList<Mirror *> all() const;
+    /// @brief Makes every mirror, and those made later, read-only for @p why, or writable
+    ///        with an empty @p why (see Mirror::setReadOnly()).
+    void setReadOnly(const QString &why);
 
     /// @brief Says that a window's object can't be read: gone from the application, or not
     ///        found again after a restart. Once per object until it reads again; meanwhile
@@ -140,6 +148,7 @@ private:
     QObject *m_root; ///< The mirrors' parent: "sondeMirrors", below the application.
     QHash<int, Entry> m_entries; ///< By a key of their own: an object's id may change.
     int m_nextKey = 0; ///< The last key given.
+    QString m_readOnly; ///< See setReadOnly().
 };
 
 } // namespace Sonde::Viewer
