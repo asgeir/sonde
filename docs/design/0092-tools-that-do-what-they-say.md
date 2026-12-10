@@ -5,6 +5,7 @@
 | **Status** | Accepted; implemented |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
+| **Updated by** | [0094](0094-reading-past-a-cut-value.md) (reading past a cut value) |
 | **Related** | [0008](0008-input-delivery-reports.md) (delivery reports), [0023](0023-qml-template-library.md) (trust), [0048](0048-handing-control-between-user-and-agent.md) (hand-over), [0052](0052-objects-that-arent-qobjects.md) (stand-ins) |
 
 ## Summary
