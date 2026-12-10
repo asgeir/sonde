@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phases 1 and 2 implemented |
+| **Status** | Accepted; implemented |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-10 |
 | **Related** | [0008](0008-input-delivery-reports.md) (delivery reports), [0023](0023-qml-template-library.md) (trust), [0048](0048-handing-control-between-user-and-agent.md) (hand-over), [0052](0052-objects-that-arent-qobjects.md) (stand-ins) |
@@ -325,6 +325,52 @@ Each fix has a test that fails on the code before it, apart from 43, 48, 54 and 
 - **42.** The panel's `destroyed` handler sends the `handover` event if it was the user's
   turn, with `windowClosed` and what a "show me" turn recorded until then; the event's
   schema has the new field. `GuiTest.HandoverPanelGoesWithItsWindow`.
+
+### Phase 3
+
+- **39, 40, aiming.** `Graphics::viewportGeometry()` maps the item's bounding rectangle
+  through `deviceTransform(viewportTransform())`, and picks the view as the design says.
+  The tree still puts items under the first view, so ids and specs are unchanged. Tests,
+  each failing before: `GraphicsViewTest.AnItemThatIgnoresTransformationsIsClickedWhereItIsDrawn`
+  (a rectangle with its corner at its position, in a view zoomed three times),
+  `AnItemIsClickedThroughAViewThatShowsIt` and `AnItemOutsideTheViewportFails`.
+- **40, the miss.** `resolveTarget()` asks `Gui::objectsAt()` what is on top at the
+  point, before delivery, for a target in a Graphics View (a `QGraphicsObject`, or an
+  object with a `QGraphicsView` above it in the tree), and the note follows from that
+  instead of the delivery report. Asking after delivery would call a click that deletes
+  or moves the item a miss. A stand-in of another integration keeps the old rule: no
+  note, since nothing tells. `GraphicsViewTest.AClickOnACoveredItemSaysItMissed`. On the
+  graphics-scene example through `build/sonde`, clicks on boats, a label's field and the
+  lighthouse reach them with no note.
+- **53, the budget.** The public `variantToJson()` is unchanged: an application may call
+  it, and cutting its values would change what they get. The tools use a private overload
+  that takes a `ValueBudget` (`valuebudget_p.h`). A byte array is cut by characters but
+  says its length in bytes, and only its first 8,000 bytes are decoded. A map keeps its
+  first 200 keys in order and ends with the key `"…"`. One budget is shared by
+  `object_inspect`'s properties, by `model_read`'s cells, and by one emission's arguments
+  in `signal_watch` and `signal_trace`; an echo of `object_set` or `object_invoke` has its
+  own. `VariantToJson.ABudgetCutsLongValues`, `AFullReplyReadsNoMore`,
+  `IntrospectionTest.InspectCutsLargeValues`, `ModelTest.ALongCellIsCut`.
+- **The note on a cut value.** The design said the note names `qml_eval` on a slice. On
+  the graphics-scene example that tool doesn't exist: it comes with the Quick library. The
+  note now says what was cut, and suggests `qml_eval` only where the server has it
+  (`Server::hasTool()`). An application without it has no way to read the rest; that is
+  in [rough-edges.md](../rough-edges.md). `model_read`'s note says to read fewer rows.
+- **57.** `compiles()` keeps the guard on, and fails with `untrustedReply()` when the
+  guard refused a file. The file being saved is passed (`LibraryGuard::allow()`): the
+  engine compiles the new text, not what is on disk, which with `replace` may be an
+  untrusted older version. `QmlTemplateTest.ASaveWhoseImportIsNotTrustedIsRefused`.
+  `ALinkInTheLibraryIsNotTrustedForWhereItLeads` saved a template importing linked
+  components that weren't trusted, then checked that opening it failed; the save now
+  fails instead, and the test checks that.
+- **58.** `Trust::outsideImports()` reads a file's `import "path"` lines, resolves each
+  from the file's directory, and keeps those outside every library. The part of the path
+  that exists is made canonical, so a file not there yet compares with canonical library
+  directories (`/var` and `/private/var` on macOS; `Trust.OutsideImportsAreThoseThatLeaveTheLibraries`
+  found it). `untrustedReply()` lists them, and `sonde trust` prints a line under each file
+  (the smoke test's `check_trust`). The double read is written down in
+  [qml-windows.md](../guide/qml-windows.md#trusting-templates), as decided.
+  `QmlTemplateTest.TheRefusalNamesImportsFromOutsideTheLibraries`.
 
 ## References
 

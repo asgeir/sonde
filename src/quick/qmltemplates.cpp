@@ -483,7 +483,14 @@ void LibraryGuard::begin(const Locations &where)
     m_where = where;
     m_where.project = where.project.isEmpty() ? QString() : canonicalOrClean(where.project);
     m_where.user = canonicalOrClean(where.user);
+    m_allowed.clear();
     m_untrusted.clear();
+}
+
+void LibraryGuard::allow(const QString &path)
+{
+    const QMutexLocker lock(&m_mutex);
+    m_allowed = canonicalOrClean(path);
 }
 
 void LibraryGuard::end()
@@ -501,16 +508,20 @@ QList<TrustFile> LibraryGuard::untrusted() const
 bool LibraryGuard::check(const QString &path, bool record)
 {
     Locations where;
+    QString allowed;
     {
         const QMutexLocker lock(&m_mutex);
         if (!m_active)
             return true;
         where = m_where;
+        allowed = m_allowed;
     }
     const QFileInfo info(path);
     if (!info.isFile())
         return true;
     const QString canonical = Instance::canonicalPath(info.filePath());
+    if (!allowed.isEmpty() && canonical == allowed)
+        return true;
     const std::optional<std::pair<QString, QString>> in = namedIn(info, canonical, where);
     if (!in)
         return true;
@@ -586,6 +597,29 @@ bool checkName(const QString &name, bool component, QString *error)
     return false;
 }
 
+namespace {
+
+/// @brief The note naming what @p files import from outside the libraries, or empty.
+QString outsideImportsNote(const QList<TrustFile> &files, const Locations &where)
+{
+    QStringList outside;
+    for (const TrustFile &f : files) {
+        for (const QString &p :
+             Trust::outsideImports(f.path, f.source.toUtf8(), { where.project, where.user })) {
+            if (!outside.contains(p))
+                outside << p;
+        }
+    }
+    if (outside.isEmpty())
+        return { };
+    return QStringLiteral("They import from outside the libraries, which trust doesn't "
+                          "check: whatever is there when the template opens runs too "
+                          "(design 0092):\n- ")
+            + outside.join(QStringLiteral("\n- ")) + u'\n';
+}
+
+} // namespace
+
 QString untrustedReply(const QString &templateName, const QList<TrustFile> &files,
                        const Locations &where)
 {
@@ -599,6 +633,7 @@ QString untrustedReply(const QString &templateName, const QList<TrustFile> &file
         text += QStringLiteral("- %1: %2\n").arg(f.path, f.reason);
         (!userDir.isEmpty() && f.path.startsWith(userDir + u'/') ? user : project) << f.name;
     }
+    text += outsideImportsNote(files, where);
     text += QStringLiteral("Trusting them is the user's decision: ask them to read the files, "
                            "then to run");
     if (!project.isEmpty())

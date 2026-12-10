@@ -373,6 +373,20 @@ options:
             os.remove(loop)
         expect_sonde(work, env, "trust", "--revoke", "hello", what="trust --revoke, after the loop",
                      out="revoked 1 entry\n")
+    # Design 0092: what a file imports from outside the libraries is named, as trust doesn't
+    # cover it.
+    outside = os.path.join(work, ".sonde", "qml", "outside.qml")
+    with open(outside, "w", encoding="utf-8") as f:
+        f.write('import QtQuick\nimport "../../shared"\nimport "components"\nItem {}\n')
+    try:
+        expect_sonde(work, env, "trust", "outside", what="trust outside, which imports from outside",
+                     out=re.compile(r"trusted .*outside\.qml \(project library, sha256 [0-9a-f]{12}\)\n"
+                                    r"  it imports .*shared, outside the libraries: trust doesn't check "
+                                    r"what is there\n"))
+        expect_sonde(work, env, "trust", "--revoke", "outside", what="trust --revoke outside",
+                     out="revoked 1 entry\n")
+    finally:
+        os.remove(outside)
     expect_sonde(work, env, "trust", "--list", what="trust --list, at the end", out=nothing)
 
 

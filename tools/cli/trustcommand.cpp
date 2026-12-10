@@ -174,6 +174,16 @@ void trustCommand(const TrustRequest &request)
         files.append({ libraryFileName(relative), Instance::canonicalPath(path), digest });
         print(QStringLiteral("trusted %1 (%2 library, sha256 %3)")
                       .arg(nativePath(path), which, digest.left(12)));
+        // What it imports from outside the libraries isn't covered (design 0092).
+        QFile file(path);
+        if (file.open(QIODevice::ReadOnly)) {
+            for (const QString &outside :
+                 Trust::outsideImports(path, file.readAll(), { where.project, where.user })) {
+                print(QStringLiteral("  it imports %1, outside the libraries: trust doesn't "
+                                     "check what is there")
+                              .arg(nativePath(outside)));
+            }
+        }
     }
     if (!store.trust(files, true, QString(), QStringLiteral("user"), &error))
         fail(error);

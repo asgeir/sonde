@@ -417,17 +417,65 @@ std::optional<ItemInView> itemOf(QObject *object)
     return ItemInView{ view, reinterpret_cast<QGraphicsItem *>(*key) };
 }
 
-std::optional<InViewport> viewportGeometry(QObject *object)
+namespace {
+
+/// @brief Where @p rect, in @p item's coordinates, is drawn in @p view's viewport.
+/// @details Through the item's device transform, so an item that ignores transformations
+///          is mapped as the view draws it, not as the zoom would (design 0092).
+QRectF drawnIn(const QGraphicsView *view, const QGraphicsItem *item, const QRectF &rect)
+{
+    return item->deviceTransform(view->viewportTransform()).mapRect(rect);
+}
+
+/// @brief Where @p rect, in @p item's coordinates, is shown: through the first visible view
+///        whose viewport it meets; else the first visible view; else the first (design 0092).
+InViewport shownBy(const QObject *object, const QGraphicsItem *item, const QRectF &rect)
 {
     InViewport out;
+    const QGraphicsScene *scene = item->scene();
+    if (!scene || scene->views().isEmpty()) {
+        out.why = QStringLiteral("%1 is in no view").arg(ObjectTree::describeBrief(object));
+        return out;
+    }
+    const QList<QGraphicsView *> views = scene->views();
+    const QGraphicsView *chosen = nullptr;
+    bool meets = false;
+    for (const QGraphicsView *view : views) {
+        if (!view->isVisible())
+            continue;
+        if (drawnIn(view, item, rect).intersects(QRectF(view->viewport()->rect()))) {
+            chosen = view;
+            meets = true;
+            break;
+        }
+        if (!chosen)
+            chosen = view;
+    }
+    if (!chosen)
+        chosen = views.first();
+    if (!meets && chosen->isVisible()) {
+        out.why = QStringLiteral("%1 is outside the visible part of the view; scroll it into "
+                                 "view first")
+                          .arg(ObjectTree::describeBrief(object));
+        return out;
+    }
+    // A hidden view: shownIn() says why it isn't shown.
+    out.viewport = chosen->viewport();
+    out.rect = drawnIn(chosen, item, rect);
+    return out;
+}
+
+} // namespace
+
+std::optional<InViewport> viewportGeometry(QObject *object)
+{
     if (auto in = itemOf(object)) {
         if (!in->item->isVisible()) {
+            InViewport out;
             out.why = QStringLiteral("%1 is hidden").arg(ObjectTree::describeBrief(object));
             return out;
         }
-        out.viewport = in->view->viewport();
-        out.rect = in->view->viewportTransform().mapRect(in->item->sceneBoundingRect());
-        return out;
+        return shownBy(object, in->item, in->item->boundingRect());
     }
     // A stand-in an application made below an item: its rectangle is in the item's
     // coordinates.
@@ -438,9 +486,7 @@ std::optional<InViewport> viewportGeometry(QObject *object)
     const auto in = itemOf(owner);
     if (!in)
         return std::nullopt;
-    out.viewport = in->view->viewport();
-    out.rect = in->view->viewportTransform().mapRect(in->item->mapRectToScene(*rect));
-    return out;
+    return shownBy(object, in->item, *rect);
 }
 
 QObjectList objectsAt(QGraphicsView *view, const QPointF &viewportPos)

@@ -14,6 +14,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QSaveFile>
 #include <QtCore/QStandardPaths>
 
@@ -162,6 +163,55 @@ QString filePath(const QString &directory, const QString &name, bool component)
 QString sha256(const QByteArray &data)
 {
     return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+}
+
+namespace {
+
+/// @brief @p path with its longest existing part made canonical, so a file that doesn't
+///        exist yet compares with canonical directories (/var and /private/var on macOS).
+QString canonicalAsFarAsItExists(const QString &path)
+{
+    QString existing = QDir::cleanPath(path);
+    QString rest;
+    while (!existing.isEmpty() && !QFileInfo::exists(existing)) {
+        const qsizetype slash = existing.lastIndexOf(u'/');
+        if (slash <= 0)
+            return QDir::cleanPath(path);
+        rest = existing.mid(slash) + rest;
+        existing.truncate(slash);
+    }
+    return canonicalOrClean(existing) + rest;
+}
+
+} // namespace
+
+QStringList outsideImports(const QString &path, const QByteArray &data,
+                           const QStringList &libraries)
+{
+    // A path import is a string: `import "dir"`, `import "file.js" as Name`.
+    static const QRegularExpression importLine(QStringLiteral(R"re(^\s*import\s+"([^"]+)")re"),
+                                               QRegularExpression::MultilineOption);
+    static const QRegularExpression scheme(QStringLiteral("^[A-Za-z][A-Za-z0-9+.-]+:"));
+    const QDir dir = QFileInfo(path).absoluteDir();
+    QStringList inside;
+    for (const QString &library : libraries) {
+        if (!library.isEmpty())
+            inside << canonicalOrClean(library);
+    }
+    QStringList out;
+    auto it = importLine.globalMatch(QString::fromUtf8(data));
+    while (it.hasNext()) {
+        const QString target = it.next().captured(1);
+        if (scheme.match(target).hasMatch())
+            continue; // qrc:, a network URL: not a file of the checkout
+        const QString resolved = canonicalAsFarAsItExists(dir.absoluteFilePath(target));
+        const bool covered = std::any_of(inside.cbegin(), inside.cend(), [&](const QString &l) {
+            return resolved == l || resolved.startsWith(l + u'/');
+        });
+        if (!covered && !out.contains(resolved))
+            out << resolved;
+    }
+    return out;
 }
 
 // --- TrustStore -------------------------------------------------------------

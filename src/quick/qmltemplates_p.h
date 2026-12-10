@@ -134,8 +134,11 @@ class LibraryGuard : public QQmlAbstractUrlInterceptor
 public:
     /// @brief Starts checking, for the libraries and store in @p where; clears the record.
     void begin(const Locations &where);
-    /// @brief Stops checking (for compiling a template before it is saved).
+    /// @brief Stops checking.
     void end();
+    /// @brief Passes @p path until the next begin(): the file a save compiles from its new
+    ///        text, which the engine doesn't read from disk (design 0092).
+    void allow(const QString &path);
     /// @brief The untrusted files recorded since begin().
     QList<TrustFile> untrusted() const;
 
@@ -156,6 +159,7 @@ private:
     mutable QMutex m_mutex; ///< Guards everything below.
     bool m_active = false; ///< Whether files are checked.
     Locations m_where; ///< The libraries and store being checked against.
+    QString m_allowed; ///< A canonical path passed without checking; see allow().
     QList<TrustFile> m_untrusted; ///< What was refused since begin().
 };
 

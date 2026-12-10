@@ -12,6 +12,16 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-10: an application without Qt Quick can't read past a cut value.** On the
+  graphics-scene example, a dynamic property holding 1,000 numbers comes back with its
+  first 200 and `"… 800 more"`, as design
+  [0092](design/0092-tools-that-do-what-they-say.md) says. The design's way to read the
+  rest is `qml_eval` on a slice, but that tool comes with the Quick library, and a widgets
+  application has none, so the rest can't be read at all. The note now suggests `qml_eval`
+  only where the server has it. A fix: a tool or argument that reads part of a value,
+  such as `object_inspect` with a property and a range, weighed against the tool list's
+  token budget.
+
 - **2026-12-10: `input_click` can't aim at an action in an open menu.** With the File
   menu of the widgets demo open, `input_click {"object": "QAction[text=&About]"}` still
   says the action "isn't shown as a button" and to "click through its menu", which is

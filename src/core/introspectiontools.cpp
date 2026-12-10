@@ -7,6 +7,7 @@
 
 #include "standin_p.h"
 #include "threadport_p.h"
+#include "valuebudget_p.h"
 
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
@@ -381,14 +382,45 @@ bool hasBinding(const QMetaProperty &p, QObject *o)
     return p.isBindable() && p.bindable(o).hasBinding();
 }
 
+/// @brief The note after a reply whose values were cut to fit it (design 0092), with how to
+///        read the rest if the server has @p qmlEval.
+QString cutValuesNote(bool qmlEval)
+{
+    QString note = QStringLiteral("Note: long values are cut to fit the reply: a string after "
+                                  "2000 characters, a list or map after 200 elements.");
+    if (qmlEval) {
+        note += QStringLiteral(" Read the rest a part at a time with qml_eval, such as a slice "
+                               "of a list.");
+    }
+    return note;
+}
+
+/// @brief @p value as the text a write or a call echoes, within a budget of its own, with
+///        the note if it was cut (design 0092).
+QString echoText(const QVariant &value, bool qmlEval)
+{
+    ValueBudget budget;
+    QString text = jsonText(variantToJson(value, budget));
+    if (budget.wasCut())
+        text += QStringLiteral("\n") + cutValuesNote(qmlEval);
+    return text;
+}
+
 /// @brief "  name: Type = value" lines for the static and dynamic properties of @p o
 ///        whose names contain @p filter (ignoring case; empty keeps them all).
 ///
 /// A BINDABLE property with a binding is marked "(bound)". Properties declared
 /// in QML aren't BINDABLE (the QML engine keeps their bindings itself); the
 /// qml_binding tool covers those.
-QStringList propertyLines(QObject *o, const QString &filter)
+QStringList propertyLines(QObject *o, const QString &filter, ValueBudget &budget)
 {
+    // A line shows the start of a value; the structured content has more (design 0092).
+    const auto shortText = [&budget](const QVariant &v) {
+        QString value = jsonText(variantToJson(v, budget));
+        if (value.size() > 200)
+            value = value.left(197) + QStringLiteral("...");
+        return value;
+    };
     QStringList out;
     const QMetaObject *mo = o->metaObject();
     const auto wanted = [&filter](const char *name) {
@@ -398,12 +430,10 @@ QStringList propertyLines(QObject *o, const QString &filter)
         const QMetaProperty p = mo->property(i);
         if (!wanted(p.name()))
             continue;
-        QString value = jsonText(variantToJson(p.read(o)));
-        if (value.size() > 200)
-            value = value.left(197) + QStringLiteral("...");
         out << QStringLiteral("  %1: %2 = %3%4%5")
                         .arg(QString::fromLatin1(p.name()), QString::fromLatin1(p.typeName()),
-                             value, p.isWritable() ? QString() : QStringLiteral(" (read-only)"),
+                             shortText(p.read(o)),
+                             p.isWritable() ? QString() : QStringLiteral(" (read-only)"),
                              hasBinding(p, o) ? QStringLiteral(" (bound)") : QString());
     }
     const auto dynamicNames = o->dynamicPropertyNames();
@@ -411,8 +441,7 @@ QStringList propertyLines(QObject *o, const QString &filter)
         if (name.startsWith("_q_") || !wanted(name.constData()))
             continue;
         out << QStringLiteral("  %1 (dynamic) = %2")
-                        .arg(QString::fromLatin1(name),
-                             jsonText(variantToJson(o->property(name.constData()))));
+                        .arg(QString::fromLatin1(name), shortText(o->property(name.constData())));
     }
     return out;
 }
@@ -460,10 +489,11 @@ QStringList methodLines(const QMetaObject *mo, const QString &filter)
 
 /// @brief What object_inspect says about @p o after its first lines (@p head), read on
 ///        @p o's thread: its properties and methods.
-QStringList inspectBody(QObject *o, const QJsonObject &args, QStringList out)
+QStringList inspectBody(QObject *o, const QJsonObject &args, QStringList out, bool qmlEval)
 {
     const QString filter = args.value(QStringLiteral("filter")).toString();
-    const QStringList properties = propertyLines(o, filter);
+    ValueBudget budget;
+    const QStringList properties = propertyLines(o, filter, budget);
     const QStringList methods = args.value(QStringLiteral("methods")).toBool(true)
             ? methodLines(o->metaObject(), filter)
             : QStringList();
@@ -474,6 +504,8 @@ QStringList inspectBody(QObject *o, const QJsonObject &args, QStringList out)
             out << QString() << QStringLiteral("properties:") << properties;
         out << methods;
     }
+    if (budget.wasCut())
+        out << QString() << cutValuesNote(qmlEval);
     return out;
 }
 
@@ -503,6 +535,7 @@ ToolResult inspectStructure(const QObject *o, const QString &spec, const QString
         return QLatin1StringView(name).contains(filter, Qt::CaseInsensitive);
     };
     QJsonArray properties;
+    ValueBudget budget;
     const QMetaObject *mo = o->metaObject();
     for (int i = 0; i < mo->propertyCount(); ++i) {
         const QMetaProperty p = mo->property(i);
@@ -512,7 +545,7 @@ ToolResult inspectStructure(const QObject *o, const QString &spec, const QString
                 QJsonObject{ { QStringLiteral("name"), QString::fromLatin1(p.name()) },
                              { QStringLiteral("type"), QString::fromLatin1(p.typeName()) },
                              { QStringLiteral("class"), declaringClass(mo, i) },
-                             { QStringLiteral("value"), variantToJson(p.read(o)) },
+                             { QStringLiteral("value"), variantToJson(p.read(o), budget) },
                              { QStringLiteral("writable"), p.isWritable() },
                              { QStringLiteral("dynamic"), false } });
     }
@@ -525,7 +558,7 @@ ToolResult inspectStructure(const QObject *o, const QString &spec, const QString
                 { QStringLiteral("name"), QString::fromLatin1(name) },
                 { QStringLiteral("type"), QString::fromLatin1(value.metaType().name()) },
                 { QStringLiteral("class"), className },
-                { QStringLiteral("value"), variantToJson(value) },
+                { QStringLiteral("value"), variantToJson(value, budget) },
                 { QStringLiteral("writable"), true },
                 { QStringLiteral("dynamic"), true } });
     }
@@ -544,7 +577,7 @@ QString classOf(const QObject *o)
 }
 
 /// @brief What object_inspect says about @p o, an object of this thread.
-ToolResult inspectHere(QObject *o, const QJsonObject &args)
+ToolResult inspectHere(QObject *o, const QJsonObject &args, bool qmlEval)
 {
     QStringList chain;
     if (ObjectTree::isStandIn(o)) {
@@ -563,7 +596,7 @@ ToolResult inspectHere(QObject *o, const QJsonObject &args)
     }
     out << QStringLiteral("children: %1").arg(children(o).size());
     out << inspectLines(o);
-    return ToolResult::text(inspectBody(o, args, out).join(QLatin1Char('\n')));
+    return ToolResult::text(inspectBody(o, args, out, qmlEval).join(QLatin1Char('\n')));
 }
 
 /// @brief The object_inspect tool. An object of another thread is read on its thread
@@ -577,6 +610,8 @@ void objectInspect(const ToolCall &call, const Server &server)
         call.finish(ToolResult::error(error));
         return;
     }
+    // What the note on a cut value can suggest (design 0092).
+    const bool qmlEval = server.hasTool(QStringLiteral("qml_eval"));
     if (wantsStructure(call)) {
         // The same object, as data (design 0071); its methods aren't included.
         const QString spec = idFor(o);
@@ -603,23 +638,24 @@ void objectInspect(const ToolCall &call, const Server &server)
         // What needs the object tree, here; the rest on its thread.
         const QStringList head{ describeBrief(o), QStringLiteral("thread: ") + thread,
                                 QStringLiteral("inherits: ") + chain.join(QStringLiteral(" > ")) };
-        runOnObjectThread(call, server, o, [o, args, head] {
+        runOnObjectThread(call, server, o, [o, args, head, qmlEval] {
             QStringList out = head;
             if (const QObject *p = o->parent())
                 out << QStringLiteral("parent: ") + briefOnAnyThread(p);
             out << QStringLiteral("children: %1").arg(o->children().size());
-            return ToolResult::text(inspectBody(o, args, out).join(QLatin1Char('\n')));
+            return ToolResult::text(inspectBody(o, args, out, qmlEval).join(QLatin1Char('\n')));
         });
         return;
     }
 
     if (const auto portObject = Detail::portObjectOf(o)) {
         // Shown by a thread's port (design 0062): read there first, then described here.
-        onPortObject(call, server, o, portObject->first, portObject->second, { }, std::nullopt,
-                     [call, o, args](bool) { call.finish(inspectHere(o, args)); });
+        onPortObject(
+                call, server, o, portObject->first, portObject->second, { }, std::nullopt,
+                [call, o, args, qmlEval](bool) { call.finish(inspectHere(o, args, qmlEval)); });
         return;
     }
-    call.finish(inspectHere(o, args));
+    call.finish(inspectHere(o, args, qmlEval));
 }
 
 /// @brief Registers object_inspect.
@@ -662,6 +698,7 @@ void objectSetProperty(const ToolCall &call, const Server &server)
     }
     const QByteArray name = args.value(QStringLiteral("property")).toString().toLatin1();
     const QJsonValue value = args.value(QStringLiteral("value"));
+    const bool qmlEval = server.hasTool(QStringLiteral("qml_eval")); // for the note (0092)
     Detail::applicationMayHaveRun(); // a setter may change what Sonde has learnt (0052)
     if (const auto portObject = Detail::portObjectOf(o)) {
         // Shown by a thread's port (design 0062): written there, then read back.
@@ -671,19 +708,18 @@ void objectSetProperty(const ToolCall &call, const Server &server)
                               .arg(QString::fromLatin1(name)));
             return;
         }
-        onPortObject(
-                call, server, o, portObject->first, portObject->second, QString::fromLatin1(name),
-                v, [call, o, name](bool written) {
-                    if (!written) {
-                        call.fail(QStringLiteral("%1 couldn't set '%2'")
-                                          .arg(describeBrief(o), QString::fromLatin1(name)));
-                        return;
-                    }
-                    call.finish(ToolResult::text(
-                            QStringLiteral("%1.%2 = %3")
-                                    .arg(describe(o), QString::fromLatin1(name),
-                                         jsonText(variantToJson(o->property(name.constData()))))));
-                });
+        onPortObject(call, server, o, portObject->first, portObject->second,
+                     QString::fromLatin1(name), v, [call, o, name, qmlEval](bool written) {
+                         if (!written) {
+                             call.fail(QStringLiteral("%1 couldn't set '%2'")
+                                               .arg(describeBrief(o), QString::fromLatin1(name)));
+                             return;
+                         }
+                         call.finish(ToolResult::text(
+                                 QStringLiteral("%1.%2 = %3")
+                                         .arg(describe(o), QString::fromLatin1(name),
+                                              echoText(o->property(name.constData()), qmlEval))));
+                     });
         return;
     }
     const int idx = o->metaObject()->indexOfProperty(name.constData());
@@ -714,17 +750,16 @@ void objectSetProperty(const ToolCall &call, const Server &server)
         return;
     }
     const QString who = here ? QString() : describeBrief(o);
-    runOnObjectThread(call, server, o, [o, idx, name, converted, here, who] {
+    runOnObjectThread(call, server, o, [o, idx, name, converted, here, who, qmlEval] {
         if (idx < 0) {
             o->setProperty(name.constData(), converted);
         } else if (!o->metaObject()->property(idx).write(o, converted)) {
             return ToolResult::error(
                     QStringLiteral("Writing property '%1' failed").arg(QString::fromLatin1(name)));
         }
-        return ToolResult::text(
-                QStringLiteral("%1.%2 = %3")
-                        .arg(here ? describe(o) : who, QString::fromLatin1(name),
-                             jsonText(variantToJson(o->property(name.constData())))));
+        return ToolResult::text(QStringLiteral("%1.%2 = %3")
+                                        .arg(here ? describe(o) : who, QString::fromLatin1(name),
+                                             echoText(o->property(name.constData()), qmlEval)));
     });
 }
 
@@ -773,7 +808,7 @@ std::optional<QList<QVariant>> convertArguments(QObject *o, const QMetaMethod &m
 }
 
 /// @brief Invokes @p m on @p o with @p values, directly: on @p o's thread.
-ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &values)
+ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &values, bool qmlEval)
 {
     QList<QByteArray> typeNames;
     for (int a = 0; a < m.parameterCount(); ++a)
@@ -805,7 +840,7 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
         return ToolResult::error(QStringLiteral("Invoking %1 failed").arg(signature));
     QString text = QStringLiteral("Invoked %1").arg(signature);
     if (ret.isValid())
-        text += QStringLiteral(" -> ") + jsonText(variantToJson(ret));
+        text += QStringLiteral(" -> ") + echoText(ret, qmlEval);
     return ToolResult::text(text);
 }
 
@@ -814,6 +849,7 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
 ///        (design 0059).
 void objectInvoke(const ToolCall &call, const Server &server)
 {
+    const bool qmlEval = server.hasTool(QStringLiteral("qml_eval")); // for the note (0092)
     const QJsonObject args = call.arguments();
     QString error;
     QObject *o = argumentObject(args, &error);
@@ -842,8 +878,8 @@ void objectInvoke(const ToolCall &call, const Server &server)
         if (m.parameterCount() != callArgs.size())
             continue;
         if (auto values = convertArguments(o, m, callArgs, here, &lastError)) {
-            runOnObjectThread(call, server, o, [o, m, values = *std::move(values)] {
-                return invokeWith(o, m, values);
+            runOnObjectThread(call, server, o, [o, m, values = *std::move(values), qmlEval] {
+                return invokeWith(o, m, values, qmlEval);
             });
             return;
         }

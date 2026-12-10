@@ -2,6 +2,7 @@
 /// @brief The model_read / model_locate tools: the data in item models, and where cells are shown.
 
 #include "modelargs_p.h"
+#include "valuebudget_p.h"
 
 #include <sonde/guiintegration.h>
 #include <sonde/guitools.h>
@@ -112,7 +113,7 @@ std::optional<QList<Role>> rolesFor(const QAbstractItemModel *model, const QJson
 }
 
 /// @brief A cell value as JSON; check states by name, decorations described rather than encoded.
-QJsonValue cellJson(const QVariant &v, int role)
+QJsonValue cellJson(const QVariant &v, int role, ValueBudget &budget)
 {
     if (!v.isValid())
         return QJsonValue::Null;
@@ -125,7 +126,7 @@ QJsonValue cellJson(const QVariant &v, int role)
     }
     if (role == Qt::DecorationRole)
         return QStringLiteral("<%1>").arg(QString::fromLatin1(v.metaType().name()));
-    return variantToJson(v);
+    return variantToJson(v, budget);
 }
 
 /// @brief The model named by @p spec (a model, or a view or combo box showing one), with the
@@ -178,14 +179,14 @@ std::optional<QModelIndex> parentIndex(const QAbstractItemModel *model, const QJ
 
 /// @brief The cells of one row as JSON objects {role: value}.
 QJsonArray rowCells(const QAbstractItemModel *model, int row, const QList<int> &columns,
-                    const QModelIndex &parent, const QList<Role> &roles)
+                    const QModelIndex &parent, const QList<Role> &roles, ValueBudget &budget)
 {
     QJsonArray cells;
     for (const int c : columns) {
         const QModelIndex index = model->index(row, c, parent);
         QJsonObject cell;
         for (const Role &r : roles) {
-            const QJsonValue v = cellJson(model->data(index, r.role), r.role);
+            const QJsonValue v = cellJson(model->data(index, r.role), r.role, budget);
             if (!v.isNull())
                 cell.insert(r.name, v);
         }
@@ -319,13 +320,14 @@ struct RowShape
     const QList<int> &columns; ///< The columns shown.
     const QList<Role> &roles; ///< The roles read from each cell.
     bool flat; ///< The model ignores parents (see mirrorsItsLevel()): no children.
+    ValueBudget &budget; ///< The reply's budget for values (design 0092).
 };
 
 /// @brief Row @p r of @p model under @p parent, read through @p view, as JSON.
 QJsonObject readRow(const QAbstractItemModel *model, QObject *view, int r,
                     const QModelIndex &parent, const RowShape &shape)
 {
-    const QJsonArray cells = rowCells(model, r, shape.columns, parent, shape.roles);
+    const QJsonArray cells = rowCells(model, r, shape.columns, parent, shape.roles, shape.budget);
     const QModelIndex first = model->index(r, 0, parent);
     const int children = !shape.flat && model->hasChildren(first) ? model->rowCount(first) : 0;
     // Only a tree view knows whether a row is open (design 0037).
@@ -407,14 +409,20 @@ ToolResult modelRead(const QJsonObject &args)
                                             : QString()) };
     QJsonArray rowsJson;
     const bool flat = mirrorsItsLevel(model, *parent, rowCount);
+    ValueBudget budget;
     for (const int r : rows)
-        rowsJson.append(readRow(model, view, r, *parent, { *columns, *roles, flat }));
+        rowsJson.append(readRow(model, view, r, *parent, { *columns, *roles, flat, budget }));
     if (rows.isEmpty()) {
         lines << (args.contains(QStringLiteral("find")) ? QStringLiteral("No row matches.")
                                                         : QStringLiteral("No rows."));
     }
     if (more)
         lines << QStringLiteral("More rows: use 'row' and 'rows' to page, or 'find'.");
+    if (budget.wasCut()) {
+        lines << QStringLiteral("Long cells are cut to fit the reply: a text after 2000 "
+                                "characters, a list after 200 elements, and every cell once the "
+                                "reply is full; read fewer 'rows' at a time for those.");
+    }
     if (!someColumns && columnCount > columns->size())
         lines << QStringLiteral("Only the first %1 columns are shown.").arg(columns->size());
     if (const QStringList same = repeatedRoles(rowsJson);

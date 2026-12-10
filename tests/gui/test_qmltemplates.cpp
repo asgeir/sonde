@@ -329,15 +329,60 @@ TEST_F(QmlTemplateTest, ALinkInTheLibraryIsNotTrustedForWhereItLeads)
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("linked.qml: new")))
             << resultText(r).toStdString();
 
-    // So can a directory of components, which a trusted template imports.
+    // So can a directory of components, which a template imports. Saving the template
+    // compiles it with the guard on (design 0092), so the component is refused then.
     writeFile(tmp.filePath(QStringLiteral("elsewhere/parts/Badge.qml")), badge());
     ASSERT_TRUE(QFile::link(tmp.filePath(QStringLiteral("elsewhere/parts")),
                             projectDir() + QStringLiteral("/components")));
-    ASSERT_FALSE(isError(save(QStringLiteral("badge"), badgeTemplate())));
-    const QJsonObject refused = open(QStringLiteral("badge"));
-    ASSERT_TRUE(isError(refused)) << "a component reached through a link opened without trust";
+    const QJsonObject refused = save(QStringLiteral("badge"), badgeTemplate());
+    ASSERT_TRUE(isError(refused)) << "a component reached through a link compiled without trust";
     EXPECT_TRUE(resultText(refused).contains(QStringLiteral("sonde trust components/Badge.qml")))
             << resultText(refused).toStdString();
+}
+
+// Design 0092: saving compiles the template with the guard on, so a component that isn't
+// trusted, which could name a plugin in its qmldir, refuses the save rather than loading.
+TEST_F(QmlTemplateTest, ASaveWhoseImportIsNotTrustedIsRefused)
+{
+    writeFile(projectDir() + QStringLiteral("/components/Badge.qml"), badge());
+    const QJsonObject refused = save(QStringLiteral("badge"), badgeTemplate());
+    ASSERT_TRUE(isError(refused));
+    const QString text = resultText(refused);
+    EXPECT_TRUE(text.startsWith(QStringLiteral("Not saved: "))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("Badge.qml: new"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("sonde trust components/Badge.qml")))
+            << text.toStdString();
+    EXPECT_FALSE(QFileInfo::exists(projectDir() + QStringLiteral("/badge.qml")));
+
+    // Once the component is trusted, the same save goes through.
+    ASSERT_FALSE(isError(
+            save(QStringLiteral("Badge"), badge(),
+                 { { QStringLiteral("component"), true }, { QStringLiteral("replace"), true } })));
+    const QJsonObject saved = save(QStringLiteral("badge"), badgeTemplate());
+    EXPECT_FALSE(isError(saved)) << resultText(saved).toStdString();
+}
+
+// Design 0092: trust covers the libraries' files only, so the refusal names what a template
+// imports from outside them.
+TEST_F(QmlTemplateTest, TheRefusalNamesImportsFromOutsideTheLibraries)
+{
+    writeFile(tmp.filePath(QStringLiteral("a/shared/Thing.qml")), badge());
+    writeFile(projectDir() + QStringLiteral("/outside.qml"),
+              QStringLiteral("// sonde-template\n"
+                             "// description: Imports from outside.\n"
+                             "import QtQuick\n"
+                             "import \"../../shared\"\n"
+                             "import \"components\"\n"
+                             "Item { Thing { } }\n"));
+    const QJsonObject refused = open(QStringLiteral("outside"));
+    ASSERT_TRUE(isError(refused));
+    const QString text = resultText(refused);
+    EXPECT_TRUE(text.contains(QStringLiteral("import from outside the libraries")))
+            << text.toStdString();
+    EXPECT_TRUE(
+            text.contains(QFileInfo(tmp.filePath(QStringLiteral("a/shared"))).canonicalFilePath()))
+            << text.toStdString();
+    EXPECT_FALSE(text.contains(QStringLiteral("/components\n"))) << text.toStdString();
 }
 
 TEST_F(QmlTemplateTest, SavedTemplatesAreTrustedOnlyInTheirCheckout)

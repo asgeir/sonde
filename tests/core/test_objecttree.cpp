@@ -4,6 +4,7 @@
 #include <sonde/objecttree.h>
 
 #include "objectspec_p.h"
+#include "valuebudget_p.h"
 
 #include "testobject.h"
 #include "testsupport.h"
@@ -549,4 +550,68 @@ TEST(JsonToVariant, OutOfRangeIntegersAreRejected)
                             { QStringLiteral("y"), -2147483648.0 } };
     ASSERT_TRUE(convert(edge, QMetaType::fromType<QPoint>(), &v, &error));
     EXPECT_EQ(v.toPoint(), QPoint(2147483647, -2147483647 - 1));
+}
+
+// Design 0092: within a budget, a long string, list or map is cut, and says how long it was.
+TEST(VariantToJson, ABudgetCutsLongValues)
+{
+    using ObjectTree::ValueBudget;
+    {
+        ValueBudget budget;
+        const QString text = variantToJson(QString(5000, QLatin1Char('a')), budget).toString();
+        EXPECT_TRUE(text.startsWith(QString(ValueBudget::kMaxChars, QLatin1Char('a'))));
+        EXPECT_TRUE(text.endsWith(QStringLiteral("\u2026 (5000 characters)")))
+                << text.toStdString();
+        EXPECT_TRUE(budget.wasCut());
+    }
+    {
+        ValueBudget budget;
+        const QString text = variantToJson(QByteArray(9000, 'b'), budget).toString();
+        EXPECT_EQ(text.size(),
+                  ValueBudget::kMaxChars + QStringLiteral("\u2026 (9000 bytes)").size());
+        EXPECT_TRUE(text.endsWith(QStringLiteral("\u2026 (9000 bytes)"))) << text.toStdString();
+    }
+    {
+        ValueBudget budget;
+        QVariantList list;
+        for (int i = 0; i < 10000; ++i)
+            list << i;
+        const QJsonArray a = variantToJson(list, budget).toArray();
+        ASSERT_EQ(a.size(), ValueBudget::kMaxElements + 1);
+        EXPECT_EQ(a.at(199).toInt(), 199);
+        EXPECT_EQ(a.last().toString(), QStringLiteral("\u2026 9800 more"));
+    }
+    {
+        ValueBudget budget;
+        QVariantMap map;
+        for (int i = 0; i < 300; ++i)
+            map.insert(QStringLiteral("k%1").arg(i, 3, 10, QLatin1Char('0')), i);
+        const QJsonObject o = variantToJson(map, budget).toObject();
+        EXPECT_EQ(o.size(), ValueBudget::kMaxElements + 1);
+        EXPECT_EQ(o.value(QStringLiteral("\u2026")).toString(), QStringLiteral("100 more"));
+    }
+    {
+        // Short values aren't cut, and the public conversion has no budget at all.
+        ValueBudget budget;
+        EXPECT_EQ(variantToJson(QStringLiteral("short"), budget).toString(),
+                  QStringLiteral("short"));
+        EXPECT_EQ(variantToJson(QVariantList{ 1, 2 }, budget).toArray().size(), 2);
+        EXPECT_FALSE(budget.wasCut());
+        EXPECT_EQ(variantToJson(QString(5000, QLatin1Char('a'))).toString().size(), 5000);
+    }
+}
+
+// Design 0092: once a reply has a megabyte of values, later ones aren't read.
+TEST(VariantToJson, AFullReplyReadsNoMore)
+{
+    using ObjectTree::ValueBudget;
+    ValueBudget budget;
+    const QString chunk(ValueBudget::kMaxChars, QLatin1Char('c'));
+    int values = 0;
+    while (!budget.full()) {
+        ASSERT_EQ(variantToJson(chunk, budget).toString(), chunk);
+        ASSERT_LT(++values, 1000);
+    }
+    EXPECT_EQ(variantToJson(42, budget).toString(), ObjectTree::notReadValue());
+    EXPECT_TRUE(budget.wasCut());
 }

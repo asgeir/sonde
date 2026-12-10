@@ -5,6 +5,7 @@
 
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -181,4 +182,29 @@ TEST(Trust, RepathMovesTheGrantsOfMovedFiles)
     EXPECT_EQ(entries->at(0).path, moved);
     EXPECT_EQ(entries->at(0).name, QStringLiteral("a"));
     EXPECT_EQ(entries->at(1).path, b);
+}
+
+// Design 0092: the imports by path that lead outside the libraries, which trust doesn't cover.
+TEST(Trust, OutsideImportsAreThoseThatLeaveTheLibraries)
+{
+    const QTemporaryDir tmp;
+    const QString library = tmp.filePath(QStringLiteral("lib"));
+    ASSERT_TRUE(QDir().mkpath(library + QStringLiteral("/components")));
+    ASSERT_TRUE(QDir().mkpath(tmp.filePath(QStringLiteral("shared"))));
+    const QByteArray qml = "import QtQuick\n"
+                           "import \"components\"\n"
+                           "import \"../shared\"\n"
+                           "  import \"../shared/util.js\" as Util\n"
+                           "import \"qrc:/elsewhere\"\n"
+                           "import \"https://example.com/x\"\n"
+                           "Item {}\n";
+    const QStringList outside = Sonde::Trust::outsideImports(library + QStringLiteral("/t.qml"),
+                                                             qml, { library, QString() });
+    const QString shared = QFileInfo(tmp.filePath(QStringLiteral("shared"))).canonicalFilePath();
+    ASSERT_EQ(outside.size(), 2) << outside.join(u' ').toStdString();
+    EXPECT_EQ(outside.at(0), shared);
+    EXPECT_EQ(outside.at(1), shared + QStringLiteral("/util.js"));
+    EXPECT_TRUE(Sonde::Trust::outsideImports(library + QStringLiteral("/t.qml"),
+                                             "import \"components\"\n", { library })
+                        .isEmpty());
 }

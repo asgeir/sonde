@@ -68,7 +68,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/eventsextension.cpp` | MCP's Events extension (design 0075): `events/list`, `events/poll`, `events/stream`, cursors, heartbeats, and the streams' catching up after back-pressure |
 | `src/core/sonde/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler, and the category filter behind `captureCategory()` |
 | `src/core/events.cpp` | The event ring buffer, `event_read`, `event_wait`, `events://` resources, `Server::addEventSource` |
-| `src/core/sonde/objecttree.h`, `objecttree.cpp` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON |
+| `src/core/sonde/objecttree.h`, `objecttree.cpp`, `valuebudget_p.h` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON; the private `ValueBudget` the tools convert values within (design 0092) |
 | `src/core/sonde/schema.h` | `Sonde::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
 | `src/core/sonde/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set`, `object_invoke` |
 | `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff`, `app_status`, `app_stall_arm`, `app_freeze` (`installStateTools()`) |

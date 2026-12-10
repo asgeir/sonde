@@ -71,6 +71,14 @@ SONDE_CORE_EXPORT QString filePath(const QString &directory, const QString &name
 /// @brief The SHA-256 of @p data, in hex.
 SONDE_CORE_EXPORT QString sha256(const QByteArray &data);
 
+/// @brief The directories and files that @p data, the file @p path, imports by path
+///        (`import "../shared"`), outside every directory of @p libraries (design 0092).
+/// @details Trust covers the files of the libraries only: what is outside is loaded as it is
+///          then, so the trust refusal and `sonde trust` name it. Module imports, and URLs
+///          with a scheme, are left out.
+SONDE_CORE_EXPORT QStringList outsideImports(const QString &path, const QByteArray &data,
+                                             const QStringList &libraries);
+
 /// @brief A file to trust: how it is named, where it is, and its content's hash.
 struct TrustedFile
 {
