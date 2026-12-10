@@ -266,6 +266,18 @@ void ServerPrivate::handleListen(const SessionPtr &session, const QJsonValue &id
                              QStringLiteral("A subscriptions/listen with this id is open")));
         return;
     }
+    // Bounded as event streams are, and counted apart from them (design 0074): each is held
+    // open, and every change is sent to each.
+    if (listensOpen(*session) >= limits.maxConcurrentToolCalls) {
+        reply(JsonRpc::error(
+                id, JsonRpc::ResourceExhausted,
+                QStringLiteral("Too many open subscriptions/listen requests (%1); "
+                               "end one first")
+                        .arg(limits.maxConcurrentToolCalls),
+                QJsonObject{ { QStringLiteral("limit"), QStringLiteral("subscriptions") },
+                             { QStringLiteral("max"), limits.maxConcurrentToolCalls } }));
+        return;
+    }
     const QJsonObject asked = params.value(QStringLiteral("notifications")).toObject();
     Session::Listen listen;
     listen.id = id;

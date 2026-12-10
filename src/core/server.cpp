@@ -483,6 +483,18 @@ SessionPtr ServerPrivate::createSessionless(const QString &transport, const QObj
     return s;
 }
 
+qsizetype ServerPrivate::listensOpen(const Session &session) const
+{
+    if (!session.sessionless)
+        return session.listens.size();
+    qsizetype n = 0;
+    for (const SessionPtr &s : sessions) {
+        if (s->sessionless)
+            n += s->listens.size();
+    }
+    return n;
+}
+
 int ServerPrivate::visibleSessionCount() const
 {
     return static_cast<int>(std::count_if(sessions.cbegin(), sessions.cend(),

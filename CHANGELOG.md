@@ -220,7 +220,10 @@ documents in [docs/design/](docs/design/README.md) say why.
   dialog no longer scrolls, and a click or scroll into such a window says which dialog
   holds the input. When the hand-over panel's window closes during the user's turn, the
   `handover` event says so (`windowClosed`)
-  ([tools.md](docs/guide/tools.md#where-did-the-input-go)).
+  ([tools.md](docs/guide/tools.md#where-did-the-input-go)). `input_drag` finishes a drag
+  the application starts with `QDrag::exec()` where Qt runs the drag loop, as on X11,
+  instead of answering with the drag still held
+  ([tools.md](docs/guide/tools.md#driving-the-application)).
 - **A Graphics View item in a zoomed view, or in a second view,** was clicked in the
   wrong place, and the reply never said the click missed (design
   [0092](docs/design/0092-tools-that-do-what-they-say.md), phase 3). An item is now aimed

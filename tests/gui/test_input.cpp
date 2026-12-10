@@ -1,12 +1,18 @@
 // Mouse and keyboard injection tools.
 
 #include "guifixture.h"
+#include "inputtools_p.h"
 
 #include <sonde/objecttree.h>
 
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QMimeData>
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
+#include <QtGui/QDrag>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QWheelEvent>
+#include <QtWidgets/QApplication>
 #include <QtQml/QQmlComponent>
 #include <QtQuick/QQuickItem>
 #include <QtWidgets/QDialog>
@@ -17,6 +23,10 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QRadioButton>
 #include <QtWidgets/QScrollBar>
+
+#if !defined(Q_OS_WIN)
+#  include <dlfcn.h>
+#endif
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -596,6 +606,49 @@ TEST_F(GuiTest, KeysFromTheBackgroundReachAQuickItemWithActiveFocus)
     EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
 }
 
+// The review of 1.15.0: calls without a session (2026-07-28 over HTTP) can't be told apart,
+// so each gets the full inactive-window note, not the short line meant for a session told it.
+TEST_F(GuiTest, EveryCallWithoutASessionGetsTheFullInactiveNote)
+{
+    const ScopedEnv off("SONDE_ACTIVATE_INSIDE_QT", "0");
+    ASSERT_TRUE(server.listenHttp(QHostAddress::LocalHost, 0));
+    putInBackground();
+    const auto keys = [this] {
+        const QJsonObject params{
+            { QStringLiteral("name"), QStringLiteral("input_keys") },
+            { QStringLiteral("arguments"),
+              QJsonObject{ { QStringLiteral("object"), QStringLiteral("edit") },
+                           { QStringLiteral("keys"), QStringLiteral("A") },
+                           { QStringLiteral("settleMs"), 0 } } },
+            { QStringLiteral("_meta"),
+              QJsonObject{ { QStringLiteral("io.modelcontextprotocol/protocolVersion"),
+                             QStringLiteral("2026-07-28") },
+                           { QStringLiteral("io.modelcontextprotocol/clientCapabilities"),
+                             QJsonObject() } } }
+        };
+        const QByteArray body =
+                QJsonDocument(
+                        QJsonObject{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                                     { QStringLiteral("id"), 1 },
+                                     { QStringLiteral("method"), QStringLiteral("tools/call") },
+                                     { QStringLiteral("params"), params } })
+                        .toJson(QJsonDocument::Compact);
+        const HttpResponse r = http(server.httpPort(), "POST", "/mcp",
+                                    { { "Content-Type", "application/json" },
+                                      { "Accept", "application/json, text/event-stream" },
+                                      { "MCP-Protocol-Version", "2026-07-28" },
+                                      { "Mcp-Method", "tools/call" },
+                                      { "Mcp-Name", "input_keys" } },
+                                    body);
+        return resultText(r.json().value(QStringLiteral("result")).toObject());
+    };
+    for (int i = 0; i < 2; ++i) {
+        const QString t = keys();
+        EXPECT_TRUE(t.contains(QStringLiteral("Note:"))) << i << ": " << t.toStdString();
+        EXPECT_FALSE(t.contains(QStringLiteral("(Window inactive.)"))) << t.toStdString();
+    }
+}
+
 TEST_F(GuiTest, KeysFromTheBackgroundWithoutActivationInsideQtSayWhatTheyMissed)
 {
     // Turned off, Sonde acts on the inactive window as design 0078 says.
@@ -839,6 +892,178 @@ TEST_F(GuiTest, AClickThatOpensAModalDialogIsAnsweredWhileItIsOpen)
     // second one would be here before the ping's.
     ASSERT_FALSE(client->request(QStringLiteral("ping")).isEmpty());
     EXPECT_FALSE(client->hasResponse(id));
+}
+
+namespace {
+
+/// @brief A widget that starts a drag, as an item view does: QDrag::exec() from a move with
+///        the button down, once the pointer has gone the drag distance.
+class DragSource : public QWidget
+{
+public:
+    using QWidget::QWidget;
+    int started = 0; ///< Drags started.
+
+protected:
+    /// @brief Remembers where the drag may start.
+    void mousePressEvent(QMouseEvent *e) override { m_pressedAt = e->position(); }
+    /// @brief Starts the drag, in a loop of its own, past the drag distance.
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (!(e->buttons() & Qt::LeftButton)
+            || (e->position() - m_pressedAt).manhattanLength()
+                    < QApplication::startDragDistance()) {
+            return;
+        }
+        ++started;
+        auto *drag = new QDrag(this);
+        auto *mime = new QMimeData;
+        mime->setText(QStringLiteral("dragged"));
+        drag->setMimeData(mime);
+        drag->exec(Qt::CopyAction);
+    }
+
+private:
+    QPointF m_pressedAt; ///< Where the button went down.
+};
+
+/// @brief A widget that takes a drop of text.
+class DropTarget : public QWidget
+{
+public:
+    /// @brief A target in @p parent.
+    explicit DropTarget(QWidget *parent) : QWidget(parent) { setAcceptDrops(true); }
+    QString dropped; ///< The text dropped on it.
+
+protected:
+    /// @brief Takes any drag.
+    void dragEnterEvent(QDragEnterEvent *e) override { e->acceptProposedAction(); }
+    /// @brief Takes any drag, wherever it moves.
+    void dragMoveEvent(QDragMoveEvent *e) override { e->acceptProposedAction(); }
+    /// @brief Keeps the dropped text.
+    void dropEvent(QDropEvent *e) override
+    {
+        dropped = e->mimeData()->text();
+        e->acceptProposedAction();
+    }
+};
+
+} // namespace
+
+// The review of 1.15.0: a drag the application starts runs QDrag::exec(), whose loop waits
+// for the release; input_drag's moves and release must reach it from inside that loop.
+TEST_F(GuiTest, ADragTheApplicationStartsIsDropped)
+{
+    if (QGuiApplication::platformName() == QLatin1StringView("offscreen"))
+        GTEST_SKIP() << "offscreen's drag ends at once; ctest runs this on minimal too";
+    QWidget window;
+    window.setWindowTitle(QStringLiteral("Drag Window"));
+    window.resize(400, 200);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 150, 150);
+    auto *target = new DropTarget(&window);
+    target->setObjectName(QStringLiteral("dropTarget"));
+    target->setGeometry(230, 10, 150, 150);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    // Never left hanging: a drag still open after 5 s is cancelled, and the test fails.
+    QTimer giveUp;
+    giveUp.setSingleShot(true);
+    QObject::connect(&giveUp, &QTimer::timeout, [] { QDrag::cancel(); });
+    giveUp.start(5000);
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("dragSource") },
+                                 { QStringLiteral("toObject"), QStringLiteral("dropTarget") } });
+    EXPECT_TRUE(waitUntil([&] { return !target->dropped.isEmpty(); }, 3000));
+    giveUp.stop();
+    EXPECT_EQ(source->started, 1);
+    EXPECT_EQ(target->dropped, QStringLiteral("dragged"));
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).startsWith(QStringLiteral("Dragged"))) << resultText(r).toStdString();
+}
+
+// The review of 1.15.0: input the platform queues while input_scroll runs, such as the
+// user's, is delivered as the user's, not inside the mark that keeps Sonde's own out of
+// recordings.
+TEST_F(GuiTest, InputQueuedBeforeAScrollIsNotMarkedAsSondes)
+{
+#if defined(Q_OS_WIN)
+    GTEST_SKIP() << "queues the user's wheel through a symbol looked up by its Itanium name";
+#else
+    using HandleWheel = void (*)(QWindow *, const QPointF &, const QPointF &, QPoint, QPoint,
+                                 Qt::KeyboardModifiers, Qt::ScrollPhase);
+    const auto queueWheel = reinterpret_cast<HandleWheel>(
+            dlsym(RTLD_DEFAULT,
+                  "_Z19qt_handleWheelEventP7QWindowRK7QPointFS3_6QPointS4_"
+                  "6QFlagsIN2Qt16KeyboardModifierEENS6_11ScrollPhaseE"));
+    if (!queueWheel)
+        GTEST_SKIP() << "this Qt doesn't export qt_handleWheelEvent";
+    QWindow *window = form->windowHandle();
+    ASSERT_TRUE(window);
+    // Whether each wheel event the window gets is marked as Sonde's, in order. The user's
+    // wheel is queued as a platform queues it, while the tool runs: during the move it sends
+    // before the wheel.
+    QList<bool> marked;
+    struct Watch : QObject
+    {
+        QList<bool> *marked = nullptr;
+        HandleWheel queueWheel = nullptr;
+        bool queued = false;
+        bool eventFilter(QObject *o, QEvent *e) override
+        {
+            auto *w = qobject_cast<QWindow *>(o);
+            if (e->type() == QEvent::MouseMove && w && !queued) {
+                queued = true;
+                const QPointF at(5, 5);
+                queueWheel(w, at, w->mapToGlobal(at), QPoint(), QPoint(0, -120), Qt::NoModifier,
+                           Qt::NoScrollPhase);
+            } else if (e->type() == QEvent::Wheel) {
+                marked->append(Sonde::Input::Injecting::active());
+            }
+            return QObject::eventFilter(o, e);
+        }
+    } watch;
+    watch.marked = &marked;
+    watch.queueWheel = queueWheel;
+    window->installEventFilter(&watch);
+    (void)text(QStringLiteral("input_scroll"),
+               { { QStringLiteral("object"), QStringLiteral("list") },
+                 { QStringLiteral("deltaY"), 1 } });
+    window->removeEventFilter(&watch);
+    EXPECT_TRUE(watch.queued);
+    EXPECT_EQ(marked, QList<bool>({ false, true }));
+#endif
+}
+
+// The review of 1.15.0: a window-modal dialog blocks its window's siblings too, as Qt
+// documents, and the reply says so.
+TEST_F(GuiTest, AWindowModalDialogsNoteCoversItsWindowsSiblings)
+{
+    QWidget with(form.get(), Qt::Window);
+    with.setWindowTitle(QStringLiteral("With Dialog"));
+    with.resize(200, 100);
+    QWidget sibling(form.get(), Qt::Window);
+    sibling.setWindowTitle(QStringLiteral("Sibling"));
+    sibling.resize(200, 100);
+    auto *press = new QPushButton(QStringLiteral("Press"), &sibling);
+    press->setObjectName(QStringLiteral("siblingButton"));
+    int pressed = 0;
+    QObject::connect(press, &QPushButton::clicked, [&] { ++pressed; });
+    with.show();
+    sibling.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&sibling));
+    QDialog dialog(&with);
+    dialog.setWindowTitle(QStringLiteral("Hold on"));
+    dialog.setWindowModality(Qt::WindowModal);
+    dialog.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&dialog));
+    const QString t = text(QStringLiteral("input_click"),
+                           { { QStringLiteral("object"), QStringLiteral("siblingButton") } });
+    EXPECT_EQ(pressed, 0) << "Qt let the click through: the test's premise is wrong";
+    EXPECT_TRUE(t.contains(QStringLiteral("is modal"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Hold on"))) << t.toStdString();
 }
 
 // Design 0092: input_scroll goes through Qt's input path, so a window behind a modal dialog

@@ -205,6 +205,15 @@ void HttpTransport::onReadyRead(QTcpSocket *socket)
     const auto conn = m_connections.value(socket);
     if (!conn)
         return;
+    if (conn->modernStream) {
+        // A request pipelined behind a 2026-07-28 answer that became a stream: it isn't
+        // answered here (the stream says Connection: close, so the client sends it again
+        // elsewhere), and must not end the request being streamed. Read and dropped, not
+        // left unread: closing a socket with unread input can reset the connection, and lose
+        // the stream's end before the client reads it (the review of 1.15.0).
+        socket->readAll();
+        return;
+    }
     if (conn->streaming) {
         // Nothing can follow a GET whose response never ends: a client sending more
         // is broken, and what it sends would pile up (design 0074).

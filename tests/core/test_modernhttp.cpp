@@ -107,6 +107,13 @@ public:
     }
     /// @brief Closes the connection, as a client giving up does.
     void close() { m_socket.abort(); }
+    /// @brief Sends @p bytes on the POST's connection, after its request, and waits until
+    ///        they have left: on loopback, the server can read them from then on.
+    bool send(const QByteArray &bytes)
+    {
+        m_socket.write(bytes);
+        return waitUntil([this] { return m_socket.bytesToWrite() == 0; });
+    }
 
     /// @brief The response head, once it arrived.
     const QByteArray &head() const { return m_head; }
@@ -372,6 +379,40 @@ TEST_F(ModernHttpTest, ProgressStreamsTheAnswerWhichEndsIt)
               QStringLiteral("done"));
     EXPECT_LT(p.find(QStringLiteral("notifications/progress")), p.find(QString()));
     EXPECT_TRUE(p.waitForClose());
+}
+
+TEST_F(ModernHttpTest, ARequestSentBehindAStreamDoesNotEndIt)
+{
+    // The review of 1.15.0: a request pipelined on the connection of one whose answer became
+    // a stream isn't answered there (the stream says Connection: close, so the client sends
+    // it again elsewhere), and doesn't cancel the one streaming either.
+    QJsonObject meta = modernMeta();
+    meta.insert(QStringLiteral("progressToken"), 1);
+    ModernPost p(port,
+                 modernBody(5, QStringLiteral("tools/call"),
+                            { { QStringLiteral("name"), QStringLiteral("wait") } }, meta),
+                 modernHeaders(QStringLiteral("tools/call"), "wait"));
+    ASSERT_TRUE(p.waitFor(QStringLiteral("notifications/progress")));
+    EXPECT_TRUE(p.head().contains("Connection: close"));
+    const QByteArray next = modernBody(6, QStringLiteral("tools/list"));
+    QByteArray request = "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: "
+            + QByteArray::number(next.size()) + "\r\n";
+    for (const auto &h : modernHeaders(QStringLiteral("tools/list")))
+        request += h.first + ": " + h.second + "\r\n";
+    ASSERT_TRUE(p.send(request + "\r\n" + next));
+    // A request on another connection, which opens after those bytes could be read: by its
+    // answer, the server has seen them.
+    EXPECT_EQ(http(port, "POST", "/mcp", modernHeaders(QStringLiteral("tools/list")),
+                   modernBody(7, QStringLiteral("tools/list")))
+                      .status,
+              200);
+    EXPECT_EQ(cancelled, 0);
+    ASSERT_EQ(waiting.size(), 1);
+    waiting.takeFirst().finish(ToolResult::text(QStringLiteral("done")));
+    ASSERT_TRUE(p.waitFor(QString()));
+    EXPECT_EQ(p.messages().at(p.find(QString())).value(QStringLiteral("id")).toInt(), 5);
+    EXPECT_TRUE(p.waitForClose());
+    EXPECT_EQ(cancelled, 0);
 }
 
 TEST_F(ModernHttpTest, ClosingTheStreamCancelsTheRequest)

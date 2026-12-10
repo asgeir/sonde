@@ -502,6 +502,19 @@ specification's Streamable HTTP and cancellation pages:
   Events extension), and a third sweep of the stream player in the smoke test, over HTTP
   with `ModernHttpClient` (`tests/mcptest.py`).
 
+The review of 1.15.0 (2026-12-10) found two gaps, each with a test that fails on the code
+before it:
+- **Open `subscriptions/listen` requests had no limit,** unlike event streams, though each
+  is held open and gets every change. They are now counted as event streams are
+  (`listensOpen()`), against `maxConcurrentToolCalls` and apart from calls: one more is
+  refused with `-32025`, `data.limit` `subscriptions`.
+- **A request pipelined behind a streamed answer** went through the parser of a
+  connection already answering, and ended the stream it was behind: the request being
+  streamed was cancelled. Input on such a connection is now read and dropped. Its answer
+  says `Connection: close`, so the client sends the request again elsewhere; dropping it
+  rather than leaving it unread keeps a close from resetting the connection before the
+  client has read the stream's end.
+
 ## Alternatives considered
 
 The alternatives of each decision are listed with it. Two wider ones:

@@ -569,20 +569,18 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     call.finish(ToolResult::structured(structured).setMessage(text + inactive.text));
 }
 
-/// @brief Whether Qt's modal window @p modal keeps input from @p w: an application-modal
-///        window blocks every other window, a window-modal one the windows it sits on.
+/// @brief Whether Qt's modal window @p modal keeps input from @p w, as
+///        QGuiApplicationPrivate::isWindowBlocked() decides: an application-modal window
+///        blocks every window but itself and those on it; a window-modal one, every window
+///        that is, or is below, an ancestor of it, which takes in its parents' siblings.
 bool blockedBy(const QWindow *modal, const QWindow *w)
 {
-    while (w->parent())
-        w = w->parent();
-    for (const QWindow *p = w; p; p = p->transientParent()) {
-        if (p == modal)
-            return false; // the modal window itself, or a window on top of it
-    }
+    if (w == modal || modal->isAncestorOf(w, QWindow::IncludeTransients))
+        return false; // the modal window itself, or a window on top of it
     if (modal->modality() == Qt::ApplicationModal)
         return true;
-    for (const QWindow *p = modal->transientParent(); p; p = p->transientParent()) {
-        if (p == w)
+    for (const QWindow *p = w; p; p = p->parent(QWindow::IncludeTransients)) {
+        if (p->isAncestorOf(modal, QWindow::IncludeTransients))
             return true;
     }
     return false;
@@ -673,6 +671,16 @@ FlushEvents lookUpFlushEvents()
                   "_ZN22QWindowSystemInterface23flushWindowSystemEventsE6QFlagsIN10QEventLoop"
                   "17ProcessEventsFlagEE"));
 #endif
+}
+
+/// @brief Delivers the input Qt has queued from the platform, such as the user's, before a
+///        tool marks what it delivers as its own: wheelThroughQt()'s flush would deliver
+///        that too, inside the mark, and a recording would leave it out (the review of 1.15.0).
+void deliverQueuedInput()
+{
+    static const FlushEvents flush = lookUpFlushEvents();
+    if (flush)
+        flush(QEventLoop::AllEvents);
 }
 
 /// @brief Sends a wheel event through Qt's input path and delivers it before returning.
@@ -812,6 +820,51 @@ bool resolveDrag(const QJsonObject &args, Target *from, Target *to, QString *err
     return true;
 }
 
+/// @brief How long a step of a drag waits before it goes on from inside a nested event loop
+///        that the step started.
+constexpr int kDragLoopMs = 30;
+
+/// @brief The steps of a drag after its press, delivered in order, once each: from the tool,
+///        or from inside a nested event loop one of them started.
+struct DragSteps
+{
+    QPointer<QWindow> window; ///< Where the drag is.
+    QPointF from; ///< Where it was pressed.
+    QPointF to; ///< Where it is released.
+    int steps = 1; ///< Moves between them.
+    Qt::MouseButton button = Qt::LeftButton; ///< The button held.
+    Qt::KeyboardModifiers mods; ///< The modifiers held.
+    int next = 1; ///< The next step: a move up to steps, then the release.
+};
+
+/// @brief Delivers the steps of @p drag not delivered yet.
+///
+/// A step that makes the application start a drag (QDrag::exec()) doesn't return until the
+/// release, which is a later step: so each step arms a timer first, and if that fires, the
+/// step is inside a nested loop, and the rest go from there (the review of 1.15.0). Not
+/// while a modal window opened since @p modalBefore: Qt would give it none of them, so they
+/// wait until it closes.
+void deliverDragSteps(const std::shared_ptr<DragSteps> &drag, const QPointer<QWindow> &modalBefore)
+{
+    while (drag->next <= drag->steps + 1) {
+        const int i = drag->next++;
+        QTimer inLoop;
+        inLoop.setSingleShot(true);
+        QObject::connect(&inLoop, &QTimer::timeout, &inLoop, [drag, modalBefore] {
+            if (QGuiApplication::modalWindow() == modalBefore)
+                deliverDragSteps(drag, modalBefore);
+        });
+        inLoop.start(kDragLoopMs);
+        if (i <= drag->steps) {
+            const QPointF p =
+                    drag->from + (drag->to - drag->from) * (static_cast<double>(i) / drag->steps);
+            mouse(drag->window, QEvent::MouseMove, p, Qt::NoButton, drag->mods, 16);
+        } else {
+            mouse(drag->window, QEvent::MouseButtonRelease, drag->to, drag->button, drag->mods);
+        }
+    }
+}
+
 /// @brief The input_drag tool.
 void mouseDrag(const ToolCall &call)
 {
@@ -851,11 +904,14 @@ void mouseDrag(const ToolCall &call)
             mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
             delivery = recorder.report() + missedTargetNote(recorder, from);
         }
-        for (int i = 1; i <= steps; ++i) {
-            const QPointF p = from.pos + (to.pos - from.pos) * (static_cast<double>(i) / steps);
-            mouse(w, QEvent::MouseMove, p, Qt::NoButton, mods, 16);
-        }
-        mouse(w, QEvent::MouseButtonRelease, to.pos, *button, mods);
+        const auto drag = std::make_shared<DragSteps>();
+        drag->window = w;
+        drag->from = from.pos;
+        drag->to = to.pos;
+        drag->steps = steps;
+        drag->button = *button;
+        drag->mods = mods;
+        deliverDragSteps(drag, modalBefore);
     }
     dropModifiers(w, mods);
     nextTimestamp(dblInterval + 1);
@@ -914,6 +970,7 @@ void mouseScroll(const ToolCall &call)
     const QString blocked = blockedNote(w);
     QString delivery;
     {
+        deliverQueuedInput(); // not inside the mark below
         const DeliveryRecorder recorder(target->object);
         DeliveryRecorder::mark(QEvent::Wheel);
         const Injecting injecting; // a recording leaves it out
@@ -1132,7 +1189,10 @@ Inactive Input::inactiveNote(const ToolCall &call, QWindow *w, const QString &sp
         return { QStringLiteral("\n(Window inactive.)"), structured };
     if (told.size() >= kMaxToldSessions)
         told.clear(); // a long-lived server's ended sessions; the worst is a full note again
-    told.insert(call.sessionId());
+    // A call without a session (2026-07-28 over HTTP) can't be told apart from another
+    // client's: each gets the full note.
+    if (!call.sessionId().isEmpty())
+        told.insert(call.sessionId());
     const QString why = applicationInBackground()
             ? QStringLiteral("the application is in the background")
             : QStringLiteral("another of its windows is");
@@ -1238,7 +1298,8 @@ Inactive Input::insideQtNote(const ToolCall &call, QWindow *w)
         return { QStringLiteral("\n(Active inside Qt for this call.)"), structured };
     if (told.size() >= kMaxToldSessions)
         told.clear();
-    told.insert(call.sessionId());
+    if (!call.sessionId().isEmpty()) // as in inactiveNote()
+        told.insert(call.sessionId());
     return { QStringLiteral("\nNote: the application is in the background, so Sonde made %1 "
                             "active inside Qt for this call: shortcuts and focus work as in an "
                             "active window, and the keyboard stayed with the other "

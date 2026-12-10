@@ -388,6 +388,29 @@ Each fix has a test that fails on the code before it, apart from 43, 48, 54 and 
   [qml-windows.md](../guide/qml-windows.md#trusting-templates), as decided.
   `QmlTemplateTest.TheRefusalNamesImportsFromOutsideTheLibraries`.
 
+### The review of 1.15.0
+
+The release review found four gaps in what phase 2 built, each with a test that fails on
+the code before it:
+- **A drag the application starts.** `input_drag` pressed, and the application's
+  `mouseMoveEvent` called `QDrag::exec()`, whose loop `NestedLoopAnswer` answered: the
+  call ended with the drag held, and the rest of the moves never came. Now the moves and
+  the release are sent one at a time (`deliverDragSteps()`), each delivery arming a 30 ms
+  timer that carries on from inside a nested loop, unless a modal window opened. Qt's own
+  drag loop (`QSimpleDrag`, `QXcbDrag`) reads Qt's input, so the drop happens; Windows'
+  and macOS's read the real mouse and still can't be driven. The test runs on the
+  `minimal` platform, whose drag is `QSimpleDrag`, as a second ctest entry: offscreen's
+  drag ends at once.
+- **Input the user made while `input_scroll` ran** was delivered by its flush inside the
+  `Injecting` mark, so a recording left the user's wheel out. The queue is delivered first
+  (`deliverQueuedInput()`), then the tool's wheel alone.
+- **A window-modal dialog** blocks its window's parents and their other children, as
+  `QGuiApplicationPrivate::isWindowBlocked()` decides, but `blockedBy()` named it only for
+  the window it was on. It now walks up from the target as Qt does.
+- **Calls without a session** (2026-07-28 over HTTP) shared the empty session id, so after
+  one got the full inactive-window note every other client got the short line. Such calls
+  are never remembered.
+
 ## References
 
 - The review's findings 37 to 58, checked against `059beda` on 2026-12-10.
