@@ -37,7 +37,8 @@ it catches the clicks meant for the button.
 > **Coding agents:** to add Sonde to an application, follow
 > [docs/guide/for-agents.md](docs/guide/for-agents.md), one page in order.
 > The `sonde` skill says how to check work in the running application; in
-> Claude Code, `/plugin install sonde --marketplace asgeir/sonde`.
+> Claude Code, `claude plugin marketplace add asgeir/sonde`, then
+> `claude plugin install sonde@sonde`.
 > All of the user guides in one file:
 > [llms-full.txt](https://asgeir.github.io/sonde/llms-full.txt). To
 > work on Sonde itself, read [AGENTS.md](AGENTS.md).
@@ -220,8 +221,8 @@ an application can leave out what it doesn't use (see
 
 The ideas the tools share (object specs, windows and coordinates, input
 targeting) are explained once, in the server's MCP instructions, rather than in
-every tool. All of it together costs an agent about 6,300 tokens per session: about
-5,700 for the tools and 600 for the server's instructions
+every tool. All of it together costs an agent about 6,500 tokens per session: about
+5,800 for the tools and 700 for the server's instructions
 ([what each group costs](docs/guide/tools.md#groups-and-what-they-cost)).
 [tools.md](docs/guide/tools.md) says what each does, and which tool answers
 which question.
@@ -235,8 +236,10 @@ This is a remote-control port into your process: `object_set` and
 `object_invoke` can do anything your app can do. By default HTTP binds to
 `127.0.0.1` and refuses requests from web pages, the local socket accepts only
 the current user, and `SONDE_TOKEN` adds a bearer token. That keeps other
-people's programs out; it does nothing against the agent you connect, which
-can do anything the application can.
+people's programs out. Against the agent you connect, a listener's
+[profile](docs/guide/tools.md#profiles-an-endpoint-that-only-watches) can
+limit it to watching; at the default, `full`, it can do anything the
+application can.
 
 Don't ship the built-in tools in release builds: gate them behind a build
 option. For an MCP interface in a release, register only narrow tools of your

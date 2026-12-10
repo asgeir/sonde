@@ -113,9 +113,10 @@ Do:
   from a command-line option.
 - **Show that it is on**, for example with a status-bar note or an icon.
 - **Ask before a client gets in.** `setSessionApproval()`, before listening,
-  is called on your thread when a client sends `initialize`. Show the user
+  is called on your thread when a client sends `initialize` (or, for MCP
+  2026-07-28, its first request other than `server/discover`). Show the user
   what `SessionRequest` knows, and call `approve()` or `deny()`, now or after
-  a dialog: the client gets nothing but `ping` answered until then, and is
+  a dialog: the client gets nothing but `ping` (and `server/discover`) answered until then, and is
   refused after `approvalTimeout` (2 minutes). Say plainly that the client
   names itself, so the user lets in only what they just started. What
   `peer()` says about the process at the other end helps the user recognise
@@ -307,7 +308,10 @@ asynchronous I/O, and finish the `ToolCall` when it is done. See [An asynchronou
   which tool to call from these descriptions alone.
 - `annotations`: set `readOnlyHint: true` on tools that change nothing, and
   `destructiveHint: true` on ones that delete or overwrite. Clients use these
-  hints to decide when to ask the user first.
+  hints to decide when to ask the user first. `readOnlyHint` also puts the
+  tool in the `observe` profile, so a listener that only lets clients watch
+  lists it; set `ToolDefinition::profile` to choose another
+  ([profiles](tools.md#profiles-an-endpoint-that-only-watches)).
 
 ### Keep it stable
 
@@ -327,7 +331,7 @@ debugging. For a release build, set them deliberately:
 | `maxHttpConnections` | 32 | Open TCP connections | A few more than `maxSessions` |
 | `maxRequestBytes` | 4 MiB | One HTTP body or local-socket line | Just above your largest legitimate request; 64 KiB is plenty for most APIs |
 | `requestTimeout` | 30 s | Time to send a whole HTTP request | Keep, or lower to 10 s |
-| `maxConcurrentToolCalls` | 16 | Tool calls and resource reads in progress per session | 2 to 4 |
+| `maxConcurrentToolCalls` | 16 | Tool calls, resource reads and Sonde's own methods in progress per session; 2026-07-28 HTTP requests share one | 2 to 4 |
 | `sessionIdleTimeout` | 30 min | Sessions with no activity (0: never expire) | Keep, or lower |
 | `guiResponseTimeout` | 5 s | WorkerThread mode only: time for the main thread to start a call before it fails | Keep |
 | `blockedCallTimeout` | 30 s | WorkerThread mode only: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call | Keep |

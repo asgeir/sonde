@@ -65,7 +65,7 @@ mcp() { build/sonde "$@"; }
 
 ```
 built in 0.0 s
-started pid 70652
+started pid 81515
 ready: local socket pump-monitor-mcp, http://127.0.0.1:8799/mcp
 ```
 
@@ -337,9 +337,10 @@ mcp ui_open '{"qml": "<the same QML>", "objects": {"hub": "hub"}, "title": "Pack
 
 ```
 built in 1.5 s
-started pid 70815
+stopped pid 81515, the copy started earlier
+started pid 81560
 ready: local socket pump-monitor-mcp, http://127.0.0.1:8799/mcp
-Opened @0xb8b35c100 QQuickWindowQmlImpl_QML_0 "Packet age" (560x260). ...
+Opened @0xc9e780800 QQuickWindowQmlImpl_QML_0 "Packet age" (560x260). ...
 ```
 
 The restart closed the old window along with the old process, so it is

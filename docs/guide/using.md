@@ -386,7 +386,7 @@ and zsh complete commands, options and tool names
 ([man pages and completions](reference.md#the-sonde-command-man-pages-and-completions)).
 
 To check that the server is reachable, curl is useful: it shows the raw
-protocol. MCP over HTTP needs a session, so first send `initialize` and note
+protocol. Before MCP 2026-07-28, MCP over HTTP needs a session, so first send `initialize` and note
 the `Mcp-Session-Id` header in the response:
 
 ```bash
@@ -428,9 +428,9 @@ feedback: "Write feedback on Sonde, following its feedback guide." The
 [guide](feedback.md) gives it a fixed set of questions about that session,
 and tells it to leave out your application's code, names and data unless
 you agree, and to give the report to you. Read it, and send what you want
-to share as an [issue](https://github.com/asgeir/sonde/issues). The agent
-instructions template points agents to the guide, only for when you ask;
-an agent never brings it up on its own.
+to share as an [issue](https://github.com/asgeir/sonde/issues). The `sonde`
+skill points agents to the guide, only for when you ask; an agent never
+brings it up on its own.
 
 ## Where next
 

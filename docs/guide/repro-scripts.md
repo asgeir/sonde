@@ -167,6 +167,7 @@ Instead of writing the steps, do them, and let Sonde write them down:
 
 ```
 $ sonde record repro.js
+built in 0.0 s
 started pid 4127
 ready: local socket ..., http://127.0.0.1:.../mcp
 Recording. Use the application, and press Enter here when you're done. Closing the application ends the recording too.
