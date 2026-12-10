@@ -197,6 +197,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   with requests unanswered, and without `--reconnect` the client never heard about
   them. Each now gets an error, and the status is 1
   ([reference.md](docs/guide/reference.md#piping-a-script-into-sonde-bridge)).
+- **`input_click` couldn't click an action in an open menu** or in the menu bar: it said
+  the action wasn't shown as a button. It now clicks the action's entry there, so
+  `input_click` on `QAction[text=&File]` opens the File menu and on an action inside it
+  runs it, with no note that the press missed. And with Qt 6.8, a click in a menu opened
+  from the keyboard or by `object_invoke` closed it without choosing anything: Qt's
+  menus wait for the pointer to move several times first. `input_click` now brings the
+  pointer into a menu in a few steps, as a hand does
+  ([tools.md](docs/guide/tools.md#menus-toolbars-and-shortcuts)).
 - **`event_read` could skip an event** in WorkerThread mode. A read that found nothing
   said it had read up to the newest event, taken after the search; one added on another
   thread in between was never returned, and the next read, from that point, passed it by.

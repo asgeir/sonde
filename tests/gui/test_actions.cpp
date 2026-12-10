@@ -7,6 +7,7 @@
 #include <QtGui/QAction>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QToolBar>
+#include <QtTest/QTest>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -124,6 +125,38 @@ TEST_F(ActionTest, ClickingAnActionClicksItsButton)
     EXPECT_TRUE(why.contains(QStringLiteral("isn't shown as a button"))) << why.toStdString();
     EXPECT_TRUE(why.contains(QStringLiteral("\"method\": \"trigger\""))) << why.toStdString();
     EXPECT_TRUE(wrap->isChecked());
+}
+
+TEST_F(ActionTest, ClickingAnActionInAnOpenMenuClicksItsEntry)
+{
+    // With the menu open, the action is clicked where the menu shows it; the menu gets the
+    // press, and that is no miss.
+    menu->popup(form->mapToGlobal(QPoint(10, 10)));
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(menu));
+    QAction *wrap = menu->actions().at(2);
+    wrap->setObjectName(QStringLiteral("wrapAction"));
+    const QString clicked = text(QStringLiteral("input_click"),
+                                 { { QStringLiteral("object"), QStringLiteral("wrapAction") } });
+    EXPECT_TRUE(clicked.startsWith(QStringLiteral("Clicked"))) << clicked.toStdString();
+    EXPECT_TRUE(clicked.contains(QStringLiteral("press: ") + ObjectTree::describeBrief(menu)))
+            << clicked.toStdString();
+    EXPECT_FALSE(clicked.contains(QStringLiteral("did not reach"))) << clicked.toStdString();
+    EXPECT_FALSE(wrap->isChecked())
+            << clicked.toStdString() << "\nmenu visible: " << menu->isVisible() << ", active: "
+            << (menu->activeAction() ? menu->activeAction()->text().toStdString() : "none");
+
+    // A submenu's own entry opens it.
+    menu->popup(form->mapToGlobal(QPoint(10, 10)));
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(menu));
+    auto *recent = menu->findChild<QMenu *>();
+    ASSERT_NE(recent, nullptr);
+    recent->menuAction()->setObjectName(QStringLiteral("recentEntry"));
+    const QString opened = text(QStringLiteral("input_click"),
+                                { { QStringLiteral("object"), QStringLiteral("recentEntry") } });
+    EXPECT_FALSE(opened.contains(QStringLiteral("did not reach"))) << opened.toStdString();
+    EXPECT_TRUE(QTest::qWaitFor([recent] { return recent->isVisible(); })) << opened.toStdString();
+    recent->close();
+    menu->close();
 }
 
 TEST_F(ActionTest, FiltersByWindowAndText)
