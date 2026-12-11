@@ -32,6 +32,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   instructions give one
   ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 
+### Documentation
+
+- [docs/field-tests/kde.md](docs/field-tests/kde.md): a field test of Sonde on nine real
+  bugs in Dolphin, Konsole and KClock, fixed by KDE after the model's training, with 54
+  agent runs with and without Sonde: every run fixed its bug, Sonde mattered for driving
+  the application and for measuring a fix over many steps, and its guidance never
+  reached the agents.
+
+
 ## 1.15.0 (2026-12-10)
 
 ### Added
