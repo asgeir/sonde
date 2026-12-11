@@ -24,6 +24,16 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **An agent that starts before the application now gets its instructions.** The
+  bridge answers the client's `initialize` itself while the application isn't running,
+  and a client reads instructions only then, so the application's own never reached
+  the agent: in the KDE field test, none of 36 agents saw them. The bridge now adds them
+  to the first tool result, once. Its own waiting text says what Sonde is for and to load
+  the `sonde` skill, and the skill, the agent-instructions template and the agent guide
+  say to load it before the first call to a Sonde tool (design
+  [0096](docs/design/0096-guidance-that-reaches-the-agent.md);
+  [the agent loop](docs/guide/agent-loop.md)).
+
 - **The `sonde` skill says how to make a check you can trust:** measure across a
   sequence of steps rather than once, compare a value with a second, independent
   source, try each condition the code depends on, compare before and after under the

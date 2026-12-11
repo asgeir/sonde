@@ -1,6 +1,6 @@
 ---
 name: sonde
-description: Run, drive and inspect a Qt application that embeds Sonde, to reproduce a problem or to check a change in the running application before saying it works. Use after changing the application's code, for layout, state, item models, signals, freezes, and when asked to look at or try the application.
+description: Run, drive and inspect a Qt application that embeds Sonde, to reproduce a problem or to check a change in the running application before saying it works. Use after changing the application's code, for layout, state, item models, signals, freezes, and when asked to look at or try the application. Load it before your first call to a Sonde tool, and before saying a change works.
 license: MIT
 metadata:
   sonde-version: "1.15.0"

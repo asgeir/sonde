@@ -216,15 +216,20 @@ failed, and doesn't try again by itself. So a bridge that waits (`--wait`,
 (`--answer-after SECONDS` to change it), then answers `initialize` itself
 (design [0038](../design/0038-bridge-before-the-application.md)):
 
-- with no tools, and instructions saying the application isn't running yet;
-- a tool call gets an error saying the same;
+- with no tools, and instructions saying what Sonde is for, that the
+  application isn't running yet, and to load the `sonde` skill if it is
+  installed;
+- a tool call gets an error saying the application isn't running yet;
 - when the application starts, the bridge sets it up as after a restart
   (above) and sends `tools/list_changed`. The client fetches the list, and
   the application's tools are there, on the same connection.
 
-The client reads a server's instructions only when it connects, so in this
-case the agent doesn't get the application's own. `sonde describe` prints
-them; the bridge's instructions say so.
+The client reads a server's instructions only when it connects, so it
+never gets the application's own that way. Instead, the bridge adds them to
+the first tool result, once, after the tool's own text (design
+[0096](../design/0096-guidance-that-reaches-the-agent.md)). If the
+application restarts with different instructions, the next tool result
+gives the new ones. `sonde describe` prints them too.
 
 **From its shell with `sonde`,** for agents that can't add an MCP
 server, or whose MCP client refuses it. The agent runs

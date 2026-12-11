@@ -12,19 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-11: agents in the KDE field test never got to Sonde's guidance.** In 55
-  runs on Dolphin, Konsole and KClock, no agent loaded the sonde skill (18 runs had it)
-  and none read `docs/for-agents.md` or ran `sonde describe`, though the server's
-  instructions ask for it. Two causes. The tools come late: the bridge answers
-  `initialize` itself, so the agent first sees only the "still connecting" text, and
-  the application's own instructions, sent once it connects, never reach it (MCP has no
-  notification for changed instructions). By the time the tools appear, the agent has
-  read the code and found the cause. And nothing at the moment of use points to the
-  guidance: several runs said afterwards that the skill applied and they skipped it.
-  Needs a design: the bridge could answer `initialize` with the instructions of the last
-  connection, or the waiting text and the tools' own descriptions could carry what
-  matters.
-
 - **2026-12-11: object specs don't find a KDE action by its objectName.** In Dolphin,
   `object_inspect {"object": "renamefile"}` says "No object matches", though
   `action_list` lists the action as `renamefile`; its `@0x…` id works. The action's
@@ -150,6 +137,27 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-11: agents in the KDE field test never got to Sonde's guidance.** In 55
+  runs on Dolphin, Konsole and KClock, no agent loaded the sonde skill (18 runs had it)
+  and none read `docs/for-agents.md` or ran `sonde describe`, though the server's
+  instructions ask for it. Two causes. The tools come late: the bridge answers
+  `initialize` itself, so the agent first sees only the "still connecting" text, and
+  the application's own instructions, sent once it connects, never reach it (MCP has no
+  notification for changed instructions). By the time the tools appear, the agent has
+  read the code and found the cause. And nothing at the moment of use points to the
+  guidance: several runs said afterwards that the skill applied and they skipped it.
+  Needs a design: the bridge could answer `initialize` with the instructions of the last
+  connection, or the waiting text and the tools' own descriptions could carry what
+  matters.
+  Fixed in "Give the application's instructions in the first tool result (0096)", as
+  design [0096](design/0096-guidance-that-reaches-the-agent.md) says: a bridge that
+  answered `initialize` itself adds the application's instructions to the first tool
+  result, once; its waiting text says what Sonde is for and to load the skill; and the
+  skill's description, the agent-instructions template and `for-agents.md` say when to
+  load it. Claude Code 2.1.332 and 2.1.341 don't ask for skills over MCP, so the server
+  can't hand it the skill itself. Whether this reaches agents is for the rerun 0096
+  plans.
 
 - **2026-12-11: `action_list` misses a KDE application's menu commands.** In Kate (field
   test), `action_list {"text": "Quit"}` found nothing, though File > Quit is there, and

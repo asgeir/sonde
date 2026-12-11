@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented (unreleased); the rerun is to come |
 | **Created** | 2026-12-11 |
 | **Updated** | 2026-12-11 |
+| **Implemented in** | "Give the application's instructions in the first tool result (0096)" (2026-12-11) |
 | **Updates** | [0038](0038-bridge-before-the-application.md) (the instructions while the bridge waits) |
 | **Related** | [0072](0072-instructions-that-point-to-tools.md) (the instructions), [0088](0088-a-skill-for-checking-work.md) (the skill), [0040](0040-what-the-model-sees.md) (what the model sees), [0073](0073-mcp-without-a-handshake.md) (`server/discover`) |
 
@@ -185,6 +186,27 @@ declares in `server/discover`, and bring 0088's phase 2 forward if it asks.
 - **Put the guidance in the tools' descriptions.** The tool list has a token budget
   (0027, 0039), and descriptions are per tool; the ideas the instructions carry are
   shared across tools.
+
+## Implementation notes
+
+In "Give the application's instructions in the first tool result (0096)" (2026-12-11):
+
+- **Where the instructions come from.** The bridge already replays the client's
+  `initialize` to the application once it connects, and swallowed the answer. It now
+  keeps that answer's `instructions` when it had answered the client itself. A
+  2026-07-28 client gets an error from the waiting bridge's `server/discover` (0073,
+  decision 8) and falls back to `initialize`, so the same path covers it.
+- **Which calls.** Only `tools/call` requests relayed to the application: one the
+  bridge's extension answers (`sonde bridge --profile`, `sonde view`) doesn't carry them,
+  and one answered with an error leaves them for the next. In a batch, the first
+  `tools/call` answer in it gets them.
+- **The waiting text** is as quoted in design 2. The error a tool call gets while the
+  application is away is unchanged.
+- **Tests:** the smoke test's two "before the application" cases (`sonde-bridge
+  --reconnect` and `sonde bridge`) check that the first tool result ends with the
+  instructions block, after the tool's own text, and the second has none. `sonde bridge
+  --docker` uses the same bridge code inside the container. The tool-list test with a
+  bridge started first (design 4) is not done yet, nor the rerun (decision 6).
 
 ## Decisions
 

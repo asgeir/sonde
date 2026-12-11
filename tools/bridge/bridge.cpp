@@ -87,12 +87,20 @@ constexpr QLatin1StringView kServerInfoKey("io.modelcontextprotocol/serverInfo")
 constexpr QLatin1StringView kOwnIdPrefix("sonde-bridge:");
 
 /// @brief What the bridge tells the client while it answers for an application that isn't
-///        running yet (design 0038, decision 4).
+///        running yet (designs 0038, decision 4, and 0096).
 constexpr QLatin1StringView kWaitingInstructions(
-        "The application isn't running yet, so this server has no tools. Start it (with "
-        "`sonde start`, or as your project does); its tools appear here once it is up. Then "
-        "`sonde describe` prints the application's full instructions: read them before using "
-        "the tools.");
+        "This server is the running Qt application, seen from inside: its widgets and QML "
+        "items with their geometry, properties and models; input delivered to a given object, "
+        "with a report of where it went; signals; and waiting for a state. Use it to reproduce "
+        "a problem and to check a change in the running application, not only in screenshots. "
+        "The application isn't running yet: start it as your project does, and its tools "
+        "appear here. If a `sonde` skill is installed, load it before your first call.");
+
+/// @brief What comes before the application's instructions in the first tool result after
+///        the bridge answered the client itself (design 0096).
+constexpr QLatin1StringView kLateInstructionsLead(
+        "Sonde's instructions for this application, which your client couldn't receive when "
+        "it connected, because the application wasn't running yet:\n\n");
 
 /// @brief The messages in a JSON-RPC line: one object, or the elements of a batch.
 QList<QJsonObject> messagesIn(const QByteArray &line)
@@ -319,6 +327,8 @@ public:
                         == QLatin1StringView("tools/list")) {
                 m_toolLists.insert(idKey(m.value(QStringLiteral("id"))));
             }
+            if (m_clientMissedInstructions && isToolCall(m))
+                m_toolCalls.insert(idKey(m.value(QStringLiteral("id"))));
             // The client's first request, in either era, starts the answer timer.
             initialize = initialize || isModernRequest(m)
                     || m.value(QStringLiteral("method")).toString()
@@ -970,6 +980,7 @@ private:
                     continue; // a notification, or the client's answer to a request
                 m_outstanding.remove(idKey(m.value(QStringLiteral("id"))));
                 m_toolLists.remove(idKey(m.value(QStringLiteral("id"))));
+                m_toolCalls.remove(idKey(m.value(QStringLiteral("id"))));
                 out += localAnswer(m);
             }
         }
@@ -986,6 +997,7 @@ private:
         const QString method = m.value(QStringLiteral("method")).toString();
         QJsonObject result;
         if (method == QLatin1StringView("initialize")) {
+            m_clientMissedInstructions = true; // given in the first tool result (design 0096)
             const QStringList versions = protocolVersions();
             const QString asked = m_handshake.requestedVersion();
             m_answeredVersion = versions.contains(asked) ? asked : versions.constFirst();
@@ -1050,6 +1062,54 @@ private:
         }
         return errorLine(id, kNotConnectedModernCode,
                          QStringLiteral("The application isn't connected; start it."));
+    }
+
+    /// @brief Keeps the instructions in @p line, the application's answer to the replayed
+    ///        initialize, to give a client that got only the waiting ones (design 0096).
+    void noteInstructions(const QByteArray &line)
+    {
+        if (!m_clientMissedInstructions)
+            return;
+        const QString text = QJsonDocument::fromJson(line)
+                                     .object()
+                                     .value(QStringLiteral("result"))
+                                     .toObject()
+                                     .value(QStringLiteral("instructions"))
+                                     .toString();
+        m_lateInstructions = text == m_givenInstructions ? QString() : text;
+    }
+
+    /// @brief @p m, the application's answer to one of the client's tools/call, with the
+    ///        instructions the client missed added once, as a last text block (design 0096).
+    QJsonObject withLateInstructions(QJsonObject m)
+    {
+        if (!m_toolCalls.remove(idKey(m.value(QStringLiteral("id"))))
+            || m_lateInstructions.isEmpty())
+            return m;
+        QJsonObject result = m.value(QStringLiteral("result")).toObject();
+        if (result.isEmpty())
+            return m; // an error: the next call gets them
+        QJsonArray content = result.value(QStringLiteral("content")).toArray();
+        content.append(QJsonObject{
+                { QStringLiteral("type"), QStringLiteral("text") },
+                { QStringLiteral("text"), kLateInstructionsLead + m_lateInstructions } });
+        result.insert(QStringLiteral("content"), content);
+        m.insert(QStringLiteral("result"), result);
+        m_givenInstructions = std::exchange(m_lateInstructions, { });
+        return m;
+    }
+
+    /// @brief @p line, a response or a batch of them from the application, with the
+    ///        instructions the client missed added to the first tools/call answer.
+    QByteArray withLateInstructions(const QByteArray &line)
+    {
+        const QJsonDocument doc = QJsonDocument::fromJson(line);
+        if (doc.isObject())
+            return jsonLine(withLateInstructions(doc.object())).chopped(1);
+        QJsonArray out;
+        for (const auto &v : doc.array())
+            out.append(withLateInstructions(v.toObject()));
+        return QJsonDocument(out).toJson(QJsonDocument::Compact);
     }
 
     /// @brief Says on stderr if the application answered the replayed initialize, @p line,
@@ -1212,8 +1272,10 @@ private:
             if (isListenNoise(line) || isStreamNoise(line))
                 continue;
             if (ids.size() == 1 && m_ownIds.remove(ids.begin().key())) {
-                if (ids.begin().key() == m_handshake.initializeKey())
+                if (ids.begin().key() == m_handshake.initializeKey()) {
                     checkVersion(line);
+                    noteInstructions(line);
+                }
                 continue; // the answer to a replayed request: the client never asked
             }
             for (auto it = ids.cbegin(); it != ids.cend(); ++it)
@@ -1221,7 +1283,11 @@ private:
             const bool listed = std::any_of(ids.keyBegin(), ids.keyEnd(), [this](const QString &k) {
                 return m_toolLists.contains(k);
             });
-            out += (listed ? withAddedTools(line) : line) + '\n';
+            const QByteArray relayed = listed ? withAddedTools(line) : line;
+            const bool called = std::any_of(ids.keyBegin(), ids.keyEnd(), [this](const QString &k) {
+                return m_toolCalls.contains(k);
+            });
+            out += (called ? withLateInstructions(relayed) : relayed) + '\n';
         }
         toClient(out);
         finishIfDone();
@@ -1276,6 +1342,13 @@ private:
     QString m_answeredVersion; ///< The protocol version the bridge gave the client, until the
     ///< application's answer to the replayed initialize is checked.
     bool m_reconnected = false; ///< Whether this connection replays the client's setup.
+    bool m_clientMissedInstructions = false; ///< Whether the bridge answered the client's
+    ///< initialize itself, so the client has only the waiting instructions (design 0096).
+    QString m_lateInstructions; ///< The application's instructions, to add to the next
+    ///< tools/call answer; empty when there is nothing to give.
+    QString m_givenInstructions; ///< The instructions last given that way.
+    QSet<QString> m_toolCalls; ///< While the client lacks the application's instructions:
+    ///< its tools/call requests not yet answered, by idKey().
     bool m_probing = false; ///< Whether the bridge's server/discover is unanswered: the
     ///< client's lines wait for it.
     QString m_probeKey; ///< idKey() of the bridge's last server/discover.
