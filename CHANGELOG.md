@@ -22,6 +22,16 @@ documents in [docs/design/](docs/design/README.md) say why.
   `object_invoke`
   ([menus, toolbars and shortcuts](docs/guide/tools.md#menus-toolbars-and-shortcuts)).
 
+### Changed
+
+- **The `sonde` skill says how to make a check you can trust:** measure across a
+  sequence of steps rather than once, compare a value with a second, independent
+  source, try each condition the code depends on, compare before and after under the
+  same conditions, and look for side effects, each with the tools that do it. It also
+  says to use the project's own way of building and starting the application when its
+  instructions give one
+  ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
+
 ## 1.15.0 (2026-12-10)
 
 ### Added

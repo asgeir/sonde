@@ -250,6 +250,20 @@ the changed rule, S is adopted:
   whether agents check their own code changes better with either version, which the
   tool-list tasks don't ask for.
 
+### Making a check you can trust (2026-12-11)
+
+A field test of Sonde on real KDE bugs found that agents with Sonde often measured a fix
+once, saw a right value, and stopped; on one bug that shipped a fix whose size drifted a
+little with each keystroke, which a reading after each step would have shown. The skill
+gained a section, "Making a check you can trust": measure a sequence, compare with a
+second source, try each condition, compare like with like, look for side effects, and
+know what the input tools reach. It names `object_inspect` with `property` for a reading
+after each step, not `state_record`, which watches for a fixed time in one call and so
+can't follow input sent by later calls. The skill also says to use the project's own
+way of building and starting the application, where the project gives one: the field
+test's application ran in a container through a script, where `sonde restart` doesn't
+apply. The skill is about 2,000 tokens now.
+
 ## Decisions
 
 1. **Accepted (2026-12-09): the skill as a file first, MCP's extension in phase 2.**

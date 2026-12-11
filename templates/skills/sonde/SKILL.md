@@ -13,7 +13,9 @@ Use this to check your changes in the running application before saying they wor
 
 The project's own instructions (its `CLAUDE.md` or `AGENTS.md`) name what only the
 project knows: the `sonde` command to use (such as `build/sonde`), and the name of the
-application's MCP server. Below, `sonde` means that command.
+application's MCP server. Below, `sonde` means that command. If they give their own way
+to build and start the application (a script, a container), use theirs where this
+skill says `sonde restart` and `sonde stop`; the MCP tools work the same.
 
 ## Running it
 
@@ -61,6 +63,39 @@ application's MCP server. Below, `sonde` means that command.
    `x`, `y`, `width` or `height`).
 5. Say what you verified and how. If something could not be checked, say so, and say
    which tool was missing.
+
+## Making a check you can trust
+
+One reading that looks right is weak evidence: a value can be right at one moment and
+wrong at the next, or right for a reason that isn't your fix. Before saying a change
+works:
+
+- **Measure a sequence, not a point.** Change the input in several steps, both ways
+  (grow and shrink, add and remove, forward and back), and read the value after each
+  with `object_inspect` (its `property` argument keeps the reply short). A value that
+  should return to where it started must do so, and one that should follow the input
+  must not drift a little each step. For a value that changes on its own (an
+  animation, a timer), `state_record` samples it over time.
+- **Compare it with a second source.** Work out what the value should be from something
+  independent, and read both: a widget's size against the size of its content, a view's
+  scroll position against its scroll bar, a model's rows (`model_read`) against what
+  the view shows, a property against a screenshot, a signal (`signal_watch`) against
+  the state it should change. If two sources disagree, find out why before going on.
+- **Try each condition the code depends on.** If the code has a branch for it, try it:
+  other view modes, window sizes (`window_resize`), an empty and a full state, the
+  first and the last item, and the exact state the report describes.
+- **Compare like with like.** Measure before and after the change with the same steps,
+  from the same starting state (`state_snapshot`) and the same window size and mode;
+  keep the numbers from the unchanged build.
+- **Look for side effects.** `state_snapshot` before and `state_diff` after show what
+  else moved or changed.
+- **Know what the input tools reach.** They send Qt events to an object, and their
+  reply says which objects received the event; read it. A bug in how the platform's
+  own input arrives (a real mouse, a touchpad, a key the window manager takes) may need
+  a check with the real device or the platform's tools as well.
+
+Report the numbers you read and the steps that produced them, not that it "looks
+right".
 
 ## When to use the running application
 
