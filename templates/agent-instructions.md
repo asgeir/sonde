@@ -10,4 +10,5 @@ The application embeds a Sonde server in debug builds. Its `sonde` command is
 `build/sonde`, and its MCP tools are `myapp`. Build and restart it with
 `build/sonde restart` after each change. Before saying a change to the
 application works, check it in the running application: the `sonde` skill
-says how.
+says how. Load it before your first call to a Sonde tool, and before saying a
+change works.
