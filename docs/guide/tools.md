@@ -1305,9 +1305,13 @@ Each line gives the id, the text (without `&`), the shortcut, and where the
 action appears (`[Edit > Recent, toolbar mainBar]`), plus `(checked)`,
 `(disabled)` or `(hidden)` when they apply. Filter with `text` or `window`.
 Separators, the entries that open menus, and actions with neither text nor a
-shortcut are left out. Only actions owned by an object in the tree are found.
-That is almost all of them, because `QMenu::addAction()` and friends parent
-the action to the menu.
+shortcut are left out. Actions are found through their owner, if it is in the
+tree, as `QMenu::addAction()` and friends make it, and through the menus, menu
+bars and tool bars that show them, whoever owns them. A KDE application keeps
+its menus' actions in a `KActionCollection`, which has no parent and so isn't
+in the tree; they are found through its menus, and their ids work like any
+other. An object spec by name, such as `file_quit`, doesn't find them: use the
+id.
 
 To run a command there are two ways, which test different things:
 

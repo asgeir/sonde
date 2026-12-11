@@ -12,6 +12,13 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-11: quitting through a tool says "Internal error".** `input_keys
+  {"keys": "Ctrl+Q"}` in Kate quit it, as asked, and the reply was "Internal error: the
+  tool handler for 'input_keys' did not produce a result". The application exiting
+  during a call is an outcome, not an internal error. A fix: when the application is
+  quitting, answer that it quit (with what was delivered so far), before the server
+  goes.
+
 - **2026-12-10: `input_scroll`'s `deltaY` doesn't say which way is down.** The tool's
   description says only "Notches"; that positive scrolls down is only in the tools guide.
   In the field test I scrolled up from the top, nothing moved, and the false note above
@@ -45,6 +52,18 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-11: `action_list` misses a KDE application's menu commands.** In Kate (field
+  test), `action_list {"text": "Quit"}` found nothing, though File > Quit is there, and
+  no `file_save` or `file_open` was listed either. KXMLGUI puts a window's actions in a
+  `KActionCollection` that `KXMLGUIClient` creates with no QObject parent, so it isn't
+  in the object tree, and `action_list` lists actions by owner. Its description
+  promises "closed menus included". Every KDE application builds its menus this way. A
+  fix: also list the actions shown by menus, menu bars and toolbars in the tree
+  (`QWidget::actions()`), and let object specs find them. Fixed: the Widgets integration says
+  which actions a widget shows (`shownactions_p.h`), and `action_list` and lookup by id
+  follow them; recorded in `tests/gui/test_actions.cpp`. Specs by name still don't find
+  them.
 
 - **2026-12-10: aiming at a Graphics View itself gives a false "did not reach" note.** In
   Dolphin (field test), `input_scroll {"object": <the KItemListContainerViewport>}` reported

@@ -15,6 +15,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   [0092](docs/design/0092-tools-that-do-what-they-say.md);
   [where did the input go?](docs/guide/tools.md#where-did-the-input-go)).
 
+- **`action_list` finds a KDE application's menu commands.** KDE keeps a window's
+  actions in a `KActionCollection` with no parent, outside the object tree, so
+  `action_list` listed none of File > Open, Save or Quit in Kate. It now also finds the
+  actions that menus, menu bars and tool bars show, and their ids work with
+  `object_invoke`
+  ([menus, toolbars and shortcuts](docs/guide/tools.md#menus-toolbars-and-shortcuts)).
+
 ## 1.15.0 (2026-12-10)
 
 ### Added

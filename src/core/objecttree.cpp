@@ -5,6 +5,7 @@
 
 #include "jsvalues_p.h"
 #include "objectspec_p.h"
+#include "shownactions_p.h"
 #include "standin_p.h"
 #include "valuebudget_p.h"
 
@@ -620,7 +621,8 @@ void appendObjectsIn(const QVariant &value, QObjectList &out)
     }
 }
 
-/// @brief The objects @p o hands out through its readable properties.
+/// @brief The objects @p o hands out through its readable properties, and the actions it
+///        shows.
 ///
 /// Only an object of the calling thread is read: reading another thread's
 /// object would race with it.
@@ -635,6 +637,8 @@ QObjectList propertyObjects(const QObject *o)
         if (p.isReadable() && mayHoldObjects(p.metaType()))
             appendObjectsIn(p.read(o), out);
     }
+    // And the actions it shows, which it hands out as surely (QWidget::actions()).
+    out << ShownActions::forObject(o);
     return out;
 }
 
