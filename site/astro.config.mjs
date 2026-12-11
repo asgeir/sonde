@@ -53,6 +53,7 @@ export default defineConfig({
 						{ label: 'From widgets to QML', slug: 'docs/examples/widgets-to-qml' },
 						{ label: 'The commit that broke Place order', slug: 'docs/examples/commit-that-broke' },
 						{ label: 'Field test: Wireshark', slug: 'docs/field-tests/wireshark' },
+						{ label: 'Field test: KDE applications', slug: 'docs/field-tests/kde' },
 						{ label: 'Field test: the tool list', slug: 'docs/field-tests/tool-list' },
 					],
 				},

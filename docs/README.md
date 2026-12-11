@@ -39,6 +39,7 @@ release; [Using Sonde in a release build](guide/release.md) explains how.
 | See an agent port a Qt Widgets window to QML, against the running application | [Walkthrough: porting a widgets window to QML while it runs](examples/widgets-to-qml.md) |
 | Turn a bug report into a script that checks itself, and find the commit that broke it | [Walkthrough: the commit that broke Place order](examples/commit-that-broke.md) |
 | See how Sonde did in a field test on a large real application (Wireshark) | [Field test: Sonde on Wireshark](field-tests/wireshark.md) |
+| See how Sonde did on real, recently fixed bugs in KDE applications | [Field test: Sonde on KDE applications](field-tests/kde.md) |
 | See what agents needed from Sonde in an application whose work runs on worker threads | [Field test: a pipeline with worker threads](field-tests/stream-player.md) |
 | See how well agents find and use Sonde's tools, and why the list is short | [Field test: how well the tool list works](field-tests/tool-list.md) |
 | See whether the guided tour works with an agent as the user | [Field test: the tour with an agent as the user](field-tests/tour-runs.md) |
