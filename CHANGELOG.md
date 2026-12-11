@@ -3,6 +3,18 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **A false "did not reach" note when aiming at a Graphics View.** Input aimed at a
+  `QGraphicsView`'s viewport, over one of its items, said the event "did not reach" the
+  viewport, though it had: the item on top was taken for something covering it. Only a
+  scene item is now checked by what was on top; the view and its viewport go by where
+  the event went, as other widgets do (design
+  [0092](docs/design/0092-tools-that-do-what-they-say.md);
+  [where did the input go?](docs/guide/tools.md#where-did-the-input-go)).
+
 ## 1.15.0 (2026-12-10)
 
 ### Added

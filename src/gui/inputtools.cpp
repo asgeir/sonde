@@ -285,11 +285,17 @@ bool checkTarget(const Target &t, QString *error)
 }
 
 /// @brief Whether @p object is a Graphics View item, or a stand-in below one.
+///
+/// The view itself, its viewport and a widget in a proxy are not: they get their events as
+/// QObjects, so the delivery report tells whether they reached them. A plain item's stand-in
+/// is in the tree just below its view.
 bool inGraphicsView(const QObject *object)
 {
     for (const QObject *o = object; o; o = ObjectTree::treeParent(o)) {
-        if (o->inherits("QGraphicsObject") || o->inherits("QGraphicsView"))
+        if (o->inherits("QGraphicsObject"))
             return true;
+        if (o->isWidgetType())
+            return o != object && o->inherits("QGraphicsView");
     }
     return false;
 }
