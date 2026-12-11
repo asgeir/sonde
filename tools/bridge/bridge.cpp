@@ -1081,14 +1081,16 @@ private:
 
     /// @brief @p m, the application's answer to one of the client's tools/call, with the
     ///        instructions the client missed added once, as a last text block (design 0096).
+    ///        Not to a result with structuredContent: a client may show the model only that
+    ///        (Claude Code does), and the block would be lost.
     QJsonObject withLateInstructions(QJsonObject m)
     {
         if (!m_toolCalls.remove(idKey(m.value(QStringLiteral("id"))))
             || m_lateInstructions.isEmpty())
             return m;
         QJsonObject result = m.value(QStringLiteral("result")).toObject();
-        if (result.isEmpty())
-            return m; // an error: the next call gets them
+        if (result.isEmpty() || result.contains(QStringLiteral("structuredContent")))
+            return m; // an error, or a result whose text may not be shown: a later call gets them
         QJsonArray content = result.value(QStringLiteral("content")).toArray();
         content.append(QJsonObject{
                 { QStringLiteral("type"), QStringLiteral("text") },
