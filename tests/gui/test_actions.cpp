@@ -9,6 +9,8 @@
 #include <QtWidgets/QToolBar>
 #include <QtTest/QTest>
 
+#include <memory>
+
 using namespace Sonde;
 using namespace SondeTest;
 
@@ -230,4 +232,31 @@ TEST_F(GuiTest, ListsQuickControlsActions)
     EXPECT_EQ(refresh.value(QStringLiteral("objectName")).toString(), QStringLiteral("refresh"));
     EXPECT_EQ(refresh.value(QStringLiteral("text")).toString(), QStringLiteral("Refresh"));
     EXPECT_EQ(refresh.value(QStringLiteral("shortcut")).toString(), QStringLiteral("F5"));
+}
+
+// An action owned by an object outside the tree, as KDE's KActionCollection is (a QObject
+// with no parent), is listed through the menu that shows it, and runs by its id.
+TEST_F(ActionTest, AnActionOwnedOutsideTheTreeIsListedThroughItsMenu)
+{
+    const auto collection = std::make_unique<QObject>(); // like a KActionCollection
+    auto *quit = new QAction(QStringLiteral("&Quit"), collection.get());
+    quit->setObjectName(QStringLiteral("file_quit"));
+    int quits = 0;
+    QObject::connect(quit, &QAction::triggered, quit, [&quits] { ++quits; });
+    menu->addAction(quit);
+
+    const QJsonArray listed = call(QStringLiteral("action_list"),
+                                   { { QStringLiteral("text"), QStringLiteral("quit") } })
+                                      .value(QStringLiteral("structuredContent"))
+                                      .toObject()
+                                      .value(QStringLiteral("actions"))
+                                      .toArray();
+    ASSERT_EQ(listed.size(), 1);
+    const QJsonObject entry = listed.at(0).toObject();
+    EXPECT_EQ(entry.value(QStringLiteral("location")).toString(), QStringLiteral("Edit"));
+    const QString t = text(QStringLiteral("object_invoke"),
+                           { { QStringLiteral("object"), entry.value(QStringLiteral("id")) },
+                             { QStringLiteral("method"), QStringLiteral("trigger") } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Invoked"))) << t.toStdString();
+    EXPECT_EQ(quits, 1);
 }

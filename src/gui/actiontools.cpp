@@ -2,6 +2,7 @@
 /// @brief The action_list tool: the application's commands (QAction, Qt Quick Controls Action).
 
 #include "inputtools_p.h"
+#include "shownactions_p.h"
 #include "server_p.h"
 
 #include <sonde/guiintegration.h>
@@ -68,7 +69,8 @@ bool isAction(const QObject *o)
 ///
 /// Follows plain QObject children as well as the object tree's: Qt Quick's tree
 /// shows only visual children (QQuickItem::childItems()), but an Action declared
-/// inside an Item is a plain child of it.
+/// inside an Item is a plain child of it. And the actions a widget shows, which may be
+/// owned outside the tree.
 QObjectList allObjects()
 {
     QObjectList out;
@@ -82,8 +84,12 @@ QObjectList allObjects()
         out << o;
         queue << children(o);
         // An object of another thread's children are its thread's (design 0059).
-        if (o->thread() == QThread::currentThread())
+        if (o->thread() == QThread::currentThread()) {
             queue << o->children();
+            // What a menu, menu bar or tool bar shows, whoever owns it: KDE's actions
+            // belong to a KActionCollection with no parent, outside the tree.
+            queue << ShownActions::forObject(o);
+        }
     }
     return out;
 }
@@ -221,7 +227,7 @@ ToolResult listActions(const QJsonObject &args)
     QString message;
     if (list.isEmpty()) {
         message = QStringLiteral("No actions found (only actions owned by objects in the object "
-                                 "tree are listed).");
+                                 "tree, or shown in its menus and tool bars, are listed).");
     } else if (found > kMaxListed) {
         message = QStringLiteral("%1 more not listed: filter with 'text' or 'window'.")
                           .arg(found - kMaxListed);

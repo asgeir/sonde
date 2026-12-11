@@ -7,6 +7,7 @@
 #include <sonde/objecttree.h>
 
 #include "clickpoint_p.h"
+#include "shownactions_p.h"
 #include "graphicsitems_p.h"
 #include "handoverpanel_p.h"
 #include "showntext_p.h"
@@ -766,6 +767,24 @@ std::optional<QRectF> widgetText(QObject *object)
 
 } // namespace
 
+namespace {
+
+/// @brief The actions @p object shows, if it is a widget: a menu's entries, a tool bar's
+///        buttons, a window's shortcuts.
+QObjectList shownActions(const QObject *object)
+{
+    QObjectList list;
+    if (const auto *widget = qobject_cast<const QWidget *>(object)) {
+        const QList<QAction *> actions = widget->actions();
+        list.reserve(actions.size());
+        for (QAction *a : actions)
+            list << a;
+    }
+    return list;
+}
+
+} // namespace
+
 void installWidgetsIntegration()
 {
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
@@ -773,6 +792,7 @@ void installWidgetsIntegration()
         Graphics::install();
         ClickPoint::addResolver(checkableClickPoint);
         ShownText::addResolver(widgetText);
+        ShownActions::addResolver(shownActions);
         return true;
     }();
     Q_UNUSED(once);
