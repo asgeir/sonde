@@ -12,6 +12,104 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-11: agents in the KDE field test never got to Sonde's guidance.** In 55
+  runs on Dolphin, Konsole and KClock, no agent loaded the sonde skill (18 runs had it)
+  and none read `docs/for-agents.md` or ran `sonde describe`, though the server's
+  instructions ask for it. Two causes. The tools come late: the bridge answers
+  `initialize` itself, so the agent first sees only the "still connecting" text, and
+  the application's own instructions, sent once it connects, never reach it (MCP has no
+  notification for changed instructions). By the time the tools appear, the agent has
+  read the code and found the cause. And nothing at the moment of use points to the
+  guidance: several runs said afterwards that the skill applied and they skipped it.
+  Needs a design: the bridge could answer `initialize` with the instructions of the last
+  connection, or the waiting text and the tools' own descriptions could carry what
+  matters.
+
+- **2026-12-11: object specs don't find a KDE action by its objectName.** In Dolphin,
+  `object_inspect {"object": "renamefile"}` says "No object matches", though
+  `action_list` lists the action as `renamefile`; its `@0x…` id works. The action's
+  parent is a `KActionCollection`, which isn't in the object tree (see the fixed
+  `action_list` entry below). A fix: resolve a name through the actions `action_list`
+  already finds.
+
+- **2026-12-11: an id without `@` says only "No object matches".** Copying `0x…` from
+  another tool's output, without the `@`, fails with no hint. A fix: when a spec looks
+  like a bare id, say to add the `@` (or accept it).
+
+- **2026-12-11: `object_tree`'s `className` needs the namespace.** In Konsole,
+  `className: "TerminalDisplay"` matches nothing; `Konsole::TerminalDisplay` works. A
+  fix: match the class name without its namespace too, or say so when nothing matches.
+
+- **2026-12-11: `object_tree` by `className` doesn't say where each match is.** In a
+  Dolphin split view, `object_tree {"className": "QScrollBar", "visibleOnly": true}` gave
+  four bare ids, with nothing to tell which pane each belongs to; I paired them by
+  address while scoring, and a fixer gave up and used screenshots. A fix: print each
+  match's parent (or its nearest named ancestor) beside it.
+
+- **2026-12-11: `object_inspect` reads one property, or a substring filter.** Reading a
+  scroll bar's `value` and `maximum` took two calls, or a filter that matched other
+  properties too; one fixer passed `filter: "a"` to get "most properties". A fix: accept
+  a list of property names (and several objects at once).
+
+- **2026-12-11: a getter that isn't a property can't be read.** Fixers wanted Dolphin's
+  `viewPropertiesContext()` and `verticalScrollBar()->isVisible()`; neither is a
+  property or invokable, so no tool reaches them. Not fixable in general; the guide
+  could say what to try instead (the child object's own properties, as with the scroll
+  bar's `visible`).
+
+- **2026-12-11: signal arguments of a type QVariant can't print show only the type.** A
+  Dolphin fixer traced the directory lister's `refreshItems` and saw
+  `QList<std::pair<KFileItem,KFileItem>>` with no values and no hint why, so it fell
+  back to gdb. A fix: say the value can't be shown and why (no `QDebug` or `QVariant`
+  conversion), and suggest `object_inspect` on the sender afterwards.
+
+- **2026-12-11: `model_read` gives Qt Quick advice in a widgets application.** On
+  Dolphin's `KFileItemModel` (a `KItemModelBase`, not a `QAbstractItemModel`) it says
+  the model must be a `QAbstractItemModel` "for a Qt Quick view" and suggests
+  `qml_eval`, which doesn't apply. A fix: name the class it got and leave out the
+  Qt Quick advice when there's no QML engine.
+
+- **2026-12-11: a custom item view can't be read as text.** Dolphin draws its items in
+  a `KItemListView` with no `QAbstractItemModel` and no names on the item widgets, so
+  "what order are the files in?" (asked for in every run on one bug) has no answer but a
+  screenshot. Needs a design: read `QAccessible` text, or a hook for an application to
+  expose its items.
+
+- **2026-12-11: the delivery report reads oddly for events forwarded inside a
+  handler.** Dolphin's smooth scroller sends a wheel event on to a scroll bar from
+  inside the container's handler; `input_scroll`'s report lists the scroll bar between
+  the viewport and the container, as if Qt had passed it up. Another click named a bare
+  `QWidget` as the receiver, not the item view it belongs to. A fix: mark a nested
+  delivery as such, and name the nearest named ancestor of an anonymous receiver.
+
+- **2026-12-11: `input_scroll`'s `modifiers` and synthetic wheel events aren't
+  explained.** Two fixers distrusted Shift + `input_scroll` and checked with real X input
+  instead, because it builds the `QWheelEvent` itself and skips the platform's own
+  handling of Shift + wheel; one asked whether it goes through that conversion. A fix:
+  say in the description that modifiers are set on the event (no key is pressed, the
+  pointer isn't moved) and that the event doesn't pass through the platform. (See also
+  the entry on `deltaY`'s direction.)
+
+- **2026-12-11: the "wasn't active" note reads as a cause.** In Dolphin under Xvfb the
+  input tools' first reply in a session says the window wasn't active, and later ones
+  "(Window inactive.)", though the input arrived; a fixer took it for the reason a key
+  did nothing. A fix: say whether it made a difference to this input, or give it only
+  with keyboard input, where focus matters.
+
+- **2026-12-11: a stale instance keeps the local socket and nothing says so.** A
+  Dolphin left running held `kde-mcp`; the next one started without Sonde and a fixer
+  spent time on why the tools had gone. A fix: when listening fails because the name is
+  in use, log it where `sonde doctor` and the bridge can report it.
+
+- **2026-12-11: `object_at` under a toast gives the overlay.** In KClock,
+  `object_at` at a button under a toast returns the full-window `QQuickOverlay`, while
+  `input_click` at the same point reaches the button and says so. A fix: skip items that
+  don't take the point's input, as `input_click` does.
+
+- **2026-12-11: a deleted delegate lingers in `object_tree`.** In KClock a removed
+  row's delegate stays listed as "(disabled)" until it is destroyed. A fix: mark
+  delegates being removed, or leave them out with `visibleOnly`.
+
 - **2026-12-11: quitting through a tool says "Internal error".** `input_keys
   {"keys": "Ctrl+Q"}` in Kate quit it, as asked, and the reply was "Internal error: the
   tool handler for 'input_keys' did not produce a result". The application exiting
