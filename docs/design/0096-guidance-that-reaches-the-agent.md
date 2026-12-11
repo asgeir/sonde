@@ -200,13 +200,30 @@ In "Give the application's instructions in the first tool result (0096)" (2026-1
   bridge's extension answers (`sonde bridge --profile`, `sonde view`) doesn't carry them,
   and one answered with an error leaves them for the next. In a batch, the first
   `tools/call` answer in it gets them.
+- **Not a result with `structuredContent`.** Testing with the tool-list test (below)
+  showed that Claude Code gives the model only a result's `structuredContent`, as JSON,
+  when there is one, and drops every `content` block: checked with a stub tool returning
+  two text blocks with and without it (Claude Code 2.1.332). `app_info` and `window_list`,
+  which agents often call first, have it, so the instructions were lost there, and,
+  counted as given, never came again. They now go in the first result without
+  `structuredContent` ("Give the late instructions only in a result shown as text",
+  2026-12-11). This narrows decision 2, "the first of any tool", to the first that can
+  carry them.
 - **The waiting text** is as quoted in design 2. The error a tool call gets while the
   application is away is unchanged.
 - **Tests:** the smoke test's two "before the application" cases (`sonde-bridge
   --reconnect` and `sonde bridge`) check that the first tool result ends with the
   instructions block, after the tool's own text, and the second has none. `sonde bridge
   --docker` uses the same bridge code inside the container. The tool-list test with a
-  bridge started first (design 4) is not done yet, nor the rerun (decision 6).
+  bridge started first (design 4): versions L and LS in `tests/tool-list/run.py` start
+  Claude Code first and the application once Claude Code has set up. Three LS runs
+  (`greet`, `lowest-stock`, `button-size`, Haiku, 2026-12-11) all passed; each agent
+  loaded the skill before its first Sonde call, as the new waiting text asks, and each
+  got the instructions in a tool result. L can't be measured this way: in `claude -p`
+  with no other tool, the agent's first request has no tools at all, and it ends the
+  session in one turn before the application's tools arrive. An agent with its usual
+  tools (reading code, running commands) keeps going, as in the field test. The rerun
+  (decision 6) is not done yet.
 
 ## Decisions
 

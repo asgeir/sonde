@@ -382,18 +382,23 @@ def run_answer_early(env, project=False):
         r, _ = receive(lambda m: m.get("id") == 5)
         check(r is not None and "Sonde Widgets Demo" in json.dumps(r),
               "and its tools work through the same connection")
-        # The client got only the waiting instructions: the first tool result gives the
+        # The client got only the waiting instructions: the first tool result without
+        # structuredContent, which a client may show instead of the text, gives the
         # application's own, once, after the tool's content (design 0096).
+        check(r is not None and "Sonde's instructions" not in json.dumps(r),
+              "a result with structuredContent doesn't carry the application's instructions")
+        for i in (6, 7):
+            send({"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                  "params": {"name": "object_tree", "arguments": {"maxNodes": 5}}})
+        r, _ = receive(lambda m: m.get("id") == 6)
         content = (r or {}).get("result", {}).get("content", [])
         late = [c for c in content
                 if c.get("text", "").startswith("Sonde's instructions for this application")]
         check(len(late) == 1 and content[-1] is late[0] and len(late[0]["text"]) > 200
-              and "Sonde Widgets Demo" in content[0].get("text", ""),
-              f"the first tool result adds the application's instructions after its own text "
+              and "QMainWindow" in content[0].get("text", ""),
+              f"the first plain result adds them after its own text "
               f"({[c.get('text', '')[:60] for c in content]})")
-        send({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
-              "params": {"name": "window_list", "arguments": {}}})
-        r, _ = receive(lambda m: m.get("id") == 6)
+        r, _ = receive(lambda m: m.get("id") == 7)
         check(r is not None and "Sonde's instructions" not in json.dumps(r),
               "and only the first")
     finally:

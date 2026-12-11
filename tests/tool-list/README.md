@@ -38,6 +38,15 @@ a few words; B did as well, and became Sonde's list
 give it a switch in the application's environment and add it to `VERSIONS` in
 `run.py`.
 
+**L** and **LS** are A and S with the agent's session started first, as in an agent
+loop (design [0096](../../docs/design/0096-guidance-that-reaches-the-agent.md)): the
+agent's bridge runs with `--reconnect --answer-after 0`, so it answers for the
+application, and the runner starts the application once Claude Code has set up. The
+summary says whether a tool result gave the application's instructions, and whether the
+skill was loaded. L ends in one turn: with no tool at all in its first request, the
+agent answers at once, before the application's tools come. LS has the `Skill` tool, so
+its first step is loading the skill, as the bridge's waiting text asks.
+
 ## Running it
 
 Build first (`cmake --build build`). Then make an empty folder outside any

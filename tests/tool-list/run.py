@@ -44,6 +44,11 @@ VERSIONS = {"A": {"env": {}, "instructions": True},
                   "workspace": {"CLAUDE.md": "templates/agent-instructions.md",
                                 ".claude/skills/sonde/SKILL.md":
                                     "templates/skills/sonde/SKILL.md"}}}
+# Design 0096: the agent's session starts before the application, as in an agent loop. Its
+# bridge answers initialize itself, the application starts once Claude Code has set up, and
+# the application's instructions come in the first tool result. L is A started so, LS is S.
+VERSIONS["L"] = dict(VERSIONS["A"], late=True)
+VERSIONS["LS"] = dict(VERSIONS["S"], late=True)
 PREAMBLE = ("A Qt application is running, and your tools reach into it. Use them to do the "
             "following. When you are done, give your answer in your final message.\n\n")
 
@@ -57,12 +62,22 @@ class App:
 
     def __init__(self, build, task, version, tag):
         self.build = build
+        self.task = task
         self.local = f"tool-list-{os.getpid()}-{tag}"
+        self.version = version
+        self.proc = None
+        self.client = None
+        if not VERSIONS[version].get("late"):
+            self.start()
+
+    def start(self):
+        """Starts the application and the runner's own client, and makes the set-up calls."""
+        task = self.task
         env = dict(os.environ)
         for name in ("SONDE_HTTP", "SONDE_URL", "SONDE_TOKEN"):
             env.pop(name, None)
         env.update({"QT_QPA_PLATFORM": "offscreen", "SONDE_LOCAL": self.local})
-        env.update(VERSIONS[version]["env"])
+        env.update(VERSIONS[self.version]["env"])
         env.update(task.env)
         command = [self.program(task.app)] + task_list.expand_args(task.args)
         self.proc = subprocess.Popen(command, env=env, cwd=tempfile.gettempdir(),
@@ -72,12 +87,13 @@ class App:
             if self.proc.poll() is not None or time.time() > deadline:
                 raise RuntimeError(f"{task.app} didn't start listening on {self.local}")
             time.sleep(0.1)
-        self.version = version
         self.client = StdioClient([self.bridge(), self.local], stderr=subprocess.DEVNULL)
         self.client.send(initialize("tool-list-runner"))
         if not self.client.wait(1):
             raise RuntimeError("the runner's own client got no answer to initialize")
         self.client.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        for tool, arguments in task.setup:
+            task_list.sleep_or_call(self, tool, arguments)
 
     def program(self, path):
         full = os.path.abspath(os.path.join(self.build, path)) + EXE
@@ -98,7 +114,10 @@ class App:
         return text_of(result)
 
     def stop(self):
-        self.client.close(5)
+        if self.client:
+            self.client.close(5)
+        if not self.proc:
+            return
         self.proc.terminate()
         try:
             self.proc.wait(5)
@@ -145,9 +164,32 @@ def empty_workspace(workspace, entries):
             os.remove(path)
 
 
+def run_late(app, command, args):
+    """Runs Claude Code, and starts the application once Claude Code has set up (its first
+    stream-json line), so the bridge has answered for it; returns stdout and stderr."""
+    proc = subprocess.Popen(command, cwd=args.workspace, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8")
+    first = proc.stdout.readline()
+    try:
+        app.start()
+    except Exception:
+        proc.kill()
+        proc.communicate()
+        raise
+    try:
+        out, err = proc.communicate(timeout=args.timeout)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out, _ = proc.communicate()
+        err = "timed out"
+    return first + out, err
+
+
 def run_agent(app, task, args, transcript_path):
     """Runs a fresh Claude Code session on the task; returns its stream-json lines."""
-    command, server_args = app.bridge(), [app.local]
+    late = VERSIONS[app.version].get("late")
+    command, server_args = app.bridge(), (["--reconnect", "--answer-after", "0"] if late
+                                          else []) + [app.local]
     if not VERSIONS[app.version]["instructions"]:
         command, server_args = sys.executable, [os.path.join(HERE, "no_instructions.py"),
                                                 app.bridge(), app.local]
@@ -168,9 +210,12 @@ def run_agent(app, task, args, transcript_path):
                "--no-session-persistence"]
     entries = fill_workspace(app.version, args.workspace, args.build)
     try:
-        done = subprocess.run(command, cwd=args.workspace, capture_output=True, text=True,
-                              encoding="utf-8", timeout=args.timeout)
-        out, err = done.stdout, done.stderr
+        if late:
+            out, err = run_late(app, command, args)
+        else:
+            done = subprocess.run(command, cwd=args.workspace, capture_output=True, text=True,
+                                  encoding="utf-8", timeout=args.timeout)
+            out, err = done.stdout, done.stderr
     except subprocess.TimeoutExpired as e:
         out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
         err = "timed out"
@@ -194,6 +239,7 @@ def score_transcript(lines):
     """What the agent did: its answer, the Sonde tools it called, failed calls, turns, tokens."""
     calls, failed, pending = [], [], {}
     answer, usage, turns, error = "", {}, 0, False
+    late = False  # whether a tool result gave the application's instructions (design 0096)
     for m in lines:
         content = m.get("message", {}).get("content", [])
         if m.get("type") == "assistant" and isinstance(content, list):
@@ -204,6 +250,9 @@ def score_transcript(lines):
                     pending[c.get("id")] = name
         elif m.get("type") == "user" and isinstance(content, list):
             for c in content:
+                if c.get("type") == "tool_result" and "Sonde's instructions for this" in str(
+                        c.get("content")):
+                    late = True
                 if c.get("type") == "tool_result" and c.get("is_error"):
                     text = c.get("content")
                     if isinstance(text, list):
@@ -218,6 +267,7 @@ def score_transcript(lines):
     if not lines or not any(m.get("type") == "result" for m in lines):
         error = True
     return {"answer": answer, "error": error, "calls": calls, "failed": failed, "turns": turns,
+            "lateInstructions": late,
             "tokens": {k: usage.get(k, 0) for k in ("input_tokens", "output_tokens",
                                                      "cache_creation_input_tokens",
                                                      "cache_read_input_tokens")}}
@@ -234,16 +284,19 @@ def run_route(app, task):
 
 def summarise(results, path):
     rows = ["| Task | Version | Passed | Expected tool used | Calls | Failed calls | Turns | "
-            "Tokens in (cache read) / out |", "|---|---|---|---|---|---|---|---|"]
+            "Tokens in (cache read) / out | Late instructions | Skill loaded |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         t = r["tokens"]
         rows.append("| {task} | {version} | {ok} | {expected} | {calls} | {failed} | {turns} | "
-                    "{inp} ({cached}) / {out} |".format(
+                    "{inp} ({cached}) / {out} | {late} | {skill} |".format(
                         task=r["task"], version=r["version"], ok="yes" if r["passed"] else "**no**",
                         expected="yes" if r["expectedToolUsed"] else "**no**",
                         calls=len(r["calls"]), failed=len(r["failed"]), turns=r["turns"],
                         inp=t.get("input_tokens", 0) + t.get("cache_creation_input_tokens", 0),
-                        cached=t.get("cache_read_input_tokens", 0), out=t.get("output_tokens", 0)))
+                        cached=t.get("cache_read_input_tokens", 0), out=t.get("output_tokens", 0),
+                        late="yes" if r.get("lateInstructions") else "no",
+                        skill="yes" if "Skill" in r["calls"] else "no"))
     by_version = {}
     for r in results:
         by_version.setdefault(r["version"], []).append(r["passed"])
@@ -261,7 +314,9 @@ def main():
     parser.add_argument("--model", default="claude-haiku-5-5")
     parser.add_argument("--versions", default="A",
                         help="A: as built; N: without the instructions; S: with the template's "
-                             "CLAUDE.md and the sonde skill (design 0088); several, as A,N")
+                             "CLAUDE.md and the sonde skill (design 0088); L and LS: A and S "
+                             "with the application started after the agent (design 0096); "
+                             "several, as A,N")
     parser.add_argument("--tasks", help="comma-separated task ids (default: all)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds a run may take")
     parser.add_argument("--claude", default="claude", help="the claude command")
@@ -295,8 +350,8 @@ def main():
             print(f"{tag}: ", end="", flush=True)
             app = App(args.build, task, version, tag)
             try:
-                for tool, arguments in task.setup:
-                    task_list.sleep_or_call(app, tool, arguments)
+                if args.dry_run and not app.proc:
+                    app.start()
                 if args.dry_run:
                     # A check must fail when nothing was done and nothing answered.
                     vacuous, _ = task.check("", app)
@@ -314,7 +369,8 @@ def main():
                 task_list.remove_created_files()
                 return 2
             except Exception as e:  # a broken task or harness: say so, and go on
-                run = {"answer": "", "calls": [], "failed": [], "turns": 0, "tokens": {}}
+                run = {"answer": "", "calls": [], "failed": [], "turns": 0, "tokens": {},
+                       "lateInstructions": False}
                 passed, why = False, f"harness error: {e}"
             finally:
                 if args.workspace and os.listdir(args.workspace):

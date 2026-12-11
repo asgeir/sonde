@@ -226,7 +226,8 @@ failed, and doesn't try again by itself. So a bridge that waits (`--wait`,
 
 The client reads a server's instructions only when it connects, so it
 never gets the application's own that way. Instead, the bridge adds them to
-the first tool result, once, after the tool's own text (design
+the first tool result, once, after the tool's own text. It skips a result
+with `structuredContent`, since a client may show the model only that (design
 [0096](../design/0096-guidance-that-reaches-the-agent.md)). If the
 application restarts with different instructions, the next tool result
 gives the new ones. `sonde describe` prints them too.
