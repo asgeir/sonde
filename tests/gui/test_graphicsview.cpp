@@ -16,6 +16,7 @@
 #include <QtWidgets/QGraphicsTextItem>
 #include <QtWidgets/QGraphicsView>
 #include <QtWidgets/QLineEdit>
+#include <QtWidgets/QScrollBar>
 
 #include <memory>
 
@@ -466,4 +467,30 @@ TEST_F(GraphicsViewTest, AClickOnACoveredItemSaysItMissed)
                  { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=south]") },
                    { QStringLiteral("settleMs"), 0 } });
     EXPECT_TRUE(clicked.contains(QStringLiteral("did not reach"))) << clicked.toStdString();
+}
+
+// Design 0092: aimed at the view itself, or its viewport, input over an item reaches what it
+// was aimed at; the item on top is inside the view, not something covering it. (Dolphin's
+// scroll over its item view said "did not reach".)
+TEST_F(GraphicsViewTest, InputAimedAtTheViewOverAnItemReachesIt)
+{
+    view->scale(4, 4); // the scene is larger than the viewport, so the view scrolls
+    view->centerOn(buoy);
+    const QPoint atBuoy = centreOf(buoy);
+    const int before = view->verticalScrollBar()->value();
+    for (const QWidget *aimedAt : { static_cast<const QWidget *>(view.get()),
+                                    static_cast<const QWidget *>(view->viewport()) }) {
+        const QPoint at = aimedAt->mapFrom(view.get(), atBuoy);
+        const QJsonObject args{ { QStringLiteral("object"), ObjectTree::idFor(aimedAt) },
+                                { QStringLiteral("x"), at.x() },
+                                { QStringLiteral("y"), at.y() },
+                                { QStringLiteral("settleMs"), 0 } };
+        QJsonObject wheelArgs = args;
+        wheelArgs.insert(QStringLiteral("deltaY"), 1);
+        const QString wheel = text(QStringLiteral("input_scroll"), wheelArgs);
+        EXPECT_FALSE(wheel.contains(QStringLiteral("did not reach"))) << wheel.toStdString();
+        const QString clicked = text(QStringLiteral("input_click"), args);
+        EXPECT_FALSE(clicked.contains(QStringLiteral("did not reach"))) << clicked.toStdString();
+    }
+    EXPECT_GT(view->verticalScrollBar()->value(), before);
 }

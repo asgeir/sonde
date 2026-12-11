@@ -12,6 +12,19 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-10: `input_scroll`'s `deltaY` doesn't say which way is down.** The tool's
+  description says only "Notches"; that positive scrolls down is only in the tools guide.
+  In the field test I scrolled up from the top, nothing moved, and the false note above
+  sent me looking for something covering the view. A fix: "Notches; positive scrolls
+  down (or right)" in the schema, weighed against the token budget.
+
+- **2026-12-10: `sonde TOOL --help` says the arguments aren't JSON.** Setting up a field
+  test, `sonde window_screenshot --help` answered "the arguments are not JSON, which sonde
+  call takes as one object", naming a command that wasn't typed, and not saying that
+  `sonde describe window_screenshot` is how to see a tool's arguments. A fix: `--help` (and
+  `-h`) after a tool's name prints what `sonde describe TOOL` prints, and the JSON error
+  for a tool shortcut names the tool, not `sonde call`.
+
 - **2026-12-10: `sonde view`'s windows can't be seen over an application with windows of
   its own.** Checking design [0071](design/0071-windows-for-a-process-without-any.md)'s
   phase 2 on ticket-triage's `chores`, a widgets application without Qt Quick: the viewer
@@ -32,6 +45,19 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-10: aiming at a Graphics View itself gives a false "did not reach" note.** In
+  Dolphin (field test), `input_scroll {"object": <the KItemListContainerViewport>}` reported
+  "the wheel event did not reach … KItemListContainerViewport or anything inside it",
+  though the delivery list just above it starts inside that viewport. `missedTargetNote`
+  treats the view (or its viewport) like an item: `inGraphicsView()` holds for it, so the
+  top item under the point (`DolphinItemListView`, a scene item, never a QObject child of
+  the view) is checked with `isOrIsInside` and fails. From design
+  [0092](design/0092-tools-that-do-what-they-say.md)'s Graphics View aiming, in 1.15.0. A
+  fix: use the item-on-top check only when the target is itself a scene item; for the view
+  or its viewport, use the delivery chain as before. Fixed: `inGraphicsView()` stops at the first widget it meets, unless
+  it reached a view from a plain item's stand-in; recorded in
+  `tests/gui/test_graphicsview.cpp`.
 
 - **2026-12-09: a QML handler's effect came before its signal in a trace.** Qt calls a
   QML handler (`onClicked:`) before it calls the signal-spy callback that a trace orders
