@@ -15,8 +15,8 @@ Commands:
     smoke-threaded  the smoke test with SONDE_THREADED=1 (after test)
     lint          clang-tidy, Doxygen, the documentation link check and the guide coverage check
     pre-commit    what the pre-commit hook runs (see below)
-    pre-push      what the pre-push hook runs: format-check, test, the smoke test
-                  again with SONDE_THREADED=1, and lint
+    smoke-both    the smoke test with and without SONDE_THREADED=1, side by side
+    pre-push      what the pre-push hook runs (see below)
     hooks         install the git hooks (git config core.hooksPath .githooks)
 
 pre-commit checks what is being committed:
@@ -29,7 +29,12 @@ pre-commit checks what is being committed:
       skills meet the Agent Skills format (tests/check_skill.py),
       and the website's agent files and design pages are whole (tests/check_coverage.py,
       tests/check_site.py)
-    - if code or build files are staged: build, unit tests, smoke test
+    - if code or build files are staged: build and unit tests. If they pass and
+      nothing is left unstaged, the tree is recorded as tested (design 0097)
+
+pre-push checks what is being pushed: format-check, build, the unit tests (unless
+HEAD's tree was recorded at a commit and nothing has changed since), both smoke
+tests side by side, and lint
 
 Environment:
     SONDE_BUILD_DIR   the build directory to use (default: build); configured
@@ -56,11 +61,14 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CPP = (".cpp", ".h")
-# Changes under these paths need a build and the tests; docs-only commits don't.
-CODE_PATHS = ("src/", "tests/", "tools/", "examples/", "cmake/", "CMakeLists.txt", ".clang-tidy", "Doxyfile")
+# Changes under these paths need a build and the tests; docs-only commits don't. README.md and
+# tools.md hold the tool tables that tests/gui/test_catalogue.cpp checks.
+CODE_PATHS = ("src/", "tests/", "tools/", "examples/", "cmake/", "CMakeLists.txt", ".clang-tidy", "Doxyfile",
+              "README.md", "docs/guide/tools.md")
 
 
 # What `git rev-parse --local-env-vars` lists: git sets some of them (GIT_DIR, GIT_INDEX_FILE)
@@ -171,15 +179,15 @@ def warn_untracked(exe):
 
 
 def unformatted(exe, files):
-    """The files whose working-tree content clang-format would change."""
-    bad = []
-    for f in files:
+    """The files whose working-tree content clang-format would change, checked a core's
+    worth at a time (design 0097)."""
+    def needs_formatting(f):
         content = (ROOT / f).read_bytes()
         formatted = subprocess.run([exe, f"--assume-filename={f}"], cwd=ROOT, input=content,
                                    capture_output=True, check=True).stdout
-        if formatted != content:
-            bad.append(f)
-    return bad
+        return formatted != content
+    with ThreadPoolExecutor(os.cpu_count() or 4) as pool:
+        return [f for f, bad in zip(files, pool.map(needs_formatting, files)) if bad]
 
 
 def format_staged(files):
@@ -307,14 +315,15 @@ def kill_tree(process):
             pass  # all of it has ended
 
 
-def run_watched(command, env=None, timeout=SMOKE_TIMEOUT):
+def run_watched(command, env=None, timeout=SMOKE_TIMEOUT, live=None):
     """Runs command with a time limit; returns (success, its output lines).
 
     On GitHub Actions each line is printed as it comes, so a log shows how far a hung run
     got. A run that outlives timeout is ended with everything it started. If a process it
     started still holds its output after it exits, that is reported instead of waited on.
     """
-    live = os.environ.get("GITHUB_ACTIONS") == "true"
+    if live is None:
+        live = os.environ.get("GITHUB_ACTIONS") == "true"
     env = dict(env or program_env(), PYTHONUNBUFFERED="1")  # lines as they come, not at exit
     # A session of its own, so that kill_tree() reaches the applications it starts too.
     process = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -353,6 +362,23 @@ def smoke_test(threaded=False):
     ok, lines = run_watched([sys.executable, "tests/smoke_test.py", str(build_dir())], env=env)
     if not ok:
         show_failure(smoke_failures(lines))
+    return done(start, ok)
+
+
+def smoke_tests_together():
+    """The smoke test with and without SONDE_THREADED=1, side by side: each waits on its
+    applications more than it computes (design 0097). Each one's failures are shown under
+    its own name."""
+    start = step("smoke tests, with and without SONDE_THREADED=1, side by side")
+    runs = {"smoke test": None, "smoke test (SONDE_THREADED=1)": program_env(SONDE_THREADED="1")}
+    command = [sys.executable, "tests/smoke_test.py", str(build_dir())]
+    with ThreadPoolExecutor(len(runs)) as pool:
+        results = dict(zip(runs, pool.map(lambda env: run_watched(command, env=env, live=False), runs.values())))
+    ok = True
+    for name, (passed, lines) in results.items():
+        if not passed:
+            ok = False
+            show_failure([f"{name} failed:", *smoke_failures(lines)])
     return done(start, ok)
 
 
@@ -420,6 +446,51 @@ def lint():
 
 # --- hooks ---------------------------------------------------------------------------
 
+def tested_trees_file():
+    return build_dir() / ".tested-trees"
+
+
+def configuration():
+    """A hash of the build's CMakeCache.txt: a reconfigure (another Qt, another option) makes
+    the trees tested before it stale."""
+    import hashlib
+    cache = build_dir() / "CMakeCache.txt"
+    return hashlib.sha256(cache.read_bytes()).hexdigest()[:16] if cache.exists() else "none"
+
+
+def record_tested_tree():
+    """Records the index's tree as built and unit-tested, if the working tree is the same:
+    otherwise what was tested isn't what is committed (design 0097)."""
+    if git("diff", "--name-only").strip():
+        return
+    entry = f"{git('write-tree').strip()} {configuration()}"
+    path = tested_trees_file()
+    lines = path.read_text().splitlines() if path.exists() else []
+    if entry not in lines:
+        path.write_text("\n".join((lines + [entry])[-200:]) + "\n")
+
+
+def head_tree_tested():
+    """Whether HEAD's tree, or one that differs from it only outside CODE_PATHS (as a
+    documentation commit after a tested one), was recorded as tested with this
+    configuration; and the working tree and index are HEAD's, so that the build is of what
+    is pushed."""
+    path = tested_trees_file()
+    if not path.exists() or git("diff", "HEAD", "--name-only").strip():
+        return False
+    config = configuration()
+    trees = [line.split()[0] for line in path.read_text().splitlines()
+             if len(line.split()) == 2 and line.split()[1] == config]
+    for tree in reversed(trees[-20:]):
+        try:
+            changed = git("diff", "--name-only", tree, "HEAD^{tree}").splitlines()
+        except subprocess.CalledProcessError:
+            continue  # a tree git no longer has
+        if not any(f.startswith(CODE_PATHS) for f in changed):
+            return True
+    return False
+
+
 def staged_files():
     return [f for f in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").splitlines()]
 
@@ -454,14 +525,20 @@ def pre_commit():
     if ok and any(f.startswith(CODE_PATHS) for f in staged):
         if git("diff", "--name-only").strip():
             print("    note: there are unstaged changes; the build and tests include them")
-        ok = test()
+        ok = build() and unit_tests()
+        if ok:
+            record_tested_tree()
     if not ok:
         print("\nCommit stopped. Fix the problems above, or commit with --no-verify to skip the checks.")
     return ok
 
 
 def pre_push():
-    ok = format_check() and test() and smoke_test(threaded=True) and lint()
+    tested = head_tree_tested()
+    ok = format_check() and build()
+    if ok and tested:
+        print("    HEAD's tree passed the unit tests at a commit (design 0097): not running them again")
+    ok = ok and (tested or unit_tests()) and smoke_tests_together() and lint()
     if not ok:
         print("\nPush stopped. Fix the problems above, or push with --no-verify to skip the checks.")
     return ok
@@ -476,7 +553,7 @@ def install_hooks():
 def main():
     commands = {"format": format_all, "format-check": format_check, "test": test, "lint": lint,
                 "unit": unit_tests, "smoke": smoke_test,
-                "smoke-threaded": lambda: smoke_test(threaded=True),
+                "smoke-threaded": lambda: smoke_test(threaded=True), "smoke-both": smoke_tests_together,
                 "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
     if sys.argv[1:] == ["format", "--untracked"]:
         return 0 if format_all(untracked=True) else 1

@@ -109,7 +109,7 @@ supersedes it.
 | [0094](0094-reading-past-a-cut-value.md) | Reading past a cut value | Implemented | |
 | [0095](0095-qml-inside-its-signal.md) | What QML does, inside the signal that caused it | Implemented | |
 | [0096](0096-guidance-that-reaches-the-agent.md) | Guidance that reaches the agent | Implemented | |
-| [0097](0097-faster-checks.md) | Faster checks, in the hooks and in CI | Accepted | |
+| [0097](0097-faster-checks.md) | Faster checks, in the hooks and in CI | Implemented | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

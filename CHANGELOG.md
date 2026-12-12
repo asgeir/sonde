@@ -42,6 +42,16 @@ documents in [docs/design/](docs/design/README.md) say why.
   instructions give one
   ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 
+### For contributors
+
+- **Faster checks** (design [0097](docs/design/0097-faster-checks.md)): a commit that
+  touches code runs the build and unit tests, about 45 s instead of 2 minutes; the push
+  runs the smoke test with and without `SONDE_THREADED=1` side by side, and skips the unit
+  tests for a tree a commit already tested. In CI, a pull request that changes only
+  documentation runs lint alone, master doesn't test again the tree a pull request passed
+  on, and Windows compiles through sccache, with its Release and shared builds in a job of
+  their own ([developing.md](docs/guide/developing.md#continuous-integration)).
+
 ### Documentation
 
 - [docs/field-tests/kde.md](docs/field-tests/kde.md): a field test of Sonde on nine real
@@ -801,7 +811,7 @@ refused, and races that a new sweep of every tool against worker threads found (
   thread and a main-thread object, and fails if a tool has no entry in
   `tests/smoke/sweep.py`. The chaos test's application has worker threads, one without an
   event loop. ThreadSanitizer runs on every push, the chaos test included, against the Qt
-  built with it ([developing.md](docs/guide/developing.md#threadsanitizer-on-every-push)).
+  built with it ([developing.md](docs/guide/developing.md#threadsanitizer-on-every-pull-request)).
 
 ## 1.9.1 (2026-12-06)
 
