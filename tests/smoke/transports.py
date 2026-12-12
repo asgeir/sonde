@@ -259,20 +259,27 @@ def run_reconnect(env, project=False):
         os.makedirs(os.path.join(work, ".sonde"))
         with open(os.path.join(work, ".sonde", "config.json"), "w") as f:
             json.dump({"run": [program(DEMO)], "local": local}, f)
+
+    def start_bridge(hold):
+        command = ([program("sonde"), "bridge", "--hold", str(hold)] if project
+                   else [program(BRIDGE), "--reconnect", "--hold", str(hold), local])
+        bridge = StdioClient(command, stderr=subprocess.DEVNULL, cwd=work)
+        bridge.send(initialize("smoke"))
+        r, _ = bridge.receive(lambda m: m.get("id") == 1)
+        check(r is not None and "result" in r, "initialize through a --reconnect bridge")
+        bridge.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        bridge.send({"jsonrpc": "2.0", "id": 2, "method": "logging/setLevel", "params": {"level": "debug"}})
+        bridge.receive(lambda m: m.get("id") == 2)
+        return bridge
+
+    # A hold far longer than the application takes to start, even on a loaded machine: a
+    # held request must be answered after the restart however long that takes. The hold
+    # running out has a bridge of its own, below, with a short one.
     demo = start_demo()
-    command = ([program("sonde"), "bridge", "--hold", "2"] if project
-               else [program(BRIDGE), "--reconnect", "--hold", "2", local])
-    bridge = StdioClient(command, stderr=subprocess.DEVNULL, cwd=work)
+    bridge = start_bridge(30)
     send, receive = bridge.send, bridge.receive
 
     try:
-        send(initialize("smoke"))
-        r, _ = receive(lambda m: m.get("id") == 1)
-        check(r is not None and "result" in r, "initialize through a --reconnect bridge")
-        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        send({"jsonrpc": "2.0", "id": 2, "method": "logging/setLevel", "params": {"level": "debug"}})
-        receive(lambda m: m.get("id") == 2)
-
         # A request in flight when the application exits gets an error, not silence.
         send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
               "params": {"name": "event_wait", "arguments": {"contains": "never", "timeoutMs": 20000}}})
@@ -288,7 +295,7 @@ def run_reconnect(env, project=False):
         send({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "app_info", "arguments": {}}})
         time.sleep(1)
         demo = start_demo()
-        r, seen = receive(lambda m: m.get("id") == 4)
+        r, seen = receive(lambda m: m.get("id") == 4, timeout=30)
         check(r is not None and "sonde-widgets-demo" in json.dumps(r), "a held request is answered after the restart")
         methods = {m.get("method") for m in seen}
         check("notifications/tools/list_changed" in methods, "the client is told the tool list may have changed")
@@ -300,6 +307,25 @@ def run_reconnect(env, project=False):
         r, _ = receive(lambda m: m.get("id") == 5)
         check(r is not None and "Sonde Widgets Demo" in json.dumps(r), "tools work on the restarted application")
 
+        demo.kill()
+        demo.wait(5)
+
+        # The client leaves while the application is away: held requests are answered, then it exits.
+        send({"jsonrpc": "2.0", "id": 7, "method": "ping"})
+        time.sleep(0.2)
+    finally:
+        status = bridge.close()
+        demo.terminate()
+        demo.wait(5)
+    r, _ = receive(lambda m: m.get("id") == 7, timeout=2)
+    check(r is not None and "error" in r, "closing stdin while reconnecting answers held requests")
+    check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
+
+    # Held too long: a bridge with --hold 2, and a copy of the application that goes.
+    demo = start_demo()
+    bridge = start_bridge(2)
+    send, receive = bridge.send, bridge.receive
+    try:
         # Held too long (--hold 2): an error after the hold time. First a call that is
         # answered only once the bridge knows the application has gone (with an error, or
         # after the hold): a ping sent before that would go to the closing connection.
@@ -314,17 +340,10 @@ def run_reconnect(env, project=False):
         r, _ = receive(lambda m: m.get("id") == 6, timeout=10)
         check(r is not None and "waited 2 s" in r.get("error", {}).get("message", ""),
               f"a request held past --hold gets an error ({r})")
-
-        # The client leaves while the application is away: held requests are answered, then it exits.
-        send({"jsonrpc": "2.0", "id": 7, "method": "ping"})
-        time.sleep(0.2)
     finally:
-        status = bridge.close()
+        bridge.close()
         demo.terminate()
         demo.wait(5)
-    r, _ = receive(lambda m: m.get("id") == 7, timeout=2)
-    check(r is not None and "error" in r, "closing stdin while reconnecting answers held requests")
-    check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
     if work:
         shutil.rmtree(work, ignore_errors=True)
 
