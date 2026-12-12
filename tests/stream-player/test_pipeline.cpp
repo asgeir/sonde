@@ -219,7 +219,12 @@ TEST_F(SessionTest, AudioPlaysInOrderAcrossTheSequenceWrap)
     ASSERT_TRUE(plays(id, 10, 1500));
     const SessionHandle *s = supervisor.session(id);
     EXPECT_EQ(s->misordered(), 0);
-    EXPECT_EQ(s->audio()->find(QStringLiteral("queue"))->dropped(), 0);
+    // No buffer dropped as old, which a wrong wrap would make them: those dropped for being
+    // late depend on keeping up in real time, which a loaded machine doesn't.
+    const auto *queue = qobject_cast<const AudioQueue *>(s->audio()->find(QStringLiteral("queue")));
+    ASSERT_NE(queue, nullptr);
+    EXPECT_EQ(queue->dropped() - queue->droppedLate(), 0)
+            << queue->droppedLate() << " dropped late";
 }
 
 TEST_F(SessionTest, LostVideoIsRecoveredWithAKeyFrame)

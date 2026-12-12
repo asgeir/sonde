@@ -532,6 +532,7 @@ void AudioQueue::release()
             break;
         if (due < now - 100000) {
             drop(); // more than 100 ms late: the device has played past it
+            ++m_droppedLate;
             qCDebug(lcAudio) << "session" << context().id << "dropped a late buffer";
         } else {
             pass(*first);
