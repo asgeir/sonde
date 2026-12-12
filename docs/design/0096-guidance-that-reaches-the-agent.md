@@ -232,13 +232,30 @@ In "Give the application's instructions in the first tool result (0096)" (2026-1
   a tool result can't reach an agent that never calls one. In the field test, five of the
   eight earlier runs of the same bugs had used Sonde; here seven did, and both Konsole runs
   (none before) used it. That is too few runs to credit the change. The fixes were the same
-  as before: equivalent for three bugs, and the same symptom patch for the fourth, 524922.
+  as before: equivalent for three bugs, and the same symptom patch for the fourth (bug 4 in
+  [the field test](../field-tests/kde.md)).
   The agents said the instructions "confirmed" what they were already doing. Three said
   they changed a step: triggering an action with `object_invoke` when a key didn't work,
   `signal_watch` with `event_read` to rule out a double close, and `input_keys` for a
   shortcut. One took the instructions block for the reason its empty `object_tree` result
   was empty: a rough edge, logged. The guidance now reaches the agent; whether it changes
   the outcome is not something four bugs show.
+- **The skill-arm rerun (2026-12-12):** eight more runs of the same four bugs, with the
+  skill and this design's description ("Load it before your first call to a Sonde tool,
+  and before saying a change works"). One was excluded: it read the upstream fix through
+  the desktop app's built-in browser, which the run's settings hadn't denied. Of the
+  other seven, the three that called a Sonde tool each loaded the skill before that first
+  call, 0.3 to 1.1 minutes in; the excluded run did too. In the field test, none of 18 had.
+  The four that never called Sonde never loaded it. Each said it saw the instructions and
+  the skill's description, and judged xdotool and screenshots enough for a result it could
+  see (a tab closing, which pane has focus); three said Sonde was still connecting when
+  they started. So the first trigger works, and "before saying a change works" did not
+  fire once on its own. All seven fixes were equivalent to upstream's. On bug 4 both runs
+  fixed the cause where every earlier run had patched the symptom; both said the skill's
+  "measure a sequence" and "try each condition" caught a regression in their own first
+  fix. Two runs suggest the skill helps when it's loaded; they don't show it. Sonde was
+  used in three of seven runs, against seven of eight in the rerun before; why is open
+  ([rough edges](../rough-edges.md)).
 
 ## Decisions
 
