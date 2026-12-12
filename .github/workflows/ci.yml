@@ -16,7 +16,8 @@
 # First, changes (tools/ci_changes.py, design 0097) says what this change needs: a pull
 # request that changes only documentation runs lint alone, and master runs nothing again
 # when its tree is the one a merged pull request's checks passed on. A job skipped by its
-# `if` counts as passed for a required check.
+# `if` counts as passed. The one required check is ci-ok, the last job, which needs all the
+# others.
 
 name: CI
 
@@ -496,3 +497,26 @@ jobs:
           name: tsan-reports
           path: build-tsan-out/
           if-no-files-found: ignore
+
+  # The one required check (design 0097): it passes when changes passed and every other job
+  # passed or was skipped. Each job's own check can't be required: a matrix job skipped by
+  # its `if` is never expanded, so its checks (test (Linux, ...) and so on) never report.
+  ci-ok:
+    if: always()
+    needs: [changes, test, lint, no-rtti, chaos, docker, tsan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          results = {job: need["result"] for job, need in json.loads(os.environ["RESULTS"]).items()}
+          for job, result in results.items():
+              print(f"{job}: {result}")
+          bad = [job for job, result in results.items()
+                 if result not in ("success", "skipped") or (job == "changes" and result != "success")]
+          sys.exit(f"not passed: {', '.join(bad)}" if bad else 0)
+          PY

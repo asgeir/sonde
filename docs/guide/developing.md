@@ -837,12 +837,16 @@ Its first job, changes ([tools/ci_changes.py](../../tools/ci_changes.py),
 
 - **A pull request that changes only documentation** runs lint alone, which checks
   the links, the guide coverage, the skills and the website. The other jobs are
-  skipped, which counts as passed. Documentation is `docs/`, `site/`, Markdown
+  skipped. Documentation is `docs/`, `site/`, Markdown
   anywhere, `LICENSE` and the issue templates, except the Markdown that tests read:
   the skills, the examples', `README.md` and `docs/guide/tools.md`.
 - **A push to `master`** runs nothing when master's tree is the one the merged pull
   request's checks passed on, as it is when the pull request was up to date with
   `master`. Otherwise, and when run by hand, everything runs.
+
+The last job, ci-ok, needs all the others, and passes when each passed or was skipped:
+it is the one check `master` requires. (A job's own check can't be: GitHub doesn't
+expand a skipped matrix job, so `test (Linux, ...)` never reports when it is skipped.)
 
 | Job | Runs | Where |
 |-----|------|-------|
@@ -855,8 +859,8 @@ Its first job, changes ([tools/ci_changes.py](../../tools/ci_changes.py),
 
 - **Rules on `master`:** a change reaches `master` only through a pull
   request, merged with "Squash and merge" or "Rebase and merge" (no merge
-  commits: the history stays linear), once the test, packages, lint, no-rtti, chaos,
-  docker and tsan checks pass and its review threads are resolved. Nobody
+  commits: the history stays linear), once ci-ok passes (every job passed, or was
+  skipped as above) and its review threads are resolved. Nobody
   pushes to `master` directly, force-pushes or deletes it; the repository's
   admins can merge a pull request whose checks haven't passed, for an
   emergency. Release tags (`v*`) can't be moved or deleted.

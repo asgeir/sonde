@@ -50,7 +50,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   tests for a tree a commit already tested. In CI, a pull request that changes only
   documentation runs lint alone, master doesn't test again the tree a pull request passed
   on, and Windows compiles through sccache, with its Release and shared builds in a job of
-  their own ([developing.md](docs/guide/developing.md#continuous-integration)).
+  their own. `master` requires one check, ci-ok, which passes when every job passed or was
+  skipped ([developing.md](docs/guide/developing.md#continuous-integration)).
 
 ### Documentation
 
