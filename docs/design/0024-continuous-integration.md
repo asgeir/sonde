@@ -7,7 +7,7 @@
 | **Updated** | 2026-12-01 |
 | **Implemented in** | "Add continuous integration on Linux, macOS and Windows" (2026-11-30), with the fixes in the implementation notes (2026-11-30 to 2026-12-01) |
 | **Updates** | [0014](0014-code-style-and-hooks.md) |
-| **Updated by** | [0032](0032-threadsanitizer-in-ci.md) (ThreadSanitizer, weekly) |
+| **Updated by** | [0032](0032-threadsanitizer-in-ci.md) (ThreadSanitizer, weekly), [0097](0097-faster-checks.md) (faster checks) |
 | **Related** | [0006](0006-containers.md), [0007](0007-limits-hardening-fuzzing.md) |
 
 ## Summary

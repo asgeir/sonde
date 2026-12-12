@@ -1,0 +1,192 @@
+# 0097: Faster checks, in the hooks and in CI
+
+| | |
+|---|---|
+| **Status** | Accepted; not implemented |
+| **Created** | 2026-12-12 |
+| **Updated** | 2026-12-12 |
+| **Updates** | [0014](0014-code-style-and-hooks.md) (the hooks), [0024](0024-continuous-integration.md) (what runs where) |
+| **Related** | [0032](0032-threadsanitizer-in-ci.md) (TSan in CI), [0029](0029-randomised-tests.md) (the chaos test) |
+
+## Summary
+
+Sonde's checks have grown until they get in the way. A commit that touches code waits about
+2.2 minutes for its pre-commit hook, and a push about 3.8 minutes for its pre-push hook.
+Most of that is the smoke test, which used to take 15 seconds and now takes 82, and runs
+three times between a commit and its push. In CI, a pull request that changes only
+documentation still builds and tests everything on three platforms, under ThreadSanitizer,
+in Docker and in the chaos test: about 22 minutes, and a scarce macOS runner. This document
+proposes changes in two parts. The hooks stop testing the same tree twice, keep the smoke
+test for the push, and run work side by side. CI skips the build and tests when only
+documentation changed, shortens the Windows job, and doesn't test again on master what a
+pull request has just passed.
+
+## Motivation
+
+### The hooks, measured
+
+On a 12-core Mac, Debug build, nothing to compile (2026-12-12):
+
+| Step | Pre-commit (code staged) | Pre-push |
+|---|---|---|
+| clang-format | under 1 s (the staged files) | 10.5 s (every file, one after another) |
+| build | incremental | incremental |
+| unit tests (`ctest -j12`) | 38 s | 38 s |
+| smoke test | 82 s | 82 s |
+| smoke test, `SONDE_THREADED=1` | | 82 s |
+| clang-tidy, Doxygen, links, coverage | coverage under 1 s | 14 s |
+| **Total** | **about 2.2 min** | **about 3.8 min** |
+
+What makes it slow:
+
+- **The smoke test** runs 22 sections one after another. The slowest: the stream player
+  (19 s: a deadlock of 3 s, two freezes of 1.5 s and five sweeps of every tool), the tour
+  (14.5 s), and the two reconnect runs (7 s each, mostly fixed sleeps).
+- **The unit tests:** 1,517 tests, each in a process of its own, and each twice (the
+  `.worker` copy). A process costs about 0.065 s to start, so that isn't it. Run in one
+  process, they take 95 s for each threading mode; eleven tests take 23 s between them,
+  mostly stalls on purpose. Under `ctest -j12` they compete for the CPU.
+- **Repeats:** pre-commit tests the tree; pre-push tests the same tree again.
+
+### CI, measured
+
+[asgeir/sonde#66](https://github.com/asgeir/sonde/pull/66) (2026-12-12), jobs in parallel:
+
+| Job | Time | Of which |
+|---|---|---|
+| test (Windows) | 21.9 min | build and tests 10.9 min (no compiler cache), threaded smoke test 1.7 min, Release and shared builds 6.6 min |
+| tsan | 13.5 min | |
+| docker | 9.5 min | |
+| test (macOS) | 9.1 min | build and tests 5.3 min, threaded smoke test 1.8 min |
+| test (Linux) | 5.5 min | |
+| chaos | 3.8 min | |
+| no-rtti | 3.2 min | |
+| lint | 2.1 min | |
+
+[asgeir/sonde#65](https://github.com/asgeir/sonde/pull/65) changed four files: the changelog,
+two guides and the website's menu. It ran all of the above (20 minutes), and TSan again on its
+push (17 minutes). Then master ran CI once more after the merge.
+
+All eight jobs are required checks in master's ruleset. GitHub's `paths` filter on a
+workflow would leave a required check waiting for ever on a pull request that it filtered
+out, so a skip has to happen inside the jobs, not in their trigger.
+
+### Goals
+
+- A commit touching code takes under a minute to check; a push about 1.5 minutes.
+- A documentation-only pull request is checked in a few minutes, and uses no macOS runner.
+- Nothing checked today stops being checked before a change reaches master.
+
+### Non-goals
+
+- Making the tests themselves faster. The slow smoke sections are a follow-up (below).
+- Choosing tests by the files a change touches, beyond "documentation or not": the
+  libraries depend on each other, and a test of `Gui` exercises `Core`.
+
+## The MCP specification
+
+Not applicable: this is about Sonde's own build and checks, not a feature of the server.
+
+## Design
+
+### The hooks
+
+1. **Check formatting in parallel.** `format-check` runs clang-format on every file, one
+   after another. A pool of workers, one for each core, does the same check in about 1.5 s.
+
+2. **Don't test the same tree twice.** When the pre-commit hook's build and tests pass and
+   nothing is left unstaged, it records the tree it tested (`git write-tree`) in
+   `build/.tested-trees`. The pre-push hook skips the steps that tree has already passed
+   if HEAD's tree is recorded. A tree is the content, so an amend or a rebase that leaves
+   the files as they were still counts. A tree tested with unstaged changes isn't
+   recorded, because what was tested isn't what was committed. Each record carries a hash
+   of the build's `CMakeCache.txt`, so a reconfigure (another Qt, another option) makes
+   every earlier record stale.
+
+3. **The smoke test moves to pre-push.** Pre-commit builds and runs the unit tests: about
+   40 s. The push runs the smoke test, and the unit tests unless the tree is recorded. A
+   smoke failure shows at the push, not at the commit.
+
+4. **The two smoke tests run side by side** in pre-push: 81 s for both instead of 164 s
+   (tried 2026-12-12). Their ports and socket names already come from the process id. One
+   section isn't isolated yet: `run_instances` uses the demo's own executable, so both
+   runs get the same instance key, and so the same first-choice port, and one fails with
+   "Address already in use". It will use a copy of the demo in its own directory, which
+   gives each run its own key.
+
+With 1–4, a commit touching code takes about 45 s, and a push about 1.5 minutes, or about
+2 minutes when the tree wasn't recorded at a commit.
+
+### CI
+
+5. **A documentation-only change skips the build and tests.** A first job, `changes`,
+   compares the pull request with its base. If every changed file is documentation, the
+   build-and-test jobs (test, no-rtti, chaos, docker, and TSan) are skipped: GitHub counts
+   a job skipped by its `if` as passed, for a required check. lint always runs: it checks
+   the links, the guide coverage, the skills and the website, which is what such a change
+   can break. Documentation means: `docs/**`, `site/**`, `*.md` anywhere but under
+   `templates/` and `plugins/`, `LICENSE`, and `.github/ISSUE_TEMPLATE/**`. Anything else, including the
+   skills in `templates/` and `plugins/`, the workflows, the examples and the tests, runs
+   everything. TSan moves from its own push-triggered workflow into `ci.yml`, so its required
+   check is skipped the same way: it then runs on pull requests and on master, not on a
+   push to a branch without one, and its weekly run stays.
+
+6. **A shorter Windows job.** The Windows job builds with sccache, which supports MSVC
+   (it needs debug information in the objects, `/Z7`, which CMake's
+   `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded` gives). The Release and shared builds
+   and their package tests (6.6 minutes) move into a job of their own, which runs in
+   parallel. Expected: the Windows test job at about 9–10 minutes, and the whole run
+   bounded by TSan (13.5 minutes).
+
+7. **Master doesn't test again what a pull request has just passed.** After a merge, CI on
+   master looks for the pull request that was merged. If master's tree is the one that
+   pull request's checks passed on (the pull request was up to date with master when it
+   was merged), the jobs are skipped; otherwise everything runs, as now. The weekly and
+   nightly runs (TSan, chaos, Qt-next) are unchanged.
+
+### Later: the slow smoke sections
+
+The stream player, the tour and the reconnect runs take 48 of the smoke test's 82 seconds.
+Each has its own reasons (deliberate stalls, five sweeps, fixed sleeps), and they're worth
+a look of their own after this.
+
+## Alternatives considered
+
+- **`ctest -j` at three times the cores:** 38 s became 27 s, and every test passed. A
+  modest gain, and more load makes a test with a timing assumption fail at a push rather
+  than in CI. Not now.
+- **Running the threaded smoke test only in CI:** it saves the same 80 s as running it
+  beside the other, but then nothing local runs it.
+- **A `paths` or `paths-ignore` filter on the workflows:** simpler, but a required check of
+  a workflow that didn't run stays pending, and blocks the merge (see Motivation).
+- **Running the worker-thread copies of the unit tests on one platform only:** saves about
+  a third of each test job, but threading bugs differ by platform, and that's what the
+  copies are for.
+- **Selecting tests by the library a change touches:** see Non-goals.
+
+## Decisions
+
+Settled one by one with the maintainer on 2026-12-12, the hooks (1–4) first, then CI (5–7).
+
+1. **Formatting checked in parallel** (2026-12-12): as proposed.
+2. **A tested tree isn't tested again at the push** (2026-12-12): as proposed, with the
+   record tied to the build's `CMakeCache.txt`.
+3. **The smoke test runs at the push, not the commit** (2026-12-12): as proposed. A tree
+   recorded at a commit has passed the build and unit tests only, so the push always runs
+   the smoke tests.
+4. **The two smoke tests side by side** (2026-12-12): as proposed, once `run_instances`
+   uses a copy of the demo. A failure under the extra load is a timing bug in the test.
+5. **A documentation-only change skips the build and tests** (2026-12-12): as proposed;
+   the first such pull request confirms that a skipped job passes the required checks.
+6. **A shorter Windows job** (2026-12-12): as proposed. The saving is measured on the pull
+   request that brings it in; the new job joins the required checks with the maintainer's
+   OK, as a change to the ruleset.
+7. **Master doesn't test again what a pull request passed** (2026-12-12): as proposed. A
+   manual run, and the scheduled ones, still run everything.
+
+## References
+
+- `tools/check.py`, `.githooks/`
+- `.github/workflows/ci.yml`, `.github/workflows/tsan.yml`
+- `tests/smoke_test.py`, `tests/smoke/project.py` (`run_instances`)
+- [0024](0024-continuous-integration.md), [developing.md](../guide/developing.md)
