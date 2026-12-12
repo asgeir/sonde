@@ -26,9 +26,15 @@ the entry links to it.
   rerun three of the four agents that didn't use Sonde said its server was still
   connecting when they started, and they had reproduced the bug with xdotool by the time
   it came up. Three of seven runs used Sonde, against seven of eight in the rerun the day
-  before with the same bugs. Not yet known whether the connection was slower than then or
-  the agents just moved faster; the time from session start to the application's tools
-  should be measured before a fix is chosen.
+  before with the same bugs.
+  Measured from the transcripts of all 53 KDE runs that had Sonde: the connection was not
+  slower. In each group Sonde's waiting text arrived 4 to 9 s after the session started,
+  and the application's tools a median 9 to 10 s after the agent ran `./kde start`, of
+  which the start script itself sleeps 5 s (median 33 s from the start of the session in
+  the field test, 37 s in both reruns). The tools come when the application runs, and the
+  agent starts it; "still connecting" is what an agent sees before that. So the drop is
+  the agents' choice, on too few runs to say more, not a slower Sonde. Nothing to fix in
+  the connection; whether agents use Sonde once it is up is the skill's question above.
 
 - **2026-12-12: `input_scroll` and `object_at` take window coordinates, xdotool screen
   ones.** An agent in the KDE rerun mixed the two, kept converting by hand, and got
