@@ -413,7 +413,8 @@ def run_answer_early(env, project=False):
         r, _ = receive(lambda m: m.get("id") == 6)
         content = (r or {}).get("result", {}).get("content", [])
         late = [c for c in content
-                if c.get("text", "").startswith("Sonde's instructions for this application")]
+                if c.get("text", "").startswith("The text above is this tool's result. Below "
+                                                "are Sonde's instructions for this application")]
         check(len(late) == 1 and content[-1] is late[0] and len(late[0]["text"]) > 200
               and "QMainWindow" in content[0].get("text", ""),
               f"the first plain result adds them after its own text "
@@ -439,6 +440,77 @@ def run_answer_early(env, project=False):
               f"(status {piped.returncode}, {len(answered)} answer(s))")
     if work:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def run_answer_early_no_text(env):
+    """The block with the application's late instructions after a result with no text of its
+    own says so (design 0098), not "the text above". The application is a stand-in on the
+    local socket whose one tool returns an empty content list. POSIX only, for the socket."""
+    if os.name == "nt":
+        return
+    print("sonde-bridge --reconnect before an application whose result has no text")
+    local = LOCAL + "-notext"
+    path = os.path.join(tempfile.gettempdir(), local)
+    bridge = StdioClient([program(BRIDGE), "--reconnect", "--answer-after", "0", local],
+                        stderr=subprocess.DEVNULL)
+    send, receive = bridge.send, bridge.receive
+    listener = None
+    try:
+        send(initialize("smoke", protocol="2025-06-18"))
+        r, _ = receive(lambda m: m.get("id") == 1)
+        check(r is not None and "isn't running yet" in r.get("result", {}).get("instructions", ""),
+              "the bridge answers initialize itself")
+        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+        if os.path.exists(path):
+            os.unlink(path)
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(path)
+        listener.listen(1)
+
+        def serve():
+            conn, _ = listener.accept()
+            with conn, conn.makefile("rwb") as f:
+                for line in f:
+                    m = json.loads(line)
+                    if "id" not in m or "method" not in m:
+                        continue
+                    method = m["method"]
+                    if method == "initialize":
+                        result = {"protocolVersion": m["params"]["protocolVersion"],
+                                  "capabilities": {"tools": {"listChanged": True}},
+                                  "serverInfo": {"name": "stand-in", "version": "1"},
+                                  "instructions": "The stand-in's own instructions."}
+                    elif method == "tools/list":
+                        result = {"tools": [{"name": "quiet", "inputSchema": {"type": "object"}}]}
+                    elif method == "tools/call":
+                        result = {"content": []}
+                    else:
+                        result = {}
+                    f.write((json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result})
+                             + "\n").encode())
+                    f.flush()
+
+        threading.Thread(target=serve, daemon=True).start()
+        r, _ = receive(lambda m: m.get("method") == "notifications/tools/list_changed",
+                       timeout=30)
+        check(r is not None, "the client is told the tool list changed when the stand-in is up")
+        send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+              "params": {"name": "quiet", "arguments": {}}})
+        r, _ = receive(lambda m: m.get("id") == 2)
+        content = (r or {}).get("result", {}).get("content", [])
+        check(len(content) == 1
+              and content[0].get("text", "").startswith("This tool returned no text. Below are "
+                                                        "Sonde's instructions")
+              and "The stand-in's own instructions." in content[0]["text"],
+              f"a result with no text gets a block that says so ({content})")
+    finally:
+        status = bridge.close()
+        if listener:
+            listener.close()
+        if os.path.exists(path):
+            os.unlink(path)
+    check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
 
 
 def run_docker_relay(env):

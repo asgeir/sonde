@@ -68,6 +68,16 @@ documents in [docs/design/](docs/design/README.md) say why.
   instructions give one
   ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 
+- **The skill's trigger names the screenshot.** In a rerun of the KDE field test, the
+  agents that never called a Sonde tool took a screenshot as enough to call a fix done.
+  The skill's description, the agent-instructions template, the agent guide and the
+  bridge's waiting text now ask for the skill before saying a change works "even when a
+  screenshot seems to show it", and say what a screenshot misses. The block with the
+  application's late instructions now starts by saying the text above it is the tool's
+  result, or that the tool returned no text (design
+  [0098](docs/design/0098-checking-through-sonde.md);
+  [for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
+
 ### For contributors
 
 - **Faster checks** (design [0097](docs/design/0097-faster-checks.md)): a commit that

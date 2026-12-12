@@ -94,13 +94,22 @@ constexpr QLatin1StringView kWaitingInstructions(
         "with a report of where it went; signals; and waiting for a state. Use it to reproduce "
         "a problem and to check a change in the running application, not only in screenshots. "
         "The application isn't running yet: start it as your project does, and its tools "
-        "appear here. If a `sonde` skill is installed, load it before your first call.");
+        "appear here. If a `sonde` skill is installed, load it before your first call, and "
+        "before saying a change works.");
 
 /// @brief What comes before the application's instructions in the first tool result after
-///        the bridge answered the client itself (design 0096).
+///        the bridge answered the client itself (designs 0096 and 0098): it says where the
+///        tool's own result ends, so the instructions aren't read as part of it.
 constexpr QLatin1StringView kLateInstructionsLead(
-        "Sonde's instructions for this application, which your client couldn't receive when "
-        "it connected, because the application wasn't running yet:\n\n");
+        "The text above is this tool's result. Below are Sonde's instructions for this "
+        "application, which your client couldn't receive when it connected, because the "
+        "application wasn't running yet:\n\n");
+
+/// @brief kLateInstructionsLead for a result with no text of its own (design 0098).
+constexpr QLatin1StringView kLateInstructionsLeadNoText(
+        "This tool returned no text. Below are Sonde's instructions for this application, "
+        "which your client couldn't receive when it connected, because the application "
+        "wasn't running yet:\n\n");
 
 /// @brief The messages in a JSON-RPC line: one object, or the elements of a batch.
 QList<QJsonObject> messagesIn(const QByteArray &line)
@@ -1092,9 +1101,15 @@ private:
         if (result.isEmpty() || result.contains(QStringLiteral("structuredContent")))
             return m; // an error, or a result whose text may not be shown: a later call gets them
         QJsonArray content = result.value(QStringLiteral("content")).toArray();
-        content.append(QJsonObject{
-                { QStringLiteral("type"), QStringLiteral("text") },
-                { QStringLiteral("text"), kLateInstructionsLead + m_lateInstructions } });
+        const bool hasText = std::any_of(content.cbegin(), content.cend(), [](const auto &b) {
+            const QJsonObject block = b.toObject();
+            return block.value(QStringLiteral("type")).toString() == QLatin1String("text")
+                    && !block.value(QStringLiteral("text")).toString().trimmed().isEmpty();
+        });
+        const QLatin1StringView lead =
+                hasText ? kLateInstructionsLead : kLateInstructionsLeadNoText;
+        content.append(QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
+                                    { QStringLiteral("text"), lead + m_lateInstructions } });
         result.insert(QStringLiteral("content"), content);
         m.insert(QStringLiteral("result"), result);
         m_givenInstructions = std::exchange(m_lateInstructions, { });
