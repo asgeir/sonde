@@ -179,9 +179,13 @@ questions, how to check a change, and what to do when a call doesn't return
 ([design 0088](../design/0088-a-skill-for-checking-work.md)). An agent keeps
 only its name and description in context, and reads the rest when it needs
 it. The description says when: before the first call to a Sonde tool, and
-before saying a change works. The template above says so too, because in a
-field test no agent loaded the skill on its description alone
-([design 0096](../design/0096-guidance-that-reaches-the-agent.md)). In Claude Code, either of:
+before saying a change works, even when a screenshot seems to show it. The
+template above says so too, because in a field test no agent loaded the skill
+on its description alone
+([design 0096](../design/0096-guidance-that-reaches-the-agent.md)). The
+screenshot is named because agents that never called a Sonde tool took one as
+enough to call a fix done
+([design 0098](../design/0098-checking-through-sonde.md)). In Claude Code, either of:
 
 ```bash
 mkdir -p .claude/skills && cp -R build/_deps/sonde-src/templates/skills/sonde .claude/skills/

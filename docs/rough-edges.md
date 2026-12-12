@@ -21,6 +21,9 @@ the entry links to it.
   moment more concretely ("before you claim a fix works, even from a screenshot"), or the
   guidance belongs where the agent reads it when it verifies, such as `CLAUDE.md`'s
   build-and-check section.
+  Changed in "Name the screenshot in the skill's trigger (0098)": the trigger now names
+  the screenshot and what it misses ([0098](design/0098-checking-through-sonde.md)).
+  Whether that is enough is for its four measuring runs.
 
 - **2026-12-12: agents that start before Sonde connects may never use it.** In the same
   rerun three of the four agents that didn't use Sonde said its server was still
@@ -66,14 +69,6 @@ the entry links to it.
   on to the main window, and the tab closed: `QTabBar` acts on the release. The agent read
   the chain as the click being ignored. A fix: report the release's delivery too, or say
   that the chain is the press's.
-
-- **2026-12-11: a tool result that is empty looks broken next to the late instructions.**
-  In the KDE rerun of design 0096, `object_tree {"className": "KItemListRoleEditor"}`
-  matched nothing (no editor was open yet) and its text was empty; the bridge's block with
-  the application's instructions followed it, and the agent took the instructions for the
-  reason it "returned no tree", and called it again. Two fixes: `object_tree` says "No
-  object matches" when nothing does, and the instructions block says the tool's own
-  result is the text before it.
 
 - **2026-12-11: `input_scroll` doesn't say when nothing accepted the event.** In the same
   rerun, a scroll at a scroll bar already at its limit was ignored all the way up, and the
@@ -186,6 +181,17 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-11: a tool result that is empty looks broken next to the late instructions.**
+  In the KDE rerun of design 0096, `object_tree {"className": "KItemListRoleEditor"}`
+  matched nothing (no editor was open yet) and its text was empty; the bridge's block with
+  the application's instructions followed it, and the agent took the instructions for the
+  reason it "returned no tree", and called it again. Two fixes: `object_tree` says "No
+  object matches" when nothing does, and the instructions block says the tool's own
+  result is the text before it.
+  Fixed in "Answer a call the application quit during, and three clearer errors"
+  (`object_tree`) and "Name the screenshot in the skill's trigger (0098)" (the block's
+  lead).
 
 - **2026-12-12: a server that is a child of the `QApplication` hangs the exit under
   `SONDE_THREADED=1`.** Found while fixing the "Internal error" on quit: a test

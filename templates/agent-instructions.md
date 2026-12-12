@@ -11,4 +11,6 @@ The application embeds a Sonde server in debug builds. Its `sonde` command is
 `build/sonde restart` after each change. Before saying a change to the
 application works, check it in the running application: the `sonde` skill
 says how. Load it before your first call to a Sonde tool, and before saying a
-change works.
+change works, even when a screenshot seems to show it: a screenshot is one
+moment, and misses what changes over steps, what happens twice, and state it
+doesn't draw.
