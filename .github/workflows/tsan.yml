@@ -1,4 +1,4 @@
-# ThreadSanitizer on every push, and weekly (designs 0032 and 0060): Sonde built with TSan, in
+# ThreadSanitizer weekly, and by hand (designs 0032, 0060 and 0097): Sonde built with TSan, in
 # an image of Qt built with it too (tsan-image.yml), so a report is a race and not Qt's locking
 # unseen. Runs the unit tests (each in both threading modes), the smoke test, also with
 # SONDE_THREADED=1, and the chaos test in a locked-down container of the same image.
@@ -6,8 +6,9 @@
 
 name: TSan
 
+# On pull requests and master, TSan runs as ci.yml's tsan job, so that a documentation-only
+# change can skip it (design 0097); this workflow is its weekly run, and a manual one.
 on:
-  push:
   schedule:
     - cron: "41 2 * * 0"   # Sundays
   workflow_dispatch:
@@ -19,10 +20,6 @@ on:
 permissions:
   contents: read
   packages: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   tsan:
@@ -43,24 +40,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build with ThreadSanitizer; unit, smoke and chaos tests
-        shell: bash
         env:
           TAG: ${{ inputs.tag }}
-        run: |
-          # By hand, the tag asked for; otherwise a branch's own image, named as
-          # tsan-image.yml names it, if the branch changed the image; else master's.
-          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sonde-tsan-qt"
-          if [ -z "$TAG" ]; then
-            TAG=6.8.5
-            if [ "$GITHUB_REF" != refs/heads/master ]; then
-              own="$TAG-$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9_.\n-' - | cut -c1-80)"
-              if docker manifest inspect "$repo:$own" > /dev/null 2>&1; then
-                TAG="$own"
-              fi
-            fi
-          fi
-          image="$repo:$TAG"
-          python3 tests/tsan/run.py --image "$image"
+        run: tests/tsan/ci.sh
 
       - name: Keep the reports
         if: failure()

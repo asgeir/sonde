@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; not implemented |
+| **Status** | Implemented (unreleased) |
 | **Created** | 2026-12-12 |
 | **Updated** | 2026-12-12 |
+| **Implemented in** | "Faster checks in the hooks and in CI (0097)" (2026-12-12) |
 | **Updates** | [0014](0014-code-style-and-hooks.md) (the hooks), [0024](0024-continuous-integration.md) (what runs where) |
 | **Related** | [0032](0032-threadsanitizer-in-ci.md) (TSan in CI), [0029](0029-randomised-tests.md) (the chaos test) |
 
@@ -124,10 +125,12 @@ With 1–4, a commit touching code takes about 45 s, and a push about 1.5 minute
    build-and-test jobs (test, no-rtti, chaos, docker, and TSan) are skipped: GitHub counts
    a job skipped by its `if` as passed, for a required check. lint always runs: it checks
    the links, the guide coverage, the skills and the website, which is what such a change
-   can break. Documentation means: `docs/**`, `site/**`, `*.md` anywhere but under
-   `templates/` and `plugins/`, `LICENSE`, and `.github/ISSUE_TEMPLATE/**`. Anything else, including the
-   skills in `templates/` and `plugins/`, the workflows, the examples and the tests, runs
-   everything. TSan moves from its own push-triggered workflow into `ci.yml`, so its required
+   can break. Documentation means: `docs/**`, `site/**`, `*.md` anywhere, `LICENSE`, and
+   `.github/ISSUE_TEMPLATE/**`, except the Markdown that a build or test reads, which
+   counts as code: the skills (`templates/`, `plugins/`), the examples' (the tour's
+   `TOUR.md`), and the tool tables in `README.md` and `docs/guide/tools.md`, which
+   `test_catalogue.cpp` checks. Anything else, the workflows, the examples and the tests
+   included, runs everything. TSan moves from its own push-triggered workflow into `ci.yml`, so its required
    check is skipped the same way: it then runs on pull requests and on master, not on a
    push to a branch without one, and its weekly run stays.
 
@@ -163,6 +166,35 @@ a look of their own after this.
   a third of each test job, but threading bugs differ by platform, and that's what the
   copies are for.
 - **Selecting tests by the library a change touches:** see Non-goals.
+
+## Implementation notes
+
+Implemented in "Faster checks in the hooks and in CI (0097)" (2026-12-12).
+
+- **What a recorded tree covers.** The pre-push hook takes a recorded tree as tested if
+  HEAD's tree differs from it only outside `check.py`'s `CODE_PATHS`, as a documentation
+  commit after a tested one does; pre-commit doesn't run the tests for such a commit either.
+  It looks at the last 20 records made with the same `CMakeCache.txt`.
+- **Markdown that tests read.** `tests/gui/test_catalogue.cpp` checks the tool tables in
+  `README.md` and `docs/guide/tools.md`, and the smoke test reads the tour's `TOUR.md`.
+  Those count as code both in CI (`tools/ci_changes.py`) and in the hooks (`CODE_PATHS`,
+  which didn't have the two tables before: a commit that changed only them never ran the
+  unit tests).
+- **TSan is a job in ci.yml, not a call of tsan.yml.** A reusable workflow's check is
+  named `tsan / tsan` when it runs and `tsan` when its caller is skipped, so one required
+  check can't cover both. Its shell moved into `tests/tsan/ci.sh`, which both workflows
+  run; a pull request's branch image is found by `GITHUB_HEAD_REF`. tsan.yml lost its
+  concurrency group, which as a called workflow would have shared ci.yml's.
+- **The Windows split** is a second Windows entry in the test matrix, `packages`, which
+  builds the Debug libraries without tests or examples, then the Release and shared builds
+  and their package tests. sccache needs `/Z7`, which CMake gives with CMP0141, newer than
+  the project's minimum (3.24): every configure on Windows passes
+  `-DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded`
+  (`SONDE_CI_CMAKE_ARGS`).
+- **Measured locally:** the format check 10.5 s to 1.5 s; the two smoke tests side by side
+  81–82 s, four runs out of four after `run_instances` took its own copy of the demo.
+  The hooks themselves, committing and pushing this change: pre-commit 38 s (was about
+  2.2 minutes), pre-push 92 s with the unit tests skipped (was about 3.8 minutes).
 
 ## Decisions
 

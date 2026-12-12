@@ -500,7 +500,21 @@ def run_instances():
     """Design 0018: an endpoint for each checkout, from {instance} in one configuration."""
     print("sonde with {instance}")
     launcher = [program("sonde")]
-    demo = program(DEMO)
+    # A copy of the demo, of this run's own: the instance key comes from the executable's
+    # path, and with it the first-choice port, which two smoke tests running at once would
+    # otherwise both want (design 0097). Beside the original, so that it finds the same
+    # libraries.
+    original = program(DEMO)
+    stem = original[:-len(EXE)] if EXE else original
+    demo = f"{stem}-smoke-{os.getpid()}{EXE}"
+    shutil.copy2(original, demo)
+    try:
+        run_instances_of(launcher, demo)
+    finally:
+        os.remove(demo)
+
+
+def run_instances_of(launcher, demo):
     with tempfile.TemporaryDirectory() as work:
         # On Windows without .exe, as a configuration shared across platforms has it: the
         # instance key is computed from the path, so sonde must find the same file the

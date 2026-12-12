@@ -171,8 +171,8 @@ sets `git config core.hooksPath .githooks`.
 
 | Hook | Checks | Typical time |
 |------|--------|--------------|
-| pre-commit | The staged C++ files are formatted (their *staged* content); a file that isn't is formatted and staged again, unless it also has unstaged changes, which stops the commit. Staged Python files compile. If Markdown is staged, the documentation links resolve. If code or build files are staged: build, unit tests and smoke test. | about 20 s; a few seconds for documentation-only commits |
-| pre-push | Every C++ file is formatted, then build, unit tests, smoke test, clang-tidy, Doxygen and the link check. A push that only deletes branches checks nothing. | about 3 minutes; none for a delete |
+| pre-commit | The staged C++ files are formatted (their *staged* content); a file that isn't is formatted and staged again, unless it also has unstaged changes, which stops the commit. Staged Python files compile. If Markdown is staged, the documentation links resolve. If code or build files are staged (or `README.md` or `docs/guide/tools.md`, whose tool tables a unit test checks): build and unit tests. | about 45 s; a few seconds for documentation-only commits |
+| pre-push | Every C++ file is formatted, then build, unit tests (unless a commit already tested this tree), the smoke test with and without `SONDE_THREADED=1` side by side, clang-tidy, Doxygen and the link check. A push that only deletes branches checks nothing. | about 1.5 minutes, 2 when the unit tests run; none for a delete |
 
 Both hooks run [tools/check.py](../../tools/check.py), which also runs the
 checks by hand: `mise run test`, `mise run lint`, `mise run format-check`,
@@ -183,6 +183,12 @@ Things to know:
 - **The build and the tests run on your working tree,** including changes
   you haven't staged; the hook says so when there are any. The format check
   looks at exactly what you're committing.
+- **A tree is tested once** ([design 0097](../design/0097-faster-checks.md)). When
+  the pre-commit hook's build and unit tests pass and nothing is left unstaged, it
+  records the commit's tree in `build/.tested-trees`. The pre-push hook skips the unit
+  tests if HEAD's tree was recorded, or differs from a recorded one only in
+  documentation, and the working tree is HEAD's. A record goes stale when the build
+  is configured again. The smoke tests always run at the push.
 - **The build directory** is `build`, or `SONDE_BUILD_DIR`. If it doesn't
   exist, it is configured as a Debug build with Ninja.
 - **Inside a mise environment** the hooks use mise's Python and the pinned
@@ -467,11 +473,12 @@ behaviour often "works" on one machine: an out-of-range `double` to
 `quint64` cast happens to saturate on Apple silicon, for example. That is why a
 passing test is not proof that none is there.
 
-### ThreadSanitizer on every push
+### ThreadSanitizer on every pull request
 
 Against a normal Qt, TSan only sees the hand-overs that go through
-`HomeLink`. The [TSan workflow](../../.github/workflows/tsan.yml) runs on
-every push, every Sunday, and by hand from the Actions tab, against Qt 6.8's qtbase and
+`HomeLink`. ThreadSanitizer runs on every pull request and every push to `master` (the tsan job in
+[ci.yml](../../.github/workflows/ci.yml)), and every Sunday and by hand from the Actions tab
+([tsan.yml](../../.github/workflows/tsan.yml)), against Qt 6.8's qtbase and
 qtdeclarative built with ThreadSanitizer too, so it sees Qt's own locking and
 event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
 
@@ -615,7 +622,7 @@ memory, CPUs and processes. Only `build-chaos-out/` is mounted.
   AddressSanitizer (the Chaos workflow, which can also be run by hand with
   another variant).
 - **ThreadSanitizer runs it against the Qt built with it,** in the
-  [TSan workflow](#threadsanitizer-on-every-push), on every push: after the unit and
+  [TSan job](#threadsanitizer-on-every-pull-request), on every pull request: after the unit and
   smoke tests, `tests/tsan/run.py` runs seeds 1 to 3 and three random ones, in
   a second container of the same image, locked down as `run.py` locks its own.
   For a longer run, run the Chaos workflow's `thread` variant, or
@@ -825,16 +832,30 @@ request and every push to `master`. It catches what the hooks can't: other
 platforms, other Qt versions, and pushes or pull requests made without the
 hooks. Open a pull request for a branch to have it checked.
 
+Its first job, changes ([tools/ci_changes.py](../../tools/ci_changes.py),
+[design 0097](../design/0097-faster-checks.md)), says what a change needs:
+
+- **A pull request that changes only documentation** runs lint alone, which checks
+  the links, the guide coverage, the skills and the website. The other jobs are
+  skipped, which counts as passed. Documentation is `docs/`, `site/`, Markdown
+  anywhere, `LICENSE` and the issue templates, except the Markdown that tests read:
+  the skills, the examples', `README.md` and `docs/guide/tools.md`.
+- **A push to `master`** runs nothing when master's tree is the one the merged pull
+  request's checks passed on, as it is when the pull request was up to date with
+  `master`. Otherwise, and when run by hand, everything runs.
+
 | Job | Runs | Where |
 |-----|------|-------|
-| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1`, then the package test (`tests/package_test.py`), again with a shared build on Linux and Windows; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1`, then the package test (`tests/package_test.py`), again with a shared build on Linux; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| packages | the libraries in Debug, Release beside them, and shared, each with the package test | Windows with Qt 6.8 and MSVC |
 | lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
+| tsan | the unit, smoke and chaos tests under ThreadSanitizer ([below](#threadsanitizer-on-every-pull-request)) | Linux, in a container |
 
 - **Rules on `master`:** a change reaches `master` only through a pull
   request, merged with "Squash and merge" or "Rebase and merge" (no merge
-  commits: the history stays linear), once the test, lint, no-rtti, chaos,
+  commits: the history stays linear), once the test, packages, lint, no-rtti, chaos,
   docker and tsan checks pass and its review threads are resolved. Nobody
   pushes to `master` directly, force-pushes or deletes it; the repository's
   admins can merge a pull request whose checks haven't passed, for an
@@ -842,8 +863,9 @@ hooks. Open a pull request for a branch to have it checked.
 - **More workflows:** [chaos.yml](../../.github/workflows/chaos.yml)
   runs longer chaos tests under AddressSanitizer every night;
   [tsan.yml](../../.github/workflows/tsan.yml) runs the unit, smoke and chaos
-  tests under ThreadSanitizer on every push and every week, against a Qt
-  built with it ([ThreadSanitizer on every push](#threadsanitizer-on-every-push));
+  tests under ThreadSanitizer every week, against a Qt built with it, as ci.yml's
+  tsan job does for each pull request
+  ([ThreadSanitizer on every pull request](#threadsanitizer-on-every-pull-request));
   [qt-next.yml](../../.github/workflows/qt-next.yml) tests against Qt's
   next release every week ([Qt's next release, weekly](#qts-next-release-weekly)); and
   [docs.yml](../../.github/workflows/docs.yml) publishes the documentation
@@ -853,7 +875,8 @@ hooks. Open a pull request for a branch to have it checked.
   `llms-full.txt` for agents, and the API reference under `api/`. A push that
   changes the docs builds the site without publishing it, as a check. Both
   can also be run by hand from the Actions tab.
-- **Caches:** the Linux and macOS jobs compile through ccache, and lint keeps
+- **Caches:** the Linux and macOS jobs compile through ccache, and the Windows
+  jobs through sccache, with the debug information in each object (`/Z7`), and lint keeps
   clang-tidy's cache of clean files (`build/tidy-cache`) between runs, so a
   push that changes a few files checks only those. Both are keyed so a new
   compiler or LLVM starts afresh.

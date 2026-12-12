@@ -11,6 +11,12 @@
 #           exceptions builds them (-fno-rtti -fno-exceptions), then the unit and smoke tests
 #   chaos   the chaos test, in a disposable container (design 0029)
 #   docker  Debian's packaged Qt 6.8, and the container workflows (tests/docker_test.py)
+#   tsan    ThreadSanitizer: unit, smoke and chaos tests (tests/tsan/ci.sh, design 0032)
+#
+# First, changes (tools/ci_changes.py, design 0097) says what this change needs: a pull
+# request that changes only documentation runs lint alone, and master runs nothing again
+# when its tree is the one a merged pull request's checks passed on. A job skipped by its
+# `if` counts as passed for a required check.
 
 name: CI
 
@@ -42,8 +48,31 @@ env:
   QT_LATEST: "6.12.*"
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.decide.outputs.code }}
+      lint: ${{ steps.decide.outputs.lint }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2   # a pull request's merge commit and its base
+
+      - name: Decide what runs
+        id: decide
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_changes.py
+
   test:
-    name: test (${{ matrix.name }})
+    name: ${{ matrix.packages && 'packages' || 'test' }} (${{ matrix.name }})
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -67,6 +96,13 @@ jobs:
           - name: Windows, Qt 6.8, MSVC
             os: windows-2025
             qt: "6.8.*"
+          # Windows' Release and shared builds, in a job beside its tests rather than after
+          # them (design 0097): the Debug libraries, a Release build installed beside them,
+          # and a shared build.
+          - name: Windows, Qt 6.8, MSVC
+            os: windows-2025
+            qt: "6.8.*"
+            packages: true
             second: -DCMAKE_BUILD_TYPE=Release
             shared: -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON
     steps:
@@ -125,6 +161,33 @@ jobs:
           echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
 
+      # On Windows, sccache, which supports MSVC (design 0097). It needs the debug information
+      # in each object (/Z7), not in a shared PDB: CMP0141 lets CMake set that, and every
+      # configure below passes SONDE_CI_CMAKE_ARGS.
+      - name: Set up sccache
+        if: runner.os == 'Windows'
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      - name: Build through sccache
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "SONDE_CI_CMAKE_ARGS=-DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded" >> "$GITHUB_ENV"
+
+      - name: Configure for sccache
+        if: runner.os == 'Windows' && !matrix.packages
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug ${{ env.SONDE_CI_CMAKE_ARGS }}
+
+      - name: Build the libraries (Debug)
+        if: matrix.packages
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug ${{ env.SONDE_CI_CMAKE_ARGS }}
+          -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF
+          && cmake --build build
+
       # The gRPC example and the tests of <sonde/grpc.h> (design 0068), on Linux only, with
       # Ubuntu's gRPC: the oldest Sonde supports. check.py keeps this configuration. Ubuntu's
       # gRPC CMake package also needs Protobuf and grpc_cpp_plugin.
@@ -136,9 +199,11 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_GRPC_EXAMPLE=ON
 
       - name: Build, unit tests and smoke test
+        if: ${{ !matrix.packages }}
         run: python tools/check.py test
 
       - name: Smoke test with SONDE_THREADED=1
+        if: ${{ !matrix.packages }}
         run: python tools/check.py smoke-threaded
 
       # MCP's conformance suite against the fixture this build made (design 0089), on Linux
@@ -156,12 +221,13 @@ jobs:
         run: python tests/conformance/run.py build
 
       - name: Install, and build an application against the install
+        if: ${{ !matrix.packages }}
         run: python tests/package_test.py build
 
       - name: Build the libraries again (${{ matrix.second }})
         if: matrix.second
         run: >
-          cmake -S . -B build-second -G Ninja ${{ matrix.second }}
+          cmake -S . -B build-second -G Ninja ${{ matrix.second }} ${{ env.SONDE_CI_CMAKE_ARGS }}
           -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF
           && cmake --build build-second
 
@@ -178,7 +244,7 @@ jobs:
       - name: Build the libraries shared (${{ matrix.shared }})
         if: matrix.shared
         run: >
-          cmake -S . -B build-shared -G Ninja ${{ matrix.shared }}
+          cmake -S . -B build-shared -G Ninja ${{ matrix.shared }} ${{ env.SONDE_CI_CMAKE_ARGS }}
           -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF
           && cmake --build build-shared
 
@@ -195,6 +261,8 @@ jobs:
           ninja -C build -t targets all | grep -i demo || true
 
   lint:
+    needs: changes
+    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -299,6 +367,8 @@ jobs:
   # turns exceptions back on for itself (tools/cli/CMakeLists.txt). Linux only: GCC is the
   # strictest about both, and macOS runners are scarce.
   no-rtti:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -334,6 +404,8 @@ jobs:
         run: python tools/check.py test
 
   chaos:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Design 0029: random actions, only in disposable, locked-down containers.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -356,6 +428,8 @@ jobs:
           if-no-files-found: ignore
 
   docker:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -387,3 +461,38 @@ jobs:
         env:
           SONDE_REQUIRE_TOOLS: "1"
         run: python tests/docker_test.py
+
+  # ThreadSanitizer (design 0032), here rather than in tsan.yml so that its required check is
+  # skipped with the others (design 0097). tsan.yml keeps the weekly run.
+  tsan:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # The runner's kernel randomises addresses with 32 bits, which TSan can't map its
+      # shadow memory around, and Docker's seccomp profile stops it turning that off itself.
+      - name: Allow ThreadSanitizer to start
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build with ThreadSanitizer; unit, smoke and chaos tests
+        run: tests/tsan/ci.sh
+
+      - name: Keep the reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tsan-reports
+          path: build-tsan-out/
+          if-no-files-found: ignore
