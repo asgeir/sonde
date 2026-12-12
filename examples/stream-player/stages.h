@@ -264,6 +264,7 @@ class AudioQueue : public Stage
 {
     Q_OBJECT
     Q_PROPERTY(int queued READ queued)
+    Q_PROPERTY(qint64 droppedLate READ droppedLate)
 
 public:
     /// @brief The stage.
@@ -271,6 +272,11 @@ public:
 
     /// @brief Buffers waiting.
     int queued() const { return m_count.load(); }
+
+    /// @brief Of the buffers dropped, those due more than 100 ms before they could go on:
+    ///        the device couldn't keep up in real time. The others came after a later
+    ///        buffer had played, or didn't fit.
+    qint64 droppedLate() const { return m_droppedLate.load(); }
 
     void start() override;
     void stop() override;
@@ -291,6 +297,7 @@ private:
     qint64 m_highest = -1; ///< The highest extended sequence number seen.
     qint64 m_released = -1; ///< The extended sequence number last handed on.
     std::atomic<int> m_count{ 0 }; ///< m_buffers.size(), for other threads.
+    std::atomic<qint64> m_droppedLate{ 0 }; ///< Dropped for being too late to play.
 };
 
 /// @brief "device": plays audio, as a sound card's callback would, on a thread that has no
