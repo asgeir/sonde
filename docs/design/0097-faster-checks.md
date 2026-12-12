@@ -201,6 +201,13 @@ Implemented in "Faster checks in the hooks and in CI (0097)" (2026-12-12).
 - **Measured in CI:** the first run (#67, sccache's cache empty) took 12.7 minutes, against
   about 22: Windows' test job 11.3 minutes, its packages job 10.7 beside it, TSan 12.5 the
   longest. Master's run after the merge skipped everything in seconds, as decision 7 says.
+- **Master builds after all** ("Build on master to keep the caches fresh", 2026-12-12).
+  The second run with sccache (#68) built Windows in 253 s, no faster than the first: a
+  pull request reads the caches its own branch and master saved, never another pull
+  request's, and with decision 7 master saved none. Linux's and macOS's ccache and lint's
+  clang-tidy cache would have aged the same way. So when master's tree has passed, the jobs
+  with a compiler cache (test, packages, no-rtti) build without testing, and lint runs; the
+  tests, TSan, chaos and docker stay skipped. A step prints sccache's statistics on Windows.
 - **Measured locally:** the format check 10.5 s to 1.5 s; the two smoke tests side by side
   81–82 s, four runs out of four after `run_instances` took its own copy of the demo.
   The hooks themselves, committing and pushing this change: pre-commit 38 s (was about
@@ -224,7 +231,8 @@ Settled one by one with the maintainer on 2026-12-12, the hooks (1–4) first, t
    request that brings it in; the new job joins the required checks with the maintainer's
    OK, as a change to the ruleset.
 7. **Master doesn't test again what a pull request passed** (2026-12-12): as proposed. A
-   manual run, and the scheduled ones, still run everything.
+   manual run, and the scheduled ones, still run everything. Changed the same day: master
+   still builds, to keep the caches fresh (see the implementation notes).
 
 ## References
 
