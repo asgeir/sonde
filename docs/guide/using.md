@@ -202,6 +202,11 @@ the order above): it turns on QML debugging for `qml_binding` (see
 [Is it still bound?](tools.md#is-it-still-bound-qml_binding)), and Qt's QML debugging
 only sees engines created after it.
 
+**A server the application owns.** Where `main()` is hard to change, as in an
+existing application, the server can be a child of the application object instead:
+`new Sonde::Server(&app)`. It is destroyed with the application, and closes before
+the application stops delivering events, with or without its worker thread.
+
 **Both:** an application in Qt Widgets that shows QML in a `QQuickWidget` calls both
 `installWidgetsIntegration()` and `installQuickIntegration()`. The QML in the widget then
 works as QML in a window of its own does: its items are below the widget in the object

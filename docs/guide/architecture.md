@@ -547,6 +547,13 @@ modes.
   2. stop the worker;
   3. `sendPostedEvents(this)`, so those callbacks run;
   4. clear the links.
+- **A server the application owns** (a child of the `QCoreApplication`) is
+  destroyed after the application stops delivering events, on every thread, so
+  step 1 would wait for a job the worker never gets. A server with a worker
+  therefore registers a post routine (`qAddPostRoutine`), which runs at the
+  start of `~QCoreApplication`, while events still flow: it closes each such
+  server of its thread and stops its worker. `~Server` then has no worker to
+  wait for.
 
 ### The catalog
 

@@ -7,6 +7,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **An application whose server it owns exits with a worker thread.** A server made a
+  child of the application (`new Sonde::Server(&app)`), with its worker thread
+  (`SONDE_THREADED=1` or `ServerThreading::WorkerThread`), hung the application's exit:
+  it is destroyed after the application stops delivering events, and it waited for its
+  worker to run a job that never arrived. It now closes as the application object
+  starts to go ([step 2: create the server](docs/guide/using.md#step-2-create-the-server-in-your-code)).
+
 - **A call the application quits during says so.** `input_keys {"keys": "Ctrl+Q"}`
   quit Kate, as asked, and the reply was "Internal error: the tool handler ... did not
   produce a result"; with the server on `main()`'s stack there was no answer at all.

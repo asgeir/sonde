@@ -35,6 +35,49 @@ constexpr int kRecentStalls = 3;
 // ServerPrivate
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// @brief Guards workerServers().
+std::mutex &workerServersMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
+/// @brief A server whose worker thread is running, and the server's own thread.
+struct WorkerServer
+{
+    ServerPrivate *d; ///< The server.
+    QThread *thread; ///< Its thread: only that thread may touch it.
+};
+
+/// @brief The servers whose worker thread is running.
+QList<WorkerServer> &workerServers()
+{
+    static QList<WorkerServer> servers;
+    return servers;
+}
+
+/// @brief A post routine: runs at the start of ~QCoreApplication, while events are still
+///        delivered. Once the application object is gone none are, on any thread, so a
+///        server destroyed after it (a child of the application) could never stop its worker.
+void closeWorkerServers()
+{
+    QList<WorkerServer> servers;
+    {
+        const std::scoped_lock lock(workerServersMutex());
+        servers = workerServers();
+    }
+    // Not under the lock: stopping a worker takes it. A server of this thread can't be
+    // destroyed meanwhile; one of another thread isn't touched, not even to read.
+    for (const WorkerServer &server : std::as_const(servers)) {
+        if (server.thread == QThread::currentThread())
+            server.d->closeBeforeTheApplicationGoes();
+    }
+}
+
+} // namespace
+
 ServerPrivate::ServerPrivate(Server *server)
     : q(server), homeLink(std::make_shared<HomeLink>(server)), ioLink(homeLink)
 {
@@ -82,6 +125,18 @@ void ServerPrivate::ensureIoThread()
     QThreadPool::globalInstance();
     ioThread->start();
     ioLink->run([this] { scheduleBlockedCheck(); });
+    const std::scoped_lock lock(workerServersMutex());
+    workerServers().append({ this, q->thread() });
+    // Once per application: the list of post routines is emptied as they run.
+    qRemovePostRoutine(closeWorkerServers);
+    qAddPostRoutine(closeWorkerServers);
+}
+
+void ServerPrivate::closeBeforeTheApplicationGoes()
+{
+    const QSignalBlocker blocker(q); // as in ~Server: the application is being destroyed
+    q->close();
+    stopIoThread();
 }
 
 ToolResult ServerPrivate::appStatus() const
@@ -442,6 +497,10 @@ void ServerPrivate::stopIoThread()
 {
     if (!ioThread)
         return;
+    {
+        const std::scoped_lock lock(workerServersMutex());
+        workerServers().removeIf([this](const WorkerServer &s) { return s.d == this; });
+    }
     ioThread->quit();
     ioThread->wait();
     // Before the context goes: a post through the link from here on (one of the
