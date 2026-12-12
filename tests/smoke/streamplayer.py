@@ -237,6 +237,8 @@ def run_stream_player(env):
             check(player.poll() is None, f"stream-player ({profile}): still running after the sweep")
         finally:
             stop_player(player)
+    log.close()
+    work.cleanup()
 
 
 def stop_player(player):
@@ -246,6 +248,5 @@ def stop_player(player):
         player.wait(10)
     except subprocess.TimeoutExpired:
         player.kill()
+        player.wait()
         check(False, "stream-player: it quits when asked")
-        log.close()
-        work.cleanup()

@@ -49,9 +49,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   runs the smoke test with and without `SONDE_THREADED=1` side by side, and skips the unit
   tests for a tree a commit already tested. In CI, a pull request that changes only
   documentation runs lint alone, master only builds (to keep the caches fresh) when its
-  tree is one a pull request passed on, and Windows compiles through sccache, with its Release and shared builds in a job of
-  their own. `master` requires one check, ci-ok, which passes when every job passed or was
-  skipped ([developing.md](docs/guide/developing.md#continuous-integration)).
+  tree is one a pull request passed on, and Windows compiles through sccache, with its
+  Release and shared builds in a job of their own. `master` requires one check, ci-ok,
+  which passes when every job passed or was skipped
+  ([developing.md](docs/guide/developing.md#continuous-integration)). The smoke test takes
+  about 63 s instead of 82: the test's stdio client no longer polls for answers, and the
+  tour's worker, a bridge's hold and the timing windows are shorter. CI runs it with and
+  without `SONDE_THREADED=1` side by side too, and each run has a block of ports of its own.
 
 ### Documentation
 

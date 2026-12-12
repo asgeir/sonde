@@ -62,7 +62,8 @@ def run_plain_server(env):
         check(wait_until(lambda: local_listening(client_name)), "plain-server: the client's Sonde listens")
 
         apps = [f"client=local:{client_name}", f"server=local:{server_name}"]
-        status, out, err = marks(env, apps, 2)
+        # One second: at 200 commands a second, plenty for a count and a median.
+        status, out, err = marks(env, apps, 1)
         check(status == 0 and out is not None, f"plain-server: sonde marks across both ({err.strip()[:200]})")
         whole = leg(out, "client.send", "client.update")
         check(whole.get("count", 0) > 0, f"plain-server: round trips timed ({whole})")
@@ -77,7 +78,7 @@ def run_plain_server(env):
                             json.dumps({"object": "stats", "property": "applyUs", "value": 2000})],
                            env=env, capture_output=True, text=True, timeout=60)
         check(p.returncode == 0, f"plain-server: object_set through the loop's port ({p.stdout.strip()[:200]})")
-        status, out, err = marks(env, apps, 2)
+        status, out, err = marks(env, apps, 1)
         applied = leg(out, "server.received", "server.applied")
         check(applied.get("count", 0) > 0 and applied.get("p50Ns", 0) >= 2_000_000,
               f"plain-server: the slower server shows in its own leg ({applied or (status, out, err.strip()[:300])})")

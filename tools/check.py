@@ -9,10 +9,11 @@ Commands:
     format --untracked  format the untracked C++ files too
     format-check  fail if any tracked C++ file isn't formatted; list the untracked
                   ones that aren't, without failing
-    test          build, then the unit tests and the end-to-end smoke test
+    test          build, then the unit tests and the end-to-end smoke test, with and
+                  without SONDE_THREADED=1, side by side
     unit          the unit tests alone (after a build)
     smoke         the smoke test alone (after a build)
-    smoke-threaded  the smoke test with SONDE_THREADED=1 (after test)
+    smoke-threaded  the smoke test with SONDE_THREADED=1 (after a build)
     lint          clang-tidy, Doxygen, the documentation link check and the guide coverage check
     pre-commit    what the pre-commit hook runs (see below)
     smoke-both    the smoke test with and without SONDE_THREADED=1, side by side
@@ -391,7 +392,7 @@ def smoke_failures(lines, tail=40):
 
 
 def test():
-    return build() and unit_tests() and smoke_test()
+    return build() and unit_tests() and smoke_tests_together()
 
 
 # --- lint ----------------------------------------------------------------------------

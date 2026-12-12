@@ -321,12 +321,13 @@ def run_reconnect(env, project=False):
     check(r is not None and "error" in r, "closing stdin while reconnecting answers held requests")
     check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
 
-    # Held too long: a bridge with --hold 2, and a copy of the application that goes.
+    # Held too long: a bridge with the shortest hold, 1 s, and a copy of the application that
+    # goes. Nothing here waits for a start, so a short hold can't race with one.
     demo = start_demo()
-    bridge = start_bridge(2)
+    bridge = start_bridge(1)
     send, receive = bridge.send, bridge.receive
     try:
-        # Held too long (--hold 2): an error after the hold time. First a call that is
+        # Held too long (--hold 1): an error after the hold time. First a call that is
         # answered only once the bridge knows the application has gone (with an error, or
         # after the hold): a ping sent before that would go to the closing connection.
         demo.kill()
@@ -338,7 +339,7 @@ def run_reconnect(env, project=False):
               f"a call as the application goes gets an error ({r})")
         send({"jsonrpc": "2.0", "id": 6, "method": "ping"})
         r, _ = receive(lambda m: m.get("id") == 6, timeout=10)
-        check(r is not None and "waited 2 s" in r.get("error", {}).get("message", ""),
+        check(r is not None and "waited 1 s" in r.get("error", {}).get("message", ""),
               f"a request held past --hold gets an error ({r})")
     finally:
         bridge.close()
