@@ -9,7 +9,11 @@ from mcptest import EXE, check
 
 BUILD = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else "build"
 SHOT = sys.argv[sys.argv.index("--screenshot") + 1] if "--screenshot" in sys.argv else None
-PORT = 18765 + os.getpid() % 1000
+# A block of 20 ports for this run, PORT to PORT + 19 (the sections use offsets up to 13), so
+# that two runs side by side (tools/check.py smoke-both) never ask for the same port: their
+# process ids are a few apart. Between 22000 and 31800: above `sonde start`'s first choices
+# (21000-21999) and below the ports the system hands out itself (32768 and up).
+PORT = 22000 + (os.getpid() % 490) * 20
 LOCAL = f"sonde-smoke-{os.getpid()}"
 DEMO = "examples/widgets/sonde-widgets-demo"
 BRIDGE = "tools/bridge/sonde-bridge"

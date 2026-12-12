@@ -852,7 +852,7 @@ expand a skipped matrix job, so `test (Linux, ...)` never reports when it is ski
 
 | Job | Runs | Where |
 |-----|------|-------|
-| test | `tools/check.py test`, then the smoke test again with `SONDE_THREADED=1`, then the package test (`tests/package_test.py`), again with a shared build on Linux; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| test | `tools/check.py test` (build, unit tests, and the smoke test with and without `SONDE_THREADED=1` side by side), then the package test (`tests/package_test.py`), again with a shared build on Linux; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
 | packages | the libraries in Debug, Release beside them, and shared, each with the package test | Windows with Qt 6.8 and MSVC |
 | lint | format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |

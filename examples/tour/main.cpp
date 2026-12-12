@@ -194,11 +194,11 @@ class Processor : public QObject
     Q_PROPERTY(int processed READ processed NOTIFY changed)
 
 public:
-    /// @brief Named "processor".
-    Processor()
+    /// @brief Named "processor"; takes an item every @p paceMs milliseconds.
+    explicit Processor(int paceMs)
     {
         setObjectName(QStringLiteral("processor"));
-        m_timer.setInterval(300);
+        m_timer.setInterval(paceMs);
         connect(&m_timer, &QTimer::timeout, this, &Processor::processOne);
     }
 
@@ -542,9 +542,16 @@ int main(int argc, char **argv)
     filter->setFilterCaseSensitivity(Qt::CaseInsensitive);
 
     // The worker: a thread with an event loop, and its object, which has no parent there.
+    // An item every 300 ms, slow enough to watch; --pace MS sets another (the smoke test's
+    // tour runs faster).
+    int paceMs = 300;
+    const QStringList arguments = QApplication::arguments();
+    const qsizetype pace = arguments.indexOf(QStringLiteral("--pace"));
+    if (pace > 0 && pace + 1 < arguments.size())
+        paceMs = std::max(1, arguments.at(pace + 1).toInt());
     QThread worker;
     worker.setObjectName(QStringLiteral("tour-worker"));
-    auto *processor = new Processor;
+    auto *processor = new Processor(paceMs);
     processor->moveToThread(&worker);
     QObject::connect(&worker, &QThread::finished, processor, &QObject::deleteLater);
     QObject::connect(processor, &Processor::itemProcessed, items, [items](const QString &name) {

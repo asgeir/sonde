@@ -37,7 +37,8 @@ turns on a bug for the last chapter; it is off when the application starts.
 ## Checked in CI
 
 [tour.js](tour.js) is a repro script that makes every chapter's calls and checks what
-each one tells the agent to point out. The smoke test runs it offscreen, and a unit test
+each one tells the agent to point out. The smoke test runs it offscreen, with `--pace 30` so the worker takes an item every
+30 ms instead of 300, and a unit test
 checks that every tool is in a chapter of `TOUR.md`, or in its list of tools left out.
 Run it yourself:
 

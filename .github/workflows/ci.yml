@@ -1,7 +1,7 @@
 # Sonde's continuous integration. See docs/design/0024-continuous-integration.md
 # for what runs where, and why.
 #
-#   test    build, unit tests and the smoke test (also with SONDE_THREADED=1) on
+#   test    build, unit tests and the smoke test (with and without SONDE_THREADED=1, side by side) on
 #           Linux, macOS and Windows; then install, and build an application against
 #           the install (tests/package_test.py); on Linux, MCP's conformance suite
 #           (tests/conformance/run.py, design 0089)
@@ -201,7 +201,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgrpc++-dev libprotobuf-dev protobuf-compiler-grpc
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_GRPC_EXAMPLE=ON
 
-      - name: Build, unit tests and smoke test
+      - name: Build, unit tests and smoke tests
         if: ${{ !matrix.packages && needs.changes.outputs.code == 'true' }}
         run: python tools/check.py test
 
@@ -213,10 +213,6 @@ jobs:
         run: |
           [ -f build/CMakeCache.txt ] || cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
           cmake --build build
-
-      - name: Smoke test with SONDE_THREADED=1
-        if: ${{ !matrix.packages && needs.changes.outputs.code == 'true' }}
-        run: python tools/check.py smoke-threaded
 
       # MCP's conformance suite against the fixture this build made (design 0089), on Linux
       # only: the protocol code is the same everywhere. The suite is the version pinned in
@@ -418,7 +414,7 @@ jobs:
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_FLAGS="-fno-rtti -fno-exceptions"
 
-      - name: Build, unit tests and smoke test
+      - name: Build, unit tests and smoke tests
         if: needs.changes.outputs.code == 'true'
         run: python tools/check.py test
 

@@ -180,6 +180,7 @@ class StdioClient:
                                      stderr=stderr, text=True, encoding="utf-8", bufsize=1, cwd=cwd,
                                      env=env)
         self.responses = {}
+        self._answered = threading.Condition()
         self._messages = queue.Queue()
         self.next_id = 100
         threading.Thread(target=self._read, daemon=True).start()
@@ -190,7 +191,9 @@ class StdioClient:
                 continue
             message = json.loads(line)
             if "id" in message and "method" not in message:
-                self.responses[message["id"]] = message
+                with self._answered:
+                    self.responses[message["id"]] = message
+                    self._answered.notify_all()
             self._messages.put(message)
 
     def send(self, message):
@@ -199,12 +202,9 @@ class StdioClient:
 
     def wait(self, msg_id, timeout=30):
         """The response to request msg_id, or None after timeout seconds."""
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            if msg_id in self.responses:
-                return self.responses[msg_id]
-            time.sleep(0.05)
-        return None
+        with self._answered:
+            self._answered.wait_for(lambda: msg_id in self.responses, timeout)
+            return self.responses.get(msg_id)
 
     def receive(self, predicate, timeout=20):
         """(the first message not yet received that matches predicate or None, every message

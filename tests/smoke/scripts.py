@@ -214,7 +214,8 @@ def run_tour():
             return
         os.makedirs(os.path.join(work, ".sonde"))
         with open(config_file(work), "w") as f:
-            json.dump({"run": [program("examples/tour/sonde-tour")],
+            # The worker at 30 ms an item, not 300: chapter 9 waits for it to finish.
+            json.dump({"run": [program("examples/tour/sonde-tour"), "--pace", "30"],
                        "env": {"QT_QPA_PLATFORM": "offscreen"},
                        "local": f"tour-{os.getpid()}", "http": PORT + 13}, f)
         shutil.copy(os.path.join(example, "tour.js"), work)
