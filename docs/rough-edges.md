@@ -12,16 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-12: a server that is a child of the `QApplication` hangs the exit under
-  `SONDE_THREADED=1`.** Found while fixing the "Internal error" on quit: a test
-  application made like the KDE field test's patch (`new Sonde::Server(&app)`), run with
-  `SONDE_THREADED=1`, never exits after `QApplication::quit()` while a client is
-  connected. `~Server` runs inside `~QCoreApplication`, and `close()` waits for a job it
-  posted to the `sonde-io` thread, whose event loop spins at full CPU without running it.
-  The same on master. A server on `main()`'s stack, as the guides show, exits normally. A
-  fix: close the server on `aboutToQuit`, while the application is whole, or don't post
-  to the worker once the application is being destroyed.
-
 - **2026-12-12: `input_keys` doesn't say when focus didn't move.** In the KDE rerun, two
   agents checking Konsole's focus shortcuts used `input_keys`' "Focus:" line as their test,
   and compared the ids with the previous call's by hand to see a key that did nothing. A
@@ -158,6 +148,21 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-12: a server that is a child of the `QApplication` hangs the exit under
+  `SONDE_THREADED=1`.** Found while fixing the "Internal error" on quit: a test
+  application made like the KDE field test's patch (`new Sonde::Server(&app)`), run with
+  `SONDE_THREADED=1`, never exits after `QApplication::quit()`, with or without a
+  client. `~Server` runs inside `~QCoreApplication`, and `close()` waits for a job it
+  posted to the `sonde-io` thread, whose event loop spins at full CPU without running it.
+  The same on master. A server on `main()`'s stack, as the guides show, exits normally. A
+  fix: close the server on `aboutToQuit`, while the application is whole, or don't post
+  to the worker once the application is being destroyed.
+  Fixed in "Let an application exit whose server it owns, with a worker thread": once
+  `QCoreApplication`'s destructor has started deleting its children, no thread gets
+  events, so the job `close()` posted to the worker was never run. A server with a worker
+  now registers a post routine, which runs at the start of that destructor, while events
+  still flow, and closes the server and stops its worker there.
 
 - **2026-12-11: quitting through a tool says "Internal error".** `input_keys
   {"keys": "Ctrl+Q"}` in Kate quit it, as asked, and the reply was "Internal error: the

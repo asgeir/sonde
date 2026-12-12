@@ -573,6 +573,11 @@ public:
     QObject *ioObject() const { return ioContext ? ioContext : q; }
     /// @brief Stops the worker, after the transports and sessions on it are gone.
     void stopIoThread();
+    /// @brief Closes the server and stops its worker while the application is still whole:
+    ///        for a server that is a child of the QCoreApplication, whose destructor runs
+    ///        after the application stops delivering events, so the worker would never run
+    ///        what close() posts to it. Called from a post routine (see ensureIoThread()).
+    void closeBeforeTheApplicationGoes();
 
     // --- responsiveness (design 0015, phase 4)
     /// @brief Milliseconds on a monotonic clock, comparable between threads.
