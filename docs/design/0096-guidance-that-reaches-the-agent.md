@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (unreleased); the rerun is to come |
+| **Status** | Implemented (unreleased) |
 | **Created** | 2026-12-11 |
 | **Updated** | 2026-12-11 |
 | **Implemented in** | "Give the application's instructions in the first tool result (0096)" (2026-12-11) |
@@ -222,8 +222,23 @@ In "Give the application's instructions in the first tool result (0096)" (2026-1
   got the instructions in a tool result. L can't be measured this way: in `claude -p`
   with no other tool, the agent's first request has no tools at all, and it ends the
   session in one turn before the application's tools arrive. An agent with its usual
-  tools (reading code, running commands) keeps going, as in the field test. The rerun
-  (decision 6) is not done yet.
+  tools (reading code, running commands) keeps going, as in the field test.
+- **The KDE rerun (decision 6, 2026-12-11/12):** eight Sonde-arm runs, two each of four
+  bugs from the field test, with this design's bridge. Every run got the new waiting text
+  at once. Seven of the eight called a Sonde tool, and each of those got the application's
+  instructions within a minute: in its first result shown as text, which was the first,
+  second or fourth call. The eighth found and checked its fix with the source, grep and
+  xdotool and never called a tool, so it saw only the waiting text: guidance that rides on
+  a tool result can't reach an agent that never calls one. In the field test, five of the
+  eight earlier runs of the same bugs had used Sonde; here seven did, and both Konsole runs
+  (none before) used it. That is too few runs to credit the change. The fixes were the same
+  as before: equivalent for three bugs, and the same symptom patch for the fourth, 524922.
+  The agents said the instructions "confirmed" what they were already doing. Three said
+  they changed a step: triggering an action with `object_invoke` when a key didn't work,
+  `signal_watch` with `event_read` to rule out a double close, and `input_keys` for a
+  shortcut. One took the instructions block for the reason its empty `object_tree` result
+  was empty: a rough edge, logged. The guidance now reaches the agent; whether it changes
+  the outcome is not something four bugs show.
 
 ## Decisions
 
