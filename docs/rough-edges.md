@@ -12,6 +12,16 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-12: a server that is a child of the `QApplication` hangs the exit under
+  `SONDE_THREADED=1`.** Found while fixing the "Internal error" on quit: a test
+  application made like the KDE field test's patch (`new Sonde::Server(&app)`), run with
+  `SONDE_THREADED=1`, never exits after `QApplication::quit()` while a client is
+  connected. `~Server` runs inside `~QCoreApplication`, and `close()` waits for a job it
+  posted to the `sonde-io` thread, whose event loop spins at full CPU without running it.
+  The same on master. A server on `main()`'s stack, as the guides show, exits normally. A
+  fix: close the server on `aboutToQuit`, while the application is whole, or don't post
+  to the worker once the application is being destroyed.
+
 - **2026-12-12: `input_keys` doesn't say when focus didn't move.** In the KDE rerun, two
   agents checking Konsole's focus shortcuts used `input_keys`' "Focus:" line as their test,
   and compared the ids with the previous call's by hand to see a key that did nothing. A
@@ -51,14 +61,6 @@ the entry links to it.
   `action_list` entry below). A fix: resolve a name through the actions `action_list`
   already finds.
 
-- **2026-12-11: an id without `@` says only "No object matches".** Copying `0x…` from
-  another tool's output, without the `@`, fails with no hint. A fix: when a spec looks
-  like a bare id, say to add the `@` (or accept it).
-
-- **2026-12-11: `object_tree`'s `className` needs the namespace.** In Konsole,
-  `className: "TerminalDisplay"` matches nothing; `Konsole::TerminalDisplay` works. A
-  fix: match the class name without its namespace too, or say so when nothing matches.
-
 - **2026-12-11: `object_tree` by `className` doesn't say where each match is.** In a
   Dolphin split view, `object_tree {"className": "QScrollBar", "visibleOnly": true}` gave
   four bare ids, with nothing to tell which pane each belongs to; I paired them by
@@ -81,12 +83,6 @@ the entry links to it.
   `QList<std::pair<KFileItem,KFileItem>>` with no values and no hint why, so it fell
   back to gdb. A fix: say the value can't be shown and why (no `QDebug` or `QVariant`
   conversion), and suggest `object_inspect` on the sender afterwards.
-
-- **2026-12-11: `model_read` gives Qt Quick advice in a widgets application.** On
-  Dolphin's `KFileItemModel` (a `KItemModelBase`, not a `QAbstractItemModel`) it says
-  the model must be a `QAbstractItemModel` "for a Qt Quick view" and suggests
-  `qml_eval`, which doesn't apply. A fix: name the class it got and leave out the
-  Qt Quick advice when there's no QML engine.
 
 - **2026-12-11: a custom item view can't be read as text.** Dolphin draws its items in
   a `KItemListView` with no `QAbstractItemModel` and no names on the item widgets, so
@@ -129,13 +125,6 @@ the entry links to it.
   row's delegate stays listed as "(disabled)" until it is destroyed. A fix: mark
   delegates being removed, or leave them out with `visibleOnly`.
 
-- **2026-12-11: quitting through a tool says "Internal error".** `input_keys
-  {"keys": "Ctrl+Q"}` in Kate quit it, as asked, and the reply was "Internal error: the
-  tool handler for 'input_keys' did not produce a result". The application exiting
-  during a call is an outcome, not an internal error. A fix: when the application is
-  quitting, answer that it quit (with what was delivered so far), before the server
-  goes.
-
 - **2026-12-10: `input_scroll`'s `deltaY` doesn't say which way is down.** The tool's
   description says only "Notches"; that positive scrolls down is only in the tools guide.
   In the field test I scrolled up from the top, nothing moved, and the false note above
@@ -169,6 +158,40 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-11: quitting through a tool says "Internal error".** `input_keys
+  {"keys": "Ctrl+Q"}` in Kate quit it, as asked, and the reply was "Internal error: the
+  tool handler for 'input_keys' did not produce a result". The application exiting
+  during a call is an outcome, not an internal error. A fix: when the application is
+  quitting, answer that it quit (with what was delivered so far), before the server
+  goes.
+  Fixed in "Answer a call the application quit during, and three clearer errors": once the application has left its event loop, a call it dropped is answered
+  "The application quit before 'input_keys' finished; the call may have been what made
+  it quit.", not as an error, and calls still open when the server closes get the same
+  answer. Before, a server on `main()`'s stack gave no answer at all: the bridge said the
+  application closed the connection, and HTTP closed it without a response.
+
+- **2026-12-11: an id without `@` says only "No object matches".** Copying `0x…` from
+  another tool's output, without the `@`, fails with no hint. A fix: when a spec looks
+  like a bare id, say to add the `@` (or accept it).
+  Fixed in "Answer a call the application quit during, and three clearer errors": the error adds "an object's id needs its '@', as in '@0x…'". Accepting the id
+  without it would change the spec grammar, which needs a design.
+
+- **2026-12-11: `object_tree`'s `className` needs the namespace.** In Konsole,
+  `className: "TerminalDisplay"` matches nothing; `Konsole::TerminalDisplay` works. A
+  fix: match the class name without its namespace too, or say so when nothing matches.
+  Fixed in "Answer a call the application quit during, and three clearer errors": `object_tree` says "No object of class 'TerminalDisplay'. A class name needs its
+  namespace: Konsole::TerminalDisplay" (any `className` that matches nothing used to give
+  an empty reply). Matching without the namespace would change `isOfClass()` and every
+  spec, which needs a design.
+
+- **2026-12-11: `model_read` gives Qt Quick advice in a widgets application.** On
+  Dolphin's `KFileItemModel` (a `KItemModelBase`, not a `QAbstractItemModel`) it says
+  the model must be a `QAbstractItemModel` "for a Qt Quick view" and suggests
+  `qml_eval`, which doesn't apply. A fix: name the class it got and leave out the
+  Qt Quick advice when there's no QML engine.
+  Fixed in "Answer a call the application quit during, and three clearer errors": the Qt Quick advice is given only for a Qt Quick item; anything else is told it
+  "is not a QAbstractItemModel, nor a view or combo box showing one".
 
 - **2026-12-11: agents in the KDE field test never got to Sonde's guidance.** In 55
   runs on Dolphin, Konsole and KClock, no agent loaded the sonde skill (18 runs had it)

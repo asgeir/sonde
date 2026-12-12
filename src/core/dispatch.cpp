@@ -593,6 +593,7 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     call->progressToken = call->meta.value(QStringLiteral("progressToken"));
     call->reply = reply;
     call->lateLog = lateCalls;
+    call->quitting = quitting;
     session->activeCalls.insert(call->requestKey, call);
     if (const auto h = c->threadSafeHandlers.constFind(toolName);
         h != c->threadSafeHandlers.cend()) {

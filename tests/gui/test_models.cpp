@@ -472,9 +472,13 @@ TEST_F(ModelTest, ComboBoxesAndNonModels)
     EXPECT_TRUE(text(QStringLiteral("model_read"),
                      { { QStringLiteral("object"), QStringLiteral("combo") } })
                         .contains(QStringLiteral("2: large")));
-    EXPECT_TRUE(text(QStringLiteral("model_read"),
-                     { { QStringLiteral("object"), QStringLiteral("button") } })
-                        .contains(QStringLiteral("is not an item model")));
+    // A widget: no Qt Quick advice (Dolphin's KFileItemModel got it, and qml_eval).
+    const QString notAModel = text(QStringLiteral("model_read"),
+                                   { { QStringLiteral("object"), QStringLiteral("button") } });
+    EXPECT_TRUE(notAModel.contains(QStringLiteral("is not a QAbstractItemModel")))
+            << notAModel.toStdString();
+    EXPECT_FALSE(notAModel.contains(QStringLiteral("Qt Quick"))) << notAModel.toStdString();
+    EXPECT_FALSE(notAModel.contains(QStringLiteral("qml_eval"))) << notAModel.toStdString();
     EXPECT_TRUE(fails(QStringLiteral("model_read"),
                       { { QStringLiteral("object"), QStringLiteral("nobody") } }));
 }
@@ -582,6 +586,13 @@ TEST_F(GuiTest, QuickViewsWithCppModels)
                                         .toObject();
     EXPECT_EQ(inTable.value(QStringLiteral("x")).toDouble(), 180); // 120 + one 60-pixel column
     EXPECT_EQ(inTable.value(QStringLiteral("y")).toDouble(), 20);
+
+    // A Qt Quick view whose model isn't a QAbstractItemModel gets the Qt Quick advice.
+    qlist->setProperty("model", 3);
+    const QString numbers = text(QStringLiteral("model_read"),
+                                 { { QStringLiteral("object"), QStringLiteral("qlist") } });
+    EXPECT_TRUE(numbers.contains(QStringLiteral("for a Qt Quick view"))) << numbers.toStdString();
+    EXPECT_TRUE(numbers.contains(QStringLiteral("qml_eval"))) << numbers.toStdString();
 }
 
 TEST_F(GuiTest, QuickTreeViewRowsSayWhetherTheyAreExpanded)

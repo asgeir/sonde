@@ -148,12 +148,17 @@ QAbstractItemModel *resolveModel(const QString &spec, QObject **view, QString *e
     }
     QAbstractItemModel *model = Gui::modelFor(o);
     if (!model) {
-        *error = QStringLiteral("%1 is not an item model and shows none (for a Qt Quick view, the "
-                                "model must be a "
-                                "QAbstractItemModel, such as a C++ model or a QML ListModel, not a "
-                                "JavaScript array, "
-                                "a number or a list of objects; use qml_eval for those)")
-                         .arg(describe(o));
+        // The Qt Quick advice only for a Qt Quick item: in Dolphin it pointed at qml_eval for
+        // a KItemModelBase, a model of its own kind in a widgets application.
+        *error = o->inherits("QQuickItem")
+                ? QStringLiteral("%1 is not an item model and shows none (for a Qt Quick view, "
+                                 "the model must be a QAbstractItemModel, such as a C++ model "
+                                 "or a QML ListModel, not a JavaScript array, a number or a "
+                                 "list of objects; use qml_eval for those)")
+                          .arg(describe(o))
+                : QStringLiteral("%1 is not a QAbstractItemModel, nor a view or combo box "
+                                 "showing one: the model tools read only those")
+                          .arg(describe(o));
         return nullptr;
     }
     *view = o;

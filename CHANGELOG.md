@@ -7,6 +7,25 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A call the application quits during says so.** `input_keys {"keys": "Ctrl+Q"}`
+  quit Kate, as asked, and the reply was "Internal error: the tool handler ... did not
+  produce a result"; with the server on `main()`'s stack there was no answer at all.
+  Such a call is now answered "The application quit before 'input_keys' finished; the
+  call may have been what made it quit.", not as an error
+  ([where did the input go?](docs/guide/tools.md#where-did-the-input-go)).
+
+- **Clearer errors for an id without its `@` and a class without its namespace.** An
+  object spec `0x7f8e4c00a0` says the id needs its `@`. `object_tree` with a
+  `className` that matches nothing says so, rather than giving an empty reply, and
+  names the classes of that name in a namespace: `Konsole::TerminalDisplay` for
+  `TerminalDisplay` ([object specs](docs/guide/tools.md#object-specs)).
+
+- **`model_read` gives Qt Quick advice only for a Qt Quick view.** On an object that
+  isn't a model, such as Dolphin's `KFileItemModel`, it said what a Qt Quick view's
+  model must be and pointed to `qml_eval`; it now says it reads only a
+  `QAbstractItemModel`, or a view or combo box that shows one
+  ([tables, lists and trees](docs/guide/tools.md#tables-lists-and-trees)).
+
 - **A false "did not reach" note when aiming at a Graphics View.** Input aimed at a
   `QGraphicsView`'s viewport, over one of its items, said the event "did not reach" the
   viewport, though it had: the item on top was taken for something covering it. Only a

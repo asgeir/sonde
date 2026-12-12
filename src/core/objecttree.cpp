@@ -801,6 +801,12 @@ QObject *followPart(QObject *current, const QString &part, QString *errorMessage
                 : QStringLiteral("No object matches '%1'%2")
                           .arg(part,
                                current ? QStringLiteral(" below ") + describe(current) : QString());
+        // An id copied from another tool's output without its '@' reads as a class name.
+        static const QRegularExpression bareId(QStringLiteral("^0x[0-9a-fA-F]+(~[0-9]+)?$"));
+        if (!seg->up && bareId.match(part.trimmed()).hasMatch()) {
+            *errorMessage += QStringLiteral(": an object's id needs its '@', as in '@%1'")
+                                     .arg(part.trimmed());
+        }
     }
     return match;
 }

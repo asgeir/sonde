@@ -459,6 +459,10 @@ to the session, a `QPointer` to the server, the cancel callbacks, and the
   alive exactly as long as some handler keeps a `ToolCall`.
 - If the last handle goes away without `finish()`, the destructor answers
   with an error ("did not produce a result"). This prevents hung clients.
+  Once the application has left its main event loop (`aboutToQuit`), the
+  answer says instead that the application quit before the call finished,
+  not as an error: the call itself may have quit it, with Ctrl+Q or a Quit
+  button.
 - `finish()` sends the response (unless cancelled), removes the call from the
   session, and `deleteLater()`s the `context` object. Anything parented to it
   or connected through it (timers, connections) goes away too.

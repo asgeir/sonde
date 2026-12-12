@@ -49,6 +49,11 @@ ServerPrivate::ServerPrivate(Server *server)
     eventsInstance = QString::number(QRandomGenerator::system()->generate64(), 16)
                              .rightJustified(16, QLatin1Char('0'));
     publishCatalog();
+    // A call the application's exit drops says so, rather than "internal error".
+    if (const auto *app = QCoreApplication::instance()) {
+        QObject::connect(app, &QCoreApplication::aboutToQuit, server,
+                         [flag = quitting] { *flag = true; });
+    }
     // Until the worker starts, the sessions' thread is this one.
     eventBuffer->setFlush(ioLink, [this] { flushEvents(); });
 }
@@ -555,6 +560,17 @@ void ServerPrivate::endSession(const QString &id)
     }
 }
 
+void ServerPrivate::answerOpenCallsOnQuit()
+{
+    for (const SessionPtr &s : std::as_const(sessions)) {
+        const auto calls = s->activeCalls;
+        for (const auto &weak : calls) {
+            if (const auto c = weak.lock())
+                c->finish(ToolCallPrivate::quitResult(c->toolName));
+        }
+    }
+}
+
 void ServerPrivate::notify(Session &session, const QString &method, const QJsonObject &params)
 {
     if (session.notify)
@@ -1038,6 +1054,9 @@ void Server::close()
 {
     SONDE_CHECK_THREAD(this);
     d->runOnIo([this] {
+        // Before the transports go, which write what is queued as they close.
+        if (*d->quitting)
+            d->answerOpenCallsOnQuit();
         for (auto &transport : d->http)
             transport.reset();
         for (auto &transport : d->local)
