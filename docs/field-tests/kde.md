@@ -163,6 +163,24 @@ The ones that would have changed runs:
 - **`input_scroll`** doesn't say which way is down, or that it skips the platform's
   handling of modifiers.
 
+## Afterwards: the reruns of design 0096
+
+[Design 0096](../design/0096-guidance-that-reaches-the-agent.md) set out to get Sonde's
+guidance to the agent. Two reruns of bugs 4 to 7 then checked it, eight runs each; its
+implementation notes have the details.
+
+- **The Sonde arm (2026-12-11/12):** every run got the new waiting text at once, and the
+  seven that called a Sonde tool got the application's instructions within two minutes. The
+  outcomes were as before.
+- **The skill arm (2026-12-12):** every run that called a Sonde tool loaded the skill
+  first, against none of 18 here. The four that never called one never loaded it, though
+  the skill's description also asks for it "before saying a change works"; they judged a
+  screenshot enough. All seven counted fixes were equivalent, and on bug 4 both runs fixed
+  the cause, which no run had before. They credited the skill's advice on measuring.
+- **Isolation.** One skill-arm run read KDE's fix through the desktop app's built-in
+  browser, which the settings didn't deny. It isn't counted. Every other run's transcript,
+  including all 55 above, was checked for a browser or web tool; none had used one.
+
 ## Next time
 
 - **Bugs the source doesn't give away:** timing, state built up over several actions,

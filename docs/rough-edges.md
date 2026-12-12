@@ -12,6 +12,38 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-12: the skill's "before saying a change works" doesn't fire on its own.** In
+  the KDE skill-arm rerun, every agent that called a Sonde tool loaded the skill first,
+  but the four that never called one didn't load it either, though each said it had read
+  the description. Each claimed its fix worked from xdotool and a screenshot, judging a
+  visible result (a tab gone, which pane has focus) enough. Each then named a Sonde check
+  that would have been stronger. A fix needs thought: the trigger may need to name the
+  moment more concretely ("before you claim a fix works, even from a screenshot"), or the
+  guidance belongs where the agent reads it when it verifies, such as `CLAUDE.md`'s
+  build-and-check section.
+
+- **2026-12-12: agents that start before Sonde connects may never use it.** In the same
+  rerun three of the four agents that didn't use Sonde said its server was still
+  connecting when they started, and they had reproduced the bug with xdotool by the time
+  it came up. Three of seven runs used Sonde, against seven of eight in the rerun the day
+  before with the same bugs. Not yet known whether the connection was slower than then or
+  the agents just moved faster; the time from session start to the application's tools
+  should be measured before a fix is chosen.
+
+- **2026-12-12: `input_scroll` and `object_at` take window coordinates, xdotool screen
+  ones.** An agent in the KDE rerun mixed the two, kept converting by hand, and got
+  "outside the window" from `object_at` for a screen point. A fix: say "window
+  coordinates" in the error and give the window's position on screen, or accept a
+  `screen` flag.
+
+- **2026-12-12: two notes that agents called noise.** In the KDE rerun, one agent got
+  "Note: '…' matched 2 objects (1 hidden); used …, the first visible one" on every call
+  with the same object spec, though the visible one was the one it meant. Another, filtering
+  `object_tree` by class with `visibleOnly`, got the long "hidden subtree(s) omitted" list
+  after the matches it asked for. A fix to weigh: give the several-matches note once per
+  spec in a session, and shorten the hidden-subtree note to a count when `visibleOnly` was
+  passed explicitly.
+
 - **2026-12-12: `input_keys` doesn't say when focus didn't move.** In the KDE rerun, two
   agents checking Konsole's focus shortcuts used `input_keys`' "Focus:" line as their test,
   and compared the ids with the previous call's by hand to see a key that did nothing. A
