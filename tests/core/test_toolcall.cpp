@@ -8,6 +8,7 @@
 
 #include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
+#include <QtCore/QTimer>
 
 #include <atomic>
 #include <thread>
@@ -139,6 +140,40 @@ TEST_F(ToolCallTest, DroppingTheLastHandleAnswersWithAnError)
     const QJsonObject r = c.waitForResponse(id).value(QStringLiteral("result")).toObject();
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("did not produce a result")));
+}
+
+// Ctrl+Q through input_keys in Kate: the application left its event loop and dropped the
+// call. That is an outcome, not an internal error.
+TEST_F(ToolCallTest, DroppingACallAfterTheApplicationQuitSaysSo)
+{
+    LocalClient c(name);
+    c.initialize();
+    const int id = c.sendRequest(QStringLiteral("tools/call"), callParams());
+    ASSERT_TRUE(waitUntil([&] { return pending.isValid(); }));
+    // exec() returns at the quit and emits aboutToQuit, as an application's main() does.
+    QTimer::singleShot(0, QCoreApplication::instance(), &QCoreApplication::quit);
+    QCoreApplication::exec();
+    pending = ToolCall();
+    const QJsonObject r = c.waitForResponse(id).value(QStringLiteral("result")).toObject();
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("The application quit before")));
+}
+
+// A server on main()'s stack closes while the call is still open: it answers it the same
+// way before its transports go, rather than cancelling it with no answer.
+TEST_F(ToolCallTest, AServerClosedAfterAQuitAnswersItsOpenCalls)
+{
+    LocalClient c(name);
+    c.initialize();
+    const int id = c.sendRequest(QStringLiteral("tools/call"), callParams());
+    ASSERT_TRUE(waitUntil([&] { return pending.isValid(); }));
+    QTimer::singleShot(0, QCoreApplication::instance(), &QCoreApplication::quit);
+    QCoreApplication::exec();
+    server.close();
+    const QJsonObject r = c.waitForResponse(id).value(QStringLiteral("result")).toObject();
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("The application quit before")))
+            << resultText(r).toStdString();
 }
 
 TEST_F(ToolCallTest, ClientCancellationSuppressesResponse)

@@ -182,6 +182,18 @@ TEST_F(IntrospectionTest, Tree)
     EXPECT_FALSE(t.contains(QStringLiteral(" QObject")));
     EXPECT_TRUE(t.contains(QStringLiteral("#target")));
 
+    // A class without its namespace (Konsole's TerminalDisplay): say which names exist.
+    t = text(QStringLiteral("object_tree"),
+             { { QStringLiteral("root"), QStringLiteral("iroot") },
+               { QStringLiteral("className"), QStringLiteral("TestObject") } });
+    EXPECT_EQ(t,
+              QStringLiteral("No object of class 'TestObject'. A class name needs its namespace: "
+                             "SondeTest::TestObject"));
+    t = text(QStringLiteral("object_tree"),
+             { { QStringLiteral("className"), QStringLiteral("Nope") } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("No object of class 'Nope'"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("namespace")));
+
     EXPECT_TRUE(fails(QStringLiteral("object_tree"),
                       { { QStringLiteral("root"), QStringLiteral("nothing-here") } }));
 }

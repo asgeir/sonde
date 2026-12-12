@@ -11,11 +11,24 @@ namespace Sonde {
 
 ToolCallPrivate::~ToolCallPrivate()
 {
-    if (!finished) {
-        finish(ToolResult::error(QStringLiteral("Internal error: the tool handler for '%1' "
-                                                "did not produce a result.")
-                                         .arg(toolName)));
+    if (finished)
+        return;
+    if (quitting && *quitting) {
+        // Not a fault: the application left its event loop, perhaps because of this call,
+        // and took the rest of the call with it.
+        finish(quitResult(toolName));
+        return;
     }
+    finish(ToolResult::error(QStringLiteral("Internal error: the tool handler for '%1' "
+                                            "did not produce a result.")
+                                     .arg(toolName)));
+}
+
+ToolResult ToolCallPrivate::quitResult(const QString &toolName)
+{
+    return ToolResult::text(QStringLiteral("The application quit before '%1' finished; the call "
+                                           "may have been what made it quit.")
+                                    .arg(toolName));
 }
 
 void ToolCallPrivate::finish(const ToolResult &result)

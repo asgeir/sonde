@@ -314,6 +314,12 @@ rather than a crash. An id is the object's address, and the application may
 later make another object at the same address. That object gets another id,
 the address with a suffix (`@0x7f8e4c00a0~2`), and the old id still gives the
 error "has been destroyed", so a kept id never acts on the wrong object.
+An id needs its `@`: without it, `0x7f8e4c00a0` reads as a class name, and the
+error says to add the `@`.
+
+A class name is the full one, with its namespace: `Konsole::TerminalDisplay`,
+not `TerminalDisplay`. When `object_tree`'s `className` matches nothing, it says
+so, and names the classes it passed that have the name in a namespace.
 
 ## Coordinates and screenshots
 
@@ -482,7 +488,9 @@ doesn't split one cell.
 The data in a `QTableView`, `QListWidget`, `QTreeView`, `QComboBox` or a Qt
 Quick `ListView` / `TableView` lives in an item model. That is not in
 `object_inspect`, and its items are not QObjects, so read it with
-`model_read`, giving the view. In the parts-bin example, with `rows: 2` and
+`model_read`, giving the view. It reads a `QAbstractItemModel`, or a view or
+combo box that shows one; a model of another kind, such as a KDE
+`KItemModelBase`, can't be read this way. In the parts-bin example, with `rows: 2` and
 `roles: ["display"]`, `sonde model_read` prints:
 
 ```
@@ -1008,6 +1016,10 @@ Input tools wait 100 ms by default (`settleMs`) before replying, so the
 application has time to react and repaint. Then they wait for views that are
 still scrolling, such as a Qt Quick `Flickable` after `input_scroll`, to stop:
 a press on a moving view only stops it. `settleMs: 0` replies at once.
+
+**Input that quits the application.** When a key or click quits it (Ctrl+Q, a
+Quit button), the reply says that the application quit before the tool
+finished. It isn't an error: the quit was probably what you asked for.
 
 **A dialog the input opened.** When a click or a key opens a modal dialog,
 the reply names it, and its structured content has `waiting` with the

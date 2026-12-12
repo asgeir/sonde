@@ -151,6 +151,12 @@ TEST_F(ObjectTreeTest, FindBySpec)
     EXPECT_TRUE(whyNot(QStringLiteral("")).contains(QStringLiteral("Empty")));
     EXPECT_TRUE(whyNot(QStringLiteral("bad[seg")).contains(QStringLiteral("Cannot parse")));
     EXPECT_TRUE(whyNot(QStringLiteral("@0x1")).contains(QStringLiteral("No live object")));
+    // An id copied without its '@' (KDE field test): say what's missing.
+    const QString bare = idFor(cancel).mid(1);
+    EXPECT_TRUE(whyNot(bare).contains(QStringLiteral("needs its '@', as in '@") + bare))
+            << whyNot(bare).toStdString();
+    EXPECT_TRUE(whyNot(QStringLiteral("root/0x1~2")).contains(QStringLiteral("needs its '@'")));
+    EXPECT_FALSE(whyNot(QStringLiteral("nope")).contains(QStringLiteral("needs its '@'")));
     EXPECT_FALSE(find(QStringLiteral("@zz")));
     EXPECT_NE(find(QStringLiteral("nope")), nullptr); // an error equals no pointer, not even null
 }

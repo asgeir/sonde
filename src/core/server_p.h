@@ -346,8 +346,13 @@ private:
 class ToolCallPrivate
 {
 public:
-    /// @brief Answers with an error if no handler finished the call.
+    /// @brief Answers with an error if no handler finished the call (or, once the
+    ///        application has quit, with quitResult()).
     ~ToolCallPrivate();
+
+    /// @brief The answer to a call the application quit during: not an error, since the
+    ///        call may have quit it (Ctrl+Q, a Quit button).
+    static ToolResult quitResult(const QString &toolName);
 
     /// @brief Sends the result (unless cancelled) and releases the call's resources.
     void finish(const ToolResult &result);
@@ -394,6 +399,9 @@ public:
     qint64 answeredAtMs = 0; ///< When answerEarly() answered it (under mutex).
     /// @brief Where a finish after answerEarly() is noted, for the stalls event.
     std::shared_ptr<Detail::LateCallLog> lateLog;
+    /// @brief Set once the application leaves its main event loop: a call dropped after
+    ///        that is answered with "the application quit", not an internal error.
+    std::shared_ptr<const std::atomic<bool>> quitting;
     QObject *context = nullptr; ///< Lifetime object for handlers; see ToolCall::context().
     QList<std::function<void()>> cancelHandlers; ///< Callbacks registered with onCancelled().
     QStringList matchNotes; ///< Notes on specs that matched several objects (design 0037).
@@ -603,6 +611,8 @@ public:
     QList<ReadInFlight> readsInFlight; ///< Started reads not yet answered (sessions' thread).
     /// @brief Calls answered early that finished later, for the stalls event.
     std::shared_ptr<Detail::LateCallLog> lateCalls = std::make_shared<Detail::LateCallLog>();
+    /// @brief Set on QCoreApplication::aboutToQuit; each call holds it (see ToolCallPrivate).
+    std::shared_ptr<std::atomic<bool>> quitting = std::make_shared<std::atomic<bool>>(false);
     /// @brief On the worker: runs answerBlockedCalls() every kBlockedCheckMs, for as long
     ///        as the worker runs.
     void scheduleBlockedCheck();
@@ -738,6 +748,9 @@ public:
     int visibleSessionCount() const;
     /// @brief Ends a session: cancels its calls, closes its stream, emits sessionEnded.
     void endSession(const QString &id);
+    /// @brief Once the application has quit: answers every session's open calls with
+    ///        ToolCallPrivate::quitResult(), before the transports close.
+    void answerOpenCallsOnQuit();
     /// @brief endSession(), and closes its connection: for a session the server ends
     ///        (Server::endSession(), a refused client), not one whose client went.
     void closeSession(const QString &id);

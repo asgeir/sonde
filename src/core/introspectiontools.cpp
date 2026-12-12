@@ -216,6 +216,8 @@ public:
             return;
         }
         const bool print = m_className.isEmpty() || isOfClass(o, m_className);
+        if (!print)
+            noteNamespaced(o);
         if (print && !addLine(o, indent))
             return;
         const QObjectList kids = children(o);
@@ -247,6 +249,16 @@ public:
     QString text() const
     {
         QString text = m_lines.join(QLatin1Char('\n'));
+        if (m_lines.isEmpty() && !m_className.isEmpty()) {
+            // An empty reply looks broken; and the class may be in a namespace (KDE's are).
+            text = QStringLiteral("No object of class '%1'").arg(m_className);
+            if (!m_namespaced.isEmpty()) {
+                QStringList names(m_namespaced.cbegin(), m_namespaced.cend());
+                names.sort();
+                text += QStringLiteral(". A class name needs its namespace: %1")
+                                .arg(names.join(QStringLiteral(", ")));
+            }
+        }
         if (m_truncated) {
             text += QStringLiteral("\n... truncated at %1 lines (use root/depth/maxNodes)")
                             .arg(m_maxNodes);
@@ -298,6 +310,20 @@ private:
         m_hidden.insert(actions > 0 ? pos : m_hidden.end(), { note, actions });
     }
 
+    /// @brief Notes the classes of @p o, and its bases, that are m_className in a namespace.
+    void noteNamespaced(const QObject *o)
+    {
+        const QString suffix = QStringLiteral("::") + m_className;
+        for (const QMetaObject *mo = o->metaObject(); mo; mo = mo->superClass()) {
+            const QLatin1StringView name(mo->className());
+            if (m_namespaced.size() < kNamespacedListed && name.endsWith(suffix))
+                m_namespaced.insert(QString(name));
+        }
+    }
+
+    /// @brief Most namespaced class names suggested.
+    static constexpr qsizetype kNamespacedListed = 5;
+
     /// @brief One hidden subtree in the note.
     struct HiddenNote
     {
@@ -327,6 +353,7 @@ private:
     QSet<QObject *> m_seen; ///< Visited objects (guards against cycles in custom trees).
     QList<HiddenNote> m_hidden; ///< The hidden subtrees left out, those with actions first.
     bool m_truncated = false; ///< Whether m_maxNodes was reached.
+    QSet<QString> m_namespaced; ///< Classes named m_className in a namespace, seen on the way.
 };
 
 /// @brief The object_tree tool.
