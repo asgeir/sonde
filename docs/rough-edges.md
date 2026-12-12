@@ -12,6 +12,38 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-12: `input_keys` doesn't say when focus didn't move.** In the KDE rerun, two
+  agents checking Konsole's focus shortcuts used `input_keys`' "Focus:" line as their test,
+  and compared the ids with the previous call's by hand to see a key that did nothing. A
+  fix: report focus before and after, or say "focus unchanged".
+
+- **2026-12-11: a tab in a `QTabBar` can't be aimed at.** In the KDE rerun, an agent
+  middle-clicking Dolphin's tabs had to read the tabs' positions off a screenshot: no tool
+  gives `tabRect(i)`, and the tabs aren't objects or model rows. Like headers in an item view
+  (Wireshark field test). A fix: accept a tab index where input tools take an object, or
+  report the tabs' rectangles in `object_inspect` of a `QTabBar`.
+
+- **2026-12-11: a widget that acts on release looks as if it ignored the click.** In the
+  same rerun, `input_click` with the middle button on a `QTabBar` reported the press passed
+  on to the main window, and the tab closed: `QTabBar` acts on the release. The agent read
+  the chain as the click being ignored. A fix: report the release's delivery too, or say
+  that the chain is the press's.
+
+- **2026-12-11: a tool result that is empty looks broken next to the late instructions.**
+  In the KDE rerun of design 0096, `object_tree {"className": "KItemListRoleEditor"}`
+  matched nothing (no editor was open yet) and its text was empty; the bridge's block with
+  the application's instructions followed it, and the agent took the instructions for the
+  reason it "returned no tree", and called it again. Two fixes: `object_tree` says "No
+  object matches" when nothing does, and the instructions block says the tool's own
+  result is the text before it.
+
+- **2026-12-11: `input_scroll` doesn't say when nothing accepted the event.** In the same
+  rerun, a scroll at a scroll bar already at its limit was ignored all the way up, and the
+  reply listed the whole parent chain, as for an event passed on and accepted. The agent
+  read it as a propagation bug. A fix: say "no object accepted it" at the end of the
+  chain. The agent also wanted the delivered `angleDelta` and modifiers, and the scroll
+  bars' value changes the event caused.
+
 - **2026-12-11: object specs don't find a KDE action by its objectName.** In Dolphin,
   `object_inspect {"object": "renamefile"}` says "No object matches", though
   `action_list` lists the action as `renamefile`; its `@0x…` id works. The action's
