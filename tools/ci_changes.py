@@ -3,15 +3,19 @@
 
     python3 tools/ci_changes.py
 
-Writes two outputs to $GITHUB_OUTPUT (or prints them, outside GitHub Actions):
+Writes three outputs to $GITHUB_OUTPUT (or prints them, outside GitHub Actions):
 
-    code  "true" if the build-and-test jobs run: test, no-rtti, chaos, docker, tsan
-    lint  "true" if lint runs
+    code   "true" if the build-and-test jobs run in full: test, packages, no-rtti, chaos,
+           docker, tsan
+    build  "true" if the jobs with a compiler cache (test, packages, no-rtti) at least
+           build, so that the cache on master, which pull requests start from, stays fresh
+    lint   "true" if lint runs
 
   - A pull request runs everything, unless every file it changes is documentation:
     then only lint, which checks the links, the guide coverage, the skills and the site.
-  - A push to master runs nothing if master's tree is the tree of the pull request it
-    merged, and that pull request's checks passed there; otherwise everything.
+  - A push to master only builds, and runs lint, if master's tree is the tree of the pull
+    request it merged, and that pull request's checks passed there; otherwise everything.
+    GitHub lets a pull request read the caches master saved, not another pull request's.
   - Anything else (a manual run) runs everything.
 
 Uses git, the GitHub API through GITHUB_TOKEN, and the event GitHub describes in
@@ -59,7 +63,7 @@ def pull_request(event):
     print(f"{len(changed)} files changed; {'documentation only' if docs_only else 'code too'}")
     for path in changed:
         print(f"  {path}")
-    return {"code": not docs_only, "lint": True}
+    return {"code": not docs_only, "build": not docs_only, "lint": True}
 
 
 def checks_passed(sha):
@@ -73,24 +77,25 @@ def checks_passed(sha):
 
 
 def master_push(event):
-    """Nothing, if master's tree is a merged pull request's tested tree; else everything."""
+    """Only a build, if master's tree is a merged pull request's tested tree; else everything."""
     sha = event["after"]
     merged = [pr for pr in api(f"commits/{sha}/pulls") if pr.get("merged_at")]
     if not merged:
         print(f"{sha}: no merged pull request has it; running everything")
-        return {"code": True, "lint": True}
+        return {"code": True, "build": True, "lint": True}
     pr = merged[0]
     head = pr["head"]["sha"]
     git("fetch", "--quiet", "--depth=1", "origin", head)
     ours, theirs = git("rev-parse", "HEAD^{tree}").strip(), git("rev-parse", f"{head}^{{tree}}").strip()
     if ours != theirs:
         print(f"master's tree isn't #{pr['number']}'s at {head[:12]} (master moved on); running everything")
-        return {"code": True, "lint": True}
+        return {"code": True, "build": True, "lint": True}
     if not checks_passed(head):
         print(f"#{pr['number']}'s checks didn't all pass at {head[:12]}; running everything")
-        return {"code": True, "lint": True}
-    print(f"master's tree is #{pr['number']}'s at {head[:12]}, whose checks passed: nothing to run again")
-    return {"code": False, "lint": False}
+        return {"code": True, "build": True, "lint": True}
+    print(f"master's tree is #{pr['number']}'s at {head[:12]}, whose checks passed: building only, to keep "
+          f"the caches fresh")
+    return {"code": False, "build": True, "lint": True}
 
 
 def main():
@@ -106,10 +111,10 @@ def main():
             decision = master_push(event)
         except Exception as e:  # anything unexpected: run everything, as before 0097
             print(f"couldn't tell ({e}); running everything")
-            decision = {"code": True, "lint": True}
+            decision = {"code": True, "build": True, "lint": True}
     else:
         print(f"{name or 'not on GitHub Actions'}: running everything")
-        decision = {"code": True, "lint": True}
+        decision = {"code": True, "build": True, "lint": True}
     lines = [f"{key}={'true' if value else 'false'}" for key, value in decision.items()]
     out = os.environ.get("GITHUB_OUTPUT")
     if out:

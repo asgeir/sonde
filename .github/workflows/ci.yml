@@ -14,8 +14,9 @@
 #   tsan    ThreadSanitizer: unit, smoke and chaos tests (tests/tsan/ci.sh, design 0032)
 #
 # First, changes (tools/ci_changes.py, design 0097) says what this change needs: a pull
-# request that changes only documentation runs lint alone, and master runs nothing again
-# when its tree is the one a merged pull request's checks passed on. A job skipped by its
+# request that changes only documentation runs lint alone, and master only builds (to keep
+# the caches pull requests start from fresh) and runs lint when its tree is the one a merged
+# pull request's checks passed on. A job skipped by its
 # `if` counts as passed. The one required check is ci-ok, the last job, which needs all the
 # others.
 
@@ -58,6 +59,7 @@ jobs:
       pull-requests: read
     outputs:
       code: ${{ steps.decide.outputs.code }}
+      build: ${{ steps.decide.outputs.build }}
       lint: ${{ steps.decide.outputs.lint }}
     steps:
       - uses: actions/checkout@v7
@@ -73,7 +75,7 @@ jobs:
   test:
     name: ${{ matrix.packages && 'packages' || 'test' }} (${{ matrix.name }})
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -200,29 +202,38 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_GRPC_EXAMPLE=ON
 
       - name: Build, unit tests and smoke test
-        if: ${{ !matrix.packages }}
+        if: ${{ !matrix.packages && needs.changes.outputs.code == 'true' }}
         run: python tools/check.py test
 
+      # On master, when its tree already passed as a pull request: only the build, which keeps
+      # the compiler cache that pull requests start from fresh (design 0097).
+      - name: Build only, to keep the cache fresh
+        if: ${{ !matrix.packages && needs.changes.outputs.code != 'true' }}
+        shell: bash
+        run: |
+          [ -f build/CMakeCache.txt ] || cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build
+
       - name: Smoke test with SONDE_THREADED=1
-        if: ${{ !matrix.packages }}
+        if: ${{ !matrix.packages && needs.changes.outputs.code == 'true' }}
         run: python tools/check.py smoke-threaded
 
       # MCP's conformance suite against the fixture this build made (design 0089), on Linux
       # only: the protocol code is the same everywhere. The suite is the version pinned in
       # tests/conformance/package-lock.json.
       - uses: actions/setup-node@v7
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.code == 'true'
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: tests/conformance/package-lock.json
 
       - name: MCP conformance suite
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.code == 'true'
         run: python tests/conformance/run.py build
 
       - name: Install, and build an application against the install
-        if: ${{ !matrix.packages }}
+        if: ${{ !matrix.packages && needs.changes.outputs.code == 'true' }}
         run: python tests/package_test.py build
 
       - name: Build the libraries again (${{ matrix.second }})
@@ -233,7 +244,7 @@ jobs:
           && cmake --build build-second
 
       - name: Install the second build, and build an application against it
-        if: matrix.second
+        if: matrix.second && needs.changes.outputs.code == 'true'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
@@ -250,8 +261,14 @@ jobs:
           && cmake --build build-shared
 
       - name: Install the shared build, and build an application against it
-        if: matrix.shared
+        if: matrix.shared && needs.changes.outputs.code == 'true'
         run: python tests/package_test.py build-shared
+
+      # How much sccache found in its cache: the saving design 0097 expects.
+      - name: sccache's statistics
+        if: always() && runner.os == 'Windows'
+        shell: bash
+        run: '"$SCCACHE_PATH" --show-stats || true'
 
       # What was built, and where: the build's own output is only shown when it fails.
       - name: List the built programs
@@ -369,7 +386,7 @@ jobs:
   # strictest about both, and macOS runners are scarce.
   no-rtti:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -402,7 +419,12 @@ jobs:
           -DCMAKE_CXX_FLAGS="-fno-rtti -fno-exceptions"
 
       - name: Build, unit tests and smoke test
+        if: needs.changes.outputs.code == 'true'
         run: python tools/check.py test
+
+      - name: Build only, to keep the cache fresh
+        if: needs.changes.outputs.code != 'true'
+        run: cmake --build build
 
   chaos:
     needs: changes

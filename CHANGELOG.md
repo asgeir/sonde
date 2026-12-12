@@ -48,8 +48,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   touches code runs the build and unit tests, about 45 s instead of 2 minutes; the push
   runs the smoke test with and without `SONDE_THREADED=1` side by side, and skips the unit
   tests for a tree a commit already tested. In CI, a pull request that changes only
-  documentation runs lint alone, master doesn't test again the tree a pull request passed
-  on, and Windows compiles through sccache, with its Release and shared builds in a job of
+  documentation runs lint alone, master only builds (to keep the caches fresh) when its
+  tree is one a pull request passed on, and Windows compiles through sccache, with its Release and shared builds in a job of
   their own. `master` requires one check, ci-ok, which passes when every job passed or was
   skipped ([developing.md](docs/guide/developing.md#continuous-integration)).
 

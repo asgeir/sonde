@@ -840,9 +840,11 @@ Its first job, changes ([tools/ci_changes.py](../../tools/ci_changes.py),
   skipped. Documentation is `docs/`, `site/`, Markdown
   anywhere, `LICENSE` and the issue templates, except the Markdown that tests read:
   the skills, the examples', `README.md` and `docs/guide/tools.md`.
-- **A push to `master`** runs nothing when master's tree is the one the merged pull
-  request's checks passed on, as it is when the pull request was up to date with
-  `master`. Otherwise, and when run by hand, everything runs.
+- **A push to `master`** only builds, in the jobs with a compiler cache, and runs lint,
+  when master's tree is the one the merged pull request's checks passed on, as it is when
+  the pull request was up to date with `master`. The build keeps the caches fresh: a pull
+  request can read the caches `master` saved, but not another pull request's. Otherwise,
+  and when run by hand, everything runs.
 
 The last job, ci-ok, needs all the others, and passes when each passed or was skipped:
 it is the one check `master` requires. (A job's own check can't be: GitHub doesn't
