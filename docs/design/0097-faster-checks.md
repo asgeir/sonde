@@ -191,6 +191,16 @@ Implemented in "Faster checks in the hooks and in CI (0097)" (2026-12-12).
   the project's minimum (3.24): every configure on Windows passes
   `-DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded`
   (`SONDE_CI_CMAKE_ARGS`).
+- **One required check, ci-ok** ("Gate CI on one check, ci-ok", 2026-12-12). The first
+  master run after the merge showed the skipped test jobs reported under their raw name,
+  `${{ ... }} (${{ matrix.name }})`: GitHub doesn't expand the matrix of a job its `if`
+  skips, so on a documentation-only pull request the required `test (...)` and
+  `packages (...)` checks would never have reported, and it could never have merged.
+  ci-ok, the last job, needs every other one and passes when changes passed and each
+  other job passed or was skipped; the ruleset requires it alone, in place of the nine.
+- **Measured in CI:** the first run (#67, sccache's cache empty) took 12.7 minutes, against
+  about 22: Windows' test job 11.3 minutes, its packages job 10.7 beside it, TSan 12.5 the
+  longest. Master's run after the merge skipped everything in seconds, as decision 7 says.
 - **Measured locally:** the format check 10.5 s to 1.5 s; the two smoke tests side by side
   81–82 s, four runs out of four after `run_instances` took its own copy of the demo.
   The hooks themselves, committing and pushing this change: pre-commit 38 s (was about
