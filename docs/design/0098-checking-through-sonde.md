@@ -152,6 +152,23 @@ In "Name the screenshot in the skill's trigger (0098)" (2026-12-12):
   whose result has no text", puts a stand-in application on the local socket whose one
   tool returns an empty content list, and checks the other lead. POSIX only, like the
   `--docker` relay's stand-in.
+- **The measuring runs (decision 4, 2026-12-12):** on bugs 6 and 7, two runs each, set up
+  as the skill-arm rerun. A first set of four got the new skill description but, by a
+  set-up mistake, the old waiting text: the host's `sonde bridge --docker` answers
+  `initialize` itself, and only the bridge inside the containers had been replaced. One of
+  the four loaded the skill and made one Sonde call; the other three quoted the new clause
+  back, called it clear, and skipped it anyway ("exactly the shortcut the description
+  warns about"). A corrected set of four, with this design's host `sonde` too, did better:
+  three loaded the skill before their first Sonde call (19 to 40 s in) and checked their
+  fix through Sonde, reading `DolphinTabBar.count` and `tabsClosable` before and after, or
+  which terminal had focus after each key. The three said they loaded it because the
+  server's instructions said to; one said the late instructions' object-spec syntax led it
+  to `Konsole::TerminalDisplay[focus=true]`. The fourth again judged screenshots enough.
+  Before this design, none of four runs of these bugs had loaded the skill or called Sonde.
+  All twelve fixes were equivalent to KDE's. With four runs a set, this suggests that the
+  waiting text, which every agent reads before deciding, does what the description alone
+  doesn't; it doesn't prove it. Three agents asked for a direct way to read which widget
+  has focus ([rough edges](../rough-edges.md)).
 
 ## References
 

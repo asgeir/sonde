@@ -12,6 +12,14 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-12: no direct way to read which widget has focus.** In the 0098 measuring
+  runs three agents checking Konsole's focus shortcuts looked for one. One read
+  `app_info` after every key, which repeats the whole application summary; one tried a
+  `focusWidget` property that doesn't exist; one found `[focus=true]` in an object spec by
+  trying. A fix to weigh: name the focus widget in a short reply (a `focus` argument to
+  `object_inspect`, or `state_wait` on it), and say in the skill which tool answers "what
+  has focus".
+
 - **2026-12-12: the skill's "before saying a change works" doesn't fire on its own.** In
   the KDE skill-arm rerun, every agent that called a Sonde tool loaded the skill first,
   but the four that never called one didn't load it either, though each said it had read
