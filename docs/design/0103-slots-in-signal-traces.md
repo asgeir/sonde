@@ -57,7 +57,8 @@ Non-goals:
 - **A profiler.** Durations are recorded because they come for free with the bracket
   (section 3), not to rank hot spots. Stack samples (0016) are the tool for that.
 - **Objects the trace doesn't follow.** Senders are still the trace's subtree, found
-  when it starts (0086, decision 4). Receivers can be anywhere.
+  when it starts (0086, decision 4), except across a queued hop (section 5). Receivers
+  can be anywhere.
 
 ## The MCP specification
 
@@ -231,8 +232,24 @@ worker's slot emits nests inside the delivery, and the next hop is tied to that 
 in turn. That is the point of the design: the tree in the Summary crosses two threads.
 
 A worker's objects are still not traced senders (0059 keeps the trace's subtree on the
-main thread). So a worker's `saved` signal appears in the tree only if the worker object
-is traced, or under decision 4's "follow" rule.
+main thread). So the trace *follows* across queued hops (decision 4):
+
+- **Inside a queued or blocking-queued delivery,** an emission is recorded whatever its
+  object, and so are its own queued deliveries. That is how the worker's `saved`, and
+  the `statusBar` delivery it causes, reach the tree.
+- **Inside a direct slot,** only traced objects' emissions are recorded, as today. On the
+  main thread the agent can widen the trace's root instead.
+- **At most 3 hops:** a hop is a queued delivery crossed, counted from the traced
+  emission and carried in each delivery's frame. Past 3, emissions are counted, not
+  recorded.
+- **Followed senders** are added to the registry by the thread that emits them, under the
+  exclusive side of its lock, once per new (sender, signal), so that their queued
+  deliveries are tied by order as in section 4. Sonde holds no connection to them, so it
+  drops their entries when their `destroyed()` begins, which the spy set reports on their
+  own thread for every object. A later object at the same address then starts afresh.
+- **A followed object** is described on its own thread, from its class and object name.
+  It gets no Sonde object id unless the tree reaches it some other way (a roots provider,
+  0059), so the agent may see it without being able to inspect it.
 
 ### 6. QML
 
@@ -248,7 +265,9 @@ inside it, as today.
 - **The same limits as emissions:** deliveries count towards the 500 events of a trace,
   and each (receiver, slot) has its own 100, as each signal does (0042). Past them, they
   are counted, not recorded.
-- **What a delivery's receiver emits**, inside it, follows decision 4.
+- **Followed records** (section 5) have a budget of their own, 200 per trace, so they
+  can't crowd out what the agent asked for. They also have the per-signal and per-slot
+  limit of 100.
 - **Times** come from one steady clock (`QElapsedTimer`'s), read on the delivering
   thread, in milliseconds since the trace started.
 - **Threads** are named by the `QThread`'s object name, or "main", or "thread N" in the
@@ -335,6 +354,9 @@ source compatibility ([Stability](../guide/reference.md#stability)).
   deletion reads); an event filter and a `notify()` override see the event once.
 - The layout test for `QMetaCallEvent` against `Qt6::CorePrivate`, on 6.8 and the newest
   Qt in CI, and the start-up check of section 3 failing safely with a wrong layout.
+- Following (section 5): a chain of three queued hops through untraced worker objects,
+  and a fourth that is counted only; a followed object deleted, and another created at
+  the same address during the trace, which starts afresh.
 - The chaos test under ThreadSanitizer, with `slots` on and worker threads posting.
 - `tests/smoke/sweep.py` calls `signal_trace_start` with `slots`.
 - The tour's trace chapter, run again with `slots`.
@@ -368,7 +390,8 @@ source compatibility ([Stability](../guide/reference.md#stability)).
 
 ## Decisions
 
-Each with a recommendation first. None discussed yet.
+Each with a recommendation first. Discussed one at a time from 2026-12-13; each says
+when it was settled.
 
 ### 1. Whether to record slots at all, and how
 
@@ -401,12 +424,22 @@ and registering or unregistering while another thread reads it is a data race.
 
 ### 4. What a slot's own emissions are recorded
 
-- **Recommended: "follow": with `slots`, an emission inside a recorded delivery is
-  recorded whatever its object, to four levels below the traced emission, and counted
-  past that.** It is what makes the tree cross threads: a worker's objects aren't traced
-  senders (section 5). Its objects are described on their own thread (section 7).
-- *Only traced objects' emissions,* as today: no change in volume, but a hop to a worker
-  ends the tree unless the agent traces the worker's objects too.
+**Settled on 2026-12-13: follow across queued deliveries only, 3 hops, a budget of 200,
+entries dropped at `destroyed()`** (section 5).
+
+- **Chosen: follow inside queued deliveries only.** An emission inside a queued or
+  blocking-queued delivery is recorded whatever its object, with its own queued
+  deliveries, to 3 hops, with a budget of its own. It is what makes the tree cross
+  threads, where the agent can't widen the root: a worker's objects aren't traced
+  senders.
+- *Follow inside every delivery, to four levels* (this draft's first recommendation):
+  the fullest tree, but inside direct slots on the main thread it records model
+  internals, layout and property notifications, which shared the trace's 500 events
+  with what the agent asked for. And it is not the gap: on the main thread the agent can
+  widen the root.
+- *Only traced objects' emissions,* as today: no new mechanism, but a hop to a worker
+  ends the tree unless the agent traces the worker's objects too, which 0059 often
+  rules out.
 - *A `follow` argument, off by default:* the choice to the agent, at the price of
   another property in the tool list.
 
