@@ -209,7 +209,11 @@ private:
                 m_task = nullptr;
                 m_cv.notify_all();
             }
-            if (m_removeWhenAsked && state->pending.load() > 0) {
+            if (m_removeWhenAsked) {
+                // Armed, it doesn't pump until a request has come: a request that came
+                // between a check and the pump would be answered with the object still there.
+                if (state->pending.load() == 0)
+                    continue;
                 port.removeObject(*m_removeWhenAsked);
                 m_removeWhenAsked.reset();
             }
