@@ -2,7 +2,8 @@
 # Inside the TSan Qt image (design 0032), with a Sonde checkout at /sonde and the report
 # directory at /out: builds Sonde with ThreadSanitizer in build-tsan/, the chaos test included,
 # then runs the unit tests and the smoke test in both threading modes. tests/tsan/run.py starts
-# this, and then the chaos test in a container of its own (design 0060).
+# this, and then the chaos test in a container of its own (design 0060). With SONDE_TSAN_TESTS
+# set (run.py --tests), it runs only the unit tests whose names match that regular expression.
 set -u
 cd /sonde
 export HOME=/tmp/home SONDE_BUILD_DIR=build-tsan SONDE_SMOKE_TIMEOUT=1800
@@ -21,6 +22,12 @@ TSAN_OPTIONS=report_bugs=0 cmake --build build-tsan || exit 1
 # including the applications the smoke test starts, whose output nobody reads. tsan.supp
 # holds the races in Qt itself that it reports (see there).
 export TSAN_OPTIONS="log_path=/out/tsan:halt_on_error=0:second_deadlock_stack=1:history_size=4:suppressions=/sonde/tests/tsan/tsan.supp"
+if [ -n "${SONDE_TSAN_TESTS:-}" ]; then
+    # A pattern that matches nothing is a mistake, not a pass.
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build-tsan --output-on-failure --no-tests=error \
+        -j "$(nproc)" -R "$SONDE_TSAN_TESTS"
+    exit $?
+fi
 status=0
 # Each runs even when an earlier one failed, so one run lists every race it finds.
 for command in unit smoke smoke-threaded; do
