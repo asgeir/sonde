@@ -114,6 +114,7 @@ supersedes it.
 | [0099](0099-what-input-did.md) | Saying what an input did | Implemented | |
 | [0100](0100-reading-values.md) | Reading values | Implemented | |
 | [0101](0101-item-views-without-a-model.md) | Item views without a model | Implemented | |
+| [0102](0102-what-the-non-qt-api-lacks.md) | What the API for code that isn't Qt lacks | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
