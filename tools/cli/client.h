@@ -148,6 +148,12 @@ ToolOutput saveToolOutput(const QJsonObject &result, const Options &options);
 ///        structured content (design 0035).
 bool notMet(const QJsonObject &result);
 
+/// @brief The fields of structured content @p fields, without `$message`, that `sonde TOOL`
+///        prints after the message (design 0106): those that say something the message
+///        doesn't. With a message, a field is left out when it is empty (`[]`, `{}`, `""`
+///        or `null`) or a string the message contains; with none, every field is kept.
+QJsonObject fieldsToPrint(QJsonObject fields);
+
 /// @brief `sonde tools`, `describe`, `call` and `session`, with the arguments after the
 ///        command in @p rest. @p shortcut: `call` was typed as `sonde TOOL`, which errors
 ///        name rather than `sonde call`.

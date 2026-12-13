@@ -118,6 +118,7 @@ supersedes it.
 | [0103](0103-slots-in-signal-traces.md) | The slots each signal ran | Implemented | |
 | [0104](0104-adopting-the-project-workflow.md) | Adopting the project workflow | Implemented | 2026-12-13 |
 | [0105](0105-a-name-another-copy-holds.md) | A name another copy holds | Implemented | |
+| [0106](0106-fields-that-repeat-the-message.md) | Fields that repeat the message | Implemented | |
 | [0107](0107-counting-connections-safely.md) | Counting connections safely | Implemented | |
 
 "Implemented" is the date of the main commit; each document's header names

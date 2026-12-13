@@ -21,6 +21,16 @@ the entry links to it.
   `tsan-image.yml`, or say in developing.md that the local run needs an amd64 Linux
   host.
 
+- **2026-12-13: `sonde call` doesn't use a project's local socket.** Checking 0099 on
+  acme-orders in a project whose configuration names only `"local"`, `sonde start` said
+  "ready: local socket acme-0099", and `sonde call input_keys` then said "nothing is
+  listening at http://127.0.0.1:8765/mcp": without `"http"`, the command falls back to the
+  default port, not to the configuration's socket. `--local` needs the name given again
+  (`sonde call --local input_click` took the tool's name as the socket's). A fix: with no
+  `"http"` and no `--url`, `SONDE_URL` or `SONDE_LOCAL`, use the configuration's
+  `"local"`, as `--local` would; a change to how `sonde` picks its server, so a design of
+  its own.
+
 - **2026-12-13: a queued member-function slot is named by its class only.** Checking 0103
   on stream-player, `signal_watch` with `slots` on `s1.video.3.scale` recorded each
   delivery to the video buffer as "-> @… Player::VideoBuffer#s1.video.4.buffer (a member
