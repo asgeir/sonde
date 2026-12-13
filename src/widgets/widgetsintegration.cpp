@@ -33,6 +33,7 @@
 #include <QtWidgets/QRadioButton>
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QStyleOptionButton>
+#include <QtWidgets/QTabBar>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLayout>
@@ -783,11 +784,53 @@ QObjectList shownActions(const QObject *object)
     return list;
 }
 
+/// @brief Most tabs object_inspect lists for one tab bar.
+constexpr int kMaxTabsListed = 50;
+
+/// @brief object_inspect's lines for a QTabBar: each tab's text and where it is, in the
+///        window coordinates the input tools take, since tabs aren't objects (design 0099).
+QStringList tabLines(const QObject *object)
+{
+    const auto *bar = qobject_cast<const QTabBar *>(object);
+    if (!bar)
+        return { };
+    QStringList lines;
+    const QWidget *top = bar->window();
+    for (int i = 0; i < qMin(bar->count(), kMaxTabsListed); ++i) {
+        const QRect r = bar->tabRect(i);
+        const QPoint at = bar->mapTo(top, r.topLeft());
+        const QPoint centre = bar->mapTo(top, r.center());
+        QString line = QStringLiteral("tab %1: \"%2\", centre (%3, %4), rect (%5, %6, %7x%8)")
+                               .arg(i)
+                               .arg(bar->tabText(i))
+                               .arg(centre.x())
+                               .arg(centre.y())
+                               .arg(at.x())
+                               .arg(at.y())
+                               .arg(r.width())
+                               .arg(r.height());
+        if (!bar->isTabVisible(i)) {
+            line += QStringLiteral(", hidden");
+        } else if (!r.intersects(bar->rect())) {
+            line += QStringLiteral(", scrolled out of sight");
+        }
+        if (i == bar->currentIndex())
+            line += QStringLiteral(", current");
+        lines << line;
+    }
+    if (bar->count() > kMaxTabsListed)
+        lines << QStringLiteral("tabs: %1 more not listed").arg(bar->count() - kMaxTabsListed);
+    if (!lines.isEmpty())
+        lines.prepend(QStringLiteral("tabs (window coordinates): %1").arg(bar->count()));
+    return lines;
+}
+
 } // namespace
 
 void installWidgetsIntegration()
 {
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
+    ObjectTree::addInspectProvider(QStringLiteral("widgets"), tabLines);
     static const bool once = [] {
         Graphics::install();
         ClickPoint::addResolver(checkableClickPoint);

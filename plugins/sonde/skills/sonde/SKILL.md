@@ -76,6 +76,8 @@ works:
   should return to where it started must do so, and one that should follow the input
   must not drift a little each step. For a value that changes on its own (an
   animation, a timer), `state_record` samples it over time.
+  For focus, the keyboard tools say whether it moved; after keys you sent from
+  outside Sonde, `event_read {"sources": ["focus"]}` lists each change.
 - **Compare it with a second source.** Work out what the value should be from something
   independent, and read both: a widget's size against the size of its content, a view's
   scroll position against its scroll bar, a model's rows (`model_read`) against what

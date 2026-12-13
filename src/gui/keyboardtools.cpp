@@ -263,6 +263,7 @@ void keyPress(const ToolCall &call)
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
     whenActive(call, w, [call, w, seq = *seq, repeat](const Activation &activation) {
         const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+        const FocusBefore before = focusBefore(w);
         QString delivery;
         bool shortcutFired = false;
         {
@@ -295,17 +296,18 @@ void keyPress(const ToolCall &call)
         finishAfterSettle(
                 call,
                 [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
-                 delivery, w, activation] {
+                 delivery, w, activation, before] {
                     const QString times =
                             repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-                    const QString reply = QStringLiteral("Pressed %1%2 in %3. %4")
-                                                  .arg(pressed, times, where, focusSummary(w))
+                    const QString reply =
+                            QStringLiteral("Pressed %1%2 in %3. %4")
+                                    .arg(pressed, times, where, focusChange(w, before))
                             + delivery;
                     if (activation)
                         activation->release();
                     return reply;
                 },
-                inactive, modalBefore);
+                inactive, modalBefore, [w, before] { return focusFields(w, before); });
     });
 }
 
@@ -344,6 +346,7 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
               const Activation &activation)
 {
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const FocusBefore before = focusBefore(w);
     int typed = 0;
     QString delivery;
     {
@@ -376,16 +379,17 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
     const Inactive inactive = activation ? insideQtNote(call, w) : inactiveNote(call, w);
     finishAfterSettle(
             call,
-            [typed, where = windowText(w), delivery, w = QPointer<QWindow>(w), activation] {
+            [typed, where = windowText(w), delivery, w = QPointer<QWindow>(w), activation, before] {
                 const QString reply = QStringLiteral("Typed %1 character(s) in %2. %3")
                                               .arg(typed)
-                                              .arg(where, focusSummary(w))
+                                              .arg(where, focusChange(w, before))
                         + delivery;
                 if (activation)
                     activation->release();
                 return reply;
             },
-            inactive, modalBefore);
+            inactive, modalBefore,
+            [w = QPointer<QWindow>(w), before] { return focusFields(w, before); });
 }
 
 /// @brief The input_text tool.
@@ -409,9 +413,9 @@ void Input::installKeyboardTools(Server &server)
 {
     addTool(server, "input_keys", "Press keys",
             QStringLiteral(
-                    "Press a key or key combination in QKeySequence syntax: 'Return', 'Escape', "
-                    "'Tab', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', or a sequence such as 'Ctrl+K, "
-                    "Ctrl+C'."),
+                    "Press a key or key combination in QKeySequence syntax: 'Return', 'Tab', "
+                    "'F5', 'Ctrl+S', or a sequence such as 'Ctrl+K, Ctrl+C'. "
+                    "Fires shortcuts as a real key."),
             keyboardSchema(QStringLiteral("keys"),
                            Schema::property(JsonType::String, QStringLiteral("Key sequence.")),
                            { { QStringLiteral("repeat"),

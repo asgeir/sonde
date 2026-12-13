@@ -684,12 +684,7 @@ ToolResult objectAt(const QJsonObject &args)
     // Outside, the window itself would answer, as if hit (design 0066).
     // The window's pixels run from 0 to width and height, those excluded.
     if (pos.x() < 0 || pos.y() < 0 || pos.x() >= window->width() || pos.y() >= window->height()) {
-        return ToolResult::error(QStringLiteral("Point (%1, %2) is outside %3 (size %4x%5)")
-                                         .arg(pos.x())
-                                         .arg(pos.y())
-                                         .arg(Gui::describeWindow(window))
-                                         .arg(window->width())
-                                         .arg(window->height()));
+        return ToolResult::error(Input::outsideWindow(window, pos));
     }
     const QList<QObject *> hits = Gui::Detail::hitsAt(window, pos);
     QObject *o = hits.isEmpty() ? nullptr : hits.constLast();

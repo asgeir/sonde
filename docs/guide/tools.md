@@ -332,7 +332,20 @@ so, and names the classes it passed that have the name in a namespace.
   clicks the box and label instead of the centre.
 - A window `width` wide holds `x` from 0 to `width - 1`: `x` equal to `width`
   (or `y` to `height`) is outside it, and refused
-  ([0092](../design/0092-tools-that-do-what-they-say.md)).
+  ([0092](../design/0092-tools-that-do-what-they-say.md)). The error says
+  where the window is on the screen, so a point from `xdotool` or a
+  screenshot of the whole screen can be converted: subtract the window's
+  position ([0099](../design/0099-what-input-did.md)).
+- **A tab of a `QTabBar`** isn't an object. `object_inspect` of the tab bar
+  lists each tab with its text, centre and rectangle in window coordinates;
+  click the centre with `input_click {"window": ..., "x": ..., "y": ...}`:
+
+  ```
+  tabs (window coordinates): 3
+  tab 0: "Home", centre (33, 455), rect (0, 440, 67x31), current
+  tab 1: "tmp", centre (94, 455), rect (67, 440, 55x31)
+  tab 2: "usr", centre (147, 455), rect (122, 440, 51x31)
+  ```
 - A widget embedded in a Graphics View scene with a `QGraphicsProxyWidget` is
   in the window of the view that shows it: `object` targets it there, scaled
   and scrolled as the view shows it. Other scene items are stand-ins
@@ -1032,7 +1045,7 @@ events are delivered when the dialog closes
 
 ```
 Clicked at (160, 52.5) in @0x... QWidget "Form Window" on @0x... QPushButton#button text="&Press"
-Delivered to (in order; each object before the last ignored the event and Qt passed it on):
+Delivered to (in order; each object before the last ignored it):
   press: @0x... QPushButton#button
 A modal window opened and is waiting for an answer: @0x... QDialog "Save changes?". Its controls are reachable with the input tools; the rest of this call's events are delivered when it closes.
 ```
@@ -1040,14 +1053,14 @@ A modal window opened and is waiting for an answer: @0x... QDialog "Save changes
 Input aimed at a window a modal dialog blocks reaches nothing, and the reply
 says which dialog holds the input.
 
-The input tools report which objects actually *received* each press, wheel
-turn or key, in the order Qt offered the event to them:
+The input tools report which objects actually *received* each press,
+release, wheel turn or key, in the order Qt offered the event to them:
 
 ```
-Clicked at (180, 249) in @0xbc8d44060 QMainWindow "Acme Orders" on @0xbc9131cb0 QLabel#toast
-Delivered to (in order; each object before the last ignored the event and Qt passed it on):
-  press: @0xbc9131cb0 QLabel#toast -> @0xbc90cd140 QWidget -> @0x16b9e9cd8 QMainWindow#orderWindow
-Note: the press did not reach @0xbc9131a40 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+Clicked at (180, 249) in @0x16b2ad948 QMainWindow "Acme Orders" on @0x8651ffb70 QLabel#toast
+Delivered to (in order; each object before the last ignored it):
+  press, release: @0x8651ffb70 QLabel#toast -> @0x86515a160 QWidget -> @0x16b2ad948 QMainWindow#orderWindow
+Note: the press did not reach @0x86515a910 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
 ```
 
 How to read it:
@@ -1056,7 +1069,39 @@ How to read it:
   first **ignores** it. Qt Widgets passes it to the parent widget; Qt Quick
   passes it to the next item under the point. So in each chain, every object
   but the last ignored the event. The last one either accepted it or was the
-  last candidate.
+  last candidate: Qt doesn't say which, so neither does the report. For a
+  wheel event, `input_scroll` says instead what moved, which is certain: every
+  scroll bar, slider and Qt Quick `Flickable` in the window whose position
+  changed, or that nothing did ([0099](../design/0099-what-input-did.md)).
+  In parts-bin, the table at its top, one notch up, then two down:
+
+  ```
+  Scrolled (0, -1) notches at (280, 171.5) in @0x16b605970 QMainWindow "Parts Bin" over @0x7b6800b40 QWidget#qt_scrollarea_viewport
+  Delivered to (in order; each object before the last ignored it):
+    wheel: @0x7b6800b40 QWidget#qt_scrollarea_viewport of @0x7b6800ae0 QTableView#partsTable -> (sent on, not passed up) @0x7b740d380 QScrollBar -> @0x7b6800ae0 QTableView#partsTable -> @0x7b6b5f6c0 QWidget -> @0x16b605970 QMainWindow#binWindow
+  Nothing scrolled: no scroll bar, slider or Flickable in the window moved.
+
+  Scrolled (0, 2) notches at (280, 171.5) in @0x16b605970 QMainWindow "Parts Bin" over @0x7b6800b40 QWidget#qt_scrollarea_viewport
+  Delivered to (in order; each object before the last ignored it):
+    wheel: @0x7b6800b40 QWidget#qt_scrollarea_viewport of @0x7b6800ae0 QTableView#partsTable -> (sent on, not passed up) @0x7b740d380 QScrollBar
+  Scrolled:
+    @0x7b740d380 QScrollBar in @0x7b6800ae0 QTableView#partsTable: value 0 -> 2
+  ```
+
+  "Nothing scrolled" after a chain that runs up to the window usually means a
+  scroll bar at its limit, not a broken chain. The same is in the structured
+  content as `scrolled`: the `object`, `property`, `from` and `to` of each.
+- **A press and its release** share a line when they went to the same
+  objects. When they didn't, each has its own: a widget that acts on the
+  release, such as `QTabBar` closing a tab on a middle click, may ignore the
+  press, which goes on to its parents, and take the release
+  ([0099](../design/0099-what-input-did.md)).
+- **"(sent on, not passed up)"** before a widget means it didn't get the
+  event from Qt passing it to the parent: the application sent it on, usually
+  from the previous widget's handler (a smooth scroller forwarding a wheel
+  event to its scroll bar), or Qt did, outside its passing up: a scroll area
+  sends a wheel event from its viewport to its scroll bar, as above, and a
+  press outside a popup is replayed.
 - The **Note** appears when you targeted an object (`"object": "placeOrder"`)
   and the press never reached it or anything inside it. That almost always
   means something is in the way: an overlay, a transparent widget, a popup
@@ -1069,13 +1114,17 @@ How to read it:
   (a `QListView`) while it is open: a Return after `input_text` may show as
   delivered there. The popup usually passes it on, so check the result (the
   field's text, the filter applied) before deciding the key was lost.
-- **When the window wasn't active,** the reply says so, and what it changed:
-  see [When the window isn't active](#when-the-window-isnt-active).
+- **When the window wasn't active,** a keyboard tool's reply says so, and
+  what it changed; a pointer tool's has only `windowActive: false` in its
+  structured content: see
+  [When the window isn't active](#when-the-window-isnt-active).
 - The report lists receivers, not event filters. If an object's own event
   filter swallowed an event, the chain just ends at that object.
 - One of Qt's own helper widgets is named with the widget it belongs to:
   `QWidget#qt_scrollarea_viewport of QHeaderView...`, not the viewport
-  alone.
+  alone. A plain `QWidget` or `QQuickItem` with no name is named with its
+  nearest ancestor that has a name or a class of its own:
+  `QWidget in ...DolphinView`.
 
 ## Where is focus?
 
@@ -1088,10 +1137,13 @@ to where it really is (design [0053](../design/0053-focus-and-hover.md)):
   chain from the deepest object up, each with how it holds focus ("the
   scene's focus item", "the focus widget of the proxy's widget").
 - **The keyboard tools' replies** name the deepest object, with the chain
-  in brackets when it is longer than one:
+  in brackets when it is longer than one. They say whether the keys moved
+  it, and give `focusBefore` and `focusAfter` (object ids, null for none)
+  in the structured content (design [0099](../design/0099-what-input-did.md)):
 
   ```
-  Focus: @0x... QLineEdit#firstEditor (the focus widget of the proxy's widget, in @0x... QGraphicsProxyWidget; the scene's focus item, in @0x... QGraphicsView#focusView)
+  Focus: unchanged, @0x... QLineEdit#firstEditor (the focus widget of the proxy's widget, in @0x... QGraphicsProxyWidget; the scene's focus item, in @0x... QGraphicsView#focusView)
+  Focus: @0x... QLineEdit#firstEditor -> @0x... QLineEdit#secondEditor
   ```
 
 - **The `focus` event source,** always on, has an event for each change of
@@ -1104,6 +1156,14 @@ to where it really is (design [0053](../design/0053-focus-and-hover.md)):
   Focus leaving with the window's activation is an event too
   (`ActiveWindowFocusReason`), so an editor that "never got a focus-out"
   shows as an event that is missing.
+
+  After a key sent from outside Sonde (xdotool, a real keyboard), read this
+  source with `event_read {"sources": ["focus"]}`: it says whether focus moved,
+  and where.
+
+`input_keys` enters Qt where a key from the platform does, so its keys go
+through Qt's shortcut handling as a real key's do: a `QAction`'s or a
+`QShortcut`'s shortcut fires (with the window active).
 
 **Hover.** The pointer tools (`input_click`, `input_move`, `input_drag`,
 `input_scroll`) compare what reacts to hover under the pointer before and
@@ -1176,8 +1236,10 @@ in the application would.
 **The mouse tools, and the keyboard tools when activation inside Qt is off
 or unavailable,** act on the inactive window. Clicks, moves, drags and
 scrolls arrive as usual, but a click doesn't activate the window, as a
-person's would. The first such input in a session ends with a note, and its
-structured content has `windowActive: false`:
+person's would. Their structured content has `windowActive: false`. Only the
+keyboard tools add a note, since focus is what it is about
+([0099](../design/0099-what-input-did.md)); the first in a session ends
+with it in full:
 
 ```
 Note: @0x... QWidgetWindow "Sonde tour" wasn't active (the application is in the background). Ctrl+N is the shortcut of @0x... QAction#addAction, but it didn't fire: shortcuts need an active window. Keyboard focus and the text caret may differ from real use; pointer events were delivered as usual. To act as with an active window, ask the user to click the window once, or hand it over with app_handover.

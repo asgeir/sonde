@@ -204,7 +204,7 @@ TEST_F(GuiTest, QuickClickReportsDelivery)
                              { QStringLiteral("settleMs"), 0 } });
     EXPECT_EQ(quick->property("clicks").toInt(), 1);
     EXPECT_TRUE(
-            t.contains(QStringLiteral("press: ")
+            t.contains(QStringLiteral("press, release: ")
                        + ObjectTree::idFor(quick->findChild<QObject *>(QStringLiteral("boxArea")))))
             << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("did not reach"))) << t.toStdString();
@@ -565,4 +565,15 @@ TEST_F(GuiTest, NearestAncestorFollowsTheVisualParent)
                  { { QStringLiteral("object"), QStringLiteral("#altitudeLabel/^[coordinate]") },
                    { QStringLiteral("filter"), QStringLiteral("coordinate") } });
     EXPECT_TRUE(t.contains(QStringLiteral("64.1"))) << t.toStdString();
+}
+
+TEST_F(FlickTest, ScrollSaysWhatTheFlickableMoved)
+{
+    // A Flickable's content position, as a scroll bar's value is (design 0099).
+    const QString t = scroll(2, 300);
+    const double y = item->property("contentY").toDouble();
+    ASSERT_GT(y, 0) << t.toStdString();
+    EXPECT_TRUE(
+            t.contains(ObjectTree::describeBrief(item.get()) + QStringLiteral(": contentY 0 -> ")))
+            << t.toStdString();
 }

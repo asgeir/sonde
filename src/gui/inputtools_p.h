@@ -166,7 +166,7 @@ public:
     static void mark(QEvent::Type type)
     {
         if (s_current)
-            s_current->m_chains.append({ labelFor(type), { }, false });
+            s_current->m_chains.append({ labelFor(type), { }, false, { }, nullptr, 0 });
     }
 
     /// @brief What the first recorded chain was: "press", "wheel event", "key" ("press" if none).
@@ -219,8 +219,7 @@ public:
             return { };
         QString text =
                 QStringLiteral(
-                        "\nDelivered to (in order; each object before the last ignored the event "
-                        "and Qt passed it on):\n")
+                        "\nDelivered to (in order; each object before the last ignored it):\n")
                 + lines.join(QLatin1Char('\n'));
         if (m_count >= kMaxDeliveries)
             text += QStringLiteral("\n  (later deliveries not recorded)");
@@ -267,22 +266,38 @@ public:
             return false;
         Chain &chain = m_chains.last();
         if (chain.label.isEmpty())
-            return false; // an event this recorder doesn't follow (a release, say)
+            return false; // an event this recorder doesn't follow (a key release, say)
         QString who = ObjectTree::describeBrief(receiver);
         // Qt's own helper children (a scroll area's "qt_scrollarea_viewport", say) don't say
         // where they are: name the widget they belong to, such as a QHeaderView or a QTableView.
-        if (receiver->objectName().startsWith(QLatin1StringView("qt_")) && receiver->parent()) {
+        const bool helper =
+                receiver->objectName().startsWith(QLatin1StringView("qt_")) && receiver->parent();
+        if (helper) {
             who += QStringLiteral(" of ") + ObjectTree::describeBrief(receiver->parent());
             // A click on a header names the section it hit (design 0037).
             if (const auto *mouse = asMouseEvent(event);
                 mouse && receiver->parent()->inherits("QHeaderView"))
                 who += headerSectionAt(receiver->parent(), mouse->scenePosition());
         }
+        // The previous receiver's " in X" says nothing when X is this one, next in the chain.
+        if (chain.namedAs == receiver && !chain.receivers.isEmpty())
+            chain.receivers.last().chop(chain.suffixLength);
+        chain.namedAs = nullptr;
+        if (const QObject *named = helper ? nullptr : namedAncestorOfBare(receiver)) {
+            // A bare QWidget or QQuickItem says nothing on its own (design 0099).
+            const QString suffix = QStringLiteral(" in ") + ObjectTree::describeBrief(named);
+            who += suffix;
+            chain.namedAs = named;
+            chain.suffixLength = suffix.size();
+        }
         if (label != chain.label) {
             who = QStringLiteral("(%1) ").arg(label)
                     + who; // e.g. a key press that became a shortcut
+        } else if (sentOn(chain.last, receiver)) {
+            who = QStringLiteral("(sent on, not passed up) ") + who;
         }
         chain.receivers << who;
+        chain.last = receiver;
         if (m_target && isWithin(receiver, m_target))
             chain.reachedTarget = true;
         ++m_count;
@@ -296,7 +311,44 @@ private:
         QString label; ///< "press", "key", ...; empty for events that aren't recorded.
         QStringList receivers; ///< describeBrief() of each receiver, in order.
         bool reachedTarget = false; ///< Whether a receiver was the target or inside it.
+        QPointer<QObject> last; ///< The latest receiver, while it exists.
+        const QObject *namedAs =
+                nullptr; ///< The ancestor the latest was named with; compared only.
+        qsizetype suffixLength = 0; ///< The length of that " in ..." suffix.
     };
+
+    /// @brief Whether a widget's event went from @p previous to @p receiver some other way
+    ///        than Qt Widgets passing it to the parent: the application sent it on from a
+    ///        handler (design 0099). Only between widgets: Qt Quick offers an event to items
+    ///        that aren't each other's parents, and Graphics View hands it to the scene.
+    static bool sentOn(const QObject *previous, const QObject *receiver)
+    {
+        if (!previous || !previous->isWidgetType() || !receiver->isWidgetType())
+            return false;
+        for (const QObject *o = previous->parent(); o; o = o->parent()) {
+            if (o == receiver)
+                return false;
+        }
+        return true;
+    }
+
+    /// @brief For a receiver that is a plain QWidget or QQuickItem with no name, the nearest
+    ///        ancestor that has a name or a class of its own; nullptr otherwise.
+    static const QObject *namedAncestorOfBare(const QObject *receiver)
+    {
+        const auto bare = [](const QObject *o) {
+            const char *cls = o->metaObject()->className();
+            return o->objectName().isEmpty()
+                    && (qstrcmp(cls, "QWidget") == 0 || qstrcmp(cls, "QQuickItem") == 0);
+        };
+        if (!bare(receiver))
+            return nullptr;
+        for (const QObject *o = receiver->parent(); o; o = o->parent()) {
+            if (!bare(o))
+                return o;
+        }
+        return nullptr;
+    }
 
     /// @brief The report label of a recorded event type, or an empty string.
     static QString labelFor(QEvent::Type type)
@@ -304,6 +356,8 @@ private:
         switch (type) {
         case QEvent::MouseButtonPress:
             return QStringLiteral("press");
+        case QEvent::MouseButtonRelease:
+            return QStringLiteral("release");
         case QEvent::MouseButtonDblClick:
             return QStringLiteral("double-click");
         case QEvent::Wheel:
@@ -372,8 +426,10 @@ QString windowText(QWindow *w);
 ///        content.
 /// @param modalBefore QGuiApplication::modalWindow() when the tool started: a different one
 ///        at the end opened meanwhile, and the reply names it (design 0092).
+/// @param fields Structured content worked out when the reply is (focusFields()), if any.
 void finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
-                       const Inactive &inactive, const QPointer<QWindow> &modalBefore);
+                       const Inactive &inactive, const QPointer<QWindow> &modalBefore,
+                       std::function<QJsonObject()> fields = { });
 
 /// @brief Answers an input tool's call if, while it delivers, a nested event loop runs for
 ///        the settle time (at least 100 ms): a modal dialog's exec(), a menu's, a drag's
@@ -422,6 +478,16 @@ bool applicationInBackground();
 Inactive inactiveNote(const ToolCall &call, QWindow *w, const QString &specific = QString(),
                       const QJsonObject &fields = { });
 
+/// @brief The error for a point outside @p window: its size, and where it is on the screen,
+///        since a point from xdotool or a screenshot of the screen is in screen coordinates
+///        (design 0099).
+QString outsideWindow(QWindow *window, const QPointF &pos);
+
+/// @brief For a pointer tool: `windowActive: false` in the structured content if @p w isn't
+///        active, with no note, since pointer events are delivered as usual (design 0099).
+///        It doesn't count as telling the session: the next keyboard tool gives the full note.
+Inactive pointerInactive(const QWindow *w);
+
 /// @brief Whether the keyboard tools may make a window active inside Qt only (design
 ///        0079): Qt's function for it was found, and `SONDE_ACTIVATE_INSIDE_QT` isn't 0.
 /// @return "on", "off" (turned off) or "unavailable" (not found in this Qt).
@@ -459,6 +525,30 @@ Inactive insideQtNote(const ToolCall &call, QWindow *w);
 /// @brief "Focus: <object>" for the current focus object. With no focus object and an
 ///        inactive @p window, names the object its keys go to (design 0078).
 QString focusSummary(const QWindow *window = nullptr);
+
+/// @brief Where keys go now: the deepest object of Gui::focusChain(), or, with
+///        @p window inactive, the object its keys would go to; nullptr if none.
+QObject *focusNow(const QWindow *window);
+
+/// @brief Where focus was before a keyboard tool's first key (design 0099).
+struct FocusBefore
+{
+    QPointer<QObject> object; ///< The object, if it still exists.
+    bool had = false; ///< Whether there was one.
+    QString brief; ///< How it was described then, for one the keys deleted.
+    QString id; ///< Its object id then.
+};
+
+/// @brief Records where focus is in @p window, before a keyboard tool sends its keys.
+FocusBefore focusBefore(const QWindow *window);
+
+/// @brief focusSummary(), saying whether focus moved since @p before: "Focus: unchanged,
+///        ..." or "Focus: <before> -> ..." (design 0099).
+QString focusChange(const QWindow *window, const FocusBefore &before);
+
+/// @brief `focusBefore` and `focusAfter`, the object ids (null for none), for a reply's
+///        structured content.
+QJsonObject focusFields(const QWindow *window, const FocusBefore &before);
 
 /// @brief The enabled action whose shortcut is @p combination: one shown in @p window
 ///        first, then any other (actiontools.cpp); nullptr if none.

@@ -50,6 +50,29 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **The input tools say more plainly what an input did** (design
+  [0099](docs/design/0099-what-input-did.md)):
+  - The keyboard tools say whether focus moved: "Focus: unchanged, ..." or
+    "Focus: A -> B", with `focusBefore` and `focusAfter` in the structured content
+    ([where is focus?](docs/guide/tools.md#where-is-focus)).
+  - The delivery report has the release too: a widget that acts on the release, such
+    as `QTabBar` on a middle click, no longer looks as if it ignored the click. An
+    event the application sent on itself is marked "(sent on, not passed up)", and a
+    plain `QWidget` or `QQuickItem` with no name is named with its nearest named
+    ancestor ([where did the input go?](docs/guide/tools.md#where-did-the-input-go)).
+  - `input_scroll` says what the wheel moved: each scroll bar, slider or `Flickable`
+    whose position changed, or "Nothing scrolled", with `scrolled` in the structured
+    content. Qt doesn't say whether anything accepted the event, so the report can't.
+  - `object_inspect` of a `QTabBar` lists its tabs, with where each is in window
+    coordinates.
+  - The pointer tools no longer print the "wasn't active" note, which agents read as
+    the reason input failed; their structured content still has `windowActive: false`.
+    The keyboard tools keep it.
+  - "Outside the window" errors say where the window is on the screen, for a point
+    from `xdotool` ([coordinates](docs/guide/tools.md#coordinates-and-screenshots)).
+  - `input_keys`' description says its keys fire shortcuts as a real key's do.
+
+
 - **An agent that starts before the application now gets its instructions.** The
   bridge answers the client's `initialize` itself while the application isn't running,
   and a client reads instructions only then, so the application's own never reached

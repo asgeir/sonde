@@ -74,8 +74,15 @@ for [the tour](using.md#the-tour).
   `input_drag`, `input_scroll`; [driving the application](tools.md#driving-the-application))
 - **Keys and text,** with shortcuts that fire (`input_keys`, `input_text`;
   [driving the application](tools.md#driving-the-application))
-- **Where the input went:** which objects received each press, and a note
-  when the target didn't ([where did the input go?](tools.md#where-did-the-input-go))
+- **Where the input went:** which objects received each press and release,
+  events the application sent on itself, and a note when the target didn't
+  ([where did the input go?](tools.md#where-did-the-input-go))
+- **What a wheel event scrolled,** or that nothing did (`input_scroll`;
+  [where did the input go?](tools.md#where-did-the-input-go))
+- **Whether keys moved focus,** and where to (`input_keys`, `input_text`;
+  [where is focus?](tools.md#where-is-focus))
+- **A tab bar's tabs,** with where each is, to click one (`object_inspect`;
+  [coordinates](tools.md#coordinates-and-screenshots))
 - **Waiting for the application to settle** after input, scrolling views
   included ([where did the input go?](tools.md#where-did-the-input-go))
 - **A dialog the input opened,** named in the reply, with an answer while a
