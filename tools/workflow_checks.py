@@ -1,7 +1,8 @@
 """The workflow's built-in checks: links, design documents, the changelog and the branch.
 
 This file is the same in every project that uses the workflow; a fix to it is made in the
-project-workflow plugin and copied out. It knows nothing of a project's configuration:
+project-workflow plugin and copied out. VERSION is the plugin's version it came from:
+`python3 tools/workflow_checks.py` prints it, to compare with the plugin's. It knows nothing of a project's configuration:
 each check takes the repository's root and its settings as arguments, and returns what it
 found as (problems, note). No problems means it passed; the note, possibly empty, says
 something worth knowing either way, such as why nothing was checked. The caller prints
@@ -12,6 +13,8 @@ Needs Python 3.8 or later, and git.
 
 import re
 import subprocess
+
+VERSION = "0.2.0"
 
 STATUSES = {"Draft", "Accepted", "Implemented", "Superseded", "Withdrawn", "Active"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
@@ -204,3 +207,7 @@ def check_branch(root, default_branch):
         return [f"this is {default_branch}: commit on a branch, and merge it through a "
                 "pull request"], ""
     return [], ""
+
+
+if __name__ == "__main__":
+    print(f"workflow_checks {VERSION}")

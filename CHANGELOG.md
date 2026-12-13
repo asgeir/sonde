@@ -35,6 +35,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   changes what ships changes this changelog, unless each commit that changes it has the
   trailer `Changelog: none`. `tools/check.py design`, `changelog` and `branch` run them
   by hand.
+- **Secrets are checked** ([developing.md](docs/guide/developing.md#code-style-and-git-hooks)):
+  gitleaks checks what is staged at each commit, and the whole history at the push and in
+  CI's lint job, with [.gitleaks.toml](.gitleaks.toml) for what isn't a secret. Install
+  it with `mise install`; `tools/check.py secrets` runs it by hand.
+  `tools/workflow_checks.py` is the project-workflow plugin's version 0.2.0, which says
+  its version (`python3 tools/workflow_checks.py`).
 - **Rules that say how they are enforced** ([AGENTS.md](AGENTS.md#rules), design
   [0104](docs/design/0104-adopting-the-project-workflow.md)): each rule ends with the check
   that enforces it, or *Review*; rules that were only in an agent's notes are in the

@@ -35,7 +35,7 @@ python3 tests/smoke_test.py build
 python3 tools/check.py pre-push     # everything the pre-push hook runs: run it before saying you're done
 ```
 
-`tools/check.py pre-push` checks the design documents and the changelog,
+`tools/check.py pre-push` checks the design documents, the changelog and secrets,
 formats, builds, runs the unit and smoke tests, clang-tidy, Doxygen and the
 link check, in about three minutes. Warnings are errors, in the compiler,
 clang-tidy and Doxygen alike.

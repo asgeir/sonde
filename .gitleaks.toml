@@ -1,0 +1,9 @@
+# gitleaks' configuration (tools/check.py secrets, design 0104): its default rules, and
+# what they mistake for a secret here.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "apt.llvm.org's signing-key fingerprint, which CI and tests/lint check the key against: public"
+regexes = ['''6084F3CF814B57C1CF12EFD515CF4D18AF4F7421''']
