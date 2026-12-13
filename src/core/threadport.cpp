@@ -216,9 +216,11 @@ std::optional<QObjectList> threadChildren(QObject *o)
 
 /// @brief Runs @p f, a function the application gave; what it throws comes back as a
 ///        message instead of unwinding into the application's own loop (design 0102).
+///        Built without exceptions (-fno-exceptions), Sonde can't catch: it just runs @p f.
 template <typename F>
 std::optional<std::string> guarded(F &&f)
 {
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
     try {
         std::forward<F>(f)();
         return std::nullopt;
@@ -227,6 +229,10 @@ std::optional<std::string> guarded(F &&f)
     } catch (...) {
         return std::string("an exception that isn't a std::exception");
     }
+#else
+    std::forward<F>(f)();
+    return std::nullopt;
+#endif
 }
 
 } // namespace

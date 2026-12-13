@@ -22,7 +22,6 @@
 #include <cstdio>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -268,17 +267,18 @@ private:
         return rows;
     }
 
-    /// @brief Closes the client at @p peer, from Sonde.
+    /// @brief Closes the client at @p peer, from Sonde; returns whether there was one. (It
+    ///        could throw instead, but this example builds without exceptions too.)
     Sonde::Value drop(const Sonde::Value &peer)
     {
         const auto *text = std::get_if<std::string>(&peer.variant());
         for (Client &c : m_clients) {
             if (text != nullptr && c.peer == *text && c.socket != kNoSocket) {
                 close(c, "dropped through Sonde");
-                return { };
+                return true;
             }
         }
-        throw std::invalid_argument("no client at that peer");
+        return false;
     }
 
     /// @brief Closes @p c, and logs why: @p why.

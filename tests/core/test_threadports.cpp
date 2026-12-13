@@ -34,6 +34,14 @@ using namespace Sonde;
 using namespace SondeTest;
 using namespace std::chrono_literals;
 
+// The no-rtti CI job builds everything without exceptions: there is nothing to throw, and
+// Sonde catches nothing (design 0102).
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+#  define SONDE_TEST_EXCEPTIONS 1
+#else
+#  define SONDE_TEST_EXCEPTIONS 0
+#endif
+
 namespace {
 
 /// @brief A plain std::thread with a port and one object, "counter-loop": a count it reads
@@ -494,6 +502,9 @@ TEST_F(ThreadPortTest, ARequestForAnObjectRemovedBeforeThePumpFails)
 
 TEST_F(ThreadPortTest, WhatAPortObjectsFunctionsThrowDoesntReachTheThread)
 {
+#if !SONDE_TEST_EXCEPTIONS
+    GTEST_SKIP() << "Built without exceptions: nothing can throw";
+#else
     ScriptedThread thread;
     thread.onThread([](ThreadPort &port) {
         port.addObject({ "Item", "thrower",
@@ -519,6 +530,7 @@ TEST_F(ThreadPortTest, WhatAPortObjectsFunctionsThrowDoesntReachTheThread)
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("after") } }));
     EXPECT_TRUE(after.contains(QStringLiteral("n (dynamic) = 5"))) << after.toStdString();
+#endif
 }
 
 TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
@@ -540,7 +552,11 @@ TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
                                  return Value(*limit * 2);
                              } },
                            { "fail", { }, [](const Values &) -> Value {
+#if SONDE_TEST_EXCEPTIONS
                                 throw std::runtime_error("cannot");
+#else
+                                return Value("cannot");
+#endif
                             } } } });
     });
     const auto invoke = [this](const QString &method, const QJsonArray &args) {
@@ -563,9 +579,11 @@ TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
             inspected.contains(QStringLiteral("methods (object_invoke): setLimit(kbps), fail()")))
             << inspected.toStdString();
 
+#if SONDE_TEST_EXCEPTIONS
     const QJsonObject threw = invoke(QStringLiteral("fail"), { });
     EXPECT_TRUE(threw.value(QStringLiteral("isError")).toBool());
     EXPECT_EQ(resultText(threw), QStringLiteral("fail threw: cannot"));
+#endif
     const QJsonObject none = invoke(QStringLiteral("nothing"), { });
     EXPECT_TRUE(resultText(none).contains(QStringLiteral("its methods are setLimit(kbps), fail()")))
             << resultText(none).toStdString();
@@ -584,8 +602,10 @@ TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
         PortObject endpoints{ "EndpointTable", "endpoints", [] { return Values{ }; } };
         endpoints.rows = [readOn, fail](int first, int count) -> std::optional<PortRows> {
             *readOn = std::this_thread::get_id();
+#if SONDE_TEST_EXCEPTIONS
             if (*fail)
                 throw std::runtime_error("database closed");
+#endif
             PortRows rows{ 1200, { "Endpoint", "Calls" }, { } };
             for (int r = first; r < std::min(first + count, rows.total); ++r) {
                 rows.rows.push_back({ { "/api/" + std::to_string(r), std::to_string(r * 3) },
@@ -652,10 +672,12 @@ TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
     EXPECT_TRUE(resultText(app).contains(QStringLiteral("isn't a port object")))
             << resultText(app).toStdString();
 
+#if SONDE_TEST_EXCEPTIONS
     *fail = true; // read on the thread only when it pumps: after this
     const QJsonObject threw = read({ });
     EXPECT_TRUE(threw.value(QStringLiteral("isError")).toBool());
     EXPECT_EQ(resultText(threw), QStringLiteral("Its rows function threw: database closed"));
+#endif
 }
 
 TEST(ThreadPorts, APortEndsOnlyOnceAWakeCallHasReturned)

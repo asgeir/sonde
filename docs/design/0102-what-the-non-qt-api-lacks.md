@@ -369,6 +369,8 @@ Implemented on 2026-12-13, after "Read views without a model (0101)" (2026-12-13
   optional member of `PortObject`, `PortRows`, `PortRow` and `PortMethod` has `= { }`,
   and `{ class, name, read }` stays clean. Checked with Apple clang and GCC 14.2.
 - **`pump()` catches** what a request throws, so the four functions of a port object
-  fail their request with the exception's text instead of unwinding the thread's loop.
+  fail their request with the exception's text instead of unwinding the thread's loop. Sonde built without exceptions, as CI's no-rtti job builds it, can't catch, and
+  only runs them; plain-server's `drop` returns whether it closed a client, rather than
+  throw, so the example builds there too.
 - The plain-server example has a table of its clients, a `drop(peer)` method, log lines
   and instructions; [without-qt.md](../guide/without-qt.md) shows them.

@@ -417,7 +417,8 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
   `Value`, or an empty one for nothing.
 - **What the functions throw** fails that one request, and says what:
   `read`, `write`, `rows` and the methods alike. It doesn't reach the
-  thread's loop.
+  thread's loop. Sonde built without exceptions (`-fno-exceptions`) can't
+  catch: there, a function must not throw.
 - **Optional members** have default initializers, so `{ class, name, read }`
   leaves the rest out, without `-Wmissing-field-initializers`.
 
