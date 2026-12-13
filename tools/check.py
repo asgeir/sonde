@@ -20,6 +20,7 @@ Commands:
     changelog     a branch that changes what ships changes CHANGELOG.md too, unless one of
                   its commits has the trailer "Changelog: none" (design 0104)
     branch        fail on master (design 0104)
+    secrets       gitleaks over the whole history, with .gitleaks.toml (design 0104)
     pre-commit    what the pre-commit hook runs (see below)
     smoke-both    the smoke test with and without SONDE_THREADED=1, side by side
     pre-push      what the pre-push hook runs (see below)
@@ -27,6 +28,7 @@ Commands:
 
 pre-commit checks what is being committed:
     - it isn't on master
+    - what is staged has no secrets (gitleaks)
     - staged C++ files are formatted (their staged content, not the working copy).
       A file that isn't is formatted and staged again, unless it has unstaged
       changes too; then the commit stops
@@ -40,7 +42,7 @@ pre-commit checks what is being committed:
     - if code or build files are staged: build and unit tests. If they pass and
       nothing is left unstaged, the tree is recorded as tested (design 0097)
 
-pre-push checks what is being pushed: design, changelog, format-check, build, the unit tests (unless
+pre-push checks what is being pushed: design, changelog, secrets, format-check, build, the unit tests (unless
 HEAD's tree was recorded at a commit and nothing has changed since), both smoke
 tests side by side, and lint
 
@@ -50,7 +52,8 @@ Environment:
     GITHUB_ACTIONS    when "true" (as GitHub sets it), a failing step's output is also
                       printed as an error annotation, readable without signing in
     SONDE_REQUIRE_TOOLS  if set, lint fails when clang-tidy or Doxygen wasn't found
-                      when configuring, instead of skipping that check (as CI does)
+                      when configuring, and secrets when gitleaks isn't installed,
+                      instead of skipping that check (as CI does)
     SONDE_SMOKE_TIMEOUT  seconds the smoke test may take (default 300), for slow builds
     CI                when "true" (as GitHub sets it), the changelog check fails if there is
                       no master or origin/master to compare with, rather than skipping
@@ -478,6 +481,27 @@ def branch():
     return workflow_check("branch", workflow_checks.check_branch(ROOT, "master"))
 
 
+def secrets(staged=False):
+    """gitleaks, with the repository's .gitleaks.toml: on what is staged, or on the whole
+    history. git's hook variables stay in its environment: during `git commit -a` or
+    `git commit FILE` the staged files are only in the index GIT_INDEX_FILE names."""
+    start = step("secrets, staged" if staged else "secrets, whole history")
+    exe = shutil.which("gitleaks")
+    if exe is None:
+        if os.environ.get("SONDE_REQUIRE_TOOLS"):
+            return done(start, False, "gitleaks isn't installed (mise install)")
+        return done(start, True, "skipped: gitleaks isn't installed (mise install)")
+    command = [exe, "git", "--redact", "--no-banner", "--no-color"]
+    if staged:
+        command += ["--pre-commit", "--staged"]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    if result.returncode != 0:
+        show_failure((result.stdout + result.stderr).splitlines()[-40:] + [
+            "A secret: take it out, and rotate it if it was ever pushed. Not a secret: allow it",
+            "in .gitleaks.toml, saying why."])
+    return done(start, result.returncode == 0)
+
+
 def lint():
     return (cmake_target("clang-tidy", "clang-tidy") and cmake_target("docs", "Doxygen (warnings are errors)")
             and links() and coverage())
@@ -551,6 +575,7 @@ def pre_commit():
     if not staged:
         return True
     ok = branch()
+    ok = secrets(staged=True) and ok
     cpp = [f for f in staged if f.endswith(CPP)]
     if cpp:
         ok = format_staged(cpp) and ok
@@ -576,7 +601,7 @@ def pre_commit():
 
 def pre_push():
     tested = head_tree_tested()
-    ok = design() and changelog()  # quick, and their fixes change the tree: first
+    ok = design() and changelog() and secrets()  # quick, and their fixes change the tree: first
     ok = ok and format_check() and build()
     if ok and tested:
         print("    HEAD's tree passed the unit tests at a commit (design 0097): not running them again")
@@ -594,7 +619,8 @@ def install_hooks():
 
 def main():
     commands = {"format": format_all, "format-check": format_check, "test": test, "lint": lint,
-                "design": design, "changelog": changelog, "branch": branch, "unit": unit_tests, "smoke": smoke_test,
+                "design": design, "changelog": changelog, "branch": branch, "secrets": secrets,
+                "unit": unit_tests, "smoke": smoke_test,
                 "smoke-threaded": lambda: smoke_test(threaded=True), "smoke-both": smoke_tests_together,
                 "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
     if sys.argv[1:] == ["format", "--untracked"]:

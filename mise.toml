@@ -20,6 +20,8 @@ uv = "0.13"                       # used by mise to install the pipx: tools
 # crashes ("Bus error") in most runs, which 1.19.0 should fix
 # (https://github.com/doxygen/doxygen/issues/12326). CI checks with the same version.
 "github:doxygen/doxygen" = "Release_1_17_0"
+# Secrets in what is committed (tools/check.py secrets). CI uses the same version.
+gitleaks = "8.30.1"
 
 [tasks.setup]
 description = "Configure the debug build in build/ and install the git hooks"

@@ -50,6 +50,7 @@ Without mise, you need:
 | clang-tidy and run-clang-tidy | from LLVM | the `clang-tidy` target |
 | Doxygen | 1.17.0, the version in `mise.toml` and CI; not 1.18.0 on Apple silicon (see below) | the `docs` target; other versions may warn about other things |
 | clang-format | exactly the version in `mise.toml` (23.1.5) | formatting; other versions format some code differently |
+| gitleaks | 8.30.1, the version in `mise.toml` and CI | the secrets check in the hooks; skipped when it is missing, except in CI |
 | git | | GoogleTest is fetched with git if it is not installed |
 
 On macOS with Homebrew:
@@ -171,8 +172,8 @@ sets `git config core.hooksPath .githooks`.
 
 | Hook | Checks | Typical time |
 |------|--------|--------------|
-| pre-commit | The commit isn't on `master`. The staged C++ files are formatted (their *staged* content); a file that isn't is formatted and staged again, unless it also has unstaged changes, which stops the commit. Staged Python files compile. If Markdown is staged, the documentation links resolve; if a design document is, the design documents are consistent. If code or build files are staged (or `README.md` or `docs/guide/tools.md`, whose tool tables a unit test checks): build and unit tests. | about 45 s; a few seconds for documentation-only commits |
-| pre-push | The design documents are consistent, and a branch that changes what ships changes the changelog. Every C++ file is formatted, then build, unit tests (unless a commit already tested this tree), the smoke test with and without `SONDE_THREADED=1` side by side, clang-tidy, Doxygen and the link check. A push that only deletes branches checks nothing. | about 1.5 minutes, 2 when the unit tests run; none for a delete |
+| pre-commit | The commit isn't on `master`, and what is staged has no secrets. The staged C++ files are formatted (their *staged* content); a file that isn't is formatted and staged again, unless it also has unstaged changes, which stops the commit. Staged Python files compile. If Markdown is staged, the documentation links resolve; if a design document is, the design documents are consistent. If code or build files are staged (or `README.md` or `docs/guide/tools.md`, whose tool tables a unit test checks): build and unit tests. | about 45 s; a few seconds for documentation-only commits |
+| pre-push | The design documents are consistent, a branch that changes what ships changes the changelog, and no commit has a secret. Every C++ file is formatted, then build, unit tests (unless a commit already tested this tree), the smoke test with and without `SONDE_THREADED=1` side by side, clang-tidy, Doxygen and the link check. A push that only deletes branches checks nothing. | about 1.5 minutes, 2 when the unit tests run; none for a delete |
 
 Both hooks run [tools/check.py](../../tools/check.py), which also runs the
 checks by hand: `mise run test`, `mise run lint`, `mise run format-check`,
@@ -221,6 +222,12 @@ Things to know:
   GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=30" git push
   ```
 
+- **No secrets in what is committed.** gitleaks checks what is staged at each commit,
+  and the whole history at the push and in CI, with [.gitleaks.toml](../../.gitleaks.toml):
+  its default rules, and what they mistake for a secret here, each with the reason. A
+  real secret comes out before the commit, and is rotated if it was ever pushed;
+  removing it from a later commit leaves it in the history. Without gitleaks installed
+  (`mise install` installs it), the check is skipped with a note.
 - **Skip the hooks once** with `git commit --no-verify` or
   `git push --no-verify`, for example for a work-in-progress commit on a
   branch. Run the checks before you ask for review anyway.
@@ -913,7 +920,7 @@ expand a skipped matrix job, so `test (Linux, ...)` never reports when it is ski
 |-----|------|-------|
 | test | `tools/check.py test` (build, unit tests, and the smoke test with and without `SONDE_THREADED=1` side by side), then the package test (`tests/package_test.py`), again with a shared build on Linux; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
 | packages | the libraries in Debug, Release beside them, and shared, each with the package test | Windows with Qt 6.8 and MSVC |
-| lint | design documents and changelog, format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
+| lint | design documents, changelog and secrets, format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
 | tsan | the unit, smoke and chaos tests under ThreadSanitizer ([below](#threadsanitizer-on-every-pull-request)) | Linux, in a container |

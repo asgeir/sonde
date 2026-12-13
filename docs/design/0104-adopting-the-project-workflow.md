@@ -335,6 +335,15 @@ then the documents and rules.
   - **The roadmap** took the live part of the plan as of 2026-12-13, without anything
     private. The memory file goes once this is on `master` (D3).
   - "Making a release" gained a first step, so its other steps moved down by one.
+- **Afterwards, from the plugin's review against current practice,** "Check for secrets
+  with gitleaks, and take workflow_checks.py 0.2.0" (2026-12-13): gitleaks at each
+  commit (what is staged) and push (the whole history), and in CI's lint job.
+  `.gitleaks.toml` allows apt.llvm.org's key fingerprint, which the default rules took
+  for an API key in six places; nothing else was found in 531 commits. The commit
+  check keeps git's hook variables, since `git commit -a` stages into a temporary index
+  that only `GIT_INDEX_FILE` names: without them gitleaks scanned the old index and let
+  a token through. `tools/workflow_checks.py` is now the plugin's 0.2.0, which differs
+  from the copy above only in saying its version.
 
 ## Open questions
 
