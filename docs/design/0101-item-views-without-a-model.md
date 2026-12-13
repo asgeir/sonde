@@ -3,9 +3,11 @@
 | | |
 |---|---|
 | **Status** | Implemented (unreleased) |
+| **Implemented in** | "Read views without a model (0101) (#79)" (2026-12-13) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0037](0037-reading-big-applications.md) (`model_read`) |
+| **Updated by** | [0102](0102-what-the-non-qt-api-lacks.md) (rows providers) |
 | **Related** | [0099](0099-what-input-did.md) (tabs listed with where each is), [0100](0100-reading-values.md) (reading values) |
 
 ## Summary

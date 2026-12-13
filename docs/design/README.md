@@ -69,7 +69,7 @@ supersedes it.
 | [0054](0054-every-feature-in-a-guide.md) | Every feature in a guide | Implemented | 2026-12-05 |
 | [0055](0055-recording-a-bug-in-a-qa-build.md) | Recording a bug in a QA build | Implemented | 2026-12-05 |
 | [0056](0056-a-website-for-people-and-agents.md) | A website for people and agents | Implemented | 2026-12-05 |
-| [0057](0057-a-pipeline-with-worker-threads.md) | A pipeline with worker threads, and a field test on it | Done | 2026-12-05 |
+| [0057](0057-a-pipeline-with-worker-threads.md) | A pipeline with worker threads, and a field test on it | Implemented | 2026-12-05 |
 | [0058](0058-a-call-that-blocks-the-main-thread.md) | A call that blocks the main thread gets an answer | Implemented | 2026-12-05 |
 | [0059](0059-objects-on-worker-threads.md) | Objects on worker threads | Implemented | 2026-12-06 |
 | [0060](0060-every-tool-on-worker-threads.md) | Every tool against worker threads, and chaos with them | Implemented | 2026-12-06 |
@@ -80,7 +80,7 @@ supersedes it.
 | [0065](0065-qml-in-a-qquickwidget.md) | QML in a QQuickWidget | Implemented | 2026-12-06 |
 | [0066](0066-clipped-objects-and-points-outside.md) | Clipped objects, and points outside the window | Implemented | 2026-12-06 |
 | [0067](0067-where-sonde-saves-images.md) | Where `sonde` saves images | Implemented | 2026-12-06 |
-| [0068](0068-sonde-in-code-that-isnt-qt.md) | Sonde in code that isn't Qt, and timing marks | Accepted | 2026-12-06 |
+| [0068](0068-sonde-in-code-that-isnt-qt.md) | Sonde in code that isn't Qt, and timing marks | Implemented | 2026-12-07 |
 | [0069](0069-trusting-the-endpoint-file.md) | Trusting the endpoint file | Implemented | 2026-12-07 |
 | [0070](0070-hover-that-was-delivered.md) | Hover that was delivered | Implemented | 2026-12-07 |
 | [0071](0071-windows-for-a-process-without-any.md) | Windows for a process that has none | Implemented | |

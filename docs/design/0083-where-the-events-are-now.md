@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Implement five fixes from the tour's trial run (0082-0086)" (2026-12-09) |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0005](0005-events.md) (events), [0075](0075-the-events-extension.md) (the Events extension, cursors), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour trial run), [0080](0080-what-a-stall-was.md) (stall events) |
 
 ## Summary

@@ -3,6 +3,7 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Fill the gaps in the API for code that isn't Qt (0102) (#80)" (2026-12-13) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0062](0062-threads-without-an-event-loop.md) (thread ports), [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde in code that isn't Qt), [0101](0101-item-views-without-a-model.md) (rows providers) |

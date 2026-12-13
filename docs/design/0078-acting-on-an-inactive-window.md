@@ -3,8 +3,10 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Act on an inactive window without taking the keyboard (0078)" (2026-12-08) |
 | **Created** | 2026-12-08 |
-| **Updated** | 2026-12-08 |
+| **Updated** | 2026-12-13 |
+| **Updated by** | [0099](0099-what-input-did.md) (the inactive-window note) |
 | **Related** | [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (the inactive-window note), [0048](0048-handing-control-between-user-and-agent.md) (taking turns), [0053](0053-focus-and-hover.md) (focus), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour run) |
 
 ## Summary

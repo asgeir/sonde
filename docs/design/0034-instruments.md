@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented (released in 1.1.0) |
+| **Implemented in** | "Add Sonde's instruments, as design 0034 decided" (2026-12-02) |
 | **Created** | 2026-12-02 |
-| **Updated** | 2026-12-02 |
+| **Updated** | 2026-12-13 |
 | **Updates** | [0023](0023-qml-template-library.md) (libraries compiled in, and settings for templates) |
 | **Related** | [0011](0011-qml-windows.md) (`ui_open`), [0027](0027-tool-names-and-token-cost.md) (what the tool list costs), [0031](0031-public-api-for-1-0.md) (what 1.x promises) |
 

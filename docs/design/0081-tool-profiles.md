@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Add tool profiles: endpoints that only watch (design 0081)" (2026-12-10) |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-10 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0027](0027-tool-names-and-token-cost.md) (tool groups, and what the list costs), [0033](0033-approving-clients.md) (approving clients), [0069](0069-trusting-the-endpoint-file.md) (the endpoint file), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`), [0072](0072-instructions-that-point-to-tools.md) (instructions that point to tools), [0016](0016-main-thread-stack-samples.md) (stack samples) |
 
 ## Summary

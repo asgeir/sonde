@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "QML in a QQuickWidget, and a guided tour" (2026-12-06) |
 | **Created** | 2026-12-06 |
-| **Updated** | 2026-12-06 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0039](0039-testing-the-tool-list.md) (testing the tool list) and [its results](../field-tests/tool-list.md), [0035](0035-repro-scripts.md) (repro scripts), [0048](0048-handing-control-between-user-and-agent.md) (taking turns), [0060](0060-every-tool-on-worker-threads.md) (the tool sweep) |
 
 ## Summary

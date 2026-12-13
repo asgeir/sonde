@@ -4,9 +4,10 @@
 |---|---|
 | **Status** | Implemented (unreleased) |
 | **Created** | 2026-12-11 |
-| **Updated** | 2026-12-11 |
+| **Updated** | 2026-12-13 |
 | **Implemented in** | "Give the application's instructions in the first tool result (0096)" (2026-12-11) |
 | **Updates** | [0038](0038-bridge-before-the-application.md) (the instructions while the bridge waits) |
+| **Updated by** | [0098](0098-checking-through-sonde.md) (the skill's trigger, the instructions block) |
 | **Related** | [0072](0072-instructions-that-point-to-tools.md) (the instructions), [0088](0088-a-skill-for-checking-work.md) (the skill), [0040](0040-what-the-model-sees.md) (what the model sees), [0073](0073-mcp-without-a-handshake.md) (`server/discover`) |
 
 ## Summary

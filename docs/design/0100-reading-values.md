@@ -3,6 +3,7 @@
 | | |
 |---|---|
 | **Status** | Implemented (unreleased) |
+| **Implemented in** | "Read values in fewer calls (0100) (#77)" (2026-12-13) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0071](0071-windows-for-a-process-without-any.md) (object_inspect's structured content), [0094](0094-reading-past-a-cut-value.md) (one value a part at a time) |

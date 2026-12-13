@@ -2,9 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (phase 1 in 1.12.0; phase 2, the gRPC adapter, unreleased) |
+| **Status** | Implemented (phase 1 in 1.12.0, phase 2, the gRPC adapter, in 1.13.0) |
+| **Implemented in** | "Add timing marks, sonde marks and Sonde::Embedded (design 0068, phase 1)" (2026-12-07); "Wake a gRPC loop through its completion queue (0068, phase 2) (#11)" (2026-12-07) |
 | **Created** | 2026-12-06 |
-| **Updated** | 2026-12-07 |
+| **Updated** | 2026-12-13 |
+| **Updated by** | [0102](0102-what-the-non-qt-api-lacks.md) (Sonde in code that isn't Qt) |
 | **Related** | [0062](0062-threads-without-an-event-loop.md) (thread ports and snapshots), [0052](0052-objects-that-arent-qobjects.md) (stand-ins), [0015](0015-threaded-transport.md) (the server's thread), [0051](0051-a-docker-bridge-that-stays.md) (the Docker bridge), [0016](0016-main-thread-stack-samples.md) and [0061](0061-stalls-while-they-last-and-every-thread.md) (stalls) |
 
 ## Summary

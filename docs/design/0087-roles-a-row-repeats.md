@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Say when model_read should read display only (0087)" (2026-12-09) |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0013](0013-models-state-and-layout.md) (`model_read`), [0040](0040-what-the-model-sees.md) (what the model sees), [0039](0039-testing-the-tool-list.md) (the tool-list test), [0072](0072-instructions-that-point-to-tools.md) (where this was found) |
 
 ## Summary

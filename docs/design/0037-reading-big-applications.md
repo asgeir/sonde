@@ -4,7 +4,8 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-03 |
-| **Updated** | 2026-12-03 |
+| **Updated** | 2026-12-13 |
+| **Updated by** | [0101](0101-item-views-without-a-model.md) (`model_read`) |
 | **Implemented in** | "Implement design 0037: reading and targeting in big applications" (2026-12-03) |
 | **Related** | [0027](0027-tool-names-and-token-cost.md) (the tool list's token budget), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0035](0035-repro-scripts.md) (recorded specs) |
 

@@ -4,9 +4,10 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-01 |
-| **Updated** | 2026-12-01 |
+| **Updated** | 2026-12-13 |
 | **Implemented in** | "Add the sonde command: qtmcp-run, mcpcall.py and the docker bridge in one" (2026-12-01), "Find the project library in .sonde/qml, and .qtmcp/qml until 0.6" (2026-12-01), "Move the examples' project files to .sonde/, with sonde migrate" (2026-12-01), "Make qtmcp-run, mcpcall.py and qtmcp-docker-bridge run sonde, until 0.6" (2026-12-01), "Use sonde and .sonde/ in the templates, tests, install and guides" (2026-12-01) |
 | **Updates** | [0010](0010-agent-loop.md) (`qtmcp-run`), [0006](0006-containers.md) (`qtmcp-docker-bridge`), [0018](0018-endpoints-per-checkout.md) (`endpoint.json`), [0023](0023-qml-template-library.md) (the project library) |
+| **Updated by** | [0030](0030-sonde-command-in-cpp.md) (the command, in Python) |
 | **Related** | [0026](0026-renaming-to-sonde.md), [0027](0027-tool-names-and-token-cost.md) (the other 0.5 renames) |
 
 ## Summary

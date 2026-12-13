@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented (unreleased) |
+| **Implemented in** | "Trace what QML does for a signal inside it (0095) (#56)" (2026-12-10) |
 | **Created** | 2026-12-10 |
-| **Updated** | 2026-12-10 |
+| **Updated** | 2026-12-13 |
 | **Updates** | [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began) |
 | **Related** | [0021](0021-signal-traces.md) (signal traces), [0079](0079-activating-a-window-inside-qt.md) (a private Qt function looked up at runtime), [0059](0059-objects-on-worker-threads.md) (worker threads) |
 
