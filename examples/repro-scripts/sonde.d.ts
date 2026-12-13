@@ -414,39 +414,43 @@ interface SignalWatchArgs {
     object: string;
     /** Signal name. */
     signal: string;
+    /** Also record the slots each signal ran. */
+    slots?: boolean;
 }
-/** Record each emission of one signal as an event (source 'signals'), with its arguments, e.g. to check that a click emits clicked(). */
+/** Record each emission of one signal, with its arguments, as an event from 'signals'. */
 declare function signal_watch(args: SignalWatchArgs): SondeResult;
 
 interface SignalUnwatchArgs {
     /** End every watch. */
     all?: boolean;
-    /** Watch id from signal_watch. */
+    /** From signal_watch. */
     watch?: number;
 }
-/** End a watch started with signal_watch, or all of them. */
+/** End a watch, or all of them. */
 declare function signal_unwatch(args?: SignalUnwatchArgs): SondeResult;
 
 interface SignalTraceStartArgs {
-    /** How many levels below the root. */
+    /** Levels below the root. */
     depth?: number;
     /** Ends by itself after this. */
     durationMs?: number;
-    /** Leave out signals whose name matches this regular expression. */
+    /** Leave out signals matching this regex. */
     exclude?: string;
     /** Object spec of the root, or 'all'. */
     object: string;
-    /** Only signals whose name matches this regular expression, e.g. 'clicked|.*Changed'. */
+    /** Only signals matching this regex, e.g. 'clicked|.*Changed'. */
     signals?: string;
+    /** Also record the slots each signal ran. */
+    slots?: boolean;
 }
-/** Record every signal an object and the objects below it emit, without naming them first: to see what fires when you act. */
+/** Record every signal an object and those below it emit, without naming them: to see what fires when you act. */
 declare function signal_trace_start(args: SignalTraceStartArgs): SondeResult;
 
 interface SignalTraceStopArgs {
-    /** Trace id from signal_trace_start. */
+    /** From signal_trace_start. */
     trace: number;
 }
-/** End a trace and return its summary: each signal that fired, by object, with its count and its first and last emission, in order. */
+/** End a trace and return its summary: each signal that fired, by object, with its count and first and last emission, in order. */
 declare function signal_trace_stop(args: SignalTraceStopArgs): SondeResult;
 
 interface AppInfoArgs {

@@ -4,15 +4,35 @@
 /// @brief Shared by signal_watch and signal_trace_start: capturing a signal's
 ///        arguments, and installing the trace tools.
 
+#include <sonde/sonde_core_export.h>
+
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QStringList>
 #include <QtCore/QVariantList>
 
+#include <memory>
+#include <mutex>
+
+QT_BEGIN_NAMESPACE
+class QObject;
+QT_END_NAMESPACE
+
 namespace Sonde {
 
 class EventSource;
 class Server;
+
+/// @brief Where the "signals" events go, for as long as the source lives.
+///
+/// Shared by the source, the watchers and the traces' slot records, which can outlive it.
+/// They emit on any thread, so the source can be destroyed during an emission: the mutex
+/// makes its destructor wait for that one.
+struct SignalSink
+{
+    std::mutex mutex; ///< Held while emitting, and while the source lets go.
+    EventSource *events = nullptr; ///< The source; nullptr once it is being destroyed.
+};
 
 /// @brief Capturing the arguments of a signal emission.
 namespace SignalCapture {
@@ -55,8 +75,47 @@ private:
 
 } // namespace SignalCapture
 
-/// @brief Registers signal_trace_start and signal_trace_stop, which report to @p events.
-///        Called by installSignalTools().
-void installSignalTraceTools(Server &server, EventSource *events);
+/// @brief Registers signal_trace_start and signal_trace_stop, which report to @p events,
+///        and from other threads through @p sink. Called by installSignalTools().
+void installSignalTraceTools(Server &server, EventSource *events,
+                             const std::shared_ptr<SignalSink> &sink);
+
+/// @brief The `slots` property of signal_trace_start and signal_watch (design 0103).
+QJsonObject slotsProperty();
+
+/// @brief The slots a signal ran, for signal_watch (design 0103). The traces' side is in
+///        signaltrace.cpp, which shares Qt's callbacks with it.
+namespace SlotRecording {
+
+class WatchSlots;
+
+/// @brief Starts recording the slots @p signalList of @p sender run, for watch @p watch,
+///        reporting through @p sink. Main thread. @return The recording, or nullptr with
+///        @p why set when it can't be made.
+std::shared_ptr<WatchSlots> startWatch(int watch, QObject *sender,
+                                       const QList<QMetaMethod> &signalList,
+                                       const std::shared_ptr<SignalSink> &sink, QString *why);
+/// @brief Stops @p slots recording (once). Main thread.
+void stopWatch(WatchSlots &records);
+/// @brief What @p slots recorded, for signal_unwatch's reply.
+QString watchCounts(const WatchSlots &records);
+/// @brief The number of the emission of @p signalIndex of @p sender under way on this thread,
+///        as @p slots numbered it, and the one it happened inside; {0, 0} if none.
+std::pair<qint64, qint64> watchEmission(const WatchSlots &records, const QObject *sender,
+                                        int signalIndex);
+/// @brief Notes that Sonde connected (@p delta 1) or disconnected (-1) one of its own
+///        objects to @p signalIndex of @p sender, which the count of connections leaves out.
+void ownConnection(const QObject *sender, int signalIndex, int delta);
+/// @brief @p signal's index among all the signals of its class, as Qt's callbacks give it.
+int signalIndexOf(const QMetaMethod &signal);
+/// @brief What a trace or watch with slots can't see (design 0103, section 8), as it says it.
+QString directGap();
+/// @brief Tests only: makes the check of QMetaCallEvent's layout report @p problem, as if it
+///        had failed; an empty one checks again.
+SONDE_CORE_EXPORT void forceLayoutProblemForTest(const QString &problem);
+/// @brief Registers the event-notify callback (design 0103, decision 3), once.
+void registerEventNotify();
+
+} // namespace SlotRecording
 
 } // namespace Sonde

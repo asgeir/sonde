@@ -12,6 +12,25 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-13: a queued member-function slot is named by its class only.** Checking 0103
+  on stream-player, `signal_watch` with `slots` on `s1.video.3.scale` recorded each
+  delivery to the video buffer as "-> @… Player::VideoBuffer#s1.video.4.buffer (a member
+  function of Player::Stage) queued from #1". The slot object's function is one per
+  member-function type, so its name says `Stage`, not `input`. A fix: read the member
+  function pointer stored after the slot object's header (the Itanium ABI's pair of
+  function address and adjustment) and name its address as stack samples do. It needs
+  the slot object's layout checked as `QMetaCallEvent`'s is, so it is for a later change.
+
+- **2026-12-13: with `slots`, an application connected by member-function pointers shows
+  only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
+  the tour's trace chapter run again with `slots` showed no delivery either, and on
+  stream-player a watch on `s1.video.2.deinterlace`'s `output` ended "10 not seen
+  over 10 emission(s)": every direct connection there is to a member-function pointer or
+  a lambda, which call no hook ([0103](design/0103-slots-in-signal-traces.md), section
+  8). It is the gap the design accepted, and the counts are what keep it from reading as
+  "no receivers"; queued deliveries are all seen. Seeing direct calls needs the slot
+  object's function replaced, which 0103 rejected for now.
+
 - **2026-12-12: the skill's "before saying a change works" doesn't fire on its own.** In
   the KDE skill-arm rerun, every agent that called a Sonde tool loaded the skill first,
   but the four that never called one didn't load it either, though each said it had read
@@ -68,6 +87,19 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-13: `signal_unwatch` with `all` dropped a watch's slot counts.** Checking
+  0103 on stream-player, `signal_unwatch {"all": true}` said only "Ended 1 watch(es)",
+  though one watch had recorded slots, and an unwatch by id gave its counts. A watch also
+  never said how many deliveries no hook saw, so 0 recorded read as no receivers. Fixed
+  in "Record the slots each signal ran (0103)": each watch with slots is listed with its
+  counts, "not seen" included.
+
+- **2026-12-13: "functions and lambdas" read as free functions.** The reply to a trace
+  with `slots` said "Direct connections to functions and lambdas aren't seen"; on
+  stream-player, whose stages connect `&Stage::input`, nothing was seen, and the line
+  hadn't said why. Fixed in the same change: it says "member-function pointers and
+  lambdas".
 
 - **2026-12-13: `sonde bridge --docker` can fail without telling the client.** A CI run
   on #80 had a client get no answer to `initialize` from a relay whose container held a

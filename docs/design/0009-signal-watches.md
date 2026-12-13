@@ -64,6 +64,11 @@ lines and rebuilding.
   - the arguments are copied there, with QObjects held as `QPointer`s;
   - the conversion and the event happen on the main thread;
   - the recursion flag is `thread_local`.
+- **Slots (0103, 2026-12-13):** `signal_watch` takes `slots`, which also records each
+  delivery of the watched signal, category `delivery`, and follows what its slots emit
+  across up to 3 queued hops. A watched emission's event then has `emission` and `in`, and
+  `signal_unwatch` gives the watch's counts. The watch's own connection is left out of the
+  counts. See [0103](0103-slots-in-signal-traces.md).
 
 ## References
 

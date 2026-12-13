@@ -1,9 +1,13 @@
-// Signal traces in QML (designs 0086 and 0095): what QML does for a signal is inside it.
+// Signal traces in QML (designs 0086 and 0095): what QML does for a signal is inside it;
+// and the slots a signal ran (design 0103), with a dialog's exec() inside one.
 
 #include "guifixture.h"
 #include "signalspy_p.h"
 
+#include <QtCore/QJsonDocument>
+#include <QtCore/QTimer>
 #include <QtQml/QQmlComponent>
+#include <QtWidgets/QDialog>
 #include <QtQuick/QQuickItem>
 
 using namespace Sonde;
@@ -199,4 +203,126 @@ TEST_F(QmlTraceTest, ATraceThatEndsInsideAQmlHandlerLeavesQtACallbackSet)
     ASSERT_NE(left, nullptr) << "Qt was left no set to load";
     EXPECT_EQ(left->signalBegin, nullptr);
     EXPECT_EQ(left->signalEnd, nullptr);
+}
+
+// --- Slots (design 0103) ------------------------------------------------------------
+
+namespace {
+
+/// @brief What happens around a queued slot that calls deleteLater() on its receiver and
+///        then runs a dialog with exec(), as a list of steps. While the dialog runs, a
+///        timer emits @p unrelated's objectNameChanged(), which a trace must not follow.
+QStringList dialogSteps(QPushButton *button, QWidget *parent, QObject *unrelated)
+{
+    QStringList steps;
+    auto *receiver = new QObject;
+    QObject::connect(receiver, &QObject::destroyed, [&steps] { steps << "destroyed"; });
+    const QMetaObject::Connection c = QObject::connect(
+            button, &QPushButton::clicked, receiver,
+            [receiver, parent, unrelated, &steps] {
+                steps << "slot begins";
+                receiver->deleteLater();
+                QDialog dialog(parent);
+                QTimer::singleShot(0, unrelated, [unrelated] {
+                    unrelated->setObjectName(unrelated->objectName() + u'+');
+                });
+                QTimer::singleShot(10, &dialog, &QDialog::accept);
+                steps << QStringLiteral("dialog returned %1").arg(dialog.exec());
+                steps << "slot ends";
+            },
+            Qt::QueuedConnection);
+    button->click();
+    steps << "clicked";
+    waitUntil([&steps] { return steps.contains(QStringLiteral("destroyed")); });
+    steps << "after";
+    QObject::disconnect(c);
+    return steps;
+}
+
+} // namespace
+
+TEST_F(GuiTest, ASlotThatRunsADialogBehavesAsWithoutATraceAndIsntFollowedInto)
+{
+    if (!Detail::signalSpyCallbackSet())
+        GTEST_SKIP() << "this Qt doesn't export qt_signal_spy_callback_set";
+    QObject unrelated;
+    unrelated.setObjectName(QStringLiteral("unrelated"));
+    const QObject relay; // connected, so the trace would follow it if it were inside the slot
+    QObject::connect(&unrelated, &QObject::objectNameChanged, &relay, [] { }, Qt::QueuedConnection);
+    const QStringList without = dialogSteps(button, form.get(), &unrelated);
+    const QJsonObject t = call(QStringLiteral("signal_trace_start"),
+                               { { QStringLiteral("object"), QStringLiteral("button") },
+                                 { QStringLiteral("slots"), true } })
+                                  .value(QStringLiteral("structuredContent"))
+                                  .toObject();
+    ASSERT_TRUE(
+            t.value(QStringLiteral("slots")).toObject().value(QStringLiteral("recorded")).toBool());
+    const QStringList with = dialogSteps(button, form.get(), &unrelated);
+    const QJsonObject stopped =
+            call(QStringLiteral("signal_trace_stop"),
+                 { { QStringLiteral("trace"), t.value(QStringLiteral("trace")) } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    EXPECT_EQ(with, without);
+    EXPECT_EQ(with.constFirst(), QStringLiteral("clicked"));
+    // What the slot did itself, such as showing the dialog, is followed; what the dialog's
+    // event loop ran for others is not.
+    QStringList followed;
+    for (const auto &row : stopped.value(QStringLiteral("signals")).toArray()) {
+        followed << row.toObject().value(QStringLiteral("description")).toString() + u' '
+                        + row.toObject().value(QStringLiteral("signal")).toString();
+    }
+    EXPECT_FALSE(followed.join(u'\n').contains(QStringLiteral("unrelated")))
+            << followed.join(u'\n').toStdString();
+    EXPECT_TRUE(followed.join(u'\n').contains(QStringLiteral("QDialog")))
+            << followed.join(u'\n').toStdString();
+    bool queued = false;
+    for (const auto &row : stopped.value(QStringLiteral("slots")).toArray()) {
+        queued = queued
+                || row.toObject().value(QStringLiteral("connection")) == QStringLiteral("queued");
+    }
+    EXPECT_TRUE(queued) << QJsonDocument(stopped).toJson().toStdString();
+}
+
+TEST_F(QmlTraceTest, QmlHandlersAreOneDeliveryAndMakeTheCountAnUpperBound)
+{
+    // Design 0103, sections 6 and 8: what QML ran for a signal is one delivery, "qml", and
+    // the count of what wasn't seen is "at most", since one handler may be several.
+    if (!Detail::declarativeSignalEmitted() || !Detail::signalSpyCallbackSet())
+        GTEST_SKIP() << "this Qt doesn't export what the trace needs";
+    QObject *traced = create("    signal fired()\n"
+                             "    property int value: 0\n"
+                             "    onFired: value = 2\n");
+    ASSERT_TRUE(traced);
+    QTimer receiver;
+    QObject::connect(traced, SIGNAL(fired()), &receiver, SLOT(stop()), Qt::QueuedConnection);
+    QObject::connect(traced, SIGNAL(fired()), &receiver, SLOT(stop()));
+    const QJsonObject t = call(QStringLiteral("signal_trace_start"),
+                               { { QStringLiteral("object"), QStringLiteral("traced") },
+                                 { QStringLiteral("slots"), true } })
+                                  .value(QStringLiteral("structuredContent"))
+                                  .toObject();
+    QMetaObject::invokeMethod(traced, "fired");
+    const QJsonObject stopped =
+            call(QStringLiteral("signal_trace_stop"),
+                 { { QStringLiteral("trace"), t.value(QStringLiteral("trace")) } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    QJsonObject fired;
+    for (const auto &row : stopped.value(QStringLiteral("signals")).toArray()) {
+        if (row.toObject().value(QStringLiteral("signal")) == QStringLiteral("fired()"))
+            fired = row.toObject();
+    }
+    ASSERT_FALSE(fired.isEmpty()) << QJsonDocument(stopped).toJson().toStdString();
+    EXPECT_TRUE(fired.value(QStringLiteral("atMost")).toBool())
+            << QJsonDocument(fired).toJson().toStdString();
+    QStringList connections;
+    for (const auto &row : stopped.value(QStringLiteral("slots")).toArray())
+        connections << row.toObject().value(QStringLiteral("connection")).toString();
+    connections.sort();
+    // The queued stop() ran while the client waited for signal_trace_stop's reply.
+    EXPECT_EQ(connections,
+              (QStringList{ QStringLiteral("direct"), QStringLiteral("qml"),
+                            QStringLiteral("queued") }))
+            << QJsonDocument(stopped).toJson().toStdString();
 }
