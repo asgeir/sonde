@@ -345,7 +345,11 @@ TEST_F(SlotsTest, AQueuedChainAcrossTwoThreadsIsATreeByCause)
     EXPECT_LT(at(QStringLiteral("      #3 ")), at(QStringLiteral("        #4 -> ")))
             << summary.toStdString();
     EXPECT_TRUE(summary.contains(QStringLiteral("queued from #3"))) << summary.toStdString();
-    QMetaObject::invokeMethod(saver, &QObject::deleteLater);
+    // Not deleteLater(): statusBar goes when the test returns, and its destructor calls into
+    // saver, its sender, which the io thread would be destroying at the same time.
+    io.quit();
+    io.wait();
+    delete saver;
 }
 
 TEST_F(SlotsTest, FollowingStopsAfterThreeHops)
@@ -642,6 +646,10 @@ TEST_F(SlotsTest, AWatchOnAWorkersObjectRecordsItsSlotsAndFollows)
     // The watched object destroyed: its entry goes, and the watch ends.
     QMetaObject::invokeMethod(worker, &QObject::deleteLater);
     ASSERT_TRUE(waitUntil([&] { return !events(watch, QStringLiteral("destroyed")).isEmpty(); }));
+    // destroyed() comes at the start of its destructor: let it end before display goes,
+    // whose destructor calls into worker, its sender.
+    thread.quit();
+    thread.wait();
 }
 
 TEST_F(SlotsTest, AFollowedObjectsAddressReusedStartsAfresh)
