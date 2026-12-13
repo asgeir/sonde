@@ -168,6 +168,15 @@ such a trace.
 A slot gets its own number, from the counter that numbers emissions. It goes on the
 stack too, so what it emits is `in` it, not in its signal.
 
+Sonde's own connections are skipped. A trace still connects every traced signal to a
+slot of its runtime-built meta-object (0086's implementation notes), and a watch connects
+its signal too. Those are method connections, so the slot callbacks report them: the
+callback leaves out a receiver that is one of Sonde's trace handlers or watches.
+
+What this sees, besides `SIGNAL()`/`SLOT()` code: Designer's `on_<object>_<signal>`
+slots, which `QMetaObject::connectSlotsByName()` connects by method index (not tried in
+the spike; a test checks it).
+
 ### 3. Queued slots: the event-notify callback
 
 Sonde registers an `EventNotifyCallback`. For an event that is a `QEvent::MetaCall`
@@ -283,6 +292,31 @@ A direct connection to a function or lambda calls no hook. The reply to
 and lambdas aren't seen; what they emit is." What such a slot emits is still nested in
 the signal, as today, so the agent sees effects without the slot's name.
 
+**How much wasn't seen.** As a traced emission begins, Sonde asks Qt how many
+connections the signal has, with `QObject::receivers()`. It counts every kind, functors
+included, and it is public API, though protected: Sonde reaches it through a cast to a
+subclass, as tests commonly do. From the count Sonde takes away its own connections
+(each trace's, each watch's). Then, per emission:
+
+- `connected`: the count;
+- seen: the deliveries tied to it, direct, queued and blocking;
+- not seen: the rest.
+
+The summary gives each signal a line such as "3 connected: 1 direct, 1 queued, 1 not
+seen", so the agent knows the gap is there and how wide, instead of guessing.
+
+Where the count is not exact, the summary says "at most":
+- `receivers()` counts each QML handler, and Sonde sees them as one delivery (section 6);
+- a queued delivery still waiting when the trace stops, or not tied (section 4), counts
+  as not seen;
+- a connection made or broken during the emission.
+
+`receivers()` takes the sender's connection lock. Before this is built, a spike has to
+show that `doActivate()` doesn't hold that lock when it calls the begin callback, on
+6.8 and the newest Qt; otherwise the count would deadlock, and it is left out. It costs a
+lookup of the signal by its signature, once per traced emission; untraced emissions
+don't pay it.
+
 ### 9. The output
 
 **Events.** A delivery is an event from the `signals` source, like an emission, with a
@@ -301,11 +335,13 @@ the signal, as today, so the agent sees effects without the slot's name.
 - `slot`: the method's signature, or `null` for a function; `function` only then.
 - `connection`: `direct`, `queued`, `blocking` or `qml`.
 
-With `slots`, emissions gain `at` and `thread` too.
+With `slots`, emissions gain `at`, `thread` and `connected` (section 8) too.
 
 **The summary.** `signal_trace_stop`'s JSON gains `slots`: rows by (receiver, slot,
 connection), with `count`, `first`, `last`, `thread` and `ms` (the total). The text
-lists them after the signals. The order lines (the first 40) include deliveries, and are
+lists them after the signals. Each signal's row gains `connected` (at its last emission)
+and `unseen` (the deliveries not seen, summed over its emissions), with `atMost` when
+section 8 says the count isn't exact. The order lines (the first 40) include deliveries, and are
 indented by `from` rather than `in`, so the tree follows cause across threads, as in the
 Summary.
 
@@ -344,6 +380,13 @@ source compatibility ([Stability](../guide/reference.md#stability)).
 
 - `tests/core`, one case per row of the spike's table: what the trace records, and that
   a direct functor isn't recorded and the reply says so.
+- Designer's auto-connected slots (`connectSlotsByName()`) are recorded as direct slots.
+- Sonde's own connections, a trace's and a watch's, are neither recorded as slots nor
+  counted as connected.
+- The count of section 8: a signal with a direct method slot, a lambda and a queued slot
+  says "3 connected: 1 direct, 1 queued, 1 not seen"; with a QML handler, "at most".
+- `receivers()` from the begin callback, on 6.8 and the newest Qt in CI, on the main
+  thread and a worker: no deadlock (the spike of section 8, kept as a test).
 - A queued chain across two threads, with the tree and the ties as in the Summary.
 - The order ties of section 4: a connection made mid-trace, an event pending when the
   trace starts, `removePostedEvents()`. Each is marked or documented as the section says,
@@ -395,9 +438,16 @@ when it was settled.
 
 ### 1. Whether to record slots at all, and how
 
-- **Recommended: yes, from the slot callbacks (direct method slots) and the
-  event-notify callback (every queued delivery), with the gap for direct functors
-  stated in the reply** (sections 2, 3 and 8).
+**Settled on 2026-12-13: both sources, the gap stated, and its size counted** (sections
+2, 3 and 8).
+
+- **Chosen: yes, from the slot callbacks (direct method slots) and the event-notify
+  callback (every queued delivery), with the gap for direct functors stated in the
+  reply, and counted per signal with `QObject::receivers()`.** On the main thread of
+  modern code it adds little, since most direct slots are functors; across threads it
+  adds the most. The count tells the agent how much it didn't see. It waits on a spike
+  showing that `receivers()` can't deadlock from the begin callback; without that, the
+  rest stands and the count is left out.
 - *Slot callbacks only:* simpler, one private struct already in use, but sees a minority
   of slots and none across threads.
 - *Also walk connection lists for direct functors:* complete, at the price of the riskiest
@@ -472,6 +522,8 @@ entries dropped at `destroyed()`** (section 5).
 - **Qt 6.8's `QMetaCallEvent` layout.** Only 6.12's was looked at. If 6.8 differs, the
   copied layout has two versions, chosen by `qVersion()` at run time, or queued slots
   need Qt 6.10 or later.
+- **Whether `receivers()` is safe in the begin callback** (section 8). A spike decides
+  it; if not, decision 1 stands without the count.
 - **Linux function names.** `dladdr()` finds nothing in most Linux executables. Reading
   the executable's own symbol table would work, but is a symboliser of Sonde's own.
 - **On acceptance:** this document "updates" 0021 and 0086 (0086 named timing slots as a
