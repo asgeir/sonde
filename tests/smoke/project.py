@@ -579,8 +579,13 @@ def run_instances_of(launcher, demo):
             # The application and sonde compute the key independently: they must agree.
             check(info.get("instance") == key, f"the application computes the same key: {info.get('instance')} vs {key}")
             check(same_path(info.get("executable"), os.path.realpath(demo)), "app_info names the executable")
-            check(info.get("endpoints", {}).get("http") == recorded and recorded.endswith(f":{first + 1}/mcp"),
-                  f"endpoint.json has the port the application took: {recorded}")
+            # The next port in the configuration's range, 21000-21999, which wraps: the first
+            # choice comes from the executable's path, a new one each run, and is 21999 about
+            # one run in a thousand (a macOS CI run hit it).
+            following = 21000 + (first - 21000 + 1) % 1000
+            check(info.get("endpoints", {}).get("http") == recorded
+                  and recorded.endswith(f":{following}/mcp"),
+                  f"endpoint.json has the port the application took: {recorded} (first choice {first})")
             holder.close()
 
             # sonde bridge reaches the same copy, through the local socket.
