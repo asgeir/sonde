@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (unreleased) |
+| **Status** | Implemented (released in 1.15.0) |
 | **Implemented in** | "Trace what QML does for a signal inside it (0095) (#56)" (2026-12-10) |
 | **Created** | 2026-12-10 |
 | **Updated** | 2026-12-13 |
