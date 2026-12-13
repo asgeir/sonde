@@ -577,14 +577,16 @@ TEST_F(SlotsTest, CountingConnectionsFromTheBeginCallbackDoesntDeadlock)
         while (!done.load())
             Q_EMIT emitter->poked();
     });
-    // The context lives on this thread, so only the worker's emissions are queued to it. Were
-    // two threads to queue on a new connection at once, Qt's queued_activate() would race
-    // with itself: the first builds the connection's argument types, which the other reads
-    // with a relaxed load (TSan reports it in qobject.cpp).
+    // Connecting to another of the emitter's signals takes the same lock as receivers() in
+    // the begin callback (Qt's connection locks are shared by sender), which is what could
+    // deadlock. Not poked(): an emission calling a functor that another thread has just
+    // connected reads the slot object before anything orders its construction, since Qt
+    // publishes a connection with a relaxed store (TSan reports it in
+    // QSlotObjectBase::call(), directly, and in queued_activate(), queued from two threads).
     const QObject context;
     std::thread connecting([&] {
         while (!done.load()) {
-            const auto c = QObject::connect(emitter, &TestObject::poked, &context, [] { });
+            const auto c = QObject::connect(emitter, &TestObject::nudged, &context, [] { });
             QObject::disconnect(c);
         }
     });

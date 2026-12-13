@@ -12,6 +12,15 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-13: the TSan run can't start on Apple silicon.** Checking a TSan failure on
+  [#89](https://github.com/asgeir/sonde/pull/89) with `python3 tests/tsan/run.py --tests
+  'SlotsTest'` on an M-series Mac, `docker pull` said "no matching manifest for
+  linux/arm64": `ghcr.io/asgeir/sonde-tsan-qt:6.8.5` is built for amd64 only, and TSan
+  under emulation is unlikely to work. The report had to come from the run's
+  `tsan-reports` artifact. A fix: build the image for arm64 as well in
+  `tsan-image.yml`, or say in developing.md that the local run needs an amd64 Linux
+  host.
+
 - **2026-12-13: `sonde call` doesn't use a project's local socket.** Checking 0099 on
   acme-orders in a project whose configuration names only `"local"`, `sonde start` said
   "ready: local socket acme-0099", and `sonde call input_keys` then said "nothing is
