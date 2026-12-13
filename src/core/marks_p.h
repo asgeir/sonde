@@ -43,6 +43,9 @@ MarkBatch readMarks(std::uint64_t from);
 
 /// @brief Names the calling thread in marks, as a ThreadPort does.
 void setMarkThreadName(const std::string &name);
+/// @brief The calling thread's name, without Qt: the one setMarkThreadName() gave it, else
+///        the system's, else "" (for Sonde::log(), design 0102).
+std::string callingThreadName();
 
 /// @brief Which clock the marks are on, so that another process can tell whether its marks
 ///        can be compared: "linux boot=<boot id> timens=<ns>", "macos boot=<s>" or

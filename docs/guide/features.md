@@ -137,6 +137,13 @@ for [the tour](using.md#the-tour).
 - **Threads without an event loop:** a `ThreadPort` the thread pumps, and a
   `Snapshot` it publishes
   ([extending.md](extending.md#threads-without-an-event-loop))
+- **A port's objects removed, with tables and methods:** `removeObject()`,
+  rows that `model_read` reads and methods that `object_invoke` calls, on the
+  thread ([removing, tables and methods](extending.md#removing-tables-and-methods))
+- **A log for code that isn't Qt** (`Sonde::log()`;
+  [logging](without-qt.md#logging-sondelog)), and instructions of the
+  application's own for an embedded server
+  ([telling the agent](without-qt.md#telling-the-agent-about-the-application))
 - **Timing marks:** a named point in time with an id, from any thread, matched
   across processes to time each leg of a round trip (`Sonde::mark`, `mark_read`,
   `sonde marks`; [timing marks](without-qt.md#timing-marks))

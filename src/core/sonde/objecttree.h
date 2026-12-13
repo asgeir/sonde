@@ -39,16 +39,25 @@ using RootsProvider = std::function<QObjectList()>;
 ///        to the next provider and finally QObject::children().
 using ChildrenProvider = std::function<std::optional<QObjectList>(QObject *)>;
 
-/// @brief Registers (or, for an existing @p key, replaces) a roots provider.
+/// @brief Registers (or, for an existing @p key, replaces) a roots provider. An empty
+///        @p provider removes the one under @p key.
 SONDE_CORE_EXPORT void addRootsProvider(const QString &key, RootsProvider provider);
-/// @brief Registers (or, for an existing @p key, replaces) a children provider.
+/// @brief Registers (or, for an existing @p key, replaces) a children provider. An empty
+///        @p provider removes the one under @p key.
 SONDE_CORE_EXPORT void addChildrenProvider(const QString &key, ChildrenProvider provider);
+/// @brief Removes the roots provider under @p key, if there is one (design 0102).
+SONDE_CORE_EXPORT void removeRootsProvider(const QString &key);
+/// @brief Removes the children provider under @p key, if there is one (design 0102).
+SONDE_CORE_EXPORT void removeChildrenProvider(const QString &key);
 
 /// @brief Returns extra "name: value" lines object_inspect shows for an object
 ///        (e.g. the QML file it was declared in), or none.
 using InspectProvider = std::function<QStringList(const QObject *)>;
-/// @brief Registers (or, for an existing @p key, replaces) an inspect provider.
+/// @brief Registers (or, for an existing @p key, replaces) an inspect provider. An empty
+///        @p provider removes the one under @p key.
 SONDE_CORE_EXPORT void addInspectProvider(const QString &key, InspectProvider provider);
+/// @brief Removes the inspect provider under @p key, if there is one (design 0102).
+SONDE_CORE_EXPORT void removeInspectProvider(const QString &key);
 /// @brief The extra lines every inspect provider gives for @p object.
 SONDE_CORE_EXPORT QStringList inspectLines(const QObject *object);
 

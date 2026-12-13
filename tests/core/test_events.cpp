@@ -2,15 +2,21 @@
 
 #include <sonde/eventsource.h>
 #include <sonde/logeventsource.h>
+#include <sonde/log.h>
 #include <sonde/server.h>
 
+#include "log_p.h"
+#include "marks_p.h"
 #include "testsupport.h"
 
+#include <QtCore/QJsonDocument>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
 #include <gtest/gtest.h>
+
+#include <thread>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -559,4 +565,57 @@ TEST(LogEventSource, CapturesCategoriesForItselfOnly)
     EXPECT_TRUE(lcCapturedShown().isInfoEnabled());
     QLoggingCategory::setFilterRules(QString());
     qInstallMessageHandler(original);
+}
+
+TEST(LogEventSource, ReadsSondeLogFromAnyThreadAndFromBeforeItStarted)
+{
+    (void)Detail::takeLogLines(); // what other tests left
+    Sonde::log(LogLevel::Info, "early", "before the server");
+    // More than the queue keeps, with nothing reading it yet: the last 5 are dropped.
+    for (int i = 0; i < 1004; ++i)
+        Sonde::log(LogLevel::Debug, "flood", "line");
+    Server server;
+    server.setEventBufferCapacity(2000);
+    const QString n = uniqueName(QStringLiteral("sondelog"));
+    ASSERT_TRUE(server.listenLocal(n));
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): owned by server (QObject parent)
+    auto *source = new LogEventSource(&server);
+    server.addEventSource(source);
+
+    LocalClient c(n);
+    c.initialize();
+    // The one event whose message or category contains @p text, or an empty object.
+    const auto event = [&c](const QString &text) {
+        const QJsonArray found =
+                c.callToolWithMeta(
+                         QStringLiteral("event_read"),
+                         { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("log") } },
+                           { QStringLiteral("contains"), text } },
+                         { { QStringLiteral("sonde/structured"), true } })
+                        .value(QStringLiteral("structuredContent"))
+                        .toObject()
+                        .value(QStringLiteral("events"))
+                        .toArray();
+        return found.size() == 1 ? found.first().toObject() : QJsonObject();
+    };
+    // Kept from before the source: read at its first turn of the loop.
+    ASSERT_TRUE(waitUntil([&] { return !event(QStringLiteral("before the server")).isEmpty(); }));
+    EXPECT_EQ(
+            event(QStringLiteral("before the server")).value(QStringLiteral("category")).toString(),
+            QStringLiteral("early"));
+
+    // From a thread that isn't Qt's, with its name; it says how many were dropped before it.
+    std::thread worker([] {
+        Detail::setMarkThreadName("logger");
+        Sonde::log(LogLevel::Warning, "orders.db", "pool exhausted");
+    });
+    worker.join();
+    ASSERT_TRUE(waitUntil([&] { return !event(QStringLiteral("pool exhausted")).isEmpty(); }));
+    const QJsonObject pool = event(QStringLiteral("pool exhausted"));
+    EXPECT_EQ(pool.value(QStringLiteral("level")).toString(), QStringLiteral("warning"))
+            << QJsonDocument(pool).toJson().toStdString();
+    EXPECT_EQ(pool.value(QStringLiteral("category")).toString(), QStringLiteral("orders.db"));
+    const QJsonObject data = pool.value(QStringLiteral("data")).toObject();
+    EXPECT_EQ(data.value(QStringLiteral("thread")).toString(), QStringLiteral("logger"));
+    EXPECT_EQ(data.value(QStringLiteral("dropped")).toInt(), 5);
 }

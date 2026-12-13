@@ -581,7 +581,7 @@ public:
 
     // --- responsiveness (design 0015, phase 4)
     /// @brief Milliseconds on a monotonic clock, comparable between threads.
-    static qint64 nowMs();
+    SONDE_CORE_EXPORT static qint64 nowMs(); // Gui's model_read sets lastGuiTickMs too
     mutable std::atomic<qint64> lastGuiTickMs =
             0; ///< When the heartbeat last ran on the server's thread.
     /// @brief How long the server's thread hasn't run its heartbeat (0 in ServerThread mode,

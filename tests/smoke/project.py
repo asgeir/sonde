@@ -43,6 +43,27 @@ def matches_value(expected, value):
     return value == expected
 
 
+def indented(text, limit=3000):
+    """text's last limit characters, each line indented for a failure message."""
+    return "\n".join("    " + line for line in text[-limit:].rstrip().splitlines()) or "    (none)"
+
+
+def other_copy_state(process):
+    """Whether process still runs, or how it ended."""
+    code = process.poll()
+    return "still runs" if code is None else f"had ended, with exit code {code}"
+
+
+def other_copy_output(path):
+    """The output of the copy started outside sonde, for a failure message."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError as e:
+        text = f"(unreadable: {e})"
+    return f"\n  the other copy's output:\n{indented(text)}"
+
+
 def run_launcher():
     """sonde: start, survive a restart (with sonde), refuse a taken name, stop."""
     print("sonde")
@@ -107,15 +128,34 @@ def run_launcher():
             check(status == 0 and out.startswith("not running"),
                   f"a pid without a start time isn't taken as ours: {out.strip()}")
             os.remove(pid_file)
-            other = subprocess.Popen(config["run"] + ["--local", local],
-                                     env=dict(env, QT_QPA_PLATFORM="offscreen"),
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # The other copy's output is kept, so a failure below can show it.
+            other_log_path = os.path.join(work, "other.log")
+            with open(other_log_path, "wb") as other_log:
+                other = subprocess.Popen(config["run"] + ["--local", local],
+                                         env=dict(env, QT_QPA_PLATFORM="offscreen"),
+                                         stdout=other_log, stderr=subprocess.STDOUT)
             try:
                 deadline = time.time() + 15
-                while time.time() < deadline and not local_listening(local):
+                while time.time() < deadline and other.poll() is None and not local_listening(local):
                     time.sleep(0.1)
-                status, out = run("start", "--no-build")
-                check(status == 1 and "already listening" in out, f"refuses to start when the name is taken: {out.strip()}")
+                # Checked on its own: without it, a copy that never listened (or ended) showed
+                # only as start not refusing, which a Windows CI run on #80 did once.
+                listening = local_listening(local)
+                check(listening, f"the other copy listens on the name (exit code {other.poll()})"
+                      + ("" if listening else other_copy_output(other_log_path)))
+                if listening:
+                    began = time.time()
+                    status, out = run("start", "--no-build")
+                    refused = status == 1 and "already listening" in out
+                    # The cause of that Windows failure isn't known: a repeat says which side
+                    # gave way, whether the other copy had ended, and whether the name was held.
+                    evidence = "" if refused else (
+                        f"\n  start took {time.time() - began:.1f} s, exit status {status}, output:\n"
+                        f"{indented(out)}\n"
+                        f"  afterwards the other copy {other_copy_state(other)}, and the name is "
+                        f"{'still' if local_listening(local) else 'no longer'} listened on"
+                        + other_copy_output(other_log_path))
+                    check(refused, f"refuses to start when the name is taken: {out.strip()}{evidence}")
             finally:
                 other.terminate()
                 other.wait(5)
@@ -579,8 +619,13 @@ def run_instances_of(launcher, demo):
             # The application and sonde compute the key independently: they must agree.
             check(info.get("instance") == key, f"the application computes the same key: {info.get('instance')} vs {key}")
             check(same_path(info.get("executable"), os.path.realpath(demo)), "app_info names the executable")
-            check(info.get("endpoints", {}).get("http") == recorded and recorded.endswith(f":{first + 1}/mcp"),
-                  f"endpoint.json has the port the application took: {recorded}")
+            # The next port in the configuration's range, 21000-21999, which wraps: the first
+            # choice comes from the executable's path, a new one each run, and is 21999 about
+            # one run in a thousand (a macOS CI run hit it).
+            following = 21000 + (first - 21000 + 1) % 1000
+            check(info.get("endpoints", {}).get("http") == recorded
+                  and recorded.endswith(f":{following}/mcp"),
+                  f"endpoint.json has the port the application took: {recorded} (first choice {first})")
             holder.close()
 
             # sonde bridge reaches the same copy, through the local socket.

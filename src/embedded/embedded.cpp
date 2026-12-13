@@ -5,6 +5,7 @@
 #include <sonde/embedded.h>
 
 #include <sonde/introspectiontools.h>
+#include <sonde/logeventsource.h>
 #include <sonde/server.h>
 
 #include <QtCore/QCoreApplication>
@@ -50,6 +51,7 @@ public:
     std::optional<std::string> localName; ///< setLocalName().
     std::optional<std::pair<std::uint16_t, std::string>> http; ///< setHttp().
     std::string token; ///< setToken().
+    std::string instructions; ///< setInstructions().
     std::string error; ///< lastError().
     std::thread thread; ///< Sonde's thread, while it runs.
     std::mutex mutex; ///< Guards app.
@@ -82,6 +84,10 @@ void EmbeddedServerPrivate::run(std::promise<std::string> &ready)
     // Qt's main thread here is this one, never busy: stall detection would watch nothing.
     server.setStackSampling(StackSampling::Off);
     installIntrospectionTools(server);
+    // Sonde::log()'s lines, and Qt's own, as "log" events (design 0102).
+    server.addEventSource(new LogEventSource(&server));
+    if (!instructions.empty())
+        server.appendInstructions(QString::fromStdString(instructions));
 
     bool listening = false;
     if (localName || http) {
@@ -142,6 +148,11 @@ void EmbeddedServer::setHttp(std::uint16_t port, std::string address)
 void EmbeddedServer::setToken(std::string token)
 {
     d->token = std::move(token);
+}
+
+void EmbeddedServer::setInstructions(std::string instructions)
+{
+    d->instructions = std::move(instructions);
 }
 
 bool EmbeddedServer::start()

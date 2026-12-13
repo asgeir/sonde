@@ -18,15 +18,29 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <stdexcept>
+#include <cstddef>
+#include <limits>
+#include <string_view>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 using namespace Sonde;
 using namespace SondeTest;
 using namespace std::chrono_literals;
+
+// The no-rtti CI job builds everything without exceptions: there is nothing to throw, and
+// Sonde catches nothing (design 0102).
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+#  define SONDE_TEST_EXCEPTIONS 1
+#else
+#  define SONDE_TEST_EXCEPTIONS 0
+#endif
 
 namespace {
 
@@ -133,6 +147,100 @@ private:
     std::thread m_thread; ///< The thread.
 };
 
+/// @brief A std::thread with a port, "scripted", that runs what a test hands it on its own
+///        thread, and pumps every few ms. With removeWhenAsked set, it removes that object
+///        as soon as a request has reached the port, before it pumps it.
+class ScriptedThread
+{
+public:
+    ScriptedThread() : m_thread([this] { run(); })
+    {
+        std::unique_lock lock(m_mutex);
+        m_cv.wait(lock, [this] { return m_port != nullptr; });
+    }
+    ~ScriptedThread()
+    {
+        {
+            const std::scoped_lock lock(m_mutex);
+            m_stop = true;
+        }
+        m_cv.notify_all();
+        m_thread.join();
+    }
+    ScriptedThread(const ScriptedThread &) = delete;
+    ScriptedThread &operator=(const ScriptedThread &) = delete;
+
+    /// @brief Runs @p task on the thread, with its port, and waits for it.
+    void onThread(const std::function<void(ThreadPort &)> &task)
+    {
+        std::unique_lock lock(m_mutex);
+        m_task = task;
+        m_cv.notify_all();
+        m_cv.wait(lock, [this] { return !m_task; });
+    }
+
+    /// @brief Removes @p id once a request is waiting, before pumping it.
+    void removeWhenAsked(PortObjectId id)
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_removeWhenAsked = id;
+    }
+
+private:
+    /// @brief The thread: runs tasks, and pumps.
+    void run()
+    {
+        ThreadPort port("scripted");
+        const auto state = Detail::portNamed("scripted");
+        {
+            const std::scoped_lock lock(m_mutex);
+            m_port = &port;
+        }
+        m_cv.notify_all();
+        std::unique_lock lock(m_mutex);
+        while (!m_stop) {
+            m_cv.wait_for(lock, 5ms, [this] { return m_stop || m_task; });
+            if (m_task) {
+                m_task(port);
+                m_task = nullptr;
+                m_cv.notify_all();
+            }
+            if (m_removeWhenAsked && state->pending.load() > 0) {
+                port.removeObject(*m_removeWhenAsked);
+                m_removeWhenAsked.reset();
+            }
+            lock.unlock();
+            port.pump();
+            lock.lock();
+        }
+    }
+
+    std::mutex m_mutex; ///< Guards what follows.
+    std::condition_variable m_cv; ///< A task, done, or stop.
+    std::function<void(ThreadPort &)> m_task; ///< To run on the thread.
+    std::optional<PortObjectId> m_removeWhenAsked; ///< To remove at the next request.
+    ThreadPort *m_port = nullptr; ///< Set once the port is up.
+    bool m_stop = false; ///< The destructor was called.
+    std::thread m_thread; ///< The thread.
+};
+
+/// @brief A port object of class "Item" called @p name, with one value, "n".
+PortObject item(const std::string &name, int n)
+{
+    return { "Item", name, [n] { return Values{ { "n", n } }; } };
+}
+
+/// @brief The id ("@0x...") that @p tree gives the object named @p name, or "".
+QString idIn(const QString &tree, const QString &name)
+{
+    for (const QString &line : tree.split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.contains(QLatin1Char('#') + name) && t.startsWith(QLatin1Char('@')))
+            return t.section(QLatin1Char(' '), 0, 0);
+    }
+    return { };
+}
+
 /// @brief A server with the introspection tools, limits of @p limitMs, and a client.
 class ThreadPortTest : public ::testing::Test
 {
@@ -162,6 +270,38 @@ protected:
 };
 
 } // namespace
+
+TEST(ThreadPorts, AValueIsMadeFromEveryIntegerTypeAndAStringView)
+{
+    // Each of these was ambiguous, or had no conversion, before design 0102.
+    const auto integer = [](const Value &v) { return std::get<std::int64_t>(v.variant()); };
+    EXPECT_EQ(integer(std::size_t{ 3 }), 3);
+    EXPECT_EQ(integer(std::uint64_t{ 4 }), 4);
+    EXPECT_EQ(integer(std::uint32_t{ 5 }), 5);
+    EXPECT_EQ(integer(std::uint16_t{ 6 }), 6);
+    EXPECT_EQ(integer(std::uint8_t{ 7 }), 7);
+    EXPECT_EQ(integer(std::int8_t{ -8 }), -8);
+    EXPECT_EQ(integer(short{ -9 }), -9);
+    EXPECT_EQ(integer(std::int64_t{ -10 }), -10);
+    EXPECT_EQ(integer(static_cast<unsigned long>(11)), 11);
+    EXPECT_EQ(integer(static_cast<unsigned long long>(12)), 12);
+    EXPECT_EQ(integer('A'), 65);
+    EXPECT_TRUE(std::get<bool>(Value(true).variant()));
+    EXPECT_EQ(integer(std::numeric_limits<std::int64_t>::max()),
+              std::numeric_limits<std::int64_t>::max());
+    // Above INT64_MAX: exact, as a string.
+    EXPECT_EQ(std::get<std::string>(Value(std::numeric_limits<std::uint64_t>::max()).variant()),
+              "18446744073709551615");
+    EXPECT_EQ(std::get<std::string>(Value(std::string_view("view")).variant()), "view");
+    EXPECT_EQ(std::get<std::string>(Value(std::string("string")).variant()), "string");
+    EXPECT_EQ(std::get<std::string>(Value("literal").variant()), "literal");
+    // As a service writes them, in a Values list.
+    const std::string_view name = "queue";
+    const Values values{ { "queued", std::size_t{ 2 } },
+                         { "bytes", std::uint64_t{ 9 } },
+                         { "name", name } };
+    EXPECT_EQ(values.size(), 3U);
+}
 
 TEST_F(ThreadPortTest, APumpedThreadsObjectIsReadAndWrittenOnItsThread)
 {
@@ -278,6 +418,266 @@ TEST_F(ThreadPortTest, ARequestWaitingWhenThePortEndsFails)
     EXPECT_TRUE(resultText(response.value(QStringLiteral("result")).toObject())
                         .contains(QStringLiteral("The thread has ended")))
             << QJsonDocument(response).toJson().toStdString();
+}
+
+TEST_F(ThreadPortTest, RemovingAnObjectLeavesTheOthersAndTheirIds)
+{
+    ScriptedThread thread;
+    PortObjectId b;
+    thread.onThread([&b](ThreadPort &port) {
+        port.addObject(item("a", 1));
+        b = port.addObject(item("b", 2));
+        port.addObject(item("c", 3));
+    });
+    const QString before = resultText(call(QStringLiteral("object_tree"), { }));
+    const QString c = idIn(before, QStringLiteral("c"));
+    const QString oldB = idIn(before, QStringLiteral("b"));
+    ASSERT_FALSE(c.isEmpty()) << before.toStdString();
+    ASSERT_FALSE(oldB.isEmpty()) << before.toStdString();
+
+    thread.onThread([b](ThreadPort &port) { port.removeObject(b); });
+    const QString after = resultText(call(QStringLiteral("object_tree"), { }));
+    EXPECT_TRUE(idIn(after, QStringLiteral("b")).isEmpty()) << after.toStdString();
+    EXPECT_EQ(idIn(after, QStringLiteral("c")), c) << after.toStdString();
+    EXPECT_FALSE(idIn(after, QStringLiteral("a")).isEmpty());
+    const QJsonObject gone =
+            call(QStringLiteral("object_inspect"), { { QStringLiteral("object"), oldB } });
+    EXPECT_TRUE(gone.value(QStringLiteral("isError")).toBool()) << resultText(gone).toStdString();
+
+    // An object added in the slot b had gets an id of its own, and so does its stand-in.
+    PortObjectId d;
+    thread.onThread([&d](ThreadPort &port) { d = port.addObject(item("d", 4)); });
+    EXPECT_NE(d, b);
+    const QString later = resultText(call(QStringLiteral("object_tree"), { }));
+    EXPECT_NE(idIn(later, QStringLiteral("d")), oldB) << later.toStdString();
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("d") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral("n (dynamic) = 4"))) << inspected.toStdString();
+
+    // An id that isn't the port's, or names nothing, is ignored.
+    thread.onThread([b](ThreadPort &port) {
+        port.removeObject(b);
+        port.removeObject(PortObjectId());
+    });
+    EXPECT_FALSE(idIn(resultText(call(QStringLiteral("object_tree"), { })), QStringLiteral("d"))
+                         .isEmpty());
+}
+
+TEST_F(ThreadPortTest, ARemovedObjectsFunctionsAreGoneWhenRemoveReturns)
+{
+    ScriptedThread thread;
+    auto held = std::make_shared<int>(1);
+    const std::weak_ptr<int> watch = held;
+    PortObjectId id;
+    thread.onThread([&id, held](ThreadPort &port) {
+        id = port.addObject({ "Item", "holder", [held] { return Values{ { "n", *held } }; } });
+    });
+    held.reset();
+    // The tree has read it, so Sonde has had its functions in hand.
+    (void)call(QStringLiteral("object_inspect"),
+               { { QStringLiteral("object"), QStringLiteral("holder") } });
+    bool expiredOnReturn = false;
+    thread.onThread([&](ThreadPort &port) {
+        port.removeObject(id);
+        expiredOnReturn = watch.expired();
+    });
+    EXPECT_TRUE(expiredOnReturn);
+}
+
+TEST_F(ThreadPortTest, ARequestForAnObjectRemovedBeforeThePumpFails)
+{
+    ScriptedThread thread;
+    PortObjectId id;
+    thread.onThread([&id](ThreadPort &port) { id = port.addObject(item("leaving", 1)); });
+    const QString spec =
+            idIn(resultText(call(QStringLiteral("object_tree"), { })), QStringLiteral("leaving"));
+    ASSERT_FALSE(spec.isEmpty());
+    thread.removeWhenAsked(id);
+    const QJsonObject r =
+            call(QStringLiteral("object_inspect"), { { QStringLiteral("object"), spec } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("removed"))) << resultText(r).toStdString();
+}
+
+TEST_F(ThreadPortTest, WhatAPortObjectsFunctionsThrowDoesntReachTheThread)
+{
+#if !SONDE_TEST_EXCEPTIONS
+    GTEST_SKIP() << "Built without exceptions: nothing can throw";
+#else
+    ScriptedThread thread;
+    thread.onThread([](ThreadPort &port) {
+        port.addObject({ "Item", "thrower",
+                         []() -> Values { throw std::runtime_error("no reading today"); },
+                         [](const std::string &, const Value &) -> bool {
+                             throw std::runtime_error("no writing either");
+                         } });
+    });
+    const QString read =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("thrower") } }));
+    EXPECT_TRUE(read.contains(QStringLiteral("no reading today"))) << read.toStdString();
+    const QJsonObject set = call(QStringLiteral("object_set"),
+                                 { { QStringLiteral("object"), QStringLiteral("thrower") },
+                                   { QStringLiteral("property"), QStringLiteral("n") },
+                                   { QStringLiteral("value"), 1 } });
+    EXPECT_TRUE(set.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(set).contains(QStringLiteral("no writing either")))
+            << resultText(set).toStdString();
+    // The thread went on: it still answers.
+    thread.onThread([](ThreadPort &port) { port.addObject(item("after", 5)); });
+    const QString after =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("after") } }));
+    EXPECT_TRUE(after.contains(QStringLiteral("n (dynamic) = 5"))) << after.toStdString();
+#endif
+}
+
+TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
+{
+    ScriptedThread thread;
+    const auto limit = std::make_shared<std::int64_t>(0);
+    const auto calledOn = std::make_shared<std::thread::id>();
+    thread.onThread([limit, calledOn](ThreadPort &port) {
+        port.addObject({ "Connection",
+                         "peer",
+                         [limit] { return Values{ { "limit", *limit } }; },
+                         { },
+                         { },
+                         { { "setLimit",
+                             { "kbps" },
+                             [limit, calledOn](const Values &a) {
+                                 *calledOn = std::this_thread::get_id();
+                                 *limit = std::get<std::int64_t>(a.at("kbps").variant());
+                                 return Value(*limit * 2);
+                             } },
+                           { "fail", { }, [](const Values &) -> Value {
+#if SONDE_TEST_EXCEPTIONS
+                                throw std::runtime_error("cannot");
+#else
+                                return Value("cannot");
+#endif
+                            } } } });
+    });
+    const auto invoke = [this](const QString &method, const QJsonArray &args) {
+        return call(QStringLiteral("object_invoke"),
+                    { { QStringLiteral("object"), QStringLiteral("peer") },
+                      { QStringLiteral("method"), method },
+                      { QStringLiteral("args"), args } });
+    };
+    const QJsonObject set = invoke(QStringLiteral("setLimit"), { 64 });
+    EXPECT_EQ(resultText(set), QStringLiteral("Invoked setLimit -> 128"));
+    EXPECT_EQ(*limit, 64);
+    EXPECT_NE(*calledOn, std::this_thread::get_id());
+    // Its values were read again after the call.
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("peer") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral("limit (dynamic) = 64")))
+            << inspected.toStdString();
+    EXPECT_TRUE(
+            inspected.contains(QStringLiteral("methods (object_invoke): setLimit(kbps), fail()")))
+            << inspected.toStdString();
+
+#if SONDE_TEST_EXCEPTIONS
+    const QJsonObject threw = invoke(QStringLiteral("fail"), { });
+    EXPECT_TRUE(threw.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(threw), QStringLiteral("fail threw: cannot"));
+#endif
+    const QJsonObject none = invoke(QStringLiteral("nothing"), { });
+    EXPECT_TRUE(resultText(none).contains(QStringLiteral("its methods are setLimit(kbps), fail()")))
+            << resultText(none).toStdString();
+    const QJsonObject count = invoke(QStringLiteral("setLimit"), { });
+    EXPECT_TRUE(resultText(count).startsWith(QStringLiteral("'setLimit' takes other arguments")))
+            << resultText(count).toStdString();
+}
+
+TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
+{
+    EXPECT_FALSE(server.hasTool(QStringLiteral("model_read"))); // no rows yet
+    ScriptedThread thread;
+    const auto readOn = std::make_shared<std::thread::id>();
+    const auto fail = std::make_shared<bool>(false);
+    thread.onThread([readOn, fail](ThreadPort &port) {
+        PortObject endpoints{ "EndpointTable", "endpoints", [] { return Values{ }; } };
+        endpoints.rows = [readOn, fail](int first, int count) -> std::optional<PortRows> {
+            *readOn = std::this_thread::get_id();
+#if SONDE_TEST_EXCEPTIONS
+            if (*fail)
+                throw std::runtime_error("database closed");
+#endif
+            PortRows rows{ 1200, { "Endpoint", "Calls" }, { } };
+            for (int r = first; r < std::min(first + count, rows.total); ++r) {
+                rows.rows.push_back({ { "/api/" + std::to_string(r), std::to_string(r * 3) },
+                                      r == 2,
+                                      false,
+                                      { { "id", r } } });
+            }
+            return rows;
+        };
+        port.addObject(std::move(endpoints));
+        port.addObject({ "Plain", "plain", [] { return Values{ }; } });
+    });
+    // Added on the server's thread, as the port object with rows comes.
+    ASSERT_TRUE(waitUntil([this] { return server.hasTool(QStringLiteral("model_read")); }));
+    const auto read = [this](QJsonObject args) {
+        args.insert(QStringLiteral("object"), QStringLiteral("endpoints"));
+        return call(QStringLiteral("model_read"), args);
+    };
+
+    const QJsonObject first = read({ { QStringLiteral("rows"), 3 } });
+    EXPECT_NE(*readOn, std::this_thread::get_id());
+    const QJsonObject result = first.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(result.value(QStringLiteral("source")).toString(), QStringLiteral("port"));
+    EXPECT_EQ(result.value(QStringLiteral("rowCount")).toInt(), 1200);
+    EXPECT_EQ(result.value(QStringLiteral("headers")).toArray(),
+              (QJsonArray{ QStringLiteral("Endpoint"), QStringLiteral("Calls") }));
+    EXPECT_TRUE(result.value(QStringLiteral("more")).toBool());
+    const QJsonArray rows = result.value(QStringLiteral("rows")).toArray();
+    ASSERT_EQ(rows.size(), 3) << resultText(first).toStdString();
+    const QJsonObject third = rows.at(2).toObject();
+    EXPECT_EQ(third.value(QStringLiteral("cells"))
+                      .toArray()
+                      .at(0)
+                      .toObject()
+                      .value(QStringLiteral("display")),
+              QStringLiteral("/api/2"));
+    EXPECT_TRUE(third.value(QStringLiteral("selected")).toBool());
+    EXPECT_EQ(third.value(QStringLiteral("id")).toInt(), 2);
+    EXPECT_TRUE(resultText(first).contains(QStringLiteral("read on its thread, from its port")))
+            << resultText(first).toStdString();
+
+    // 'find' pages through the table on the thread; 'columns' by header.
+    const QJsonObject found =
+            read({ { QStringLiteral("find"), QStringLiteral("/api/1150") },
+                   { QStringLiteral("columns"), QJsonArray{ QStringLiteral("calls") } } });
+    const QJsonArray match = found.value(QStringLiteral("structuredContent"))
+                                     .toObject()
+                                     .value(QStringLiteral("rows"))
+                                     .toArray();
+    ASSERT_EQ(match.size(), 1) << resultText(found).toStdString();
+    EXPECT_EQ(match.at(0).toObject().value(QStringLiteral("row")).toInt(), 1150);
+    EXPECT_EQ(match.at(0).toObject().value(QStringLiteral("cells")).toArray(),
+              (QJsonArray{ QJsonObject{ { QStringLiteral("display"), QStringLiteral("3450") } } }));
+
+    const QJsonObject none = call(QStringLiteral("model_read"),
+                                  { { QStringLiteral("object"), QStringLiteral("plain") } });
+    EXPECT_TRUE(resultText(none).endsWith(
+            QStringLiteral("Plain#plain has no rows: give its PortObject a rows function")))
+            << resultText(none).toStdString();
+
+    // Here model_read is Core's: it reads port objects only, and says so of anything else.
+    const QJsonObject app = call(QStringLiteral("model_read"),
+                                 { { QStringLiteral("object"), QStringLiteral("scripted") } });
+    EXPECT_TRUE(resultText(app).contains(QStringLiteral("isn't a port object")))
+            << resultText(app).toStdString();
+
+#if SONDE_TEST_EXCEPTIONS
+    *fail = true; // read on the thread only when it pumps: after this
+    const QJsonObject threw = read({ });
+    EXPECT_TRUE(threw.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(threw), QStringLiteral("Its rows function threw: database closed"));
+#endif
 }
 
 TEST(ThreadPorts, APortEndsOnlyOnceAWakeCallHasReturned)

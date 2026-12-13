@@ -10,8 +10,12 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <variant>
+#include <vector>
 
 namespace Sonde {
 
@@ -22,8 +26,10 @@ class SnapshotState;
 
 /// @brief One value a thread shows: nothing, a bool, a 64-bit integer, a double or a string.
 ///
-/// Constructed from any of those, and from the other integer types and C strings, without
-/// the ambiguity a bare std::variant has with an int.
+/// Constructed from any of those, from every other integer type (std::size_t and
+/// std::uint64_t included), and from C strings and std::string_view, without the ambiguity a
+/// bare std::variant has with an int. An unsigned value above INT64_MAX is held as its
+/// decimal string, so that it is shown exactly (design 0102).
 class SONDE_CORE_EXPORT Value
 {
 public:
@@ -43,12 +49,20 @@ public:
     /// @brief @p i.
     // NOLINTNEXTLINE(*-explicit-constructor)
     Value(unsigned int i) : m_value(static_cast<std::int64_t>(i)) { }
+    /// @brief @p i; above INT64_MAX, its decimal string.
+    // NOLINTNEXTLINE(*-explicit-constructor)
+    Value(unsigned long i) : m_value(fromUnsigned(i)) { }
+    /// @brief @p i; above INT64_MAX, its decimal string.
+    // NOLINTNEXTLINE(*-explicit-constructor)
+    Value(unsigned long long i) : m_value(fromUnsigned(i)) { }
     /// @brief @p d.
     Value(double d) : m_value(d) { } // NOLINT(*-explicit-constructor)
     /// @brief @p f.
     Value(float f) : m_value(static_cast<double>(f)) { } // NOLINT(*-explicit-constructor)
     /// @brief @p s.
     Value(std::string s) : m_value(std::move(s)) { } // NOLINT(*-explicit-constructor)
+    /// @brief @p s.
+    Value(std::string_view s) : m_value(std::string(s)) { } // NOLINT(*-explicit-constructor)
     /// @brief @p s, or nothing for nullptr.
     Value(const char *s) // NOLINT(*-explicit-constructor)
     {
@@ -60,21 +74,89 @@ public:
     const Variant &variant() const { return m_value; }
 
 private:
+    /// @brief @p i as an integer, or as its decimal string if it doesn't fit one.
+    static Variant fromUnsigned(unsigned long long i)
+    {
+        if (i > static_cast<unsigned long long>(std::numeric_limits<std::int64_t>::max()))
+            return std::to_string(i);
+        return static_cast<std::int64_t>(i);
+    }
+
     Variant m_value; ///< What it holds.
 };
 
 /// @brief Values by name.
 using Values = std::map<std::string, Value>;
 
+/// @brief One row of a PortObject's table (design 0102): what model_read shows of it.
+struct PortRow
+{
+    std::vector<std::string> cells; ///< Each column's text, in the order of the headers.
+    bool selected = false; ///< Whether it is selected, if the table has a selection.
+    bool current = false; ///< Whether it is the current row.
+    Values data = { }; ///< Anything else worth reading, added to the row: an id, say.
+};
+
+/// @brief Rows of a PortObject's table, from a range of them, and what is known of all.
+struct PortRows
+{
+    int total = 0; ///< How many rows there are in all.
+    std::vector<std::string> headers = { }; ///< Column headers; may be empty.
+    std::vector<PortRow> rows = { }; ///< The rows asked for, from the first asked for.
+};
+
+/// @brief A method of a PortObject, for object_invoke (design 0102).
+struct PortMethod
+{
+    std::string name; ///< Its name.
+    std::vector<std::string> arguments = { }; ///< Its arguments' names, in order.
+    /// @brief Calls it with the arguments by name; returns its result, or nothing. To fail,
+    ///        throw a std::exception: its what() is the tool's error.
+    std::function<Value(const Values &arguments)> call = { };
+};
+
 /// @brief Something a ThreadPort shows: its class, its name, and how to read and write its
-///        values. Sonde calls read and write only inside ThreadPort::pump(), on the thread.
+///        values. Sonde calls its functions only inside ThreadPort::pump(), on the thread,
+///        and what they throw is the request's error: it doesn't reach the thread's loop.
 struct PortObject
 {
     std::string className; ///< Its class, as the object tree shows it and specs match it.
     std::string name; ///< Its name (objectName).
     std::function<Values()> read; ///< Its values now.
-    /// @brief Optional: sets value @p name; returns whether it could.
-    std::function<bool(const std::string &name, const Value &value)> write;
+    /// @brief Optional: sets value @p name; returns whether it could. Its default
+    ///        initializer, as every optional member's, lets `{ class, name, read }` leave it
+    ///        out without -Wmissing-field-initializers.
+    std::function<bool(const std::string &name, const Value &value)> write = { };
+    /// @brief Optional: rows @p first to at most @p first + @p count - 1 of its table, read by
+    ///        model_read; std::nullopt if it has none now (design 0102).
+    std::function<std::optional<PortRows>(int first, int count)> rows = { };
+    /// @brief Optional: methods object_invoke calls (design 0102).
+    std::vector<PortMethod> methods = { };
+};
+
+/// @brief Which object of a ThreadPort, from addObject(), for removeObject() (design 0102).
+///
+/// Opaque: it can be compared and kept, and an id of an object that was removed never
+/// names another one. A default-made id names nothing.
+class PortObjectId
+{
+public:
+    /// @brief An id that names nothing.
+    PortObjectId() = default;
+
+    /// @brief Whether both name the same object.
+    friend bool operator==(PortObjectId a, PortObjectId b) { return a.m_value == b.m_value; }
+    /// @brief Whether they name different objects.
+    friend bool operator!=(PortObjectId a, PortObjectId b) { return a.m_value != b.m_value; }
+    /// @brief An order, for keeping ids in a std::map or std::set.
+    friend bool operator<(PortObjectId a, PortObjectId b) { return a.m_value < b.m_value; }
+
+private:
+    friend class Detail::PortState;
+    /// @brief The id @p value.
+    explicit PortObjectId(std::uint64_t value) : m_value(value) { }
+
+    std::uint64_t m_value = 0; ///< A generation and a slot; 0 names nothing.
 };
 
 /// @brief A way into a thread without an event loop (design 0062). Made on the thread, which
@@ -103,8 +185,14 @@ public:
     ///        already running. So don't call either from the wake function, or while
     ///        holding a lock the previous wake function takes.
     void setWake(std::function<void()> wake);
-    /// @brief Shows @p object, until the port ends.
-    void addObject(PortObject object);
+    /// @brief Shows @p object, until removeObject() or the port's end. Call it on the
+    ///        port's thread. @return Its id, for removeObject().
+    PortObjectId addObject(PortObject object);
+    /// @brief Stops showing object @p id (design 0102). Call it on the port's thread. Once it
+    ///        returns, Sonde never calls the object's functions again, and they and what they
+    ///        captured have been destroyed. A request on its way to the object fails. An id
+    ///        that isn't one of this port's objects is ignored.
+    void removeObject(PortObjectId id);
     /// @brief Runs the requests that have come in, on this thread. With none, one atomic
     ///        load. Call it only from the thread that made the port.
     void pump();

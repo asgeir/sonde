@@ -66,6 +66,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/localtransport.cpp` | The local socket transport |
 | `src/core/sonde/eventsource.h`, `eventsource.cpp`, `eventsource_p.h` | `EventSource`; its private part holds the schema of its events' `data`, which Sonde's own sources set (design 0075) |
 | `src/core/eventsextension.cpp` | MCP's Events extension (design 0075): `events/list`, `events/poll`, `events/stream`, cursors, heartbeats, and the streams' catching up after back-pressure |
+| `src/core/log.cpp`, `log_p.h`, `sonde/log.h` | `Sonde::log()`, with no Qt types: a bounded queue of lines, read into the log event source on its thread (design 0102) |
 | `src/core/sonde/logeventsource.h`, `logeventsource.cpp` | `LogEventSource`, the Qt message handler, and the category filter behind `captureCategory()` |
 | `src/core/events.cpp` | The event ring buffer, `event_read`, `event_wait`, `events://` resources, `Server::addEventSource` |
 | `src/core/sonde/objecttree.h`, `objecttree.cpp`, `valuebudget_p.h` | Object tree providers, object specs, `describe()`, QVariant ⇄ JSON; the private `ValueBudget` the tools convert values within (design 0092) |
@@ -121,6 +122,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/cli/marks.cpp` | `sonde marks`: marks of several applications matched by id, legs timed, clocks checked (design 0068) |
 | `src/core/sonde/grpc.h` | `CompletionQueuePort`, header-only: a thread port that wakes a gRPC completion queue's loop with an alarm on the queue (design 0068) |
 | `src/core/threadport.cpp`, `threadport_p.h`, `sonde/threadport.h` | Threads without an event loop: `ThreadPort`, whose requests run when the thread pumps, and `Snapshot`, which a thread publishes without waiting; their stand-ins (design 0062) |
+| `src/core/tablerows.cpp`, `tablerows_p.h` | `model_read`'s definition, rows that aren't an item model's (paging, `find`, columns, the result), and port objects' tables, read on their thread; `model_read` for an embedded server (design 0102) |
 | `src/core/standin.cpp`, `standin_p.h`, `sonde/standin.h` | Stand-ins: QObjects Sonde keeps for things that aren't QObjects, with their class, properties, writes and place; and the application tick that says when what was learnt may be stale (design 0052) |
 | `src/widgets/graphicsitems.cpp`, `graphicsitems_p.h` | Graphics View items under their view, as stand-ins for those that aren't QObjects: classes without RTTI, properties, geometry through the view, `object_at` (design 0052); the scene's focus item and the items that react to hover (design 0053) |
 | `src/widgets/handoverpanel.cpp`, `src/quick/handoverpanel.cpp` | The hand-over panel, drawn as a widget over a Qt Widgets window and as a plain Qt Quick item in a Qt Quick window |

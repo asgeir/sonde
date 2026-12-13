@@ -44,6 +44,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     sonde/server.h
     sonde/types.h
     sonde/eventsource.h
+    sonde/log.h
     sonde/logeventsource.h
     sonde/objecttree.h
     sonde/reproscript.h
@@ -69,6 +70,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     eventsource_p.h
     eventsource.cpp
     eventsextension.cpp
+    log.cpp
+    log_p.h
     logeventsource.cpp
     httptransport.cpp
     localtransport.cpp
@@ -79,6 +82,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     reproscript.cpp
     standin.cpp
     threadport_p.h
+    tablerows.cpp
+    tablerows_p.h
     threadport.cpp
     marks_p.h
     marks.cpp

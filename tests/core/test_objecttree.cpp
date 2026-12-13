@@ -98,6 +98,33 @@ TEST_F(ObjectTreeTest, ProvidersAddAndReplace)
     addChildrenProvider(QStringLiteral("test"),
                         [](QObject *) -> std::optional<QObjectList> { return std::nullopt; });
     EXPECT_FALSE(find(QStringLiteral("extraRoot")));
+}
+
+TEST_F(ObjectTreeTest, ProvidersAreRemoved)
+{
+    QObject extra;
+    extra.setObjectName(QStringLiteral("extraRoot"));
+    addRootsProvider(QStringLiteral("removed"), [&] { return QObjectList{ &extra }; });
+    addChildrenProvider(QStringLiteral("removed"),
+                        [this](QObject *o) -> std::optional<QObjectList> {
+                            if (o == panel)
+                                return QObjectList{ ok };
+                            return std::nullopt;
+                        });
+    addInspectProvider(QStringLiteral("removed"),
+                       [](const QObject *) { return QStringList{ QStringLiteral("x: 1") }; });
+    ASSERT_EQ(find(QStringLiteral("extraRoot")), &extra);
+    ASSERT_EQ(children(panel), QObjectList{ ok });
+    ASSERT_TRUE(inspectLines(panel).contains(QStringLiteral("x: 1")));
+
+    // Design 0102: by key, or by an empty function, before what they show goes.
+    removeRootsProvider(QStringLiteral("removed"));
+    removeChildrenProvider(QStringLiteral("removed"));
+    addInspectProvider(QStringLiteral("removed"), { });
+    EXPECT_FALSE(find(QStringLiteral("extraRoot")));
+    EXPECT_EQ(children(panel), panel->children());
+    EXPECT_FALSE(inspectLines(panel).contains(QStringLiteral("x: 1")));
+    removeInspectProvider(QStringLiteral("not there")); // nothing to remove
     EXPECT_EQ(find(QStringLiteral("cancel")), cancel);
 }
 

@@ -69,6 +69,9 @@ namespace {
 constexpr int kRetryIntervalMs = 500;
 /// @brief After stdin closes, the longest the bridge waits for outstanding responses.
 constexpr int kDrainTimeoutMs = 30000;
+/// @brief A waiting bridge that failed before the client asked anything: the longest it
+///        waits for the client's first request, to answer it with why.
+constexpr int kFirstRequestWaitMs = 10000;
 /// @brief JSON-RPC error code for "the application is not connected" (server-defined range).
 constexpr int kNotConnectedCode = -32000;
 /// @brief For a 2026-07-28 request: the application isn't connected (design 0073, decision 7).
@@ -321,6 +324,7 @@ public:
     /// @brief Forwards one line read from stdin (newline included).
     void onStdinLine(const QByteArray &received)
     {
+        m_clientSpoke = true;
         const QByteArray line = askForToolProfiles(takeExtensionCalls(received));
         if (line.isEmpty())
             return; // the extension took all of it
@@ -343,6 +347,15 @@ public:
                     || m.value(QStringLiteral("method")).toString()
                             == QLatin1StringView("initialize");
         }
+        if (!m_failedWhy.isEmpty()) {
+            // The bridge failed before the client asked anything: it answers now, and goes.
+            if (ids.isEmpty())
+                return; // a notification: wait for a request
+            for (auto it = ids.cbegin(); it != ids.cend(); ++it)
+                toClient(notConnectedError(it.value(), m_failedWhy, m_clientModern));
+            QCoreApplication::exit(1);
+            return;
+        }
         if (m_up->isOpen() && m_probing) {
             m_pending += line; // until the application's era is known
         } else if (m_up->isOpen()) {
@@ -363,6 +376,10 @@ public:
     void onStdinClosed()
     {
         m_stdinClosed = true;
+        if (!m_failedWhy.isEmpty()) {
+            QCoreApplication::exit(1); // failed, and the client left without asking anything
+            return;
+        }
         QTimer::singleShot(kDrainTimeoutMs, this, [this] {
             (void)std::fprintf(
                     stderr, "sonde-bridge: gave up waiting for %lld response(s)\n",
@@ -1261,7 +1278,14 @@ private:
                           .arg(m_up->name())
                 : QStringLiteral("cannot connect to %1: %2").arg(m_up->name(), failure.message);
         (void)std::fprintf(stderr, "sonde-bridge: %s\n", qPrintable(why));
-        // The client hears why, not only that the server went away.
+        // The client hears why, not only that the server went away. A waiting bridge can fail
+        // before the client has asked anything (a slow client, or an old sonde-bridge in a
+        // container, which fails at once): it waits for the first request to answer it.
+        if (m_policy.retry && !m_clientSpoke && !m_stdinClosed) {
+            m_failedWhy = why;
+            QTimer::singleShot(kFirstRequestWaitMs, this, [] { QCoreApplication::exit(1); });
+            return;
+        }
         for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it)
             toClient(notConnectedError(it.value(), why, m_clientModern));
         QCoreApplication::exit(1);
@@ -1353,6 +1377,9 @@ private:
     int m_exitStatus = 0; ///< The status to exit with then.
     bool m_everConnected = false; ///< Whether the first connection succeeded.
     bool m_stdinClosed = false; ///< Whether stdin reached end of file.
+    bool m_clientSpoke = false; ///< Whether a line came from the client.
+    QString m_failedWhy; ///< Why the bridge failed, while it waits for the client's first
+    ///< request to answer it with that.
     bool m_announcedWait = false; ///< Whether "waiting for ..." was printed.
     bool m_answeredEarly = false; ///< Whether the bridge answers the client itself, until the
     ///< application connects (design 0038).

@@ -4,6 +4,7 @@
 // ctest runs each test in a process of its own, as each needs a process to itself.
 
 #include <sonde/embedded.h>
+#include <sonde/log.h>
 #include <sonde/marks.h>
 #include <sonde/threadport.h>
 
@@ -12,7 +13,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
+#include <cstdio>
 #include <chrono>
 #include <cstdlib>
 #include <string>
@@ -38,6 +41,48 @@ int sonde(const std::string &name, const std::string &args)
 #endif
     // NOLINTNEXTLINE(concurrency-mt-unsafe, cert-env33-c, bugprone-command-processor): the CLI
     return std::system(command.c_str());
+}
+
+/// @brief Runs `sonde --local NAME ARGS` and returns what it prints.
+std::string sondeOutput(const std::string &name, const std::string &args)
+{
+    const std::string command = std::string("\"") + SONDE_CLI + "\" --local " + name + " " + args;
+#if defined(_WIN32)
+    FILE *pipe = _popen(command.c_str(), "r"); // NOLINT(bugprone-command-processor): the CLI
+#else
+    // NOLINTNEXTLINE(cert-env33-c, bugprone-command-processor): the CLI
+    FILE *pipe = popen(command.c_str(), "r");
+#endif
+    if (pipe == nullptr)
+        return { };
+    std::string out;
+    std::array<char, 4096> buffer{ };
+    while (std::fgets(buffer.data(), static_cast<int>(buffer.size()), pipe) != nullptr)
+        out += buffer.data();
+#if defined(_WIN32)
+    _pclose(pipe);
+#else
+    pclose(pipe);
+#endif
+    return out;
+}
+
+TEST(Embedded, GivesItsInstructionsAndItsLog)
+{
+    const std::string name = socketName("log");
+    Sonde::log(Sonde::LogLevel::Notice, "service", "started before Sonde");
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    server.setInstructions("The endpoints table is the object called endpoints.");
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    const std::string described = sondeOutput(name, "describe");
+    EXPECT_NE(described.find("The endpoints table is the object called endpoints."),
+              std::string::npos)
+            << described;
+    const std::string events = sondeOutput(name, R"(event_read '{"contains":"started before"}')");
+    EXPECT_NE(events.find("started before Sonde"), std::string::npos) << events;
+    server.stop();
 }
 
 TEST(Embedded, RunsOnAThreadOfItsOwnAndStops)

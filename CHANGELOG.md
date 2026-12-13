@@ -13,8 +13,41 @@ documents in [docs/design/](docs/design/README.md) say why.
   provider the application registers (`Sonde::ItemViews::addRowsProvider()` in
   `<sonde/itemviews.h>`), or else from what the view tells screen readers, with each
   row's place in window coordinates. The widgets example has a provider.
+- **What the API for code that isn't Qt lacked** (design
+  [0102](docs/design/0102-what-the-non-qt-api-lacks.md)):
+  - `ThreadPort::removeObject()`: `addObject()` returns a `PortObjectId`, which names
+    that object only ([removing, tables and methods](docs/guide/extending.md#removing-tables-and-methods)).
+  - A port object's `rows`, a table that `model_read` reads on the thread, with paging,
+    `find` and `columns`; in a process without a Qt user interface, `model_read`
+    appears once a port object has rows.
+  - A port object's `methods`, which `object_invoke` calls on the thread.
+  - `Sonde::log()` in `<sonde/log.h>`, with no Qt types: a line as a `log` event, from
+    any thread, before Sonde starts too
+    ([logging](docs/guide/without-qt.md#logging-sondelog)).
+  - `EmbeddedServer::setInstructions()`, the application's own words to every client.
+  - `removeRootsProvider()`, `removeChildrenProvider()`, `removeInspectProvider()` and
+    `ItemViews::removeRowsProvider()`; an empty function given to an `add…Provider()`
+    removes too.
+  - `Sonde::Value` is made from every integer type, `size_t` and `uint64_t` among them,
+    and from `std::string_view`.
+  - The plain-server example has a table of its clients, a `drop` method and log lines.
+
+### Changed
+
+- **What a port object's functions throw fails that one request**, and says what, instead
+  of reaching the thread's loop through `pump()`. `PortObject` has new members: code
+  built against an earlier Sonde must be rebuilt (source compatible, not binary).
+- **`LogLevel` moved to `<sonde/log.h>`,** which `<sonde/types.h>` includes, so code that
+  names it compiles as before.
 
 ### Fixed
+
+- **A waiting bridge that fails before the client speaks tells it why**
+  ([containers](docs/guide/containers.md)). `sonde bridge --docker` and
+  `sonde-bridge --wait` answer the client's requests with the reason when they fail for
+  good, as with an old `sonde-bridge` in the container. If the failure came before the
+  client's first request, from a slow client or a failure as quick as that one, the bridge
+  exited without a word. It now waits up to 10 s for the first request and answers it.
 
 - **Five small rough edges from the KDE field test**
   ([coordinates and screenshots](docs/guide/tools.md#coordinates-and-screenshots)):
