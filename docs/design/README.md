@@ -115,7 +115,7 @@ supersedes it.
 | [0100](0100-reading-values.md) | Reading values | Implemented | |
 | [0101](0101-item-views-without-a-model.md) | Item views without a model | Implemented | |
 | [0102](0102-what-the-non-qt-api-lacks.md) | What the API for code that isn't Qt lacks | Implemented | |
-| [0103](0103-slots-in-signal-traces.md) | The slots each signal ran | Draft | |
+| [0103](0103-slots-in-signal-traces.md) | The slots each signal ran | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

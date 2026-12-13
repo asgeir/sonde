@@ -2,10 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Draft |
+| **Status** | Accepted (2026-12-13); not implemented |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
-| **Related** | [0021](0021-signal-traces.md) (signal traces), [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began; this design would update both), [0095](0095-qml-inside-its-signal.md) (QML inside its signal), [0059](0059-objects-on-worker-threads.md) (worker threads), [0060](0060-every-tool-on-worker-threads.md) (the tool sweep), [0042](0042-a-focused-set-of-tool-changes.md) (the per-signal limit), [0016](0016-main-thread-stack-samples.md) (stack samples), [0075](0075-the-events-extension.md) (the Events extension) |
+| **Updates** | [0009](0009-signal-watches.md) (signal watches: `slots`), [0021](0021-signal-traces.md) (signal traces: `slots`), [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began: its non-goal, timing slots, and its order lines) |
+| **Related** | [0095](0095-qml-inside-its-signal.md) (QML inside its signal), [0059](0059-objects-on-worker-threads.md) (worker threads), [0060](0060-every-tool-on-worker-threads.md) (the tool sweep), [0042](0042-a-focused-set-of-tool-changes.md) (the per-signal limit), [0016](0016-main-thread-stack-samples.md) (stack samples), [0075](0075-the-events-extension.md) (the Events extension) |
 
 ## Summary
 
@@ -393,9 +394,24 @@ With `slots`, emissions gain `at`, `thread` and `connected` (section 8) too.
 connection), with `count`, `first`, `last`, `thread` and `ms` (the total). The text
 lists them after the signals. Each signal's row gains `connected` (at its last emission)
 and `unseen` (the deliveries not seen, summed over its emissions), with `atMost` when
-section 8 says the count isn't exact. The order lines (the first 40) include deliveries, and are
-indented by `from` rather than `in`, so the tree follows cause across threads, as in the
-Summary.
+section 8 says the count isn't exact.
+
+**The order lines** (the first 40 records, as 0086's) include deliveries, and form a
+tree by cause (decision 7), as in the Summary:
+
+- each record goes under its *parent*: a delivery's `from`, an emission's `in` (which may
+  be a slot or a queued delivery);
+- siblings are in the order of their numbers;
+- each line keeps its thread and its time since the trace started;
+- a tie marked uncertain sits under its parent, with its mark; a delivery with no `from`
+  ("emitted before the trace", "too far behind") sits at the top, with its note;
+- the heading reads "By cause, each under what caused it", where 0086's reads "In the
+  order they began".
+
+Without `slots`, every parent is an `in`, and the lines are 0086's, unchanged. What the
+tree doesn't show is how threads interleaved: the numbers and times on each line say it,
+and the events stay in the order of their numbers. A record numbered past 40 is left out
+even when its cause is listed, as today.
 
 **The tool list.** One property on `signal_trace_start` and one on `signal_watch`, about
 210 bytes of the catalogue's 23,600 (`tests/gui/test_catalogue.cpp`). No change to the
@@ -493,8 +509,8 @@ source compatibility ([Stability](../guide/reference.md#stability)).
 
 ## Decisions
 
-Each with a recommendation first. Discussed one at a time from 2026-12-13; each says
-when it was settled.
+Each with a recommendation first. Discussed one at a time on 2026-12-13, in the order
+4, 1, 2, 3, 5, 6, 7; all were settled that day, and the document accepted.
 
 ### 1. Whether to record slots at all, and how
 
@@ -609,9 +625,15 @@ entries dropped at `destroyed()`** (section 5).
 
 ### 7. The order lines
 
-- **Recommended: indent by `from`,** so the text follows cause across threads.
-- *By `in`,* as today: each thread's nesting is exact, but queued deliveries sit at the
-  top level, away from their cause.
+**Settled on 2026-12-13: a tree by cause** (section 9).
+
+- **Chosen: a tree by cause:** a delivery under its `from`, an emission under its `in`.
+  The text follows cause across threads, which is what the design is for; the numbers,
+  times and events keep the order in time.
+- *In the order they began, indented by `in`* (0086 as it is): each thread's nesting is
+  exact, and interleaving shows, but queued deliveries sit at the top level, marked
+  "queued from #N", and the agent rebuilds the tree.
+- *Both lists:* complete, but about twice the text in every summary with `slots`.
 
 ## Open questions
 
@@ -624,8 +646,6 @@ entries dropped at `destroyed()`** (section 5).
   it; if not, decision 1 stands without the count.
 - **Linux function names.** `dladdr()` finds nothing in most Linux executables. Reading
   the executable's own symbol table would work, but is a symboliser of Sonde's own.
-- **On acceptance:** this document "updates" 0021 and 0086 (0086 named timing slots as a
-  non-goal, for "a design of its own"), and the reverse links are added then.
 
 ## References
 
