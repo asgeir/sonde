@@ -47,7 +47,9 @@ TEST(SignalSpyLayout, TheLookupFindsQtsCallIntoQml)
 
 // Design 0103: what Sonde reads from a queued call, read back from real ones. By behaviour,
 // not by member names, which are private and differ between Qt versions.
-static_assert(sizeof(Sonde::Detail::MetaCallEventLayout) == sizeof(QMetaCallEvent));
+// Sonde reads only the start. Qt 6.8 keeps an argument buffer after it, in the class itself;
+// Qt 6.12 has moved it to QQueuedMetaCallEvent.
+static_assert(sizeof(Sonde::Detail::MetaCallEventLayout) <= sizeof(QMetaCallEvent));
 
 namespace {
 

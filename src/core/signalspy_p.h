@@ -56,7 +56,8 @@ using DeclarativeSignalEmitted = void (*)(QAbstractDeclarativeData *data, QObjec
 SONDE_CORE_EXPORT DeclarativeSignalEmitted *declarativeSignalEmitted();
 
 /// @brief The layout of QtCore's private QAbstractMetaCallEvent and QMetaCallEvent
-///        (qobject_p.h): the same in Qt 6.8 to 6.12 (design 0103, spike 3). Checked against
+///        (qobject_p.h), as far as Sonde reads it: the same in Qt 6.8 to 6.12 (design
+///        0103, spike 3), with more after it in some versions. Checked against
 ///        the private header where it is installed, and at run time before it is relied on.
 struct MetaCallEventLayout : QEvent
 {
