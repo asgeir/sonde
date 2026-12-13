@@ -1531,7 +1531,11 @@ slot with its count, and each signal's row says how many connections it had
   not exported, a module and an offset, as stack samples give.
 - **Across threads.** What a queued slot emits is followed, even when its
   object isn't traced, up to 3 queued hops from a traced signal, and up to
-  200 such records a trace; the rest are counted. What a nested event loop
+  200 such records a trace; the rest are counted. A followed signal's row
+  has no `connected` or `unseen`: Sonde counts a signal's connections only
+  where it is connected to it itself, which is what makes counting safe
+  while other threads connect and emit ([0107](../design/0107-counting-connections-safely.md)).
+  What a nested event loop
   in a slot runs (a dialog's `exec()`) isn't counted as caused by that slot.
 - **Which emission.** A queued delivery is tied to its emission by order,
   per connection. When that can be wrong, the delivery's event says so in

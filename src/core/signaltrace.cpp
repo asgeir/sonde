@@ -205,7 +205,6 @@ struct EmissionExtra
 {
     double at = -1; ///< When it began, in ms since the trace started; -1 without `slots`.
     QString thread; ///< The emitting thread's name.
-    int connected = -1; ///< Connections to the signal, Sonde's left out; -1 if not counted.
 };
 
 /// @brief Connects every traced signal of one object, and follows its children.
@@ -600,10 +599,10 @@ public:
     /// @brief Whether it is a watch's.
     bool isWatch() const { return m_watch; }
 
-    /// @brief Notes emission @p number (0: not recorded) of @p key, with @p hops and
-    ///        @p connected connections (-1: not counted), for the order ties.
+    /// @brief Notes emission @p number (0: not recorded) of @p key, with @p hops, for the
+    ///        order ties. Its connections are counted later, by noteConnected().
     void noteEmission(const SignalKey &key, const QString &objectId, const QString &signature,
-                      qint64 number, int hops, int connected)
+                      qint64 number, int hops)
     {
         const std::scoped_lock lock(m_mutex);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): inserts
@@ -617,14 +616,30 @@ public:
         if (s.kept.size() > static_cast<std::size_t>(kKeptEmissions))
             s.kept.pop_front();
         s.threads.insert(QThread::currentThreadId());
-        if (connected >= 0) {
-            if (s.connected >= 0 && connected != s.connected) {
-                s.changed = true;
-                s.atMost = true;
-            }
-            s.connected = connected;
-            s.connectedSum += connected;
+    }
+
+    /// @brief Notes that an emission of @p key had @p connected connections, Sonde's left
+    ///        out: counted as Sonde's own connection was called (design 0107).
+    void noteConnected(const SignalKey &key, int connected)
+    {
+        const std::scoped_lock lock(m_mutex);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): inserts
+        SignalSlots &s = m_signals[key];
+        if (s.connected >= 0 && connected != s.connected) {
+            s.changed = true;
+            s.atMost = true;
         }
+        s.connected = connected;
+        s.connectedSum += connected;
+    }
+
+    /// @brief Notes that an emission of @p key ended without its connections counted, as
+    ///        when Sonde's connection went during it: what wasn't seen is then at most.
+    void noteUncounted(const SignalKey &key)
+    {
+        const std::scoped_lock lock(m_mutex);
+        if (const auto it = m_signals.find(key); it != m_signals.end())
+            it->atMost = true;
     }
 
     /// @brief Ties the next delivery of the connection (@p key, @p receiver, @p slot) to its
@@ -1185,8 +1200,6 @@ public:
             data.insert(QStringLiteral("thread"), extra.thread);
             data.insert(QStringLiteral("at"), extra.at);
         }
-        if (extra.connected >= 0)
-            data.insert(QStringLiteral("connected"), extra.connected);
         m_events->emitEvent(LogLevel::Info, text, QStringLiteral("trace"), data);
         if (m_spied || m_stoppedSpying)
             addOrderLine({ number, in, text, extra.thread, extra.at, -1 });
@@ -1787,6 +1800,10 @@ struct SpyFrame
     /// @brief How many event loops ran on this thread when it began, while slots are
     ///        recorded; otherwise 0. A nested loop run inside it runs more.
     int loopLevel = 0;
+    /// @brief An emission's connections that are Sonde's own, as it began.
+    int own = 0;
+    /// @brief Whether an emission's connections were counted (design 0107).
+    bool counted = false;
 };
 
 /// @brief How many event loops run on this thread now.
@@ -1935,6 +1952,32 @@ bool isSondes(const QObject *receiver, int methodIndex)
             || std::strcmp(mo->className(), "SondeSignalTrace") == 0;
 }
 
+/// @brief Whether frame entry @p entry is a trace's or watch's own signal, whose
+///        connections are counted: it records slots, and wasn't reached across a hop.
+bool countsConnections(const FrameEntry &entry)
+{
+    return entry.counter->slotLog && entry.hops == 0 && !entry.counter->ended.load();
+}
+
+/// @brief Counts the connections of emission @p frame, once, for the traces and watches that
+///        record its slots (design 0107). Called from the slot callback of Sonde's own
+///        connection to the signal: there Qt holds the reference to the sender's connections
+///        that stops another thread freeing them, which it doesn't yet in the begin callback.
+void countConnections(SpyFrame &frame)
+{
+    frame.counted = true;
+    if (std::none_of(frame.numbers.begin(), frame.numbers.end(), countsConnections))
+        return;
+    const QMetaMethod signal = signalOf(frame.object->metaObject(), frame.index);
+    if (!signal.isValid())
+        return;
+    const int connected = std::max(0, receiversOf(frame.object, signal) - frame.own);
+    for (const FrameEntry &entry : frame.numbers) {
+        if (countsConnections(entry))
+            entry.counter->slotLog->noteConnected({ frame.object, frame.index }, connected);
+    }
+}
+
 /// @brief One trace that follows an emission.
 struct Hit
 {
@@ -2044,11 +2087,12 @@ bool beginEmission(QObject *sender, int signalIndex, void **argv)
             std::any_of(hits.begin(), hits.end(), [](const Hit &h) { return h.trace->slotLog; });
     if (!anySlots && hits.isEmpty())
         return true;
-    int connected = -1;
     QString objectId;
     QString thread;
     if (anySlots) {
-        connected = std::max(0, receiversOf(sender, hits.front().signal) - own);
+        // Counted later, by countConnections(): here Qt doesn't yet hold the reference that
+        // keeps the sender's connections alive (design 0107).
+        stack.at(at).own = own;
         objectId = idFor(sender);
         thread = currentThreadName();
     }
@@ -2066,8 +2110,7 @@ bool beginEmission(QObject *sender, int signalIndex, void **argv)
         SlotLog *log = hit.trace->slotLog.get();
         if (log) {
             log->noteEmission({ sender, signalIndex }, objectId,
-                              QString::fromLatin1(hit.signal.methodSignature()), number, hops,
-                              connected);
+                              QString::fromLatin1(hit.signal.methodSignature()), number, hops);
         }
         if (!record)
             continue;
@@ -2081,7 +2124,7 @@ bool beginEmission(QObject *sender, int signalIndex, void **argv)
         }
         EmissionExtra extra;
         if (log) {
-            extra = { toMs(log->nowNs()), thread, connected };
+            extra = { toMs(log->nowNs()), thread };
         }
         if (QThread::currentThread() == hit.thread) {
             if (hit.handler)
@@ -2124,6 +2167,12 @@ void signalEnd(QObject *sender, int signalIndex)
         const SpyFrame &frame = stack.at(i);
         if (frame.kind == FrameKind::Emission && frame.object == sender
             && frame.index == signalIndex) {
+            if (!frame.counted) {
+                for (const FrameEntry &entry : frame.numbers) {
+                    if (countsConnections(entry))
+                        entry.counter->slotLog->noteUncounted({ sender, signalIndex });
+                }
+            }
             popTo(stack, i);
             return;
         }
@@ -2174,10 +2223,14 @@ void slotBegin(QObject *receiver, int methodIndex, void ** /*argv*/)
                     SpyRegistry::get().epoch.load(std::memory_order_acquire),
                     { },
                     currentLoopLevel() };
-    const SpyFrame *top = stack.empty() ? nullptr : &stack.back();
+    SpyFrame *top = stack.empty() ? nullptr : &stack.back();
     const SignalCapture::Guard guard;
-    if (guard.active() && top && top->kind == FrameKind::Emission && top->epoch == frame.epoch
-        && !top->numbers.isEmpty() && !isSondes(receiver, methodIndex)) {
+    const bool inEmission = top && top->kind == FrameKind::Emission && top->epoch == frame.epoch
+            && !top->numbers.isEmpty();
+    const bool sondes = isSondes(receiver, methodIndex);
+    if (guard.active() && inEmission && sondes && !top->counted)
+        countConnections(*top);
+    if (guard.active() && inEmission && !sondes) {
         DeliveryStart common;
         for (const FrameEntry &entry : top->numbers) {
             if (!entry.counter->slotLog || entry.counter->ended.load())

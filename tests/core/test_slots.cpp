@@ -222,7 +222,8 @@ TEST_F(SlotsTest, ADirectMethodSlotIsRecordedAndADirectFunctionIsNot)
     const QList<QJsonObject> poked = emissions(all, QStringLiteral("poked()"));
     ASSERT_EQ(poked.size(), 1) << dump(all);
     const qint64 number = poked.at(0).value(QStringLiteral("emission")).toInteger();
-    EXPECT_EQ(poked.at(0).value(QStringLiteral("connected")).toInt(), 3) << dump(all);
+    // Counted during the emission, for the summary only (design 0107).
+    EXPECT_FALSE(poked.at(0).contains(QStringLiteral("connected"))) << dump(all);
     EXPECT_EQ(poked.at(0).value(QStringLiteral("thread")).toString(), QStringLiteral("main"));
 
     const QList<QJsonObject> runs = deliveries(all);
@@ -298,6 +299,24 @@ TEST_F(SlotsTest, SondesOwnConnectionsAreNeitherRecordedNorCounted)
             content(stopped).value(QStringLiteral("signals")).toArray().at(0).toObject();
     EXPECT_EQ(signalRow.value(QStringLiteral("connected")).toInt(), 1) << dump({ signalRow });
     EXPECT_EQ(signalRow.value(QStringLiteral("unseen")).toInt(), 0) << dump({ signalRow });
+}
+
+TEST_F(SlotsTest, ASignalConnectedOnlyToFunctorsSaysHowManyWerentSeen)
+{
+    // No slot callback comes for a functor: the count comes from Sonde's own connection's
+    // (design 0107).
+    Receiver receiver(QStringLiteral("receiver"));
+    QObject::connect(emitter, &TestObject::poked, &receiver, [] { });
+    QObject::connect(emitter, &TestObject::poked, &receiver, [] { });
+    const QJsonObject started = start();
+    emitter->poke();
+    emitter->poke();
+    const QJsonObject stopped = stop(started);
+    const QJsonObject signalRow =
+            content(stopped).value(QStringLiteral("signals")).toArray().at(0).toObject();
+    EXPECT_EQ(signalRow.value(QStringLiteral("connected")).toInt(), 2) << dump({ signalRow });
+    EXPECT_EQ(signalRow.value(QStringLiteral("unseen")).toInt(), 4) << dump({ signalRow });
+    EXPECT_FALSE(signalRow.contains(QStringLiteral("atMost"))) << dump({ signalRow });
 }
 
 TEST_F(SlotsTest, AQueuedChainAcrossTwoThreadsIsATreeByCause)
