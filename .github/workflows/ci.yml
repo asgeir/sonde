@@ -5,8 +5,9 @@
 #           Linux, macOS and Windows; then install, and build an application against
 #           the install (tests/package_test.py); on Linux, MCP's conformance suite
 #           (tests/conformance/run.py, design 0089)
-#   lint    formatting, clang-tidy, Doxygen, the documentation links and guide coverage, with the
-#           tool versions the pre-push hook uses
+#   lint    the design documents and the changelog (design 0104), formatting, clang-tidy,
+#           Doxygen, the documentation links and guide coverage, with the tool versions the
+#           pre-push hook uses
 #   no-rtti the libraries, programs and tests built as an application without RTTI or
 #           exceptions builds them (-fno-rtti -fno-exceptions), then the unit and smoke tests
 #   chaos   the chaos test, in a disposable container (design 0029)
@@ -287,10 +288,18 @@ jobs:
       SONDE_REQUIRE_TOOLS: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the changelog check compares with master (design 0104)
 
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
+
+      # Quick, so first. With CI=true, the changelog check fails if master is missing.
+      - name: Design documents and the changelog
+        run: |
+          python tools/check.py design
+          python tools/check.py changelog
 
       - name: Install Ninja and clang-format
         run: python -m pip install "ninja==${{ env.NINJA_VERSION }}" "clang-format==${{ env.CLANG_FORMAT_VERSION }}"

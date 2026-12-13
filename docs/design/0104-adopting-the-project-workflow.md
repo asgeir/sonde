@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; the preparatory commit (D5) done |
+| **Status** | Accepted; the preparatory commit (D5) and the checks (D5 to D8) done |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0001](0001-design-documents.md) (decisions and prior art in design documents), [0097](0097-faster-checks.md) (what the hooks run) |
@@ -297,6 +297,27 @@ then the documents and rules.
   decided" and "(0082-0086)", and commits that name the document only in their message.
   Each commit was confirmed by what it changed. Each "Updated by" link added reuses the
   description of the "Updates" row it answers.
+- **Two more stale statuses,** fixed in "Say that 0071's phase 2 and 0095 were released
+  in 1.15.0" (2026-12-13) and "Say that 0096 to 0101 were released in 1.16.0"
+  (2026-12-13): documents that still said "unreleased" after their release. The second
+  was found only after rebasing onto `origin/master`: the branch had been cut from a
+  local `master` older than 1.16.0. A check for this would compare an "unreleased"
+  status with the release tags; not built.
+- **The checks (D5 to D8),** "Check the design documents, the changelog and the branch
+  (0104)" (2026-12-13). `tools/workflow_checks.py` is the plugin's file, which the
+  plugin split out of its own `check.py` for this ("Move the built-in checks into
+  tools/workflow_checks.py", 2026-12-13). Each check takes the root and its settings
+  and returns its problems and a note, so Sonde's `check.py` prints them in its own
+  form, with GitHub annotations in CI.
+- **"Changelog: none" covers its own commit only,** not the branch as D6 was worded.
+  Wiring the check showed why: this branch's documentation commits carry the trailer,
+  and it excused a later commit's code. The check now names each commit that changes
+  what ships and has neither the trailer nor a changelog entry on the branch. The
+  plugin changed the same way ("Let "Changelog: none" excuse only its own commit",
+  2026-12-13).
+- **CI's strictness** comes from `CI=true`, which GitHub sets: there the changelog check
+  fails without `master` to compare with, rather than skipping, and the lint job's
+  checkout fetches the whole history (6 MiB).
 
 ## Open questions
 

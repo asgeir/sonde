@@ -15,17 +15,24 @@ Commands:
     smoke         the smoke test alone (after a build)
     smoke-threaded  the smoke test with SONDE_THREADED=1 (after a build)
     lint          clang-tidy, Doxygen, the documentation link check and the guide coverage check
+    design        the design documents are well formed, link each other both ways, and the
+                  roster lists each with its status (design 0104)
+    changelog     a branch that changes what ships changes CHANGELOG.md too, unless one of
+                  its commits has the trailer "Changelog: none" (design 0104)
+    branch        fail on master (design 0104)
     pre-commit    what the pre-commit hook runs (see below)
     smoke-both    the smoke test with and without SONDE_THREADED=1, side by side
     pre-push      what the pre-push hook runs (see below)
     hooks         install the git hooks (git config core.hooksPath .githooks)
 
 pre-commit checks what is being committed:
+    - it isn't on master
     - staged C++ files are formatted (their staged content, not the working copy).
       A file that isn't is formatted and staged again, unless it has unstaged
       changes too; then the commit stops
     - staged Python files compile
     - if Markdown is staged, the documentation links resolve
+    - if a design document is staged, the design documents are consistent
     - if Markdown, code or build files are staged, every feature is in a guide, the
       skills meet the Agent Skills format (tests/check_skill.py),
       and the website's agent files and design pages are whole (tests/check_coverage.py,
@@ -33,7 +40,7 @@ pre-commit checks what is being committed:
     - if code or build files are staged: build and unit tests. If they pass and
       nothing is left unstaged, the tree is recorded as tested (design 0097)
 
-pre-push checks what is being pushed: format-check, build, the unit tests (unless
+pre-push checks what is being pushed: design, changelog, format-check, build, the unit tests (unless
 HEAD's tree was recorded at a commit and nothing has changed since), both smoke
 tests side by side, and lint
 
@@ -45,6 +52,8 @@ Environment:
     SONDE_REQUIRE_TOOLS  if set, lint fails when clang-tidy or Doxygen wasn't found
                       when configuring, instead of skipping that check (as CI does)
     SONDE_SMOKE_TIMEOUT  seconds the smoke test may take (default 300), for slow builds
+    CI                when "true" (as GitHub sets it), the changelog check fails if there is
+                      no master or origin/master to compare with, rather than skipping
     CLANG_FORMAT      the clang-format to use (default: the one on PATH, as
                       pinned by mise.toml, or Homebrew's LLVM)
 
@@ -64,12 +73,17 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import workflow_checks  # beside this file: the project-workflow plugin's checks, copied unchanged (0104)
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CPP = (".cpp", ".h")
 # Changes under these paths need a build and the tests; docs-only commits don't. README.md and
 # tools.md hold the tool tables that tests/gui/test_catalogue.cpp checks.
 CODE_PATHS = ("src/", "tests/", "tools/", "examples/", "cmake/", "CMakeLists.txt", ".clang-tidy", "Doxyfile",
               "README.md", "docs/guide/tools.md")
+# What ships: a branch that changes these needs a changelog entry (design 0104).
+SHIPPED_PATHS = ("src/", "tools/cli/", "tools/bridge/", "cmake/", "CMakeLists.txt", "templates/", "plugins/")
+DESIGN_DIR = "docs/design"
 
 
 # What `git rev-parse --local-env-vars` lists: git sets some of them (GIT_DIR, GIT_INDEX_FILE)
@@ -442,6 +456,28 @@ def coverage():
     return done(start, run([sys.executable, "tests/check_site.py"]) and ok)
 
 
+def workflow_check(name, found):
+    """Reports what one of workflow_checks' checks found: its (problems, note)."""
+    problems, note = found
+    start = step(name)
+    if problems:
+        show_failure(problems)
+    return done(start, not problems, note)
+
+
+def design():
+    return workflow_check("design documents", workflow_checks.check_design(ROOT, DESIGN_DIR))
+
+
+def changelog():
+    return workflow_check("changelog", workflow_checks.check_changelog(
+        ROOT, "master", SHIPPED_PATHS, "CHANGELOG.md", strict=os.environ.get("CI") == "true"))
+
+
+def branch():
+    return workflow_check("branch", workflow_checks.check_branch(ROOT, "master"))
+
+
 def lint():
     return (cmake_target("clang-tidy", "clang-tidy") and cmake_target("docs", "Doxygen (warnings are errors)")
             and links() and coverage())
@@ -514,7 +550,7 @@ def pre_commit():
     staged = staged_files()
     if not staged:
         return True
-    ok = True
+    ok = branch()
     cpp = [f for f in staged if f.endswith(CPP)]
     if cpp:
         ok = format_staged(cpp) and ok
@@ -523,6 +559,8 @@ def pre_commit():
         ok = python_compiles(python) and ok
     if any(f.endswith(".md") for f in staged):
         ok = links() and ok
+    if any(f.startswith(DESIGN_DIR + "/") for f in staged):
+        ok = design() and ok
     if any(f.endswith(".md") or f.startswith(CODE_PATHS) for f in staged):
         ok = coverage() and ok
     if ok and any(f.startswith(CODE_PATHS) for f in staged):
@@ -538,7 +576,8 @@ def pre_commit():
 
 def pre_push():
     tested = head_tree_tested()
-    ok = format_check() and build()
+    ok = design() and changelog()  # quick, and their fixes change the tree: first
+    ok = ok and format_check() and build()
     if ok and tested:
         print("    HEAD's tree passed the unit tests at a commit (design 0097): not running them again")
     ok = ok and (tested or unit_tests()) and smoke_tests_together() and lint()
@@ -555,7 +594,7 @@ def install_hooks():
 
 def main():
     commands = {"format": format_all, "format-check": format_check, "test": test, "lint": lint,
-                "unit": unit_tests, "smoke": smoke_test,
+                "design": design, "changelog": changelog, "branch": branch, "unit": unit_tests, "smoke": smoke_test,
                 "smoke-threaded": lambda: smoke_test(threaded=True), "smoke-both": smoke_tests_together,
                 "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
     if sys.argv[1:] == ["format", "--untracked"]:
