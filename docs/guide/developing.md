@@ -539,7 +539,10 @@ event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
   fails the run; each is an error annotation on the summary page, naming its
   first frame in Sonde, and the files are in the run's `tsan-reports`
   artifact.
-- **Locally,** with Docker: `python3 tests/tsan/run.py`. On a Linux host,
+- **Locally,** with Docker: `python3 tests/tsan/run.py`. To check a fix
+  without the whole run, `--tests REGEX` runs only the unit tests whose names
+  match, in both threading modes, and neither the smoke test nor the chaos
+  test: `python3 tests/tsan/run.py --tests 'TraceTest'`. On a Linux host,
   first `sudo sysctl vm.mmap_rnd_bits=28`: TSan can't start with more address
   randomisation, and Docker stops it working around that itself.
 - **Slower tests.** Under TSan the tests run several times slower, so the run
