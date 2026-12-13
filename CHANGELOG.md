@@ -15,6 +15,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   and what their slots emit is followed across up to 3 hops, so a trace's summary reads
   as a tree by cause across threads. Each signal says how many of its connections no
   hook saw. Without `slots`, nothing changes.
+- **Who holds the socket name** ([things that go wrong](docs/guide/agent-loop.md#things-that-go-wrong),
+  design [0105](docs/design/0105-a-name-another-copy-holds.md)): when a copy of the
+  application can't listen on its local socket because another process holds it, its
+  warning names that process, and it leaves a record beside the socket. A bridge that
+  reaches a holder that doesn't answer, such as an old copy stopped in a debugger, says
+  within 5 s who it is and which copy couldn't listen, instead of waiting and then
+  saying the application isn't running; so does `sonde bridge --docker`. `sonde status`
+  says who holds the name and whether it answers. Once the holder answers again, its
+  first answer to a tool call notes that a newer copy couldn't listen.
 
 ### Changed
 

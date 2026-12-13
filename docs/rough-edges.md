@@ -58,11 +58,6 @@ the entry links to it.
   the agents' choice, on too few runs to say more, not a slower Sonde. Nothing to fix in
   the connection; whether agents use Sonde once it is up is the skill's question above.
 
-- **2026-12-11: a stale instance keeps the local socket and nothing says so.** A
-  Dolphin left running held `kde-mcp`; the next one started without Sonde and a fixer
-  spent time on why the tools had gone. A fix: when listening fails because the name is
-  in use, log it where `sonde doctor` and the bridge can report it.
-
 - **2026-12-11: a deleted delegate lingers in `object_tree`.** In KClock a removed
   row's delegate stays listed as "(disabled)" until it is destroyed. A fix: mark
   delegates being removed, or leave them out with `visibleOnly`.
@@ -87,6 +82,16 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-11: a stale instance keeps the local socket and nothing says so.** A
+  Dolphin left running held `kde-mcp`; the next one started without Sonde and a fixer
+  spent time on why the tools had gone. A fix: when listening fails because the name is
+  in use, log it where `sonde doctor` and the bridge can report it.
+  Fixed in "Say who holds a refused socket name (0105)": the refused copy names the holder in its warning
+  and in a record beside the socket; a bridge that reaches a holder that doesn't answer
+  says who it is and which copy was refused, `sonde status` says the same, and once the
+  holder answers, its first answer to a call notes the newer copy
+  ([0105](design/0105-a-name-another-copy-holds.md)).
 
 - **2026-12-13: `signal_unwatch` with `all` dropped a watch's slot counts.** Checking
   0103 on stream-player, `signal_unwatch {"all": true}` said only "Ended 1 watch(es)",

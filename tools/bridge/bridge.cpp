@@ -67,6 +67,10 @@ namespace {
 
 /// @brief How often a waiting bridge retries the connection.
 constexpr int kRetryIntervalMs = 500;
+/// @brief How long a connection that opened has to answer the bridge's server/discover
+///        before what waits for it is answered with who holds the socket (design 0105). A
+///        running application answers in milliseconds.
+constexpr int kDiscoverTimeoutMs = 5000;
 /// @brief After stdin closes, the longest the bridge waits for outstanding responses.
 constexpr int kDrainTimeoutMs = 30000;
 /// @brief A waiting bridge that failed before the client asked anything: the longest it
@@ -163,6 +167,22 @@ QByteArray errorLine(const QJsonValue &id, int code, const QString &message,
 QByteArray notConnectedError(const QJsonValue &id, const QString &message, bool modern)
 {
     return errorLine(id, modern ? kNotConnectedModernCode : kNotConnectedCode, message);
+}
+
+/// @brief @p structured as compact JSON with `$message` first, as Sonde sends a structured
+///        result's text block (design 0040): a model reads the message before the data.
+QString messageFirst(const QJsonObject &structured)
+{
+    QJsonObject rest = structured;
+    const QJsonValue message = rest.take(QStringLiteral("$message"));
+    QString data = QString::fromUtf8(QJsonDocument(rest).toJson(QJsonDocument::Compact));
+    if (message.isUndefined())
+        return data;
+    const QString head = QStringLiteral("{\"$message\":")
+            + QString::fromUtf8(QJsonDocument(QJsonArray{ message }).toJson(QJsonDocument::Compact))
+                      .mid(1)
+                      .chopped(1);
+    return rest.isEmpty() ? head + u'}' : head + u',' + data.mid(1);
 }
 
 /// @brief A notification line.
@@ -312,6 +332,9 @@ public:
         connect(&m_holdCheck, &QTimer::timeout, this, &Bridge::expireHeld);
         m_answerTimer.setSingleShot(true);
         connect(&m_answerTimer, &QTimer::timeout, this, &Bridge::answerEarly);
+        m_discoverTimer.setSingleShot(true);
+        m_discoverTimer.setInterval(kDiscoverTimeoutMs);
+        connect(&m_discoverTimer, &QTimer::timeout, this, &Bridge::onDiscoverSilent);
     }
 
     /// @brief Starts connecting once the event loop runs (so an immediate failure can exit() it).
@@ -357,8 +380,9 @@ public:
             return;
         }
         if (m_up->isOpen() && m_probing) {
-            m_pending += line; // until the application's era is known
+            waitForDiscover(line, ids);
         } else if (m_up->isOpen()) {
+            noteStaleCopy(line);
             toApplication(line);
         } else if (m_answeredEarly) {
             answerLocally(line); // the application isn't there yet (design 0038)
@@ -499,6 +523,8 @@ private:
     void probeEra()
     {
         m_probing = true;
+        m_silentWhy.clear();
+        m_discoverTimer.start();
         m_appModern = false;
         const QString id =
                 kOwnIdPrefix + QStringLiteral("discover-") + QString::number(++m_probeCount);
@@ -941,6 +967,7 @@ private:
         m_answeredEarly = false;
         m_answerTimer.stop();
         m_waited.invalidate();
+        m_waitWhy.clear();
         // The client's lines wait for the application's era (design 0073).
         probeEra();
     }
@@ -950,6 +977,9 @@ private:
     void onProbed(const QJsonObject &answer)
     {
         m_probing = false;
+        m_discoverTimer.stop();
+        if (!std::exchange(m_silentWhy, { }).isEmpty())
+            (void)std::fprintf(stderr, "sonde-bridge: the application answers again\n");
         const QJsonObject result = answer.value(QStringLiteral("result")).toObject();
         m_appModern = result.value(QStringLiteral("supportedVersions"))
                               .toArray()
@@ -1052,11 +1082,7 @@ private:
                    && method != QLatin1StringView("logging/setLevel")
                    && method != QLatin1StringView("resources/subscribe")
                    && method != QLatin1StringView("resources/unsubscribe")) {
-            return notConnectedError(id,
-                                     QStringLiteral("The application isn't running yet; start "
-                                                    "it, and its tools appear in this server's "
-                                                    "list."),
-                                     false);
+            return notConnectedError(id, notRunningYet(), false);
         }
         return jsonLine({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
                           { QStringLiteral("id"), id },
@@ -1199,6 +1225,9 @@ private:
         (void)std::fprintf(
                 stderr,
                 "sonde-bridge: server closed the connection; waiting for it to come back\n");
+        m_discoverTimer.stop();
+        m_silentWhy.clear();
+        m_noteCalls.clear();
         m_buffer.clear();
         m_ownIds.clear();
         m_toolLists.clear();
@@ -1231,6 +1260,146 @@ private:
         m_retry.start();
     }
 
+    /// @brief The connection opened but server/discover hasn't been answered in time: the
+    ///        process holding the socket doesn't answer (design 0105). What waits for it,
+    ///        held across a restart or sent since, is answered with who it is; the
+    ///        connection stays, in case it answers later.
+    void onDiscoverSilent()
+    {
+        if (!m_probing || !m_up->isOpen())
+            return;
+        m_silentWhy = m_up->silentWhy(kDiscoverTimeoutMs / 1000);
+        (void)std::fprintf(stderr, "sonde-bridge: %s\n", qPrintable(m_silentWhy));
+        QByteArray notifications;
+        for (const QByteArray &line : std::exchange(m_pending, { }).split('\n')) {
+            const QHash<QString, QJsonValue> ids = messageIds(line, true);
+            if (ids.isEmpty()) {
+                if (!line.isEmpty())
+                    notifications += line + '\n'; // for the application, if it answers
+                continue;
+            }
+            for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
+                m_outstanding.remove(it.key());
+                toClient(notConnectedError(it.value(), m_silentWhy, m_clientModern));
+            }
+        }
+        m_pending = notifications;
+        for (const Held &h : std::exchange(m_held, { })) {
+            for (auto it = h.ids.cbegin(); it != h.ids.cend(); ++it) {
+                m_outstanding.remove(it.key());
+                toClient(notConnectedError(it.value(), m_silentWhy, m_clientModern));
+            }
+        }
+    }
+
+    /// @brief @p line, with @p ids, while server/discover is unanswered: it waits until the
+    ///        application's era is known (design 0073); once the holder has been silent too
+    ///        long, its requests are answered at once with why (design 0105).
+    void waitForDiscover(const QByteArray &line, const QHash<QString, QJsonValue> &ids)
+    {
+        if (m_silentWhy.isEmpty() || ids.isEmpty()) {
+            m_pending += line;
+            return;
+        }
+        for (auto it = ids.cbegin(); it != ids.cend(); ++it) {
+            m_outstanding.remove(it.key());
+            toClient(notConnectedError(it.value(), m_silentWhy, m_clientModern));
+        }
+    }
+
+    /// @brief The error for a request held longer than the hold time: why, if the bridge
+    ///        knows (design 0105).
+    QString heldTooLong() const
+    {
+        if (!m_silentWhy.isEmpty())
+            return m_silentWhy;
+        if (!m_waitWhy.isEmpty())
+            return m_waitWhy + QStringLiteral(" Waited %1 s.").arg(m_policy.holdSeconds);
+        const QString why =
+                QStringLiteral("The application is not running (it may be restarting or "
+                               "have crashed); waited %1 s for it. "
+                               "Try again once it is back.")
+                        .arg(m_policy.holdSeconds);
+        const QString refusal = m_up->refusalNote();
+        return refusal.isEmpty() ? why : why + u' ' + refusal;
+    }
+
+    /// @brief The error for a call before the application has first connected.
+    QString notRunningYet() const
+    {
+        if (!m_waitWhy.isEmpty())
+            return m_waitWhy;
+        const QString why = QStringLiteral("The application isn't running yet; start it, and its "
+                                           "tools appear in this server's list.");
+        const QString refusal = m_up->refusalNote();
+        return refusal.isEmpty() ? why : why + u' ' + refusal;
+    }
+
+    /// @brief Before @p line goes to the application: if it holds a calls tools and the copy
+    ///        connected holds a name a newer copy couldn't listen on, the note goes with the
+    ///        first answer that can carry it (design 0105). One stat of a file per line.
+    void noteStaleCopy(const QByteArray &line)
+    {
+        bool calls = false;
+        for (const QJsonObject &m : messagesIn(line)) {
+            if (isToolCall(m)) {
+                calls = true;
+                m_noteCalls.insert(idKey(m.value(QStringLiteral("id"))));
+            }
+        }
+        if (calls && m_staleNote.isEmpty())
+            m_staleNote = m_up->staleNote();
+        if (m_staleNote.isEmpty())
+            m_noteCalls.clear();
+    }
+
+    /// @brief @p m, the application's answer to a tools/call, with the stale-copy note at the
+    ///        front of what the model reads first: `$message` for a structured result, whose
+    ///        one text block is that structure as JSON, else a text block of its own.
+    QJsonObject withStaleNote(QJsonObject m)
+    {
+        if (!m_noteCalls.remove(idKey(m.value(QStringLiteral("id")))) || m_staleNote.isEmpty())
+            return m;
+        QJsonObject result = m.value(QStringLiteral("result")).toObject();
+        if (result.isEmpty())
+            return m; // a JSON-RPC error: the next call carries it
+        const QString note = std::exchange(m_staleNote, { });
+        m_noteCalls.clear();
+        QJsonArray content = result.value(QStringLiteral("content")).toArray();
+        if (result.contains(QStringLiteral("structuredContent"))) {
+            QJsonObject structured = result.value(QStringLiteral("structuredContent")).toObject();
+            const QString message = structured.value(QStringLiteral("$message")).toString();
+            structured.insert(QStringLiteral("$message"),
+                              message.isEmpty() ? note : note + QStringLiteral("\n\n") + message);
+            result.insert(QStringLiteral("structuredContent"), structured);
+            for (qsizetype i = 0; i < content.size(); ++i) {
+                QJsonObject block = content.at(i).toObject();
+                if (block.value(QStringLiteral("type")).toString() == QLatin1String("text")) {
+                    block.insert(QStringLiteral("text"), messageFirst(structured));
+                    content.replace(i, block);
+                }
+            }
+        } else {
+            content.prepend(QJsonObject{ { QStringLiteral("type"), QStringLiteral("text") },
+                                         { QStringLiteral("text"), note } });
+        }
+        result.insert(QStringLiteral("content"), content);
+        m.insert(QStringLiteral("result"), result);
+        return m;
+    }
+
+    /// @brief @p line, a response or a batch, with the stale-copy note added (see above).
+    QByteArray withStaleNote(const QByteArray &line)
+    {
+        const QJsonDocument doc = QJsonDocument::fromJson(line);
+        if (doc.isObject())
+            return jsonLine(withStaleNote(doc.object())).chopped(1);
+        QJsonArray out;
+        for (const auto &v : doc.array())
+            out.append(withStaleNote(v.toObject()));
+        return QJsonDocument(out).toJson(QJsonDocument::Compact);
+    }
+
     /// @brief Answers held requests that waited longer than the hold time with an error.
     void expireHeld()
     {
@@ -1242,13 +1411,7 @@ private:
             }
             for (auto it = h.ids.cbegin(); it != h.ids.cend(); ++it) {
                 m_outstanding.remove(it.key());
-                toClient(notConnectedError(
-                        it.value(),
-                        QStringLiteral("The application is not running (it may be restarting or "
-                                       "have crashed); waited %1 s for it. "
-                                       "Try again once it is back.")
-                                .arg(m_policy.holdSeconds),
-                        m_clientModern));
+                toClient(notConnectedError(it.value(), heldTooLong(), m_clientModern));
             }
         }
         m_held = std::move(keep);
@@ -1263,8 +1426,10 @@ private:
         // After a successful connection, --reconnect keeps retrying for as long as the client
         // is there.
         const bool retry = m_everConnected ? m_policy.reconnect : m_policy.retry;
+        const QString waitWhy = failure.forAgent ? failure.message : QString();
+        const bool newWhy = !waitWhy.isEmpty() && waitWhy != std::exchange(m_waitWhy, waitWhy);
         if (retry && failure.transient && !timedOut) {
-            if (!m_announcedWait) {
+            if (!m_announcedWait || newWhy) {
                 (void)std::fprintf(stderr, "sonde-bridge: waiting for %s (%s)\n",
                                    qPrintable(m_up->name()), qPrintable(failure.message));
                 m_announcedWait = true;
@@ -1328,7 +1493,11 @@ private:
             const bool called = std::any_of(ids.keyBegin(), ids.keyEnd(), [this](const QString &k) {
                 return m_toolCalls.contains(k);
             });
-            out += (called ? withLateInstructions(relayed) : relayed) + '\n';
+            const QByteArray instructed = called ? withLateInstructions(relayed) : relayed;
+            const bool noted = std::any_of(ids.keyBegin(), ids.keyEnd(), [this](const QString &k) {
+                return m_noteCalls.contains(k);
+            });
+            out += (noted ? withStaleNote(instructed) : instructed) + '\n';
         }
         toClient(out);
         finishIfDone();
@@ -1421,6 +1590,14 @@ private:
     QTimer m_retry; ///< Delays connection retries.
     QTimer m_holdCheck; ///< Expires held lines while reconnecting.
     QElapsedTimer m_waited; ///< Time spent trying to connect.
+    QTimer m_discoverTimer; ///< Fires when the connection hasn't answered server/discover.
+    QString m_silentWhy; ///< Why a connection that opened doesn't answer, once it has been
+    ///< silent too long (design 0105); empty otherwise.
+    QString m_waitWhy; ///< Why the last attempt to reach the application failed, as a whole
+    ///< sentence for the client, if the upstream gave one (design 0105).
+    QString m_staleNote; ///< A note for the client that the copy it reaches holds a name a
+    ///< newer copy couldn't listen on, until a result can carry it (design 0105).
+    QSet<QString> m_noteCalls; ///< The tools/call requests the note may go with, by idKey().
 };
 
 } // namespace

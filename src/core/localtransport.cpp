@@ -4,9 +4,11 @@
 // Newline-delimited JSON-RPC over QLocalServer (the MCP stdio framing, on a
 // local socket). Each connection is one MCP session.
 
+#include "localname_p.h"
 #include "peer_p.h"
 #include "server_p.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QJsonDocument>
 #include <QtNetwork/QLocalServer>
@@ -65,18 +67,28 @@ bool LocalTransport::listen(const QString &name)
         QLocalSocket probe;
         probe.connectToServer(name);
         if (probe.waitForConnected(200)) {
-            qWarning("Sonde: local server name '%s' is in use by another process",
-                     qPrintable(name));
+            // Say who, here and beside the socket, where the bridge and `sonde status` look
+            // (design 0105): an agent rarely sees this process's output.
+            const qint64 holder = LocalName::listenerOf(probe.socketDescriptor());
+            const QString who =
+                    holder > 0 ? QStringLiteral(": ") + LocalName::describe(holder) : QString();
+            qWarning("Sonde: local server name '%s' is in use by another process%s",
+                     qPrintable(name), qPrintable(who));
+            LocalName::writeRefusal(name, QCoreApplication::applicationPid(), holder);
             return false;
         }
     }
-    if (m_server->listen(name))
+    if (m_server->listen(name)) {
+        LocalName::clearRefusal(name);
         return true;
+    }
     if (m_server->serverError() == QAbstractSocket::AddressInUseError) {
         // A stale socket file from a crashed process.
         QLocalServer::removeServer(name);
-        if (m_server->listen(name))
+        if (m_server->listen(name)) {
+            LocalName::clearRefusal(name);
             return true;
+        }
     }
     qWarning("Sonde: cannot listen on local socket '%s': %s", qPrintable(name),
              qPrintable(m_server->errorString()));

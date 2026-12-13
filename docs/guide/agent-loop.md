@@ -131,7 +131,7 @@ ready: local socket myapp-mcp-amber-falcon-tide, http://127.0.0.1:9318/mcp
 ```
 
 The other commands are `stop`, `sonde status` (whether it is running, its
-process id and endpoints), `log -n 100`, `endpoint` (this checkout's
+process id and endpoints, and who holds the local socket name), `log -n 100`, `endpoint` (this checkout's
 endpoints, with no application needed) and `bridge` (step 3). On Windows,
 `sonde start` sets `QT_FORCE_STDERR_LOGGING=1` for the application, unless
 the configuration sets it, so Qt's messages reach `sonde log` even though
@@ -414,6 +414,18 @@ name or port, and `sonde` says which, from that copy's `app_info`:
   names, use `{instance}` ([Several checkouts](#several-checkouts)). With
   `{instance}`, a taken port isn't a problem: the application takes the
   next one.
+
+**"Something holds the socket … but hasn't answered".** A process has the
+socket name but doesn't answer, so the bridge names it: "Something holds the
+socket 'kde-mcp' but hasn't answered in 5 s: pid 1127 (/build/bin/dolphin).
+It may be stopped in a debugger, paused, hung or busy." Often it is an old
+copy stopped in a debugger, and a newer copy that couldn't listen is named
+too: "pid 1180 (...) couldn't listen on the socket 'kde-mcp' at 12:03:41:
+another process held it." Continue the old copy or stop it, then start the
+application again. `sonde status` says the same. If the old copy answers
+again while the newer one runs, its first answer to a tool call says so,
+with which process to stop
+([design 0105](../design/0105-a-name-another-copy-holds.md)).
 
 **Tool calls time out.** The application is probably paused in the
 debugger, at a breakpoint or after a crash. Its event loop isn't running,

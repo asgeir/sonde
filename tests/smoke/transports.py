@@ -669,6 +669,112 @@ esac
           f"a client that leaves while the container's bridge starts: a clean exit (status {status})")
 
 
+def run_stale_holder(env):
+    """A copy of the application that holds the socket but doesn't answer, stopped as in a
+    debugger, and a newer copy refused the name (design 0105): the refused copy, a bridge,
+    a relay through a stand-in docker and `sonde status` each say who holds it; once it runs
+    again, the first answer carries a note about the newer copy. POSIX only, for SIGSTOP and
+    the stand-in."""
+    if os.name == "nt":
+        return
+    print("a stale copy holds the socket name")
+    local = LOCAL + "-stale"
+    work = tempfile.mkdtemp()
+    with open(os.path.join(work, "docker"), "w") as f:
+        f.write(f"""#!/bin/sh
+case "$1" in
+ps) echo abc123; exit 0 ;;
+exec) shift 4; if [ "$1" = --user ]; then shift 2; fi; exec '{program(BRIDGE)}' "$@" ;;
+esac
+""")
+    os.chmod(os.path.join(work, "docker"), 0o755)
+    os.makedirs(os.path.join(work, ".sonde"))
+    with open(os.path.join(work, ".sonde", "config.json"), "w") as f:
+        json.dump({"run": [program(DEMO)], "local": local}, f)
+    holder = subprocess.Popen([program(DEMO), "--local", local], env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    newer = None
+    first = StdioClient([program(BRIDGE), "--reconnect", local], stderr=subprocess.DEVNULL)
+    clients = [first]
+    try:
+        first.send(initialize("smoke"))
+        r = first.wait(1)
+        check(r is not None and "result" in r, "a bridge connects to the first copy")
+        first.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        r = first.call("app_info")
+        check(r is not None and r["structuredContent"].get("pid") == holder.pid,
+              f"and reaches it ({r and r['structuredContent'].get('pid')})")
+
+        os.kill(holder.pid, signal.SIGSTOP)
+        newer = subprocess.Popen([program(DEMO), "--local", local], env=env, text=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        said = stderr_line(newer, "is in use by another process")
+        check(said is not None and f"pid {holder.pid} (" in said,
+              f"the refused copy names the holder on stderr ({said})")
+
+        # A bridge that connects to the stopped holder: no answer to its discover, so it
+        # answers the client with who holds the socket and which copy couldn't listen.
+        second = StdioClient([program(BRIDGE), "--reconnect", local], stderr=subprocess.DEVNULL)
+        clients.append(second)
+        second.send(initialize("smoke"))
+        r = second.wait(1, timeout=30)
+        why = (r or {}).get("error", {}).get("message", "")
+        check("hasn't answered" in why and f"pid {holder.pid} (" in why and f"pid {newer.pid} (" in why,
+              f"a bridge says the holder doesn't answer, and which copy was refused ({r})")
+        second.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                     "params": {"name": "app_info", "arguments": {}}})
+        r = second.wait(2, timeout=5)
+        check(r is not None and "hasn't answered" in r.get("error", {}).get("message", ""),
+              f"and answers what comes next at once ({r})")
+
+        # The same through a relay, whose bridge inside answers its probe with that.
+        relay = StdioClient([program("sonde"), "bridge", "--docker", "label=app=1", local,
+                             "--answer-after", "0"], cwd=work,
+                            env=dict(env, PATH=work + os.pathsep + env.get("PATH", "")))
+        clients.append(relay)
+        relay.send(initialize("smoke", protocol="2025-06-18"))
+        check(relay.wait(1) is not None, "a relay answers initialize itself")
+        # The bridge inside says so on the relay's stderr first; "waiting for" is the relay's
+        # own line, once it has ended that bridge and kept why.
+        said = stderr_line(relay.proc, "(Something holds the socket", timeout=30)
+        check(said is not None and said.startswith("sonde-bridge: waiting for")
+              and f"pid {holder.pid} (" in said,
+              f"the relay says on stderr that the holder doesn't answer ({said})")
+        relay.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                    "params": {"name": "app_info", "arguments": {}}})
+        r = relay.wait(2, timeout=10)
+        why = (r or {}).get("error", {}).get("message", "")
+        check(f"pid {holder.pid} (" in why and f"pid {newer.pid} (" in why,
+              f"and so does its answer to a call ({r})")
+
+        status = subprocess.run([program("sonde"), "status"], cwd=work, env=env,
+                                capture_output=True, text=True, timeout=30).stdout
+        check(f"held by pid {holder.pid} (" in status and "doesn't answer" in status
+              and f"pid {newer.pid} (" in status,
+              f"sonde status says the same: {status!r}")
+
+        # Running again, the holder answers the first bridge: its first answer to a call says
+        # a newer copy couldn't listen, and the next doesn't repeat it.
+        os.kill(holder.pid, signal.SIGCONT)
+        r = first.call("app_info")
+        message = (r or {}).get("structuredContent", {}).get("$message", "")
+        check(f"pid {newer.pid} (" in message and f"stop pid {holder.pid}" in message,
+              f"the first answer from the holder notes the newer copy ({message})")
+        check(message in text_of(r), "in the text a model reads too")
+        r = first.call("app_info")
+        check(r is not None and "Note from sonde-bridge" not in json.dumps(r),
+              "and only once")
+    finally:
+        for c in clients:
+            c.close()
+        for p in (holder, newer):
+            if p:
+                os.kill(p.pid, signal.SIGCONT)
+                p.terminate()
+                p.wait(5)
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def subscription_id(message):
     """The subscriptions/listen request a notification belongs to (design 0073)."""
     return message.get("params", {}).get("_meta", {}).get("io.modelcontextprotocol/subscriptionId")

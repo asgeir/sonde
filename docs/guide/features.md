@@ -230,6 +230,9 @@ for [the tour](using.md#the-tour).
 - **A bridge that reconnects** while the application restarts
   (`sonde bridge`, `sonde-bridge --reconnect`;
   [how the agent connects](agent-loop.md#3-choose-how-the-agent-connects))
+- **Who holds the socket name,** when a copy stopped in a debugger keeps it from a
+  newer one: the bridge, `sonde status` and the refused copy say so
+  ([things that go wrong](agent-loop.md#things-that-go-wrong))
 - **Applications in Docker containers,** with a bridge that stays while the
   container restarts (`sonde bridge --docker`; [containers](containers.md))
 - **Calling tools from the command line** (`sonde tools`, `sonde call`,

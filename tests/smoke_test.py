@@ -22,7 +22,7 @@ from smoke.project import (check_bridge_commands, check_start_failures, run_exam
 from smoke.scripts import run_repro_example, run_tour
 from smoke.streamplayer import run_stream_player
 from smoke.transports import (run_answer_early, run_answer_early_no_text, run_bridge, run_bridge_application_exits, run_docker_relay, run_http,
-                              run_modern_bridge, run_reconnect)
+                              run_modern_bridge, run_reconnect, run_stale_holder)
 
 
 def main():
@@ -49,6 +49,7 @@ def main():
     run_answer_early_no_text(env)
     run_modern_bridge(env)
     run_docker_relay(env)
+    run_stale_holder(env)
     run_launcher()
     run_instances()
     check_start_failures()

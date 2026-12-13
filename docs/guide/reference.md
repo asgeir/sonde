@@ -308,9 +308,18 @@ in [Trying it by hand](using.md#trying-it-by-hand).
 
 ### `listenLocal()` fails with "in use by another process"
 
-Another running application is listening on that name. Choose a different
-name, or stop the other process. A stale socket file left by a crash is
-replaced automatically.
+Another running application is listening on that name. The warning names it,
+"Sonde: local server name 'myapp-mcp' is in use by another process: pid 1127
+(/path/to/myapp)", where the system says who it is. Choose a different name, or
+stop the other process. A stale socket file left by a crash is replaced
+automatically.
+
+The refused copy also leaves a record of it beside the socket, `<socket>.refused`
+(on Windows, `sonde-<name>.refused` in the temporary directory), readable only by
+its user. It holds the two process ids and the time. `sonde-bridge` and `sonde
+status` read it to say which copy couldn't listen, and ignore it once that copy
+has ended; the next copy that listens on the name removes it
+([design 0105](../design/0105-a-name-another-copy-holds.md)).
 
 ### HTTP requests get 400 "Missing Mcp-Session-Id header" or 404 "Session not found"
 

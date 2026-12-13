@@ -2,10 +2,13 @@
 
 #include <sonde/server.h>
 
+#include "localname_p.h"
 #include "testsupport.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QProcess>
 #include <QtNetwork/QLocalServer>
 
 #include <memory>
@@ -23,6 +26,103 @@ TEST(LocalTransport, NameInUseByLiveServer)
     Server b;
     EXPECT_FALSE(b.listenLocal(n));
     EXPECT_FALSE(b.isListeningLocal());
+}
+
+namespace {
+
+/// @brief Warnings seen by warningsHandler().
+QStringList &warnings()
+{
+    static QStringList list;
+    return list;
+}
+
+/// @brief Message handler that records warnings in warnings().
+void warningsHandler(QtMsgType type, const QMessageLogContext & /*unused*/, const QString &msg)
+{
+    if (type == QtWarningMsg)
+        warnings() << msg;
+}
+
+} // namespace
+
+TEST(LocalTransport, ARefusedNameSaysWhoHoldsIt)
+{
+    // Design 0105: the warning names the holder, and a record beside the socket says which
+    // copy couldn't listen, until a copy listens on the name again.
+    const QString n = uniqueName(QStringLiteral("held"));
+    const qint64 self = QCoreApplication::applicationPid();
+    auto a = std::make_unique<Server>();
+    ASSERT_TRUE(a->listenLocal(n));
+    warnings().clear();
+    const QtMessageHandler original = qInstallMessageHandler(warningsHandler);
+    Server b;
+    const bool listened = b.listenLocal(n);
+    qInstallMessageHandler(original);
+    EXPECT_FALSE(listened);
+    ASSERT_EQ(warnings().size(), 1) << warnings().join(u'\n').toStdString();
+    EXPECT_TRUE(warnings().at(0).contains(
+            QStringLiteral("is in use by another process: pid %1").arg(self)))
+            << warnings().at(0).toStdString();
+
+    const auto refusal = LocalName::readRefusal(n);
+    ASSERT_TRUE(refusal.has_value());
+    EXPECT_EQ(refusal->pid, self);
+    EXPECT_EQ(refusal->holder, self); // the holder is this process too, here
+    EXPECT_LE(refusal->at.secsTo(QDateTime::currentDateTimeUtc()), 60);
+#ifdef Q_OS_UNIX
+    EXPECT_EQ(QFile(LocalName::recordPath(n)).permissions()
+                      & (QFileDevice::ReadGroup | QFileDevice::ReadOther),
+              QFileDevice::Permissions());
+#endif
+
+    a.reset();
+    ASSERT_TRUE(b.listenLocal(n));
+    EXPECT_FALSE(QFile::exists(LocalName::recordPath(n)));
+}
+
+TEST(LocalTransport, ARefusalFromACopyThatEndedIsIgnored)
+{
+    // A record outlives a copy that was killed: readers trust it only while that copy runs.
+    QProcess child;
+    child.start(QCoreApplication::applicationFilePath(), { QStringLiteral("--gtest_list_tests") });
+    ASSERT_TRUE(child.waitForStarted(30000));
+    const qint64 ended = child.processId();
+    ASSERT_TRUE(child.waitForFinished(30000));
+    const QString n = uniqueName(QStringLiteral("ended"));
+    LocalName::writeRefusal(n, ended, QCoreApplication::applicationPid());
+    ASSERT_TRUE(QFile::exists(LocalName::recordPath(n)));
+    EXPECT_FALSE(LocalName::readRefusal(n).has_value());
+    LocalName::writeRefusal(n, QCoreApplication::applicationPid(), ended);
+    EXPECT_TRUE(LocalName::readRefusal(n).has_value());
+    QFile::remove(LocalName::recordPath(n));
+}
+
+TEST(LocalTransport, ARefusalIsNotWrittenThroughALink)
+{
+#ifdef Q_OS_UNIX
+    // A link planted where the record goes must not make the application write to its
+    // target: the record replaces the link instead.
+    const QString n = uniqueName(QStringLiteral("link"));
+    const QString target = QDir::temp().filePath(uniqueName(QStringLiteral("target")));
+    {
+        QFile f(target);
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write("keep");
+    }
+    const QString record = LocalName::recordPath(n);
+    ASSERT_TRUE(QFile::link(target, record));
+    LocalName::writeRefusal(n, QCoreApplication::applicationPid(), -1);
+    QFile f(target);
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    EXPECT_EQ(f.readAll(), QByteArray("keep"));
+    EXPECT_FALSE(QFileInfo(record).isSymLink());
+    EXPECT_TRUE(LocalName::readRefusal(n).has_value());
+    QFile::remove(record);
+    QFile::remove(target);
+#else
+    GTEST_SKIP() << "links in the temporary directory are a POSIX concern";
+#endif
 }
 
 TEST(LocalTransport, StaleSocketFileIsReplaced)
