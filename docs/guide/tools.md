@@ -305,6 +305,15 @@ others:
 Note: 'QLineEdit' matched 3 objects (1 hidden); used @0x7f8e4c00a0, the first visible one. Others: @0x7f8e4c01b0 (hidden), @0x7f8e4c02c0. Give an id or a longer spec to pick another.
 ```
 
+The note comes once a session for each spec: the same spec in the same
+session says nothing more, unless it then means another object, when the
+note comes again.
+
+An action shown in a menu or tool bar but owned outside the object tree, as a
+KDE application's `KActionCollection` owns its actions, is found by its
+`objectName` too: `object_inspect {"object": "renamefile"}` finds the action
+`action_list` lists as `renamefile`.
+
 Giving your important widgets and QML items an `objectName` makes them
 much easier to target.
 
@@ -320,6 +329,21 @@ error says to add the `@`.
 A class name is the full one, with its namespace: `Konsole::TerminalDisplay`,
 not `TerminalDisplay`. When `object_tree`'s `className` matches nothing, it says
 so, and names the classes it passed that have the name in a namespace.
+
+`object_tree` with `className` says where each match is: its nearest ancestor
+that isn't one of Qt's `qt_` helpers or a plain `QWidget` or `QQuickItem` with no
+name. In parts-bin:
+
+```text
+@0xa032d1410 QScrollBar (hidden) in @0xa02ed5d10 QHeaderView
+@0xa03048c60 QScrollBar (hidden) in @0xa03048c00 QTableView#partsTable
+@0xa03048cc0 QScrollBar in @0xa03048c00 QTableView#partsTable
+```
+
+Two panes of the same class are told apart by the ancestor's id. With
+`visibleOnly` passed, the hidden subtrees it left out are only counted,
+`(6 hidden subtree(s) left out.)`; when `visibleOnly` is on by default, they
+are listed, since you may not know they were left out.
 
 ## Coordinates and screenshots
 
@@ -438,6 +462,45 @@ properties:
 
 Note: a value marked (cut) is longer than its line. Read it whole, a part at a time, with "property": its name, and "from".
 ```
+
+### Reading several properties
+
+`properties` reads just the ones named, one line each, without the class,
+parent and children (design [0100](../design/0100-reading-values.md)):
+
+```json
+{"object": "partsTable/QScrollBar", "properties": ["value", "maximum", "visible"]}
+```
+
+```text
+@0xa03048cc0 QScrollBar
+  value: int = 0
+  maximum: int = 2
+  visible: bool = true
+```
+
+A name that isn't a property gets its own line, `isVisible: (no such
+property)`, and the others are still read. As data, the reply has the shape
+of [`object_inspect` as data](#object_inspect-as-data), with only those
+properties, and `missing` listing the names that aren't. `properties` goes
+alone: not with `property` or `filter`.
+
+### When it isn't a property
+
+Sonde reads what Qt's meta-object knows: properties, and the slots and
+`Q_INVOKABLE` methods `object_invoke` calls. A plain C++ getter, such as
+`QAbstractScrollArea::verticalScrollBar()` or `QWidget::isVisible()`, isn't
+there, and the error says so. What a getter returns is often an object of its
+own, which `object_tree` with `root` finds, or a property of one: a scroll
+area's scroll bar is a child `QScrollBar`, and its `visible` is a property.
+When the name is a slot or invokable, the error names it and says to call it
+with `object_invoke`.
+
+A value of a type with no conversion to JSON or text, a custom struct or
+`QList<std::pair<KFileItem, KFileItem>>`, is shown as Qt's `qDebug()` would
+print it, when the type has a `QDebug` operator; this holds for properties,
+`state_*` and signal arguments alike. A type with neither shows as
+`<TypeName: no text form>`.
 
 ### Reading a long value a part at a time
 

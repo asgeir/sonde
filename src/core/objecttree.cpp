@@ -15,6 +15,7 @@
 
 #include <QtCore/QAbstractItemModel>
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDebug>
 #include <QtCore/QEvent>
 #include <QtCore/QJsonArray>
 #include <QtCore/QItemSelection>
@@ -577,7 +578,7 @@ QObject *matchPart(const QObjectList &scope, const QObject *current, const Segme
     });
     QObject *match = choose(found);
     if (found.size() > 1)
-        MatchNotes::report(severalMatchesNote(part, found, match));
+        MatchNotes::report(severalMatchesNote(part, found, match), part.trimmed(), idFor(match));
     return match;
 }
 
@@ -775,6 +776,35 @@ QObject *nearestAncestor(const QObject *from, const Segment &seg)
     return nullptr;
 }
 
+/// @brief The actions shown in the tree but owned outside it (a KActionCollection's, in KDE)
+///        that match @p seg: what a spec's first part falls back to (design 0100). The
+///        first visible match, with a note if there were several; nullptr if none.
+QObject *matchShownAction(const Segment &seg, const QString &part)
+{
+    QSet<QObject *> inTree;
+    QObjectList candidates;
+    walk(roots(), [&](QObject *o) {
+        inTree.insert(o);
+        if (o->thread() == QThread::currentThread()) { // another thread's are its own
+            const QObjectList shown = ShownActions::forObject(o);
+            for (QObject *action : shown) {
+                if (!candidates.contains(action))
+                    candidates << action;
+            }
+        }
+        return false;
+    });
+    QObjectList found;
+    for (QObject *action : std::as_const(candidates)) {
+        if (!inTree.contains(action) && matches(action, seg)) // one in the tree didn't match
+            found << action;
+    }
+    QObject *match = choose(found);
+    if (found.size() > 1)
+        MatchNotes::report(severalMatchesNote(part, found, match), part.trimmed(), idFor(match));
+    return match;
+}
+
 /// @brief One part of a path, from @p current (nullptr: from the top): down to the first
 ///        match below it, or, for a '^' part, up to the nearest ancestor that fits.
 /// @return The match, or nullptr with @p errorMessage set.
@@ -794,6 +824,8 @@ QObject *followPart(QObject *current, const QString &part, QString *errorMessage
     QObject *match = seg->up
             ? nearestAncestor(current, *seg)
             : matchPart(current ? children(current) : roots(), current, *seg, part);
+    if (!match && !current && !seg->up)
+        match = matchShownAction(*seg, part);
     if (!match && errorMessage) {
         *errorMessage = seg->up
                 ? QStringLiteral("No ancestor of %1 matches '%2'")
@@ -856,7 +888,7 @@ QString specError(const QString &spec)
     return { };
 }
 
-MatchNotes::MatchNotes(std::function<void(const QString &)> sink)
+MatchNotes::MatchNotes(Sink sink)
     : m_previous(std::exchange(currentMatchNotes(), this)), m_sink(std::move(sink))
 {
 }
@@ -866,10 +898,10 @@ MatchNotes::~MatchNotes()
     currentMatchNotes() = m_previous;
 }
 
-void MatchNotes::report(const QString &note)
+void MatchNotes::report(const QString &note, const QString &part, const QString &chosen)
 {
     if (const MatchNotes *notes = currentMatchNotes(); notes && notes->m_sink)
-        notes->m_sink(note);
+        notes->m_sink(note, part, chosen);
 }
 
 Expected<QObject *> find(const QString &spec)
@@ -1232,7 +1264,17 @@ QJsonValue toJson(const QVariant &v, int depth, ValueBudget *budget)
         return j;
     if (v.canConvert<QString>())
         return stringWithin(v.toString(), budget);
-    return placeholderFor(type);
+    // As Qt would print it, if it can be printed (design 0100).
+    if (type.hasRegisteredDebugStreamOperator()) {
+        QString text;
+        {
+            QDebug debug(&text);
+            debug.nospace();
+            QMetaType(type).debugStream(debug, v.constData()); // not a const member
+        }
+        return stringWithin(text, budget);
+    }
+    return QStringLiteral("<%1: no text form>").arg(QString::fromLatin1(type.name()));
 }
 
 } // namespace

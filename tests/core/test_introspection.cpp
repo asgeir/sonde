@@ -10,6 +10,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QProperty>
+#include <QtCore/QTimer>
 
 #include <gtest/gtest.h>
 
@@ -684,9 +685,12 @@ TEST_F(IntrospectionTest, AWrongPathSaysWhatThereIs)
                 .value(QStringLiteral("text"))
                 .toString();
     };
-    EXPECT_EQ(error(QStringLiteral("sample")),
-              QStringLiteral("SondeTest::TestObject has no property \"sample\". Properties whose "
-                             "names contain it: samples."));
+    // The names that come close, then why a getter can't be read (design 0100).
+    EXPECT_TRUE(error(QStringLiteral("sample"))
+                        .startsWith(QStringLiteral("SondeTest::TestObject has no property "
+                                                   "\"sample\". Properties whose names contain "
+                                                   "it: samples. Sonde reads what Qt's "
+                                                   "meta-object knows")));
     EXPECT_EQ(error(QStringLiteral("samples/3")),
               QStringLiteral("At samples: \"3\" isn't an index of the QVariantList: it has 3 "
                              "elements."));
@@ -717,4 +721,136 @@ TEST_F(IntrospectionTest, ACutEchoSaysHowToReadOn)
     EXPECT_TRUE(t.contains(QStringLiteral("Read the rest a part at a time with object_inspect's "
                                           "\"property\" and \"from\".")))
             << t.toStdString();
+}
+
+TEST_F(IntrospectionTest, InspectReadsAListOfProperties)
+{
+    // Just these, one line each; a wrong name doesn't lose the rest (design 0100).
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("target") },
+                             { QStringLiteral("properties"),
+                               QJsonArray{ QStringLiteral("number"), QStringLiteral("text"),
+                                           QStringLiteral("nosuch") } } });
+    EXPECT_TRUE(t.contains(QStringLiteral("  number: int = 0\n  text: QString = \"hello\"\n"
+                                          "  nosuch: (no such property)")))
+            << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("inherits:"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("visible"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("A plain C++ getter isn't there"))) << t.toStdString();
+
+    // As data: the same shape as object_inspect's, with just these, and what was missing.
+    const QJsonObject s =
+            client->callToolWithMeta(
+                          QStringLiteral("object_inspect"),
+                          { { QStringLiteral("object"), QStringLiteral("target") },
+                            { QStringLiteral("properties"),
+                              QJsonArray{ QStringLiteral("number"), QStringLiteral("nosuch") } } },
+                          structuredMeta())
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    EXPECT_EQ(s.value(QStringLiteral("spec")).toString(), ObjectTree::idFor(target));
+    EXPECT_EQ(s.value(QStringLiteral("class")).toString(), QStringLiteral("SondeTest::TestObject"));
+    const QJsonArray properties = s.value(QStringLiteral("properties")).toArray();
+    ASSERT_EQ(properties.size(), 1);
+    EXPECT_EQ(properties.at(0).toObject().value(QStringLiteral("value")).toInt(-1), 0);
+    EXPECT_EQ(s.value(QStringLiteral("missing")).toArray(), QJsonArray{ QStringLiteral("nosuch") });
+
+    // Not with "property" or "filter", and not empty.
+    EXPECT_TRUE(fails(QStringLiteral("object_inspect"),
+                      { { QStringLiteral("object"), QStringLiteral("target") },
+                        { QStringLiteral("properties"), QJsonArray{ QStringLiteral("number") } },
+                        { QStringLiteral("filter"), QStringLiteral("n") } }));
+    EXPECT_TRUE(fails(QStringLiteral("object_inspect"),
+                      { { QStringLiteral("object"), QStringLiteral("target") },
+                        { QStringLiteral("properties"), QJsonArray{ } } }));
+}
+
+TEST_F(IntrospectionTest, ANameThatIsntAPropertySaysWhatToDo)
+{
+    // An invokable is named, with the tool that calls it; anything else gets the reason a
+    // C++ getter can't be read (design 0100).
+    QJsonObject r = client->callTool(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("target") },
+                                       { QStringLiteral("property"), QStringLiteral("origin") } });
+    QString t = r.value(QStringLiteral("content"))
+                        .toArray()
+                        .at(0)
+                        .toObject()
+                        .value(QStringLiteral("text"))
+                        .toString();
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(t.contains(QStringLiteral("origin() is a method Qt can call: use object_invoke.")))
+            << t.toStdString();
+    r = client->callTool(QStringLiteral("object_inspect"),
+                         { { QStringLiteral("object"), QStringLiteral("target") },
+                           { QStringLiteral("property"), QStringLiteral("isVisibleTo") } });
+    t = r.value(QStringLiteral("content"))
+                .toArray()
+                .at(0)
+                .toObject()
+                .value(QStringLiteral("text"))
+                .toString();
+    EXPECT_TRUE(t.contains(QStringLiteral("A plain C++ getter isn't there"))) << t.toStdString();
+}
+
+TEST_F(IntrospectionTest, AClassSearchSaysWhereEachMatchIs)
+{
+    // Two timers in different places look alike without it (design 0100).
+    const auto *left = new QTimer(target);
+    const auto *right = new QTimer(hidden);
+    const QString t = text(QStringLiteral("object_tree"),
+                           { { QStringLiteral("className"), QStringLiteral("QTimer") } });
+    EXPECT_TRUE(t.contains(ObjectTree::describeBrief(left) + QStringLiteral(" in ")
+                           + ObjectTree::describeBrief(target)))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(ObjectTree::describeBrief(right) + QStringLiteral(" in ")
+                           + ObjectTree::describeBrief(hidden)))
+            << t.toStdString();
+}
+
+TEST_F(IntrospectionTest, ASeveralMatchesNoteIsGivenOnceASession)
+{
+    // Given again only when the spec then means another object (design 0100).
+    const auto notes = [this] {
+        return client->callTool(QStringLiteral("object_inspect"),
+                                { { QStringLiteral("object"),
+                                    QStringLiteral("iroot/SondeTest::TestObject") },
+                                  { QStringLiteral("properties"),
+                                    QJsonArray{ QStringLiteral("text") } } })
+                       .value(QStringLiteral("content"))
+                       .toArray()
+                       .size()
+                - 1;
+    };
+    EXPECT_EQ(notes(), 1);
+    EXPECT_EQ(notes(), 0);
+    target->m_visible = false; // now the one under the hidden one is the first visible
+    EXPECT_EQ(notes(), 1);
+    EXPECT_EQ(notes(), 0);
+
+    // Another session is told too.
+    LocalClient other(name);
+    other.initialize();
+    EXPECT_EQ(other.callTool(QStringLiteral("object_inspect"),
+                             { { QStringLiteral("object"),
+                                 QStringLiteral("iroot/SondeTest::TestObject") } })
+                      .value(QStringLiteral("content"))
+                      .toArray()
+                      .size(),
+              2);
+}
+
+TEST_F(IntrospectionTest, HiddenSubtreesAreCountedWhenVisibleOnlyWasAsked)
+{
+    // The agent asked to leave them out: a count, not the list (design 0100).
+    const QString asked = text(QStringLiteral("object_tree"),
+                               { { QStringLiteral("root"), QStringLiteral("iroot") },
+                                 { QStringLiteral("visibleOnly"), true } });
+    EXPECT_TRUE(asked.contains(QStringLiteral("(1 hidden subtree(s) left out.)")))
+            << asked.toStdString();
+    EXPECT_FALSE(asked.contains(QStringLiteral("hiddenOne"))) << asked.toStdString();
+    const QString byDefault = text(QStringLiteral("object_tree"),
+                                   { { QStringLiteral("root"), QStringLiteral("iroot") } });
+    EXPECT_TRUE(byDefault.contains(QStringLiteral("hidden subtree(s) omitted")))
+            << byDefault.toStdString();
 }

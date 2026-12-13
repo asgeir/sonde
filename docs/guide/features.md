@@ -19,14 +19,18 @@ for [the tour](using.md#the-tour).
 ## Seeing the application
 
 - **The object tree:** QObjects, widgets and Qt Quick items, narrowed by
-  root, depth, class and visibility, naming the hidden parts it skips
-  (`object_tree`; [menus](tools.md#menus-toolbars-and-shortcuts))
+  root, depth, class and visibility, naming the hidden parts it skips, and
+  where each object of a class it looked for is
+  (`object_tree`; [object specs](tools.md#object-specs))
 - **An object's state:** properties, signals, slots and invokables, which
   properties are bound, and where a QML object is declared
   (`object_inspect`; [which tool](tools.md#which-tool-answers-my-question))
 - **Long values cut to fit:** a long string, list or map, and a reply's values
   past a megabyte, with a note on how to read the rest
   ([long values](tools.md#long-values))
+- **Several properties in one call,** just those, with a line for a name
+  that isn't one, and why a C++ getter can't be read (`object_inspect` with
+  `properties`; [several properties](tools.md#reading-several-properties))
 - **A long value a part at a time,** or a path into it, in every application
   (`object_inspect` with `property` and `from`;
   [reading a part](tools.md#reading-a-long-value-a-part-at-a-time))

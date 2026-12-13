@@ -43,18 +43,23 @@ SONDE_CORE_EXPORT QObject *treeParent(const QObject *object);
 class SONDE_CORE_EXPORT MatchNotes
 {
 public:
+    /// @brief The function given each note, with the spec part and the id of the object it
+    ///        chose, so that a note already given can be left out (design 0100).
+    using Sink =
+            std::function<void(const QString &note, const QString &part, const QString &chosen)>;
     /// @brief Sends this thread's notes to @p sink until destroyed.
-    explicit MatchNotes(std::function<void(const QString &)> sink);
+    explicit MatchNotes(Sink sink);
     /// @brief Gives the notes back to the one this replaced, if any.
     ~MatchNotes();
     Q_DISABLE_COPY_MOVE(MatchNotes)
 
-    /// @brief Gives @p note to this thread's newest MatchNotes; dropped if there is none.
-    static void report(const QString &note);
+    /// @brief Gives @p note, about spec part @p part which chose @p chosen, to this
+    ///        thread's newest MatchNotes; dropped if there is none.
+    static void report(const QString &note, const QString &part, const QString &chosen);
 
 private:
     MatchNotes *m_previous; ///< The one this replaced on this thread.
-    std::function<void(const QString &)> m_sink; ///< Where the notes go.
+    Sink m_sink; ///< Where the notes go.
 };
 
 } // namespace Sonde::ObjectTree

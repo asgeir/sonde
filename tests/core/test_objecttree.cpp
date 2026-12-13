@@ -259,7 +259,8 @@ TEST_F(ObjectTreeTest, StarEqualsMatchesPartOfAValueIgnoringCase)
 TEST_F(ObjectTreeTest, ASpecPrefersAVisibleObjectAndSaysWhenSeveralMatched)
 {
     QStringList notes;
-    const MatchNotes collect([&](const QString &note) { notes << note; });
+    const MatchNotes collect([&](const QString &note, const QString & /*part*/,
+                                 const QString & /*chosen*/) { notes << note; });
 
     // One match: no note.
     EXPECT_EQ(find(QStringLiteral("#cancel")), cancel);
@@ -321,9 +322,11 @@ TEST(VariantToJson, ValueTypes)
     EXPECT_EQ(variantToJson(QByteArray("raw")).toString(), QStringLiteral("raw"));
     EXPECT_EQ(variantToJson(42).toInt(), 42);
     EXPECT_EQ(variantToJson(QStringList{ QStringLiteral("a") }).toArray().size(), 1);
-    EXPECT_TRUE(variantToJson(QVariant::fromValue(Opaque{ 1 }))
-                        .toString()
-                        .startsWith(QStringLiteral("<")));
+    // With no conversion, as QDebug prints it, or a placeholder that says why (design 0100).
+    EXPECT_EQ(variantToJson(QVariant::fromValue(Opaque{ 1 })).toString(),
+              QStringLiteral("<SondeTest::Opaque: no text form>"));
+    EXPECT_EQ(variantToJson(QVariant::fromValue(Printable{ 3 })).toString(),
+              QStringLiteral("Printable(3)"));
     EXPECT_EQ(variantToJson(QVariant(QDate(2026, 1, 2))).toString(), QStringLiteral("2026-01-02"));
 }
 

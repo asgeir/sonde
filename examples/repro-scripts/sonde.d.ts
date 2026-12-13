@@ -91,7 +91,9 @@ interface ObjectInspectArgs {
     methods?: boolean;
     /** Object spec. */
     object: string;
-    /** One value, a part at a time: a name or a path (items/3/name). */
+    /** Only these. */
+    properties?: string[];
+    /** One value, a part at a time: a name or path (items/3/name). */
     property?: string;
 }
 /** An object's classes, properties with values, signals, slots and invokables. */
@@ -352,7 +354,7 @@ interface StateSnapshotArgs {
     /** Object spec to start from. */
     root?: string;
 }
-/** Record every object in the tree (or under 'root') and its readable properties, so state_diff can show what an action changed. */
+/** Record every object in the tree (or under 'root') and its readable properties, for state_diff. */
 declare function state_snapshot(args?: StateSnapshotArgs): SondeResult;
 
 interface StateDiffArgs {
@@ -502,5 +504,5 @@ interface WindowResizeArgs {
     /** Window. */
     window?: string;
 }
-/** Resize a top-level window, wait for its layouts to settle, and reply with the size before and after: to check the UI at other sizes (then layout_explain, window_screenshot, or state_snapshot before and state_diff after). */
+/** Resize a top-level window, wait for its layouts to settle, and reply with the size before and after: to check the UI at other sizes (then layout_explain or window_screenshot). */
 declare function window_resize(args?: WindowResizeArgs): SondeResult;

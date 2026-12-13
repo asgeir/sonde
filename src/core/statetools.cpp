@@ -831,8 +831,7 @@ void installSnapshots(Server &server)
     snap.name = QStringLiteral("state_snapshot");
     snap.title = QStringLiteral("Snapshot the state");
     snap.description = QStringLiteral("Record every object in the tree (or under 'root') and its "
-                                      "readable properties, so state_diff can show "
-                                      "what an action changed.");
+                                      "readable properties, for state_diff.");
     snap.inputSchema = Schema::object({
             { QStringLiteral("root"),
               Schema::property(JsonType::String, QStringLiteral("Object spec to start from.")) },

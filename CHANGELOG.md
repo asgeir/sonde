@@ -50,6 +50,23 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **Reading values takes fewer calls** ([several properties](docs/guide/tools.md#reading-several-properties),
+  design [0100](docs/design/0100-reading-values.md)):
+  - `object_inspect` takes `properties`, a list of names, and reads just those, one
+    line each; a name that isn't a property gets a line of its own.
+  - A name that isn't a property says why a C++ getter can't be read and what to try,
+    or, for a slot or invokable, to call it with `object_invoke`.
+  - `object_tree` with `className` says where each match is: its nearest named
+    ancestor.
+  - The note on a spec that matched several objects comes once a session for each
+    spec, and again only when the spec means another object.
+  - With `visibleOnly` passed, `object_tree` counts the hidden subtrees it left out,
+    rather than listing them.
+  - An action owned outside the object tree, as KDE's `KActionCollection` owns them,
+    is found by its `objectName`.
+  - A value with no conversion to JSON or text is shown as `qDebug()` prints it, or as
+    `<TypeName: no text form>`.
+
 - **The input tools say more plainly what an input did** (design
   [0099](docs/design/0099-what-input-did.md)):
   - The keyboard tools say whether focus moved: "Focus: unchanged, ..." or

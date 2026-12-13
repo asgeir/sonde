@@ -612,6 +612,24 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     armStartTimeout(call);
 }
 
+bool ServerPrivate::noteIsNew(const QString &sessionId, const QString &part,
+                              const QString &chosen) const
+{
+    if (sessionId.isEmpty())
+        return true; // a call with no session: nothing to remember it by
+    if (matchNotesGiven.size() >= kMaxNotedSessions && !matchNotesGiven.contains(sessionId))
+        matchNotesGiven.clear(); // a bound, not an expiry: a few notes are given again
+    auto session = matchNotesGiven.find(sessionId);
+    if (session == matchNotesGiven.end())
+        session = matchNotesGiven.insert(sessionId, { });
+    QHash<QString, QString> &given = session.value();
+    const auto it = given.constFind(part);
+    if (it != given.cend() && *it == chosen)
+        return false;
+    given.insert(part, chosen);
+    return true;
+}
+
 void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) const
 {
     const auto it = tools.constFind(call->toolName);
@@ -636,10 +654,15 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
     // doesn't take a handler that kept the thread from its timer for a moment for a block.
     lastGuiTickMs = nowMs();
     const AsyncToolHandler handler = it->handler; // copy: the tool may be removed by the call
-    // Specs the handler looks up that match several objects add a note to its result.
-    const ObjectTree::MatchNotes notes([weak = std::weak_ptr(call)](const QString &note) {
+    // Specs the handler looks up that match several objects add a note to its result: once
+    // a session, and again only when the spec then means another object (design 0100).
+    const ObjectTree::MatchNotes notes([this, weak = std::weak_ptr(call)](const QString &note,
+                                                                          const QString &part,
+                                                                          const QString &chosen) {
         const auto c = weak.lock();
         if (!c)
+            return;
+        if (!noteIsNew(c->sessionId, part, chosen))
             return;
         const std::scoped_lock lock(c->mutex);
         if (!c->finished && !c->matchNotes.contains(note))
