@@ -191,6 +191,21 @@ whose sender is traced, and whose signal is, it:
 Any other event returns at once. Sonde's own posted calls (the recording of a worker's
 emission on the main thread) have no sender, and are skipped by the first check.
 
+**When it is registered.** Once, as Sonde's server starts, and never unregistered
+(decision 3). `QInternal`'s callback table has no lock: in Qt 6.12's QtCore,
+`registerCallback()`, `unregisterCallback()` and `activateCallbacks()` call no mutex,
+only the guard that creates the table. `activateCallbacks()` reads the table on every
+thread for every event, and registering resizes and appends to its lists, so a thread
+delivering an event at that moment may read a list just freed. Registering once, early,
+leaves one such moment, before most applications start their threads. The guide says to
+start Sonde before starting threads. An application that links Sonde but never starts
+its server registers nothing.
+
+**Other tools on the same hook.** Qt calls every registered callback, and the delivery
+Sonde makes in step 2 goes through `notify()` again, so during a `slots` trace another
+tool's event-notify callback sees a traced sender's `MetaCall` events twice: the outer
+delivery and Sonde's. Nothing else is seen twice.
+
 The sender, signal index, method index and slot object are read from the event through
 QtCore's private `QAbstractMetaCallEvent` and `QMetaCallEvent`. They are declared in
 `qobject_p.h`, not exported as functions. Sonde copies their layout, as it does for the
@@ -371,8 +386,8 @@ The implementation measures the list and cuts words elsewhere if it is over.
 **Without a `slots` trace:**
 - The slot callbacks are null in Sonde's set, so Qt pays the null checks it already
   pays.
-- The event-notify callback stays registered (decision 3), and returns after one relaxed
-  atomic load. Qt copies its list of callbacks per event. The spike measured
+- Once the server has started, the event-notify callback stays registered (decision 3),
+  and returns after one relaxed atomic load. Qt copies its list of callbacks per event. The spike measured
   `sendEvent()` at 14.4 ns without the callback and 15.8 ns with it (Qt 6.12, Apple M
   series, Release); a posted event's delivery, about 100 ns, didn't change measurably.
   To be measured on Linux and Qt 6.8 before acceptance is final.
@@ -418,6 +433,8 @@ source compatibility ([Stability](../guide/reference.md#stability)).
   and a fourth that is counted only; a followed object deleted, and another created at
   the same address during the trace, which starts afresh.
 - The chaos test under ThreadSanitizer, with `slots` on and worker threads posting.
+  Its application starts Sonde before its threads, as the guide says; a run that starts
+  them first shows the registration race, and is how a change to that advice is judged.
 - `tests/smoke/sweep.py` calls `signal_trace_start` with `slots`.
 - The tour's trace chapter, run again with `slots`.
 
@@ -488,11 +505,20 @@ when it was settled.
 
 ### 3. When to register the event-notify callback
 
-`QInternal`'s callback table has no lock. Qt reads it from every thread on every event,
-and registering or unregistering while another thread reads it is a data race.
+**Settled on 2026-12-13: when Sonde's server starts, once, never unregistered** (section
+3).
 
-- **Recommended: when Sonde's server starts, once, never unregistered.** That is usually
-  before the application starts its threads, and the cost when off is section 10's.
+`QInternal`'s callback table has no lock (checked in Qt 6.12's QtCore: none of its three
+functions calls a mutex). Qt reads it from every thread on every event, and registering
+or unregistering while another thread reads it is a data race.
+
+- **Chosen: when Sonde's server starts, once, never unregistered.** That is usually
+  before the application starts its threads, the guide says to make it so, and the cost
+  when off is section 10's. An application whose server never starts pays nothing.
+- *At library load* (a constructor function in `Sonde::Core`): before `main()` and any
+  thread, so a linked Sonde never races. But every application linking Sonde would pay
+  for it, its server started or not, and a Sonde loaded later as a plugin needs the
+  server-start registration anyway.
 - *When the first `slots` trace starts, never unregistered:* nothing for applications
   that never use it, but registers while worker threads are most likely running.
 - *Register and unregister with each trace:* no cost outside a trace, and the race
