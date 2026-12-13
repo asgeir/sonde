@@ -240,9 +240,10 @@ The fields Sonde reads sit at the same offsets in Qt 6.8.2, 6.11.2 and 6.12.0 (o
 questions, spike 3), so one copied layout serves the supported range.
 
 The slot's name: the method's signature for a method connection. For a slot object,
-"a function", plus the `dladdr()` name when there is one, shortened to what helps
-("lambda in `MainWindow::setup()`"). The receiver is always known: for a functor it is
-the context object.
+"a function", with its module and offset, and its name where that is certain (open
+questions, "Linux function names"), shortened to what helps ("lambda in
+`MainWindow::setup()`"). The receiver is always known: for a functor it is the context
+object.
 
 ### 4. Tying a delivery to its emission
 
@@ -428,10 +429,20 @@ The implementation measures the list and cuts words elsewhere if it is over.
 - The slot callbacks are null in Sonde's set, so Qt pays the null checks it already
   pays.
 - Once the server has started, the event-notify callback stays registered (decision 3),
-  and returns after one relaxed atomic load. Qt copies its list of callbacks per event. The spike measured
-  `sendEvent()` at 14.4 ns without the callback and 15.8 ns with it (Qt 6.12, Apple M
-  series, Release); a posted event's delivery, about 100 ns, didn't change measurably.
-  To be measured on Linux and Qt 6.8 before acceptance is final.
+  and returns after one relaxed atomic load. Qt copies its list of callbacks per event.
+  Measured on 2026-12-13, in Release builds, with the callback registered and returning
+  at once, as Sonde's does with no `slots` trace (the median of 11 rounds each way, three
+  runs; the benchmark is in the session notes, `0103-bench/`):
+
+  | Per event | Qt 6.8.2, Linux arm64, GCC (sonde-dev image) | Qt 6.12.0, macOS arm64, Apple M2 Max |
+  |---|---|---|
+  | `sendEvent()` of a plain event | 19.9 ns, with it 22.8 to 23.0 ns: +3 ns | 15.7 ns, with it 16.0 ns: +0.3 ns |
+  | `postEvent()` and its delivery | 233 to 234 ns: +1 ns at most, within the noise | 49.8 ns: +0.5 ns |
+  | A queued signal and its delivery | 287 to 293 ns: +1.5 to 2 ns | 85 to 87 ns: +0.5 to 0.8 ns |
+
+  So at most 3 ns an event, on Linux, where Qt 6.8 copies the callback list; a posted
+  event or a queued call pays about 1 %. That is small enough to keep the callback
+  registered (decision 3).
 
 **During a `slots` trace,** on top of a trace's cost today:
 - every emission in the process pushes and pops a frame;
@@ -722,12 +733,22 @@ So one copied layout serves 6.8 to 6.12; no version switch, and no need for Qt 6
 matter, and Sonde doesn't read it. Section 3's run-time check stays, for a later Qt that
 moves them.
 
+### Linux function names. Settled: a module and an offset, as stack samples give
+
+`dladdr()` finds nothing in most Linux executables. In the spike's Linux build, even
+linked with `-rdynamic`, the slot objects' functions were local symbols, which
+`dladdr()` doesn't find; on macOS it found them. Reading the executable's own symbol
+table would work, but would make Sonde a symboliser of its own. Settled on 2026-12-13:
+it doesn't. A slot object's function is named as a stack sample names a frame (0016),
+by the same code: its module and the offset into it, and its name where that is
+certain. Where there is no name, the delivery says "a function" with the module and
+offset (`"function": { "module": "orders", "offset": 104912 }`), which is what
+`addr2line` or `atos` needs. macOS keeps its names, and Windows gets what stack samples
+get there.
+
 ### Still open
 
-- **Linux function names.** `dladdr()` finds nothing in most Linux executables. In the
-  spike's Linux build, even linked with `-rdynamic`, the slot objects' functions were
-  local symbols, which `dladdr()` doesn't find; on macOS it found them. Reading the
-  executable's own symbol table would work, but is a symboliser of Sonde's own.
+Nothing.
 
 ## References
 
