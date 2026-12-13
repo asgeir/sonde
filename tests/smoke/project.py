@@ -112,10 +112,16 @@ def run_launcher():
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 deadline = time.time() + 15
-                while time.time() < deadline and not local_listening(local):
+                while time.time() < deadline and other.poll() is None and not local_listening(local):
                     time.sleep(0.1)
-                status, out = run("start", "--no-build")
-                check(status == 1 and "already listening" in out, f"refuses to start when the name is taken: {out.strip()}")
+                # Checked on its own: without it, a copy that never listened (or ended) showed
+                # only as start not refusing, which a Windows CI run on #80 did once.
+                listening = local_listening(local)
+                check(listening, f"the other copy listens on the name (exit code {other.poll()})")
+                if listening:
+                    status, out = run("start", "--no-build")
+                    check(status == 1 and "already listening" in out,
+                          f"refuses to start when the name is taken: {out.strip()}")
             finally:
                 other.terminate()
                 other.wait(5)
