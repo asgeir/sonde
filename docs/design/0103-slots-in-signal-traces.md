@@ -236,6 +236,9 @@ makes a queued call between two of its own objects and checks that the callback 
 back the sender, signal and method it knows. If not, queued slots are off, and the reply
 says so.
 
+The fields Sonde reads sit at the same offsets in Qt 6.8.2, 6.11.2 and 6.12.0 (open
+questions, spike 3), so one copied layout serves the supported range.
+
 The slot's name: the method's signature for a method connection. For a slot object,
 "a function", plus the `dladdr()` name when there is one, shortened to what helps
 ("lambda in `MainWindow::setup()`"). The receiver is always known: for a functor it is
@@ -346,8 +349,9 @@ the signal, as today, so the agent sees effects without the slot's name.
 
 **How much wasn't seen.** As a traced emission begins, Sonde asks Qt how many
 connections the signal has, with `QObject::receivers()`. It counts every kind, functors
-included, and it is public API, though protected: Sonde reaches it through a cast to a
-subclass, as tests commonly do. From the count Sonde takes away its own connections
+included, and it is public API, though protected: Sonde reaches it through a pointer to
+member taken in a subclass (`struct Access : QObject { using QObject::receivers; };`
+then `&Access::receivers`), which is legal C++, with no cast of the object. From the count Sonde takes away its own connections
 (each trace's, each watch's). Then, per emission:
 
 - `connected`: the count;
@@ -363,11 +367,10 @@ Where the count is not exact, the summary says "at most":
   as not seen;
 - a connection made or broken during the emission.
 
-`receivers()` takes the sender's connection lock. Before this is built, a spike has to
-show that `doActivate()` doesn't hold that lock when it calls the begin callback, on
-6.8 and the newest Qt; otherwise the count would deadlock, and it is left out. It costs a
-lookup of the signal by its signature, once per traced emission; untraced emissions
-don't pay it.
+`receivers()` takes the sender's connection lock. A spike showed that calling it from the
+begin callback doesn't deadlock, on Qt 6.8.2, 6.11.2 and 6.12.0 (open questions, spike
+1). It costs a lookup of the signal by its signature, once per traced emission;
+untraced emissions don't pay it.
 
 ### 9. The output
 
@@ -521,9 +524,9 @@ Each with a recommendation first. Discussed one at a time on 2026-12-13, in the 
   callback (every queued delivery), with the gap for direct functors stated in the
   reply, and counted per signal with `QObject::receivers()`.** On the main thread of
   modern code it adds little, since most direct slots are functors; across threads it
-  adds the most. The count tells the agent how much it didn't see. It waits on a spike
-  showing that `receivers()` can't deadlock from the begin callback; without that, the
-  rest stands and the count is left out.
+  adds the most. The count tells the agent how much it didn't see. A spike since showed
+  that `receivers()` can't deadlock from the begin callback (open questions, spike 1),
+  so the count stays.
 - *Slot callbacks only:* simpler, one private struct already in use, but sees a minority
   of slots and none across threads.
 - *Also walk connection lists for direct functors:* complete, at the price of the riskiest
@@ -637,15 +640,94 @@ entries dropped at `destroyed()`** (section 5).
 
 ## Open questions
 
-- **Is the bracket safe enough?** Section 12's `deleteLater()` and `exec()` tests decide
-  it. If not, decision 1 stands with the start-only fallback.
-- **Qt 6.8's `QMetaCallEvent` layout.** Only 6.12's was looked at. If 6.8 differs, the
-  copied layout has two versions, chosen by `qVersion()` at run time, or queued slots
-  need Qt 6.10 or later.
-- **Whether `receivers()` is safe in the begin callback** (section 8). A spike decides
-  it; if not, decision 1 stands without the count.
-- **Linux function names.** `dladdr()` finds nothing in most Linux executables. Reading
-  the executable's own symbol table would work, but is a symboliser of Sonde's own.
+Three were settled by spikes on 2026-12-13; none failed, so no fallback applies. The
+spikes are throwaway code, kept out of the repository in the session notes
+(`0103-spikes/`, with their outputs). They use public Qt headers only, as Sonde does: the
+spy set's layout copied and found by name, `receivers()` through a pointer to member.
+They ran on:
+
+- Qt 6.12.0, macOS arm64, Apple clang, with AddressSanitizer (Homebrew);
+- Qt 6.8.2, Linux arm64, GCC, with AddressSanitizer (Debian's Qt, in the `sonde-a11y-dbg`
+  image);
+- Qt 6.11.2, Linux arm64, GCC, with AddressSanitizer and QtCore's private headers (the
+  `sonde-ft/kde-base:0096` image), to check the run-time findings against the header.
+
+Not covered: x86-64 and Windows. The layout test of section 12 covers them in CI.
+
+### Spike 1: `receivers()` in the begin callback (section 8). Settled: no deadlock
+
+A begin callback called `receivers()` for every emission in the process, with a watchdog
+that aborts after 10 to 20 seconds without progress. Eight cases, each run on all three
+Qt versions:
+
+| Case | Result, the same on all three |
+|---|---|
+| A direct method slot, a lambda and a queued slot on one signal | 3 |
+| A QML object's signal with an `onFired:` handler and a C++ connection | 2: the QML handler is counted, as section 8 assumes |
+| A worker thread emitting its own object's signal | 2, on the worker |
+| Blocking queued: the worker's slot emits another signal of the sender whose emission the main thread is blocked in | 4, then 1 on the worker: the blocked emission holds no lock |
+| A signal emitted from `connectNotify()` | 1: no lock held there either |
+| `destroyed()` of an object being deleted | 2 |
+| 4 threads connecting and disconnecting while 3 emit, for 3 s | no deadlock; 0.34 to 1.46 million calls in the whole run |
+| 20,000 senders, created, emitted and destroyed (Qt's connection locks are a pool shared by address) | no deadlock |
+
+No deadlock, and no AddressSanitizer report. The count stays in the design.
+
+### Spike 2: delivering `MetaCall` events itself (section 3). Settled: nothing changes
+
+The spike's event-notify callback delivered each `MetaCall` to the test's objects itself,
+as section 3 describes, skipping only the event it was delivering, so queued calls
+inside nested loops were delivered the same way. Six scenarios, each on the main thread
+and on a worker, each run with that delivery off and on:
+
+1. `deleteLater()`, then the slot returns;
+2. `deleteLater()`, then a nested event loop;
+3. a nested loop in which a timer calls `deleteLater()`;
+4. `deleteLater()`, then `processEvents()` and `sendPostedEvents(DeferredDelete)`;
+5. the receiver calls `deleteLater()` on itself, then runs a nested loop: the case
+   Qt's scope level protects, by not deleting an object inside a loop started from its
+   own event handler;
+6. a queued call, run inside the nested loop, calls `deleteLater()`.
+
+Each output logs when each object is destroyed, between numbered steps of the main
+loop. On each Qt version, three runs with the delivery off and three with it on gave the
+same output, line for line; 19 `MetaCall` events were delivered by the callback in each
+run with it on. In scenario 5 the receiver is destroyed after its slot returns, with the
+delivery on as without it. No AddressSanitizer report. The bracket stays; the start-only
+fallback is not needed. Section 12's tests still cover these cases, and `exec()` of a
+dialog, in Sonde's own suite.
+
+### Spike 3: `QMetaCallEvent`'s layout on Qt 6.8 (section 3). Settled: the same
+
+With no private headers in the 6.8 image, the spike found the fields at run time: it
+posted queued calls with known values (the sender, the signal index, an argument of 42,
+a slot method index, a slot object), and in the event-notify callback looked for each
+value in the event's memory. Debian's 6.8 symbols are local, so the slot object and the
+static metacall function were matched by their offsets in the executable, read with
+`nm`. Byte offsets from the start of the event, on 64-bit:
+
+| Field | 6.8.2 (found) | 6.11.2 (found, and header) | 6.12.0 (found, and header) |
+|---|---|---|---|
+| `signalId_` (int) | 16 | 16 | 16 |
+| `sender_` | 24 | 24 | 24 |
+| the latch: non-null for blocking queued only | 32 | 32 (`QLatch *latch`) | 32 (`QLatch *latch`) |
+| `d.slotObj_` | 40 | 40 | 40 |
+| `d.args_` | 48 | 48 | 48 |
+| `d.callFunction_` | 56 | 56 | 56 |
+| `d.nargs_` (int) | 64 | 64 | 64 |
+| `d.method_offset_`, `d.method_relative_` (ushort) | 68, 70 | 68, 70 | 68, 70 |
+
+So one copied layout serves 6.8 to 6.12; no version switch, and no need for Qt 6.10. What
+6.8 calls the pointer at 32 wasn't read (no header); only its offset and when it is set
+matter, and Sonde doesn't read it. Section 3's run-time check stays, for a later Qt that
+moves them.
+
+### Still open
+
+- **Linux function names.** `dladdr()` finds nothing in most Linux executables. In the
+  spike's Linux build, even linked with `-rdynamic`, the slot objects' functions were
+  local symbols, which `dladdr()` doesn't find; on macOS it found them. Reading the
+  executable's own symbol table would work, but is a symboliser of Sonde's own.
 
 ## References
 
