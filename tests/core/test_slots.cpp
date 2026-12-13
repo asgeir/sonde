@@ -565,8 +565,12 @@ TEST_F(SlotsTest, CountingConnectionsFromTheBeginCallbackDoesntDeadlock)
         while (!done.load())
             Q_EMIT emitter->poked();
     });
+    // The context lives on this thread, so only the worker's emissions are queued to it. Were
+    // two threads to queue on a new connection at once, Qt's queued_activate() would race
+    // with itself: the first builds the connection's argument types, which the other reads
+    // with a relaxed load (TSan reports it in qobject.cpp).
+    const QObject context;
     std::thread connecting([&] {
-        const QObject context;
         while (!done.load()) {
             const auto c = QObject::connect(emitter, &TestObject::poked, &context, [] { });
             QObject::disconnect(c);
