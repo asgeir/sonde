@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (phase 1 in 1.14.0; phase 2 unreleased) |
+| **Status** | Implemented (phase 1 in 1.14.0, phase 2 in 1.15.0) |
 | **Implemented in** | "Add sonde view, a window for a process without any (0071 phase 1) (#12)" (2026-12-08); "Show an application's models in sonde view's windows (0071 phase 2)" (2026-12-10) |
 | **Created** | 2026-12-07 |
 | **Updated** | 2026-12-13 |
