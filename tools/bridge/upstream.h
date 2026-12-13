@@ -153,6 +153,7 @@ public:
         m_open = false;
         m_early.clear();
         m_stderr.clear();
+        m_probeError.clear();
         stopChild(); // the one before, which has ended
         m_process = std::make_unique<QProcess>();
         QProcess *process = m_process.get();
@@ -222,9 +223,18 @@ private:
         qsizetype start = 0;
         for (qsizetype nl = m_early.indexOf('\n'); nl >= 0; nl = m_early.indexOf('\n', start)) {
             const QByteArray line = m_early.mid(start, nl - start);
-            if (QJsonDocument::fromJson(line).object().value(QStringLiteral("id")).toString()
-                == kProbeId) {
+            const QJsonObject answer = QJsonDocument::fromJson(line).object();
+            if (answer.value(QStringLiteral("id")).toString() == kProbeId) {
                 m_early.remove(start, nl - start + 1); // the answer is the bridge's own
+                if (answer.contains(QStringLiteral("error"))) {
+                    // A bridge inside that failed answers the probe with why, then exits:
+                    // not connected. onFinished() says why, from its stderr or this.
+                    m_probeError = answer.value(QStringLiteral("error"))
+                                           .toObject()
+                                           .value(QStringLiteral("message"))
+                                           .toString();
+                    return;
+                }
                 m_open = true;
                 opened();
                 if (!m_early.isEmpty())
@@ -254,7 +264,9 @@ private:
                     "--answer-after: use a container built with Sonde 1.4 or newer");
         } else {
             f.transient = true; // most likely the container stopping
-            f.message = last.isEmpty() ? QStringLiteral("it ended") : last;
+            f.message = !last.isEmpty() ? last : m_probeError;
+            if (f.message.isEmpty())
+                f.message = QStringLiteral("it ended");
         }
         failed(f);
     }
@@ -265,6 +277,7 @@ private:
     bool m_open = false; ///< Whether the probe was answered.
     QByteArray m_early; ///< Output read while looking for the probe's answer.
     QByteArray m_stderr; ///< The child's stderr, to say why it failed.
+    QString m_probeError; ///< The error the child answered the probe with, if it did.
 };
 
 } // namespace Sonde::Bridge

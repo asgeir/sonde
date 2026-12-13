@@ -184,7 +184,9 @@ QStringList inspectLines(const QObject *object)
 {
     SONDE_CHECK_GUI_THREAD();
     QStringList lines;
-    for (const auto &[key, provider] : std::as_const(registry().inspect)) {
+    // A copy (shared, so cheap): a provider may add or remove providers as it runs.
+    const auto providers = registry().inspect;
+    for (const auto &[key, provider] : providers) {
         Q_UNUSED(key);
         lines << provider(object);
     }
@@ -219,7 +221,9 @@ QObjectList roots()
 {
     SONDE_CHECK_GUI_THREAD();
     QObjectList out;
-    for (const auto &[key, provider] : std::as_const(registry().roots)) {
+    // A copy (shared, so cheap): a provider may add or remove providers as it runs.
+    const auto providers = registry().roots;
+    for (const auto &[key, provider] : providers) {
         Q_UNUSED(key);
         for (QObject *o : provider()) {
             if (o && !out.contains(o)) {
@@ -258,7 +262,9 @@ QObjectList children(QObject *object)
     // child items, the application the parts it paints (design 0052). Otherwise the first
     // provider that answers decides.
     const bool together = Detail::asStandIn(object) != nullptr;
-    for (const auto &[key, provider] : std::as_const(registry().children)) {
+    // A copy (shared, so cheap): a provider may add or remove providers as it runs.
+    const auto providers = registry().children;
+    for (const auto &[key, provider] : providers) {
         Q_UNUSED(key);
         const auto provided = provider(object);
         if (!provided)

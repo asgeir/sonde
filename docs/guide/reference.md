@@ -47,6 +47,7 @@ none: it takes the socket name as an argument.
 | `SONDE_BUILD_DIR` | `tools/check.py` | The build directory, instead of `build` |
 | `SONDE_REQUIRE_TOOLS` | `tools/check.py`, `tests/docker_test.py` | `1`: fail instead of skipping when clang-tidy, Doxygen or Docker is missing (CI sets it) |
 | `SONDE_SMOKE_TIMEOUT` | `tools/check.py` | How long the smoke test may take, in seconds |
+| `SONDE_SMOKE_PORT_HALF` | the smoke test | `0` or `1`: which half of its port blocks a run takes, so that two runs side by side never share a port (`tools/check.py` sets it) |
 | `SONDE_TEST_SONDE` | `tests/docker_test.py` | The `sonde` program to test, instead of the one in `build/` |
 | `SONDE_THREADED` | the unit and smoke tests | `1`: run them in WorkerThread mode, as the `*.worker` tests do |
 | `SONDE_CHAOS_SEED`, `SONDE_CHAOS_STEPS` | the chaos test | The seed, and how many steps a run takes ([the chaos test](developing.md#the-chaos-test)) |

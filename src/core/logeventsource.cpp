@@ -307,6 +307,35 @@ Event eventFor(const Detail::LogLine &line)
     return e;
 }
 
+/// @brief Emits the lines Sonde::log() kept, from @p source.
+void emitLogLines(LogEventSource *source)
+{
+    for (const Detail::LogLine &line : Detail::takeLogLines())
+        Q_EMIT source->eventOccurred(eventFor(line));
+}
+
+/// @brief Sonde::log()'s wake: hands the waiting lines to the active source as post() hands
+///        a Qt message, emitted here from another thread, queued on the source's own.
+void deliverLogLines()
+{
+    const QMutexLocker lock(&state().mutex); // keeps the source alive
+    LogEventSource *source = state().instance;
+    if (!source)
+        return;
+    if (QThread::currentThread() != source->thread()) {
+        emitLogLines(source);
+        return;
+    }
+    const QPointer<LogEventSource> target(source);
+    QMetaObject::invokeMethod(
+            source,
+            [target] {
+                if (target)
+                    emitLogLines(target);
+            },
+            Qt::QueuedConnection);
+}
+
 } // namespace
 
 /// @brief LogEventSource's private part.
@@ -340,19 +369,18 @@ LogEventSource::LogEventSource(QObject *parent)
     }
     applyCaptureFilter(); // captured categories turn on now that something listens
 
-    // Lines from Sonde::log(), read here on this source's thread: those kept until now, at
-    // the next turn of the loop (once the server has connected this source), and each
-    // batch after that (design 0102).
+    // Lines from Sonde::log() (design 0102): those kept until now, at the next turn of the
+    // loop (once the server has connected this source), then each batch as post() hands
+    // on a Qt message, so a line from another thread arrives while this one is blocked.
+    Detail::setLogWake(deliverLogLines);
     const QPointer<LogEventSource> self(this);
-    const auto drain = [self] {
-        if (!self)
-            return;
-        for (const Detail::LogLine &line : Detail::takeLogLines())
-            Q_EMIT self->eventOccurred(eventFor(line));
-    };
-    Detail::setLogWake(
-            [this, drain] { QMetaObject::invokeMethod(this, drain, Qt::QueuedConnection); });
-    QMetaObject::invokeMethod(this, drain, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(
+            this,
+            [self] {
+                if (self)
+                    emitLogLines(self);
+            },
+            Qt::QueuedConnection);
 }
 
 bool LogEventSource::isActive() const

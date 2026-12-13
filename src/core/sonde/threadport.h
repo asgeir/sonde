@@ -190,8 +190,9 @@ public:
     PortObjectId addObject(PortObject object);
     /// @brief Stops showing object @p id (design 0102). Call it on the port's thread. Once it
     ///        returns, Sonde never calls the object's functions again, and they and what they
-    ///        captured have been destroyed. A request on its way to the object fails. An id
-    ///        that isn't one of this port's objects is ignored.
+    ///        captured have been destroyed; called from one of the object's own functions, the
+    ///        copy that runs goes when that function returns. A request on its way to the
+    ///        object fails. An id that isn't one of this port's objects is ignored.
     void removeObject(PortObjectId id);
     /// @brief Runs the requests that have come in, on this thread. With none, one atomic
     ///        load. Call it only from the thread that made the port.

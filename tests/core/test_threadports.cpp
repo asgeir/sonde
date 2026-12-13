@@ -373,27 +373,32 @@ TEST_F(ThreadPortTest, AThreadThatDoesntPumpFailsClearly)
             << resultText(r).toStdString();
 }
 
-TEST_F(ThreadPortTest, AThreadThatPumpsAfterTheLimitDoesntAnswerAnEndedCall)
+TEST_F(ThreadPortTest, ARequestTheCallGaveUpOnNeverRuns)
 {
     PumpedThread thread(false, false);
+    thread.count = 2;
     const QJsonObject r = call(QStringLiteral("object_set"),
                                { { QStringLiteral("object"), QStringLiteral("counter-loop") },
                                  { QStringLiteral("property"), QStringLiteral("count") },
                                  { QStringLiteral("value"), 5 } });
     ASSERT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("dropped and won't run later")))
+            << resultText(r).toStdString();
     // The ended call's context goes with the next turn of the loop.
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    // The request still runs when the thread pumps; its answer must find no call to finish.
+    // When the thread pumps, the request it was given is dropped: a retry of a write, or of a
+    // method with side effects, doesn't do it twice. Nor does anything answer the ended call.
     const auto port = Detail::portNamed("pumper");
     ASSERT_NE(port, nullptr);
     thread.startPumping();
-    ASSERT_TRUE(waitUntil([&] { return port->pending.load() == 0 && thread.count.load() == 5; }));
+    ASSERT_TRUE(waitUntil([&] { return port->pending.load() == 0; }));
     QCoreApplication::sendPostedEvents();
     QCoreApplication::processEvents();
+    EXPECT_EQ(thread.count.load(), 2);
     const QString inspected =
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
-    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 5")))
+    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 2")))
             << inspected.toStdString();
 }
 

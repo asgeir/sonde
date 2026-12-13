@@ -353,7 +353,7 @@ public:
                 return; // a notification: wait for a request
             for (auto it = ids.cbegin(); it != ids.cend(); ++it)
                 toClient(notConnectedError(it.value(), m_failedWhy, m_clientModern));
-            QCoreApplication::exit(1);
+            exitOnceExtensionAnswered(1); // what the extension took is still answered
             return;
         }
         if (m_up->isOpen() && m_probing) {

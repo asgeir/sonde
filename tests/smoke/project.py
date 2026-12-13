@@ -278,6 +278,8 @@ def check_tool_commands(work, env, local, port):
                      "input_click lists them): illegal number at character 0\n")
     expect_sonde(work, env, "window_screenshot", "--help", what="window_screenshot --help",
                  out=lambda text: text.startswith("window_screenshot") and "maxSize" in text)
+    expect_sonde(work, env, "call", "--help", what="call --help gives call's usage, not a tool's",
+                 out=lambda text: text.startswith("usage: sonde call TOOL"))
     expect_sonde(work, env, "session", "--reset", out="")
     expect_sonde(work, env, "session", status=3, err="sonde: usage: sonde session --reset\n")
     expect_sonde(work, env, "no-such-command", status=3, err="sonde: no command 'no-such-command' (see sonde --help)\n")

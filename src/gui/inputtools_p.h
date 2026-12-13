@@ -321,12 +321,21 @@ private:
     ///        than Qt Widgets passing it to the parent: the application sent it on from a
     ///        handler (design 0099). Only between widgets: Qt Quick offers an event to items
     ///        that aren't each other's parents, and Graphics View hands it to the scene.
+    ///        Qt itself also sends one on from a Graphics View to a widget in a proxy, and
+    ///        from a popup to what is under it: neither is the application's doing.
     static bool sentOn(const QObject *previous, const QObject *receiver)
     {
         if (!previous || !previous->isWidgetType() || !receiver->isWidgetType())
             return false;
         for (const QObject *o = previous->parent(); o; o = o->parent()) {
             if (o == receiver)
+                return false;
+        }
+        // From a view's viewport, the scene hands it to a widget in a QGraphicsProxyWidget;
+        // from a popup, Qt passes a press outside it to what is under it.
+        for (const QObject *o = previous; o; o = o->parent()) {
+            if (o->inherits("QGraphicsView") || o->inherits("QMenu")
+                || o->inherits("QComboBoxPrivateContainer"))
                 return false;
         }
         return true;

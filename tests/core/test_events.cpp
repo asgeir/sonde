@@ -11,6 +11,7 @@
 
 #include <QtCore/QJsonDocument>
 #include <QtCore/QLoggingCategory>
+#include <QtCore/QMutex>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
@@ -618,4 +619,21 @@ TEST(LogEventSource, ReadsSondeLogFromAnyThreadAndFromBeforeItStarted)
     const QJsonObject data = pool.value(QStringLiteral("data")).toObject();
     EXPECT_EQ(data.value(QStringLiteral("thread")).toString(), QStringLiteral("logger"));
     EXPECT_EQ(data.value(QStringLiteral("dropped")).toInt(), 5);
+
+    // While the source's thread doesn't turn its loop (as a stalled main thread doesn't), a
+    // line from another thread still reaches the server, as a qWarning() from there does.
+    QStringList seen;
+    QMutex seenMutex;
+    QObject::connect(
+            source, &EventSource::eventOccurred, source,
+            [&seen, &seenMutex](const Event &e) {
+                const QMutexLocker lock(&seenMutex);
+                seen << e.message;
+            },
+            Qt::DirectConnection);
+    std::thread blocked([] { Sonde::log(LogLevel::Error, "orders.db", "while main is busy"); });
+    blocked.join(); // no event is processed here
+    const QMutexLocker lock(&seenMutex);
+    EXPECT_TRUE(seen.contains(QStringLiteral("while main is busy")))
+            << seen.join(u'|').toStdString();
 }

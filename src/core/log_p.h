@@ -28,9 +28,9 @@ struct LogLine
 std::vector<LogLine> takeLogLines();
 
 /// @brief Sets what Sonde::log() calls, once per batch of lines, to have them read; empty
-///        for none. It is called under the queue's lock, from the thread that logs: keep it
-///        short (post to the reader's thread). Once this returns, the previous one isn't
-///        called again.
+///        for none. It is called outside the queue's lock, from the thread that logs, and
+///        may take the lines there. A copy may still be called after this returns, so it
+///        must keep nothing that can go: find the reader under the reader's own lock.
 void setLogWake(std::function<void()> wake);
 
 } // namespace Sonde::Detail

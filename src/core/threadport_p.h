@@ -202,11 +202,37 @@ std::shared_ptr<PortState> portForThread(const QThread *thread);
 std::optional<std::pair<std::shared_ptr<PortState>, std::uint64_t>>
 portObjectOf(const QObject *object);
 
+/// @brief Whether a request posted to a port has started on its thread, or was given up
+///        first: one or the other, never both. Any thread.
+class PortRequestState
+{
+public:
+    /// @brief On the port's thread, before the request runs. @return false: it was given
+    ///        up, and must not run.
+    bool start()
+    {
+        int pending = Pending;
+        return m_state.compare_exchange_strong(pending, Started);
+    }
+    /// @brief When the call gives up on it. @return false: it has already started.
+    bool abandon()
+    {
+        int pending = Pending;
+        return m_state.compare_exchange_strong(pending, Abandoned);
+    }
+
+private:
+    enum : int { Pending, Started, Abandoned }; ///< Where the request is.
+    std::atomic<int> m_state{ Pending }; ///< Pending until start() or abandon() wins.
+};
+
 /// @brief Fails @p call if it hasn't finished within @p server's guiResponseTimeout: the
-///        thread of @p port, which shows @p o, didn't pump (design 0062). @p context is the
-///        call's, taken before the request was posted.
+///        thread of @p port, which shows @p o, didn't pump (design 0062), and the request is
+///        given up so that it never runs later; or it started and hasn't finished. @p context
+///        is the call's, taken before the request was posted.
 void failIfNotPumped(const ToolCall &call, const Server &server, const QObject *context,
-                     const QObject *o, const PortState &port);
+                     const QObject *o, const PortState &port,
+                     const std::shared_ptr<PortRequestState> &request);
 /// @brief Notes that a port object has rows: model_read appears where only port objects
 ///        give it rows (design 0102). Any thread.
 void portObjectHasRows();

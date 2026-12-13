@@ -28,6 +28,8 @@ struct Row
 {
     QStringList cells; ///< Each column's text, as shown.
     QRectF rect; ///< Where it is, in the view's own coordinates; empty if it isn't shown.
+    ///< For a scroll area, the view itself, not its viewport: map a visualRect() with
+    ///< viewport()->mapTo(view, ...), or the rows are off by the frame and header.
     bool selected = false; ///< Whether it is selected.
     bool current = false; ///< Whether it is the current row (the one keys act on).
     QJsonObject data; ///< Anything else worth reading, as JSON.

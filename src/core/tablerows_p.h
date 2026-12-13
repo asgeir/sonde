@@ -64,6 +64,7 @@ struct TableRows
     QStringList headers; ///< Column headers, if any.
     QList<TableRow> rows; ///< The rows asked for.
     bool tree = false; ///< The rows are a tree's first level only.
+    QString within; ///< The list read, when it is one inside the object asked for; else empty.
 };
 
 /// @brief Reads rows from @p first, at most @p count; std::nullopt if there are none.

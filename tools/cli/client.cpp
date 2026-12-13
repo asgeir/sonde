@@ -23,6 +23,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtNetwork/QHostAddress>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -661,6 +662,26 @@ void Client::checkExecutable(const QByteArray &session)
     }
 }
 
+/// @brief For `sonde call --help`, call's own usage, not a tool named --help; for
+///        `sonde TOOL --help`, what `sonde describe TOOL` prints. @return Whether @p words
+///        asked for either.
+bool printedHelp(Client &client, const QStringList &words)
+{
+    const auto isHelp = [](const QString &w) {
+        return w == QLatin1StringView("--help") || w == QLatin1StringView("-h");
+    };
+    if (words.isEmpty() || std::none_of(words.cbegin(), words.cend(), isHelp))
+        return false;
+    if (isHelp(words.first())) {
+        print(QStringLiteral("usage: sonde call TOOL ['JSON arguments'] [--json]\n"
+                             "`sonde tools` lists the tools; `sonde describe TOOL` gives one's "
+                             "arguments."));
+    } else {
+        describeTools(client, { words.first() });
+    }
+    return true;
+}
+
 QJsonObject Client::request(const QString &method, const QJsonObject &params)
 {
     if (m_stream)
@@ -733,12 +754,8 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
         return;
     }
     const bool json = words.removeAll(QStringLiteral("--json")) > 0;
-    // sonde TOOL --help: what sonde describe TOOL prints.
-    if (!words.isEmpty()
-        && (words.contains(QStringLiteral("--help")) || words.contains(QStringLiteral("-h")))) {
-        describeTools(client, { words.first() });
+    if (printedHelp(client, words))
         return;
-    }
     // What the user typed, for the errors: sonde call TOOL, or sonde TOOL.
     const QString typed = shortcut ? QStringLiteral("sonde %1").arg(words.value(0))
                                    : QStringLiteral("sonde call %1").arg(words.value(0));
