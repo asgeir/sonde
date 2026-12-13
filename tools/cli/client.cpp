@@ -222,19 +222,41 @@ bool notMet(const QJsonObject &result)
     return met.isBool() && !met.toBool();
 }
 
+QJsonObject fieldsToPrint(QJsonObject fields)
+{
+    const QString message = fields.take(QStringLiteral("$message")).toString();
+    if (message.isEmpty())
+        return fields;
+    for (auto it = fields.begin(); it != fields.end();) {
+        const QJsonValue value = it.value();
+        const bool empty = value.isNull() || (value.isArray() && value.toArray().isEmpty())
+                || (value.isObject() && value.toObject().isEmpty())
+                || (value.isString() && value.toString().isEmpty());
+        const bool repeated = value.isString() && message.contains(value.toString());
+        if (empty || repeated) {
+            it = fields.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    return fields;
+}
+
 namespace {
 
-/// @brief Prints a result's structured content @p fields: its `$message`, then its other
-///        fields as indented JSON; or, with @p json, as it is (design 0040).
-void printStructured(QJsonObject fields, bool json)
+/// @brief Prints a result's structured content @p fields: its `$message`, then the other
+///        fields fieldsToPrint() keeps, as indented JSON (designs 0040 and 0106); or, with
+///        @p json, as it is.
+void printStructured(const QJsonObject &all, bool json)
 {
     if (json) {
-        print(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Compact)));
+        print(QString::fromUtf8(QJsonDocument(all).toJson(QJsonDocument::Compact)));
         return;
     }
-    const QString message = fields.take(QStringLiteral("$message")).toString();
+    const QString message = all.value(QStringLiteral("$message")).toString();
     if (!message.isEmpty())
         print(message);
+    const QJsonObject fields = fieldsToPrint(all);
     if (!fields.isEmpty())
         print(QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Indented)).trimmed());
 }

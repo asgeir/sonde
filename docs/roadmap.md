@@ -18,11 +18,6 @@ Nothing: the next item comes from "Next", when the maintainer picks it.
 - **The open [rough edges](rough-edges.md#open),** smallest first. Two need a design:
   `sonde view`'s windows over an application with windows of its own, and resource
   templates in `Server`.
-- **Two small things found while checking
-  [0099](design/0099-what-input-did.md):** the diff in
-  [the invisible-overlay walkthrough's step 8](examples/invisible-overlay.md#step-8-fix-it)
-  shows two places in `main.cpp` as one; `sonde call` prints an input's focus report as
-  raw structured JSON.
 - **CI, after [0097](design/0097-faster-checks.md):** sccache's cache errors on Windows
   (20 of 60 calls) and the packages job's 140 calls it can't cache; the Windows smoke
   tests side by side, as on Linux and macOS; the slowest smoke sections (the stream

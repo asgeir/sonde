@@ -27,6 +27,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **`sonde TOOL` no longer repeats the message as JSON** ([what a result looks like](docs/guide/tools.md#what-a-result-looks-like),
+  design [0106](docs/design/0106-fields-that-repeat-the-message.md)): after a result's
+  message, it leaves out the fields that are empty or that the message already gives,
+  such as the input tools' `focusBefore` and `focusAfter`. `--json` prints them all, as
+  before.
 - **Shorter wording in the signal tools,** to make room for `slots` in the tool list's
   budget: `signal_trace_start`'s `signals` and `exclude` say "regex", `signal_watch`'s
   description no longer gives an example, and `signal_unwatch`'s and

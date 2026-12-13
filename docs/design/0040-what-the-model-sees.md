@@ -6,6 +6,7 @@
 | **Implemented in** | "Implement design 0040: what the model sees of a tool's result" (2026-12-03) |
 | **Created** | 2026-12-03 |
 | **Updated** | 2026-12-03 |
+| **Updated by** | [0106](0106-fields-that-repeat-the-message.md) (what `sonde TOOL` prints after the message) |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the test that found this), [0031](0031-public-api-for-1-0.md) (what 1.x promises), [0035](0035-repro-scripts.md) (repro scripts' results), [0037](0037-reading-big-applications.md) (the match notes) |
 
 ## Summary

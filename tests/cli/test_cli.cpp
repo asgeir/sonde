@@ -94,6 +94,39 @@ TEST(Cli, LocalConfigReplacesKeysAndAddsToEnv)
                          .contains(QStringLiteral("env")));
 }
 
+TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
+{
+    // input_keys: both ids are in the message's focus line (design 0106).
+    const QJsonObject keys{
+        { QStringLiteral("$message"),
+          QStringLiteral("Pressed Tab. Focus: @0x1 QSpinBox#quantity -> @0x2 QLineEdit") },
+        { QStringLiteral("focusBefore"), QStringLiteral("@0x1") },
+        { QStringLiteral("focusAfter"), QStringLiteral("@0x2") },
+    };
+    EXPECT_TRUE(fieldsToPrint(keys).isEmpty());
+
+    // Empty values say nothing; data the message doesn't give is kept.
+    const QJsonObject scroll{
+        { QStringLiteral("$message"), QStringLiteral("Nothing scrolled.") },
+        { QStringLiteral("scrolled"), QJsonArray{ } },
+        { QStringLiteral("notes"), QJsonObject{ } },
+        { QStringLiteral("hint"), QString() },
+        { QStringLiteral("gone"), QJsonValue(QJsonValue::Null) },
+        { QStringLiteral("window"), QStringLiteral("@0x9") },
+        { QStringLiteral("count"), 0 },
+        { QStringLiteral("met"), false },
+    };
+    const QJsonObject kept = fieldsToPrint(scroll);
+    EXPECT_EQ(kept.keys(),
+              (QStringList{ QStringLiteral("count"), QStringLiteral("met"),
+                            QStringLiteral("window") }));
+
+    // Without a message, every field prints, empty ones too.
+    const QJsonObject info{ { QStringLiteral("pid"), 7 },
+                            { QStringLiteral("arguments"), QJsonArray{ } } };
+    EXPECT_EQ(fieldsToPrint(info), info);
+}
+
 TEST(Cli, ConfigValidation)
 {
     const QString path = QStringLiteral("p/config.json");
