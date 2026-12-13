@@ -46,23 +46,40 @@ QList<QQuickItem *> paintOrder(const QQuickItem *parent)
     return kids;
 }
 
-/// Topmost visible item containing `scenePos`, depth first in paint order.
-QQuickItem *deepestItemAt(QQuickItem *item, const QPointF &scenePos)
+/// Topmost visible item containing `scenePos`, depth first in paint order; @p skip, and what
+/// is below it, are passed over.
+QQuickItem *deepestItemAt(QQuickItem *item, const QPointF &scenePos,
+                          const QQuickItem *skip = nullptr)
 {
     // Sonde's hand-over panel isn't the application's (design 0048).
-    if (!item->isVisible() || item->opacity() <= 0
+    if (item == skip || !item->isVisible() || item->opacity() <= 0
         || item->property("sondeHandoverPanel").toBool()) {
         return nullptr;
     }
     const auto kids = paintOrder(item);
     for (auto it = kids.crbegin(); it != kids.crend(); ++it) {
-        if (QQuickItem *hit = deepestItemAt(*it, scenePos))
+        if (QQuickItem *hit = deepestItemAt(*it, scenePos, skip))
             return hit;
     }
     const QPointF local = item->mapFromScene(scenePos);
     if (item->contains(local) && item->width() > 0 && item->height() > 0)
         return item;
     return nullptr;
+}
+
+/// @brief Whether a modal Qt Quick Controls popup is open in @p window: its overlay then
+///        takes the input outside the popup.
+bool modalPopupOpen(const QQuickWindow *window)
+{
+    QObjectList candidates;
+    for (QObject *o : window->findChildren<QObject *>())
+        candidates << o;
+    for (QObject *o : window->contentItem()->findChildren<QObject *>())
+        candidates << o;
+    return std::any_of(candidates.cbegin(), candidates.cend(), [](const QObject *o) {
+        return o->inherits("QQuickPopup") && o->property("visible").toBool()
+                && o->property("modal").toBool();
+    });
 }
 
 /// @brief Calls @p view's invokable @p name(@p arg) returning a QQuickItem*, converting @p arg
@@ -522,6 +539,11 @@ public:
         if (!qw)
             return notHandled();
         QQuickItem *hit = deepestItemAt(qw->contentItem(), pos);
+        // Qt Quick Controls' overlay covers the window while a popup (a toast, say) is open.
+        // Where no popup is, it takes no input unless a modal popup is open, and a click
+        // there goes to what is below it: so does object_at.
+        if (hit && hit->inherits("QQuickOverlay") && !modalPopupOpen(qw))
+            hit = deepestItemAt(qw->contentItem(), pos, hit);
         return hit ? static_cast<QObject *>(hit) : qw;
     }
 

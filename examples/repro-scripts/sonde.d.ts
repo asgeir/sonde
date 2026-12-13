@@ -160,9 +160,9 @@ interface InputKeysArgs {
 declare function input_keys(args: InputKeysArgs): SondeResult;
 
 interface InputScrollArgs {
-    /** Notches. */
+    /** Notches; positive scrolls right. */
     deltaX?: number;
-    /** Notches. */
+    /** Notches; positive scrolls down. */
     deltaY?: number;
     /** Modifier keys held during it. */
     modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
@@ -177,7 +177,7 @@ interface InputScrollArgs {
     /** Y in window coordinates. */
     y?: number;
 }
-/** Turn the mouse wheel over a window coordinate or an object. */
+/** Turn the mouse wheel over a window coordinate or an object: a Qt event with the modifiers set, not through the platform. */
 declare function input_scroll(args?: InputScrollArgs): SondeResult;
 
 interface InputDragArgs {
@@ -290,7 +290,7 @@ interface ModelReadArgs {
     object: string;
     /** For trees. */
     parent?: number[];
-    /** Roles to read. By default each cell's display and every role the model defines, which many tables repeat in every cell: give ["display"] to read what each cell shows. */
+    /** Roles to read; by default display and every role the model defines. ["display"] reads what each cell shows. */
     roles?: string[];
     /** First row. */
     row?: number;
@@ -406,7 +406,7 @@ interface LayoutOverflowArgs {
     /** Ignore up to this many pixels. */
     tolerance?: number;
 }
-/** Which widgets or Qt Quick items below an object stick out of it: the side, how far, why (a negative position or margin, larger than the parent) and if clipped. */
+/** Which widgets or Qt Quick items below an object stick out of it: the side, how far, why, and whether clipped. */
 declare function layout_overflow(args: LayoutOverflowArgs): SondeResult;
 
 interface SignalWatchArgs {

@@ -1142,12 +1142,15 @@ void installMouseTools(Server &server)
             }),
             mouseDrag);
     addTool(server, "input_scroll", "Scroll",
-            QStringLiteral("Turn the mouse wheel over a window coordinate or an object."),
+            QStringLiteral("Turn the mouse wheel over a window coordinate or an object: a "
+                           "Qt event with the modifiers set, not through the platform."),
             pointerSchema({
                     { QStringLiteral("deltaY"),
-                      Schema::property(JsonType::Number, QStringLiteral("Notches.")) },
+                      Schema::property(JsonType::Number,
+                                       QStringLiteral("Notches; positive scrolls down.")) },
                     { QStringLiteral("deltaX"),
-                      Schema::property(JsonType::Number, QStringLiteral("Notches.")) },
+                      Schema::property(JsonType::Number,
+                                       QStringLiteral("Notches; positive scrolls right.")) },
             }),
             mouseScroll);
 }

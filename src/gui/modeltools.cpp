@@ -606,9 +606,8 @@ void installModelTools(Server &server)
             Schema::arrayProperty(
                     Schema::property(JsonType::String, QString()),
                     // Design 0087: said before the call, agents follow it; after, they don't.
-                    QStringLiteral("Roles to read. By default each cell's display and every "
-                                   "role the model defines, which many tables repeat in every "
-                                   "cell: give [\"display\"] to read what each cell shows.")));
+                    QStringLiteral("Roles to read; by default display and every role the "
+                                   "model defines. [\"display\"] reads what each cell shows.")));
     readProps.insert(QStringLiteral("columns"),
                      Schema::arrayProperty(
                              { }, QStringLiteral("Only these columns, by number or header text.")));

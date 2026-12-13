@@ -522,8 +522,7 @@ void installLayoutOverflow(Server &server)
     def.title = QStringLiteral("Layout overflow");
     def.description = QStringLiteral(
             "Which widgets or Qt Quick items below an object stick out of it: the side, how "
-            "far, why (a negative position or margin, larger than the parent) and if "
-            "clipped.");
+            "far, why, and whether clipped.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),

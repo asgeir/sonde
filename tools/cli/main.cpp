@@ -144,7 +144,7 @@ int run(QStringList args)
         completeCommand(options, rest);
     } else if (command.contains(u'_')) {
         // sonde TOOL: tool names have an underscore
-        toolsCommand(options, QStringLiteral("call"), args);
+        toolsCommand(options, QStringLiteral("call"), args, true);
     } else if (command == QLatin1StringView("marks")) {
         marksCommand(options, rest);
     } else if (command == QLatin1StringView("symbolize")) {

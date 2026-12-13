@@ -7,6 +7,19 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Five small rough edges from the KDE field test**
+  ([coordinates and screenshots](docs/guide/tools.md#coordinates-and-screenshots)):
+  - `input_text` and `input_keys` with `object` said "Focus: unchanged" though they
+    had just moved focus to the object; they now say where it was before.
+  - `object_at` under a Qt Quick toast named the overlay that covers the window; it
+    now names what a click there reaches, as `input_click` does.
+  - `object_inspect` of a `QHeaderView` lists its sections, with where each is, as
+    it lists a tab bar's tabs.
+  - `input_scroll` says which way is down, and that its events have the modifiers
+    set without going through the platform's handling of them.
+  - `sonde TOOL --help` prints what `sonde describe TOOL` prints, and the error for
+    arguments that aren't JSON names the command typed.
+
 - **An application whose server it owns exits with a worker thread.** A server made a
   child of the application (`new Sonde::Server(&app)`), with its worker thread
   (`SONDE_THREADED=1` or `ServerThreading::WorkerThread`), hung the application's exit:

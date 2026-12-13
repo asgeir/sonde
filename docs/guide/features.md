@@ -87,6 +87,9 @@ for [the tour](using.md#the-tour).
   [where is focus?](tools.md#where-is-focus))
 - **A tab bar's tabs,** with where each is, to click one (`object_inspect`;
   [coordinates](tools.md#coordinates-and-screenshots))
+- **A header's sections,** in the order shown, with where each is and which
+  one the view is sorted by, to click one (`object_inspect`;
+  [coordinates](tools.md#coordinates-and-screenshots))
 - **Waiting for the application to settle** after input, scrolling views
   included ([where did the input go?](tools.md#where-did-the-input-go))
 - **A dialog the input opened,** named in the reply, with an answer while a
