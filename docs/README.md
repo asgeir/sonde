@@ -29,6 +29,7 @@ release; [Using Sonde in a release build](guide/release.md) explains how.
 | Have an agent reproduce, minimise and try to fix bug tickets on its own | [An agent that triages bug tickets](guide/ticket-triage.md), with the code in [examples/ticket-triage/](../examples/ticket-triage/) |
 | Offer an MCP interface in a release build, safely           | [Using Sonde in a release build](guide/release.md) |
 | Let testers record bugs as repro scripts in a QA build      | [guide/release.md, "Recording bugs in QA builds"](guide/release.md#recording-bugs-in-qa-builds) |
+| See how Sonde is built with coding agents, and why that way | [How Sonde is made](guide/how-sonde-is-made.md) |
 | Understand how the library works inside                    | [How Sonde works](guide/architecture.md) |
 | Build the library, run the tests, fix a bug or add a feature | [Developing and testing Sonde](guide/developing.md) |
 | Review a change to the library                             | [Reviewing changes to Sonde](guide/reviewing.md) |

@@ -77,6 +77,7 @@ docs/
 │   ├── architecture.md    how the library is put together
 │   ├── developing.md      building, testing, adding a tool, making a release
 │   ├── reviewing.md       how to review changes
+│   ├── how-sonde-is-made.md  how Sonde is built with coding agents, and why
 │   ├── agent-loop.md      letting an agent build, run and restart the application; IDE templates
 │   ├── containers.md      applications in Docker containers, launched from an IDE
 │   ├── ticket-triage.md   an agent that triages bug tickets, in a disposable container
