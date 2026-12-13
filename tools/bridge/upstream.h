@@ -6,11 +6,13 @@
 ///        own session.
 
 #include "bridge.h"
+#include "localname_p.h"
 
 #include <QtCore/QByteArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QProcess>
+#include <QtCore/QTimer>
 #include <QtNetwork/QLocalSocket>
 
 #include <cstdio>
@@ -32,6 +34,8 @@ struct Failure
     bool transient = false; ///< Worth waiting for: the server isn't there yet.
     bool accessDenied = false; ///< The socket is there, but this user may not use it.
     QString message; ///< What went wrong.
+    bool forAgent = false; ///< message is a whole sentence to give the client in place of
+    ///< "not running", such as who holds the name (design 0105).
 };
 
 /// @brief What the bridge talks to: a local socket, or a child process that talks to one
@@ -56,6 +60,17 @@ public:
     virtual void write(const QByteArray &data) = 0;
     /// @brief What has arrived.
     virtual QByteArray readAll() = 0;
+    /// @brief Why a connection that opened hasn't answered in @p seconds, for the client.
+    virtual QString silentWhy(int seconds) const
+    {
+        return QStringLiteral("The application hasn't answered in %1 s.").arg(seconds);
+    }
+    /// @brief A sentence about a copy of the application that couldn't listen on the name,
+    ///        or empty (design 0105).
+    virtual QString refusalNote() const { return { }; }
+    /// @brief Once for each copy that couldn't listen on the name because the process this
+    ///        connection reaches holds it: a note saying so; otherwise empty (design 0105).
+    virtual QString staleNote() { return { }; }
     /// @brief How much is written but not yet sent.
     virtual qint64 bytesToWrite() const = 0;
 
@@ -73,8 +88,14 @@ public:
     /// @brief The local server @p name.
     explicit LocalUpstream(QString name) : m_name(std::move(name))
     {
-        QObject::connect(&m_socket, &QLocalSocket::connected, [this] { opened(); });
-        QObject::connect(&m_socket, &QLocalSocket::disconnected, [this] { closed(); });
+        QObject::connect(&m_socket, &QLocalSocket::connected, [this] {
+            m_holder = LocalName::listenerOf(m_socket.socketDescriptor());
+            opened();
+        });
+        QObject::connect(&m_socket, &QLocalSocket::disconnected, [this] {
+            m_holder = -1;
+            closed();
+        });
         QObject::connect(&m_socket, &QLocalSocket::readyRead, [this] { readyRead(); });
         QObject::connect(&m_socket, &QLocalSocket::bytesWritten, [this] { bytesWritten(); });
         QObject::connect(&m_socket, &QLocalSocket::errorOccurred,
@@ -110,14 +131,48 @@ public:
     void write(const QByteArray &data) override { m_socket.write(data); }
     QByteArray readAll() override { return m_socket.readAll(); }
     qint64 bytesToWrite() const override { return m_socket.bytesToWrite(); }
+    QString silentWhy(int seconds) const override
+    {
+        QString why = QStringLiteral("Something holds the socket %1 but hasn't answered in %2 s")
+                              .arg(name())
+                              .arg(seconds);
+        if (m_holder > 0)
+            why += QStringLiteral(": ") + LocalName::describe(m_holder);
+        why += QStringLiteral(". It may be stopped in a debugger, paused, hung or busy.");
+        const QString refusal = refusalNote();
+        return refusal.isEmpty() ? why : why + u' ' + refusal;
+    }
+    QString refusalNote() const override
+    {
+        const auto refusal = LocalName::readRefusal(m_name);
+        return refusal ? LocalName::refusalSentence(*refusal, name()) : QString();
+    }
+    QString staleNote() override
+    {
+        const auto refusal = LocalName::readRefusal(m_name);
+        if (!refusal || m_holder <= 0 || refusal->holder != m_holder || refusal->pid == m_holder
+            || refusal->at == m_noted) {
+            return { };
+        }
+        m_noted = refusal->at;
+        return QStringLiteral("Note from sonde-bridge: this answer came from %1, which holds the "
+                              "socket %2. %3 started later and couldn't listen on it: stop pid "
+                              "%4 and start the application again to use the newer copy.")
+                .arg(LocalName::describe(m_holder), name(), LocalName::describe(refusal->pid))
+                .arg(m_holder);
+    }
 
 private:
     QString m_name; ///< Server name or socket path.
     QLocalSocket m_socket; ///< The connection.
+    qint64 m_holder = -1; ///< The process at the other end, while connected, if known.
+    QDateTime m_noted; ///< The refusal staleNote() last told of.
 };
 
 /// @brief The id of the request a child process's server is probed with.
 constexpr QLatin1StringView kProbeId("sonde-bridge:probe");
+/// @brief How long a child that answered the probe with an error has to exit by itself.
+constexpr int kChildExitGraceMs = 2000;
 /// @brief The most of a child's stderr kept, to say why it failed.
 constexpr qsizetype kMaxChildStderr = 4096;
 
@@ -129,7 +184,12 @@ class ProcessUpstream : public Upstream
 {
 public:
     /// @brief A child that @p find gives the command of, each time a connection is tried.
-    explicit ProcessUpstream(FindCommand find) : m_find(std::move(find)) { }
+    explicit ProcessUpstream(FindCommand find) : m_find(std::move(find))
+    {
+        m_exitGrace.setSingleShot(true);
+        m_exitGrace.setInterval(kChildExitGraceMs);
+        QObject::connect(&m_exitGrace, &QTimer::timeout, [this] { endSilentChild(); });
+    }
     /// @brief Ends the child without telling the bridge, which is going too: a QProcess
     ///        destroyed while it runs kills it and says it finished.
     ~ProcessUpstream() override { stopChild(); }
@@ -204,6 +264,7 @@ private:
     /// @brief Forgets the child, without its signals: ending it says nothing to the bridge.
     void stopChild()
     {
+        m_exitGrace.stop();
         if (!m_process)
             return;
         m_process->disconnect();
@@ -233,6 +294,7 @@ private:
                                            .toObject()
                                            .value(QStringLiteral("message"))
                                            .toString();
+                    endIfStillRunning();
                     return;
                 }
                 m_open = true;
@@ -244,9 +306,27 @@ private:
             start = nl + 1;
         }
     }
+    /// @brief After an error answer to the probe: a bridge inside that failed exits at once,
+    ///        and onFinished() says why; one that goes on, because the application it
+    ///        reached doesn't answer (design 0105), is ended here, and its answer is why.
+    void endIfStillRunning() { m_exitGrace.start(); }
+    /// @brief The grace is over and the child that answered the probe with an error still
+    ///        runs: end it, and fail with its answer.
+    void endSilentChild()
+    {
+        if (!m_process || m_open || m_process->state() == QProcess::NotRunning)
+            return;
+        stopChild();
+        Failure f;
+        f.transient = true;
+        f.forAgent = true;
+        f.message = m_probeError;
+        failed(f);
+    }
     /// @brief The child ended: closed, or, before it opened, a failed attempt.
     void onFinished()
     {
+        m_exitGrace.stop(); // it exited by itself: the next child gets a grace of its own
         if (m_open) {
             m_open = false;
             closed();
@@ -278,6 +358,8 @@ private:
     QByteArray m_early; ///< Output read while looking for the probe's answer.
     QByteArray m_stderr; ///< The child's stderr, to say why it failed.
     QString m_probeError; ///< The error the child answered the probe with, if it did.
+    QTimer m_exitGrace; ///< Runs from an error answer to the probe until the child must
+    ///< have exited by itself (design 0105).
 };
 
 } // namespace Sonde::Bridge

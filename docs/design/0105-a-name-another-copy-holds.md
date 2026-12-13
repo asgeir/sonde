@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
+| **Implemented in** | "Say who holds a refused socket name (0105)" (2026-12-13) |
 | **Related** | [0010](0010-agent-loop.md) (the agent loop, `bridge --reconnect`), [0018](0018-endpoints-per-checkout.md) (endpoints per checkout), [0038](0038-bridge-before-the-application.md) (a bridge started before the application), [0069](0069-trusting-the-endpoint-file.md) (trusting a file `sonde` reads) |
 
 ## Summary
@@ -223,6 +224,41 @@ It shows only pids, the time, and executables it looks up itself.
 - Whether `sonde start` should use the record too, in place of reading the log. The log
   works today, and the record would be a second source for the same fact; left for the
   implementation to decide by what is simpler.
+
+## Implementation notes
+
+Implemented in "Say who holds a refused socket name (0105)" (2026-12-13).
+
+- **Who holds the name** comes from the connecting side's peer credentials, in a
+  header both the library and the bridge include, `src/core/localname_p.h`: the bridge
+  doesn't link Sonde::Core, since it runs in containers. On Windows that is
+  `GetNamedPipeServerProcessId`; the smoke test, which stops the holder with `SIGSTOP`,
+  runs on Linux and macOS only, so Windows is checked by the unit tests and the build.
+- **The warning** keeps its old beginning and adds the holder: "Sonde: local server name
+  'kde-mcp' is in use by another process: pid 1127 (/build/bin/dolphin)". `sonde start`
+  finds the warning in the log by that beginning, and so prints the holder too; that
+  settles the open question: `sonde start` doesn't read the record.
+- **The record** is written to a file of its own, made new, then renamed over the
+  record's name, rather than with `QSaveFile`: a rename replaces a link planted there,
+  where writing to the name would follow it.
+- **No answer (D1) has a time of its own,** 5 s from connecting, not the hold time,
+  which counts only while the application is away. After it, what waits and what comes
+  next is answered at once with the holder, `initialize` included; the connection stays,
+  and the bridge goes on as usual if the holder answers. Not the hold time, because a
+  relay's own requests wait that long too, and would run out before the bridge inside
+  could say why. The cost: with the default threading, an application whose GUI thread
+  is blocked for more than 5 s when a bridge connects is reported as "busy", and calls
+  made then fail rather than wait; with `ServerThreading::WorkerThread` the protocol is
+  answered regardless.
+- **Through `sonde bridge --docker`,** the bridge inside answers the relay's probe with
+  that error and keeps running. The relay gives it 2 s to exit, as a bridge that failed
+  does, then ends it, keeps the error to answer calls with, and tries again, so it finds
+  the application once the holder answers or goes.
+- **The note (D4)** goes first in what a model reads: at the front of a structured
+  result's `$message`, whose text block is rebuilt from the structure as Sonde builds it
+  ([0040](0040-what-the-model-sees.md)), or as a text block of its own. A call answered
+  with a JSON-RPC error passes it on to the next call. "Once per refusal" is once per
+  record time, per bridge.
 
 ## References
 

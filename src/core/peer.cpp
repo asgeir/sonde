@@ -3,6 +3,8 @@
 
 #include "peer_p.h"
 
+#include "localname_p.h"
+
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 
@@ -35,11 +37,6 @@ qint64 localSocketPeer(qintptr descriptor)
     return credentials.pid;
 }
 
-QString executableOf(qint64 pid)
-{
-    return pid > 0 ? QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(pid)) : QString();
-}
-
 qint64 parentOf(qint64 pid)
 {
     if (pid <= 0)
@@ -69,16 +66,6 @@ qint64 localSocketPeer(qintptr descriptor)
     return pid;
 }
 
-QString executableOf(qint64 pid)
-{
-    if (pid <= 0)
-        return { };
-    std::array<char, PROC_PIDPATHINFO_MAXSIZE> path{ };
-    const int length =
-            proc_pidpath(static_cast<int>(pid), path.data(), static_cast<uint32_t>(path.size()));
-    return length > 0 ? QString::fromUtf8(path.data(), length) : QString();
-}
-
 qint64 parentOf(qint64 pid)
 {
     if (pid <= 0)
@@ -98,21 +85,6 @@ qint64 localSocketPeer(qintptr descriptor)
     if (!GetNamedPipeClientProcessId(reinterpret_cast<HANDLE>(descriptor), &pid) || pid == 0)
         return -1;
     return pid;
-}
-
-QString executableOf(qint64 pid)
-{
-    if (pid <= 0)
-        return { };
-    const HANDLE process =
-            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
-    if (!process)
-        return { };
-    std::array<wchar_t, 32768> path{ };
-    auto size = static_cast<DWORD>(path.size());
-    const bool ok = QueryFullProcessImageNameW(process, 0, path.data(), &size);
-    CloseHandle(process);
-    return ok ? QString::fromWCharArray(path.data(), static_cast<qsizetype>(size)) : QString();
 }
 
 qint64 parentOf(qint64 pid)
@@ -143,16 +115,16 @@ qint64 localSocketPeer(qintptr)
     return -1;
 }
 
-QString executableOf(qint64)
-{
-    return { };
-}
-
 qint64 parentOf(qint64)
 {
     return -1;
 }
 
 #endif
+
+QString executableOf(qint64 pid)
+{
+    return LocalName::executableOf(pid);
+}
 
 } // namespace Sonde::Peer

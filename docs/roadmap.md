@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A stale instance holds the socket name, and nothing says so**
-  ([rough edge](rough-edges.md#open), 2026-12-11): design
-  [0105](design/0105-a-name-another-copy-holds.md), accepted; to be implemented.
+Nothing: the next item comes from "Next", when the maintainer picks it.
 
 ## Next
 

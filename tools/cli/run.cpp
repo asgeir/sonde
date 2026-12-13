@@ -7,6 +7,8 @@
 #include "endpoints.h"
 #include "processes.h"
 
+#include "localname_p.h"
+
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -447,10 +449,45 @@ std::optional<qint64> stop(const Project &project, bool quiet)
     return pid;
 }
 
+/// @brief Who holds the local socket name of @p ends, whether it answers, and a copy that
+///        couldn't listen on it (design 0105): lines for `sonde status`. Nothing about the
+///        holder when it is @p started, the copy `sonde` started, and answers: the first
+///        line has said so.
+QStringList socketReport(const Endpoints &ends, std::optional<qint64> started)
+{
+    const QString name = ends.local();
+    if (name.isEmpty())
+        return { };
+    const QString quoted = u'\'' + name + u'\'';
+    QStringList lines;
+    QLocalSocket socket;
+    socket.connectToServer(name);
+    if (socket.waitForConnected(kLocalConnectTimeoutMs)) {
+        const qint64 holder = LocalName::listenerOf(socket.socketDescriptor());
+        socket.abort();
+        const QString who =
+                holder > 0 ? LocalName::describe(holder) : QStringLiteral("another process");
+        const std::optional<QJsonObject> info = appInfoOverSocket(name);
+        const bool answers = info && !info->isEmpty();
+        if (!answers) {
+            lines << QStringLiteral("local socket %1: held by %2, which doesn't answer: it may be "
+                                    "stopped in a debugger, paused, hung or busy")
+                             .arg(quoted, who);
+        } else if (!started || holder != *started) {
+            lines << QStringLiteral("local socket %1: held by %2, which answers").arg(quoted, who);
+        }
+    } else {
+        lines << QStringLiteral("local socket %1: nothing listens on it").arg(quoted);
+    }
+    if (const auto refusal = LocalName::readRefusal(name))
+        lines << LocalName::refusalSentence(*refusal, quoted);
+    return lines;
+}
+
 void status(const QJsonObject &config, const Project &project)
 {
+    Endpoints ends(config, project.root);
     if (const std::optional<qint64> pid = readPid(project)) {
-        Endpoints ends(config, project.root);
         ends.learnPort(pid);
         print(QStringLiteral("running, pid %1: %2")
                       .arg(*pid)
@@ -459,6 +496,8 @@ void status(const QJsonObject &config, const Project &project)
         print(QStringLiteral("not running (as far as sonde knows; a copy started elsewhere, e.g. "
                              "by your IDE, isn't tracked)"));
     }
+    for (const QString &line : socketReport(ends, readPid(project)))
+        print(line);
 }
 
 void showLog(const Project &project, int lines)
