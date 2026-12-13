@@ -1,0 +1,458 @@
+# 0103: The slots each signal ran
+
+| | |
+|---|---|
+| **Status** | Draft |
+| **Created** | 2026-12-13 |
+| **Updated** | 2026-12-13 |
+| **Related** | [0021](0021-signal-traces.md) (signal traces), [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began; this design would update both), [0095](0095-qml-inside-its-signal.md) (QML inside its signal), [0059](0059-objects-on-worker-threads.md) (worker threads), [0060](0060-every-tool-on-worker-threads.md) (the tool sweep), [0042](0042-a-focused-set-of-tool-changes.md) (the per-signal limit), [0016](0016-main-thread-stack-samples.md) (stack samples), [0075](0075-the-events-extension.md) (the Events extension) |
+
+## Summary
+
+A signal trace says which signals fired, in the order they began, each under the one it
+happened inside (0086). It doesn't say which slots ran. So the path is lost at every
+signal, and above all at a queued connection, where the slot runs later and often on
+another thread.
+
+This document adds an option, `slots`, to `signal_trace_start`. With it, a trace also
+records each *delivery* of a traced signal: the receiver, the slot where Qt says which,
+the connection type, the thread, when it began and how long it took. Each delivery
+names the emission that caused it. What a slot emits is listed inside it, so a trace
+reads as a tree that crosses threads:
+
+```text
+#1 saveButton clicked(false)                                main     0.000
+  #2 -> mainWindow onSave() direct                          main     0.004  0.21 ms
+  #3 -> saver (a function) queued from #1                   io       0.180  3.10 ms
+    #4 saver saved("orders.csv")                            io       3.270
+      #5 -> statusBar showMessage(QString) queued from #4   main     3.420  0.05 ms
+```
+
+A spike on Qt 6.12 (below) found that Qt's slot callbacks, which the task started from,
+cover much less than hoped: only direct connections made with `SIGNAL()`/`SLOT()` strings
+or `QMetaMethod`s. Not connections to member-function pointers or lambdas, not queued
+connections, not QML. So the design takes deliveries from two places: the slot
+callbacks for direct calls, and Qt's event-notify callback for every queued delivery. A
+direct connection to a function or lambda stays invisible, and the trace says so.
+
+## Motivation
+
+The maintainer wants to follow tangled call flow without adding `printf`. Today's trace
+shows `clicked`, then `rowsInserted`, then `messageChanged`, nested, but not that
+`MainWindow::onAdd()` ran in between, nor that a worker picked the job up 0.2 ms later
+and emitted `saved` from its own thread. The agent has to read the code to rebuild the
+path, at each signal.
+
+Goals:
+- **Which slots ran** in response to a traced signal, with the receiver and, where Qt
+  can say, the slot's name.
+- **The thread and the time** of each, so a hop between threads can be followed.
+- **Cause:** each delivery tied to the emission that caused it, and what it did tied to
+  it in turn, across threads.
+- **Cheap when off,** bounded when on, as traces are today.
+
+Non-goals:
+- **Tracing arbitrary functions** (uprobes, DTrace, a debugger's `dprintf`). That needs
+  privileges and is a debugger's job. This design stays within Qt's own hooks.
+- **A profiler.** Durations are recorded because they come for free with the bracket
+  (section 3), not to rank hot spots. Stack samples (0016) are the tool for that.
+- **Objects the trace doesn't follow.** Senders are still the trace's subtree, found
+  when it starts (0086, decision 4). Receivers can be anywhere.
+
+## The MCP specification
+
+Checked on 2026-12-13, starting from the survey in
+[mcp-seps-2026-12.md](../research/mcp-seps-2026-12.md) (written this month) and a search
+for anything on tracing or telemetry since.
+
+| What | Status | Verdict |
+|---|---|---|
+| The 2026-07-28 revision: tool results with `structuredContent` | Final | **Used,** as today: the summary is structured content with a text form |
+| [SEP-414](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/414) OpenTelemetry trace context in `_meta` | Final | **Not suitable:** it carries a client's trace context into a request, to join the server's own spans to it. This design traces the application, not Sonde's handling of a request. Watched, as in the survey: a delivery and its emission are a span and its parent, so an export to OpenTelemetry later would fit |
+| [SEP-2448](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2448) Server execution telemetry | Closed as a draft, 2026-09-22 | **Not available.** It would have returned spans in a tool result's `_meta.otel`: the nearest shape to a trace summary, but for the server's own work, and it was not accepted |
+| [SEP-3415](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/3415) Events (`io.modelcontextprotocol/events`) | Final; Beta | **Compatible:** deliveries become events from the `signals` source, like emissions. When 0075 adopts the extension they are a second kind of the same event type, told apart by a field |
+| [SEP-2663](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2663) Tasks | Final; Beta | **Watched,** as in the survey: a trace is a start-and-stop pair that a task could replace in 2.0. Not for this design |
+| [SEP-2577](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2577) Logging deprecated | Final | **Not used:** deliveries go to Sonde's events, not to log notifications |
+
+Nothing in MCP describes an application's call flow. The output shape is Sonde's own.
+
+## What Qt calls, and when
+
+### The spike
+
+A program built against Homebrew's Qt 6.12.0 (macOS, arm64, Release and Debug), linked
+to `Qt6::CorePrivate`, installed a signal-spy set with all four callbacks and an
+`EventNotifyCallback` (`QInternal::registerCallback()`, public in `qnamespace.h`). It
+connected one signal, `Sender::ping(int)`, in each way below, and logged every
+callback with its thread. Its source and output are in the session notes, not in the
+repository; implementing this adds the same cases as unit tests (see Tests).
+
+| Connection | `slot_begin`/`slot_end` | `EventNotifyCallback` with `QEvent::MetaCall` |
+|---|---|---|
+| Direct, `SIGNAL()`/`SLOT()` strings | **Yes**, emitting thread, inside the signal's begin and end, with the receiver and the slot's method index | — |
+| Direct, `QMetaMethod`s | **Yes**, as above | — |
+| Direct, member-function pointer to a slot | No | — |
+| Direct, lambda | No | — |
+| Queued, strings, same thread | No | **Yes**, at delivery, with the sender, the signal index and the slot's method index |
+| Queued, member-function pointer, same thread | No | **Yes**, with the sender and signal; no method index (`id()` is meaningless), a slot object instead |
+| Auto, across threads (strings or lambda) | No | **Yes**, on the receiver's thread, after the emission ended |
+| Blocking queued (strings or member-function pointer) | No | **Yes**, on the receiver's thread, while the emitting thread is still inside the emission |
+| A slot that emits, queued back to the main thread | No | **Yes**, both hops; the worker's emission falls inside its delivery when the delivery is bracketed (below) |
+| QML: `onFired:` handler, `Connections`, `connect()` from JavaScript to a JavaScript function or a C++ slot | No | — |
+
+Two more findings:
+- **The delivery can be bracketed.** The callback can deliver the event itself, with
+  `QCoreApplication::sendEvent()`, under a thread-local guard so the callback skips it,
+  then say it handled it. The slot then runs inside the callback, so Sonde sees its end,
+  and everything the slot emits on its thread falls in between. The spike's chained case
+  showed the worker's `relay` emission inside the worker's delivery.
+- **A functor's name, sometimes.** A slot object's function, looked up with `dladdr()`,
+  gave `QCallableObject<main::$_1, ...>` for a lambda (the enclosing function, and which
+  lambda in it) and `QCallableObject<void (Receiver::*)(int), ...>` for a member-function
+  pointer: the type, not which member. That worked on macOS, whose executables export
+  their symbols. A Linux executable built without `-rdynamic` exports none, so `dladdr()`
+  finds nothing there.
+
+### Why, in Qt's source
+
+From reading `qobject.cpp` (not checked line by line against 6.8 here; the tests will
+be): `doActivate()` calls the slot callbacks on its two branches for method connections,
+the `callFunction` one and the `QMetaObject::metacall()` one, and not on the
+`isSlotObject` branch, which every connection to a member-function pointer or functor
+takes. Queued connections post a `QMetaCallEvent`; `QMetaCallEvent::placeMetaCall()`
+calls the slot with no callbacks. QML's handlers run through
+`QAbstractDeclarativeData::signalEmitted`, before the signal's begin callback (0086,
+0095), and a JavaScript `connect()` makes a slot-object connection.
+
+`QInternal::activateCallbacks()` runs from `QCoreApplication::notifyInternal2()` for
+every event sent or posted, on every thread, before the application's own `notify()`
+and event filters.
+
+### What follows
+
+Most connections in modern Qt code are to member-function pointers and lambdas. So slot
+callbacks alone would show a minority of direct slots and no queued ones, which is the
+case the task is mostly about. The event-notify callback sees every queued delivery, of
+every kind, on its own thread. Direct deliveries to functors are seen by nothing Sonde
+has: section 8 says what the trace says about them.
+
+## Design
+
+### 1. The option
+
+`signal_trace_start` gains one optional argument:
+
+```json
+"slots": { "type": "boolean", "description": "Also record which slots each signal ran, on which thread and when." }
+```
+
+Off by default. With it on, the trace records deliveries as well as emissions. It
+needs Sonde's signal-spy set (0086): if another tool holds the callbacks, or this Qt
+doesn't export them, the reply says "slots: not recorded" and why, and the trace runs as
+today.
+
+### 2. Direct slots: the slot callbacks
+
+Sonde's set gains `slotBegin` and `slotEnd`, used only while a trace with `slots` runs.
+They run on the emitting thread, inside the emission. The callback gets the receiver and
+method index, not the sender, so it ties the slot to the top of this thread's stack of
+emissions (0086, section 5).
+
+That stack holds only *traced* emissions today. Inside a traced emission, an untraced one
+may call slots too, and those would be tied to the wrong emission. So while a `slots`
+trace runs, every emission pushes a frame, traced or not; an untraced frame only marks
+the boundary. The cost is a push and a pop on a thread-local vector per emission, during
+such a trace.
+
+A slot gets its own number, from the counter that numbers emissions. It goes on the
+stack too, so what it emits is `in` it, not in its signal.
+
+### 3. Queued slots: the event-notify callback
+
+Sonde registers an `EventNotifyCallback`. For an event that is a `QEvent::MetaCall`
+whose sender is traced, and whose signal is, it:
+1. takes a number, ties the delivery to its emission (section 4), and pushes a frame;
+2. delivers the event itself with `QCoreApplication::sendEvent()`, under a thread-local
+   guard, so the receiver gets it exactly as it would have, through the application's
+   `notify()` and event filters;
+3. pops the frame, records the end, and tells Qt it was handled, with the result of
+   step 2.
+
+Any other event returns at once. Sonde's own posted calls (the recording of a worker's
+emission on the main thread) have no sender, and are skipped by the first check.
+
+The sender, signal index, method index and slot object are read from the event through
+QtCore's private `QAbstractMetaCallEvent` and `QMetaCallEvent`. They are declared in
+`qobject_p.h`, not exported as functions. Sonde copies their layout, as it does for the
+signal-spy set (0086, section 2), with a layout test against `Qt6::CorePrivate`. Because
+`QMetaCallEvent` has changed more than the spy set (`QQueuedMetaCallEvent` and `QLatch`
+are recent), Sonde also checks the layout at run time: when a `slots` trace starts, it
+makes a queued call between two of its own objects and checks that the callback reads
+back the sender, signal and method it knows. If not, queued slots are off, and the reply
+says so.
+
+The slot's name: the method's signature for a method connection. For a slot object,
+"a function", plus the `dladdr()` name when there is one, shortened to what helps
+("lambda in `MainWindow::setup()`"). The receiver is always known: for a functor it is
+the context object.
+
+### 4. Tying a delivery to its emission
+
+**Direct slots** are tied exactly: the slot runs inside its emission, on the same
+thread (section 2).
+
+**Blocking-queued slots** are tied exactly: the emitting thread is still inside the
+emission, so it is the open emission of that sender and signal.
+
+**Queued slots** can't be tied exactly. Qt posts the event inside the emission, but calls
+no hook as it posts, and the event carries no number. Sonde ties them by order:
+- For each traced (sender, signal), the trace keeps the numbers of its last 1024
+  emissions.
+- For each connection it sees delivering, (sender, signal, receiver, method or slot
+  object), it keeps how many it has delivered.
+- The *n*th delivery of a connection is tied to the *n*th emission of its signal.
+
+Posted events of the same priority are delivered in the order they were posted, so this
+is exact when:
+- the connection existed for the whole trace;
+- nothing from it was still waiting when the trace started;
+- the signal is emitted from one thread only;
+- nothing removed posted events (`removePostedEvents()`).
+
+When a connection has delivered more than its signal was emitted, the delivery is marked
+"emitted before the trace". When its emission is older than the 1024 kept, it is marked
+"too far behind". The guide states the four conditions; the text form marks a queued tie
+as "queued from #N", not "in".
+
+### 5. Across threads
+
+The bracket of section 3 makes a queued slot a frame on its own thread. So what a
+worker's slot emits nests inside the delivery, and the next hop is tied to that emission
+in turn. That is the point of the design: the tree in the Summary crosses two threads.
+
+A worker's objects are still not traced senders (0059 keeps the trace's subtree on the
+main thread). So a worker's `saved` signal appears in the tree only if the worker object
+is traced, or under decision 4's "follow" rule.
+
+### 6. QML
+
+QML's handlers and bindings for a signal run in one call, which Sonde already wraps
+(0095). With `slots`, that call becomes one delivery: "QML handlers", with its duration,
+nested in the emission. Which handler ran isn't known; what the handlers emit is nested
+inside it, as today.
+
+### 7. What is recorded, and the limits
+
+- **Deliveries of traced emissions only:** the sender is in the trace's subtree, and the
+  signal passes `signals` and `exclude`. The receiver may be any object, on any thread.
+- **The same limits as emissions:** deliveries count towards the 500 events of a trace,
+  and each (receiver, slot) has its own 100, as each signal does (0042). Past them, they
+  are counted, not recorded.
+- **What a delivery's receiver emits**, inside it, follows decision 4.
+- **Times** come from one steady clock (`QElapsedTimer`'s), read on the delivering
+  thread, in milliseconds since the trace started.
+- **Threads** are named by the `QThread`'s object name, or "main", or "thread N" in the
+  order Sonde first saw them.
+- **Describing a receiver** on another thread happens on its thread, during the
+  delivery, from its class and object name, as arguments are captured today. Nothing is
+  read from the main thread.
+
+### 8. What the trace says about what it can't see
+
+A direct connection to a function or lambda calls no hook. The reply to
+`signal_trace_start` with `slots` says so, in one line: "Direct connections to functions
+and lambdas aren't seen; what they emit is." What such a slot emits is still nested in
+the signal, as today, so the agent sees effects without the slot's name.
+
+### 9. The output
+
+**Events.** A delivery is an event from the `signals` source, like an emission, with a
+`delivery` number where an emission has `emission`:
+
+```json
+{ "trace": 1, "delivery": 3, "from": 1, "in": 0, "object": "saver",
+  "slot": null, "function": "lambda in Saver::Saver()", "connection": "queued",
+  "thread": "io", "at": 0.180, "ms": 3.10 }
+```
+
+- `from`: the emission that caused it; `null` when "emitted before the trace" or "too
+  far behind", with a `note` saying which.
+- `in`: what it ran inside on its own thread: its emission for a direct slot, `0` for a
+  queued one at the top of its thread's loop.
+- `slot`: the method's signature, or `null` for a function; `function` only then.
+- `connection`: `direct`, `queued`, `blocking` or `qml`.
+
+With `slots`, emissions gain `at` and `thread` too.
+
+**The summary.** `signal_trace_stop`'s JSON gains `slots`: rows by (receiver, slot,
+connection), with `count`, `first`, `last`, `thread` and `ms` (the total). The text
+lists them after the signals. The order lines (the first 40) include deliveries, and are
+indented by `from` rather than `in`, so the tree follows cause across threads, as in the
+Summary.
+
+**The tool list.** One property on `signal_trace_start`, about 110 bytes of the
+catalogue's 23,600 (`tests/gui/test_catalogue.cpp`). No change to either tool's
+description: the property's description says what it does, and the guide says the rest.
+The implementation measures the list and cuts words elsewhere if it is over.
+
+### 10. The cost
+
+**Without a `slots` trace:**
+- The slot callbacks are null in Sonde's set, so Qt pays the null checks it already
+  pays.
+- The event-notify callback stays registered (decision 3), and returns after one relaxed
+  atomic load. Qt copies its list of callbacks per event. The spike measured
+  `sendEvent()` at 14.4 ns without the callback and 15.8 ns with it (Qt 6.12, Apple M
+  series, Release); a posted event's delivery, about 100 ns, didn't change measurably.
+  To be measured on Linux and Qt 6.8 before acceptance is final.
+
+**During a `slots` trace,** on top of a trace's cost today:
+- every emission in the process pushes and pops a frame;
+- every direct method slot in the process: two callbacks, each a thread-local read; a
+  record only when the top frame is traced;
+- every event in the process: the type check; for a `MetaCall`, a lookup of its sender
+  in the traced objects, under the shared lock emissions already take; for a traced one,
+  the bracket, which adds one nested `notify()` call.
+
+### 11. Compatibility
+
+Everything is added: one optional argument, new fields in events and in the summary, a
+new event kind on an existing source. Clients that ignore unknown fields see no change,
+and with `slots` off nothing changes at all. `order` keeps its meaning. This keeps 1.x's
+source compatibility ([Stability](../guide/reference.md#stability)).
+
+### 12. Tests
+
+- `tests/core`, one case per row of the spike's table: what the trace records, and that
+  a direct functor isn't recorded and the reply says so.
+- A queued chain across two threads, with the tree and the ties as in the Summary.
+- The order ties of section 4: a connection made mid-trace, an event pending when the
+  trace starts, `removePostedEvents()`. Each is marked or documented as the section says,
+  not guessed.
+- The bracket changes nothing the application sees: `deleteLater()` from a queued slot,
+  with and without a nested `exec()`, deletes at the same point as without a trace
+  (`notify()` nested once more raises `QThreadData`'s scope level, which deferred
+  deletion reads); an event filter and a `notify()` override see the event once.
+- The layout test for `QMetaCallEvent` against `Qt6::CorePrivate`, on 6.8 and the newest
+  Qt in CI, and the start-up check of section 3 failing safely with a wrong layout.
+- The chaos test under ThreadSanitizer, with `slots` on and worker threads posting.
+- `tests/smoke/sweep.py` calls `signal_trace_start` with `slots`.
+- The tour's trace chapter, run again with `slots`.
+
+## Alternatives considered
+
+- **Slot callbacks only** (where the task started). The spike shows they miss
+  member-function pointers, lambdas, every queued delivery and QML: most of what an
+  agent would want to follow.
+- **Walk the sender's connection list at each emission** (`QObjectPrivate::ConnectionData`).
+  It would name every receiver, direct functors included, and which connections are
+  queued. But it is a large private layout, with bitfields, that changed in Qt 5.13 and
+  again in 6; reading it from the callback means following Qt's lock-free protocol for
+  connections removed during an emission. A layout mistake there crashes the
+  application. Kept as a possible later step, for direct functors only.
+- **`QObject::dumpObjectInfo()`,** parsed from the message handler. Public, but meant for
+  people; it swaps the application's message handler and its text can change.
+- **An event filter on each receiver.** Receivers aren't known in advance, a filter must
+  live on its object's thread, and it gives no end of the slot.
+- **Qt's tracepoints** (`Q_TRACE`, for LTTng, ETW or CTF), which do mark slot-object
+  calls. Only in a Qt configured with `-trace`, which standard builds aren't, and read
+  outside the process. The guide can point a developer with such a Qt to them.
+- **Replacing a slot object's function pointer** to see direct functor calls. It needs
+  the connection walk above, and writes into Qt's objects.
+- **Record a queued delivery's start only,** without the bracket. No change to how the
+  event is delivered, but no duration, and nothing the slot emits is tied to it: the
+  chain breaks at the first thread hop, which is the case the design is for. The
+  fallback if the `deleteLater()` test of section 12 can't be made to pass.
+- **Tie queued deliveries by matching argument values.** Fails for signals without
+  arguments and for repeated values, and compares copies of every argument.
+
+## Decisions
+
+Each with a recommendation first. None discussed yet.
+
+### 1. Whether to record slots at all, and how
+
+- **Recommended: yes, from the slot callbacks (direct method slots) and the
+  event-notify callback (every queued delivery), with the gap for direct functors
+  stated in the reply** (sections 2, 3 and 8).
+- *Slot callbacks only:* simpler, one private struct already in use, but sees a minority
+  of slots and none across threads.
+- *Also walk connection lists for direct functors:* complete, at the price of the riskiest
+  private layout Sonde would read (Alternatives).
+
+### 2. How a queued delivery is tied to its emission
+
+- **Recommended: by order, per connection, with the four conditions documented and the
+  two cases Sonde can detect marked** (section 4).
+- *Not tied:* record deliveries with their sender and signal only, and let the agent
+  match them. Nothing wrong is ever said, but the tree breaks at every queued hop.
+
+### 3. When to register the event-notify callback
+
+`QInternal`'s callback table has no lock. Qt reads it from every thread on every event,
+and registering or unregistering while another thread reads it is a data race.
+
+- **Recommended: when Sonde's server starts, once, never unregistered.** That is usually
+  before the application starts its threads, and the cost when off is section 10's.
+- *When the first `slots` trace starts, never unregistered:* nothing for applications
+  that never use it, but registers while worker threads are most likely running.
+- *Register and unregister with each trace:* no cost outside a trace, and the race
+  every time.
+
+### 4. What a slot's own emissions are recorded
+
+- **Recommended: "follow": with `slots`, an emission inside a recorded delivery is
+  recorded whatever its object, to four levels below the traced emission, and counted
+  past that.** It is what makes the tree cross threads: a worker's objects aren't traced
+  senders (section 5). Its objects are described on their own thread (section 7).
+- *Only traced objects' emissions,* as today: no change in volume, but a hop to a worker
+  ends the tree unless the agent traces the worker's objects too.
+- *A `follow` argument, off by default:* the choice to the agent, at the price of
+  another property in the tool list.
+
+### 5. `signal_watch`
+
+- **Recommended: unchanged.** A watch is one signal, through a connection (0086 kept it
+  so). To see what one signal runs, trace its object with `signals` set to its name and
+  `slots` on.
+- *Add `slots` to `signal_watch` too:* the same in two places, and watches would need the
+  spy set, which another tool may hold.
+
+### 6. The option's name and default
+
+- **Recommended: `slots`, a boolean, off.** Short, says what it adds, and costs no
+  more than a trace today when off.
+- *On by default:* the tree whenever the callbacks are free. But deliveries roughly
+  double a trace's events, and an agent tracing to see *which signals* fire would read
+  more for nothing.
+
+### 7. The order lines
+
+- **Recommended: indent by `from`,** so the text follows cause across threads.
+- *By `in`,* as today: each thread's nesting is exact, but queued deliveries sit at the
+  top level, away from their cause.
+
+## Open questions
+
+- **Is the bracket safe enough?** Section 12's `deleteLater()` and `exec()` tests decide
+  it. If not, decision 1 stands with the start-only fallback.
+- **Qt 6.8's `QMetaCallEvent` layout.** Only 6.12's was looked at. If 6.8 differs, the
+  copied layout has two versions, chosen by `qVersion()` at run time, or queued slots
+  need Qt 6.10 or later.
+- **Linux function names.** `dladdr()` finds nothing in most Linux executables. Reading
+  the executable's own symbol table would work, but is a symboliser of Sonde's own.
+- **On acceptance:** this document "updates" 0021 and 0086 (0086 named timing slots as a
+  non-goal, for "a design of its own"), and the reverse links are added then.
+
+## References
+
+- `src/core/signalspy.cpp`, `src/core/signalspy_p.h` (the spy set; `slotBegin` unused so far)
+- `src/core/signaltrace.cpp` (`SpyRegistry`, `beginEmission()`, `qmlSignalEmitted()`)
+- `src/core/signaltools.cpp`, `src/core/signalcapture_p.h` (`signal_watch`, `SignalCapture`)
+- `tests/core/test_signalspylayout.cpp` (the layout test this would extend)
+- `tests/gui/test_catalogue.cpp` (the tool list's budget)
+- QtCore: `qobject.cpp` (`doActivate()`, `QMetaCallEvent::placeMetaCall()`),
+  `private/qobject_p.h` (`QSignalSpyCallbackSet`, `QAbstractMetaCallEvent`,
+  `QMetaCallEvent`), `qnamespace.h` (`QInternal::registerCallback()`),
+  `qcoreapplication.cpp` (`notifyInternal2()`)
+- [tools.md](../guide/tools.md) (signal traces)
