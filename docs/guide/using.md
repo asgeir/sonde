@@ -358,6 +358,7 @@ it sees their descriptions
 export SONDE_URL=http://127.0.0.1:8765/mcp
 build/sonde tools                                       # one line per tool
 build/sonde describe layout_explain                     # its description and arguments
+build/sonde layout_explain --help                       # the same
 build/sonde window_screenshot                           # saves sonde-1.png, the next sonde-2.png
 build/sonde input_click '{"object": "QPushButton[text=OK]"}'
 ```

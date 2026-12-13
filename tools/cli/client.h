@@ -149,7 +149,9 @@ ToolOutput saveToolOutput(const QJsonObject &result, const Options &options);
 bool notMet(const QJsonObject &result);
 
 /// @brief `sonde tools`, `describe`, `call` and `session`, with the arguments after the
-///        command in @p rest.
-void toolsCommand(const Options &options, const QString &command, const QStringList &rest);
+///        command in @p rest. @p shortcut: `call` was typed as `sonde TOOL`, which errors
+///        name rather than `sonde call`.
+void toolsCommand(const Options &options, const QString &command, const QStringList &rest,
+                  bool shortcut = false);
 
 } // namespace Sonde::Cli

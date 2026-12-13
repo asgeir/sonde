@@ -45,40 +45,14 @@ the entry links to it.
   screenshot. Needs a design: read `QAccessible` text, or a hook for an application to
   expose its items.
 
-- **2026-12-11: `input_scroll`'s `modifiers` and synthetic wheel events aren't
-  explained.** Two fixers distrusted Shift + `input_scroll` and checked with real X input
-  instead, because it builds the `QWheelEvent` itself and skips the platform's own
-  handling of Shift + wheel; one asked whether it goes through that conversion. A fix:
-  say in the description that modifiers are set on the event (no key is pressed, the
-  pointer isn't moved) and that the event doesn't pass through the platform. (See also
-  the entry on `deltaY`'s direction.)
-
 - **2026-12-11: a stale instance keeps the local socket and nothing says so.** A
   Dolphin left running held `kde-mcp`; the next one started without Sonde and a fixer
   spent time on why the tools had gone. A fix: when listening fails because the name is
   in use, log it where `sonde doctor` and the bridge can report it.
 
-- **2026-12-11: `object_at` under a toast gives the overlay.** In KClock,
-  `object_at` at a button under a toast returns the full-window `QQuickOverlay`, while
-  `input_click` at the same point reaches the button and says so. A fix: skip items that
-  don't take the point's input, as `input_click` does.
-
 - **2026-12-11: a deleted delegate lingers in `object_tree`.** In KClock a removed
   row's delegate stays listed as "(disabled)" until it is destroyed. A fix: mark
   delegates being removed, or leave them out with `visibleOnly`.
-
-- **2026-12-10: `input_scroll`'s `deltaY` doesn't say which way is down.** The tool's
-  description says only "Notches"; that positive scrolls down is only in the tools guide.
-  In the field test I scrolled up from the top, nothing moved, and the false note above
-  sent me looking for something covering the view. A fix: "Notches; positive scrolls
-  down (or right)" in the schema, weighed against the token budget.
-
-- **2026-12-10: `sonde TOOL --help` says the arguments aren't JSON.** Setting up a field
-  test, `sonde window_screenshot --help` answered "the arguments are not JSON, which sonde
-  call takes as one object", naming a command that wasn't typed, and not saying that
-  `sonde describe window_screenshot` is how to see a tool's arguments. A fix: `--help` (and
-  `-h`) after a tool's name prints what `sonde describe TOOL` prints, and the JSON error
-  for a tool shortcut names the tool, not `sonde call`.
 
 - **2026-12-10: `sonde view`'s windows can't be seen over an application with windows of
   its own.** Checking design [0071](design/0071-windows-for-a-process-without-any.md)'s
@@ -100,6 +74,42 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-13: `input_text` with `object` said "Focus: unchanged".** Checking design
+  0099, typing into an object that didn't have focus reported "Focus: unchanged" and
+  the object: the tool gave the object focus before it noted where focus was.
+  Fixed in "Fix five small rough edges": focus is noted before the object is given it,
+  in `input_keys` too.
+
+- **2026-12-11: `input_scroll`'s `modifiers` and synthetic wheel events aren't
+  explained.** Two fixers distrusted Shift + `input_scroll` and checked with real X input
+  instead, because it builds the `QWheelEvent` itself and skips the platform's own
+  handling of Shift + wheel; one asked whether it goes through that conversion. A fix:
+  say in the description that modifiers are set on the event (no key is pressed, the
+  pointer isn't moved) and that the event doesn't pass through the platform. (See also
+  the entry on `deltaY`'s direction.)
+  Fixed in "Fix five small rough edges": the description and the tools guide say the modifiers are set on the event, which enters Qt after the platform's own handling.
+
+- **2026-12-11: `object_at` under a toast gives the overlay.** In KClock,
+  `object_at` at a button under a toast returns the full-window `QQuickOverlay`, while
+  `input_click` at the same point reaches the button and says so. A fix: skip items that
+  don't take the point's input, as `input_click` does.
+  Fixed in "Fix five small rough edges": `object_at` passes over the overlay where no popup is, unless a modal one is open.
+
+- **2026-12-10: `input_scroll`'s `deltaY` doesn't say which way is down.** The tool's
+  description says only "Notches"; that positive scrolls down is only in the tools guide.
+  In the field test I scrolled up from the top, nothing moved, and the false note above
+  sent me looking for something covering the view. A fix: "Notches; positive scrolls
+  down (or right)" in the schema, weighed against the token budget.
+  Fixed in "Fix five small rough edges": "Notches; positive scrolls down" in the schema.
+
+- **2026-12-10: `sonde TOOL --help` says the arguments aren't JSON.** Setting up a field
+  test, `sonde window_screenshot --help` answered "the arguments are not JSON, which sonde
+  call takes as one object", naming a command that wasn't typed, and not saying that
+  `sonde describe window_screenshot` is how to see a tool's arguments. A fix: `--help` (and
+  `-h`) after a tool's name prints what `sonde describe TOOL` prints, and the JSON error
+  for a tool shortcut names the tool, not `sonde call`.
+  Fixed in "Fix five small rough edges": `sonde TOOL --help` prints `sonde describe TOOL`, and the error names the command typed.
 
 - **2026-12-12: two notes that agents called noise.** In the KDE rerun, one agent got
   "Note: '…' matched 2 objects (1 hidden); used …, the first visible one" on every call
@@ -194,8 +204,8 @@ the entry links to it.
   (Wireshark field test). A fix: accept a tab index where input tools take an object, or
   report the tabs' rectangles in `object_inspect` of a `QTabBar`.
   Fixed in "Say what an input did (0099)": `object_inspect` of a `QTabBar` lists its
-  tabs with their centres and rectangles in window coordinates. Header sections are
-  still to do.
+  tabs with their centres and rectangles in window coordinates. Header sections
+  followed in "Fix five small rough edges".
 
 - **2026-12-11: a widget that acts on release looks as if it ignored the click.** In the
   same rerun, `input_click` with the middle button on a `QTabBar` reported the press passed

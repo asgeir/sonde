@@ -370,6 +370,20 @@ are listed, since you may not know they were left out.
   tab 1: "tmp", centre (94, 455), rect (67, 440, 55x31)
   tab 2: "usr", centre (147, 455), rect (122, 440, 51x31)
   ```
+- **A section of a `QHeaderView`** isn't an object either. `object_inspect` of
+  the header lists its sections in the order shown, each with its column (or
+  row), text, centre and rectangle, and which one the view is sorted by; a
+  click at a centre sorts or selects as a person's would. In parts-bin:
+
+  ```
+  sections (in the order shown, window coordinates): 5
+  section 0 (column 0): "SKU", centre (49, 48), rect (10, 39, 80x19)
+  section 1 (column 1): "Part", centre (160, 48), rect (90, 39, 142x19)
+  ```
+- `object_at` passes over Qt Quick Controls' overlay where no popup is: while
+  a toast or another popup is open, the overlay covers the window, but a click
+  outside the popup reaches what is below, so `object_at` names that. While a
+  modal popup is open, the overlay takes the click, and `object_at` names it.
 - A widget embedded in a Graphics View scene with a `QGraphicsProxyWidget` is
   in the window of the view that shows it: `object` targets it there, scaled
   and scrolled as the view shows it. Other scene items are stand-ins
@@ -1075,6 +1089,11 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
 - All of them take `modifiers` held during it (`shift`, `ctrl`, `alt`,
   `meta`), and release them when it ends, so the application doesn't see
   them held afterwards.
+- The events enter Qt where the platform's would, after the platform's own
+  handling. So `input_scroll` with `shift` is a vertical wheel event with
+  Shift set: whatever the platform itself does with Shift and the wheel
+  (some turn it into a sideways scroll) doesn't happen. Give `deltaX` for a
+  sideways scroll.
 
 **Keys.** `input_keys` takes a `QKeySequence` (`"Ctrl+S"`, `"Down Down
 Return"`), so shortcuts fire, with the application in the background too

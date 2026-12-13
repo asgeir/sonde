@@ -121,8 +121,10 @@ void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &te
 
 /// @brief The window that receives keys: the "object" argument's window (after
 ///        giving that object focus), or the "window" argument's.
+/// @param before Set to where focus was before the object was given it; left empty
+///        without "object", for the caller to read when it starts.
 /// @return The window, or nullptr with @p error set.
-QWindow *keyboardTarget(const QJsonObject &args, QString *error)
+QWindow *keyboardTarget(const QJsonObject &args, QString *error, std::optional<FocusBefore> *before)
 {
     if (!args.contains(QStringLiteral("object"))) {
         const auto window = Gui::findWindow(args.value(QStringLiteral("window")).toString());
@@ -143,6 +145,7 @@ QWindow *keyboardTarget(const QJsonObject &args, QString *error)
         return nullptr;
     }
     QWindow *w = where->window;
+    *before = focusBefore(w); // before the focus moves, or it always reads "unchanged"
     // QQuickItem::forceActiveFocus() or QWidget::setFocus(), found by name to avoid linking either module.
     const QMetaObject *mo = o->metaObject();
     if (mo->indexOfMethod("forceActiveFocus()") >= 0) {
@@ -255,15 +258,16 @@ void keyPress(const ToolCall &call)
         return;
     }
     QString error;
-    const QPointer<QWindow> w = keyboardTarget(args, &error);
+    std::optional<FocusBefore> focused;
+    const QPointer<QWindow> w = keyboardTarget(args, &error, &focused);
     if (!w) {
         call.fail(error);
         return;
     }
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
-    whenActive(call, w, [call, w, seq = *seq, repeat](const Activation &activation) {
+    whenActive(call, w, [call, w, seq = *seq, repeat, focused](const Activation &activation) {
         const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-        const FocusBefore before = focusBefore(w);
+        const FocusBefore before = focused ? *focused : focusBefore(w);
         QString delivery;
         bool shortcutFired = false;
         {
@@ -341,12 +345,13 @@ TypedKey keyForCharacter(const QString &chunk)
     return k;
 }
 
-/// @brief Sends @p text as key events and finishes the call after settling.
+/// @brief Sends @p text as key events and finishes the call after settling. @p focused is
+///        where focus was before an "object" argument was given it, if there was one.
 void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &text,
-              const Activation &activation)
+              const Activation &activation, const std::optional<FocusBefore> &focused)
 {
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-    const FocusBefore before = focusBefore(w);
+    const FocusBefore before = focused ? *focused : focusBefore(w);
     int typed = 0;
     QString delivery;
     {
@@ -397,14 +402,17 @@ void typeTextTool(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
     QString error;
-    const QPointer<QWindow> w = keyboardTarget(args, &error);
+    std::optional<FocusBefore> focused;
+    const QPointer<QWindow> w = keyboardTarget(args, &error, &focused);
     if (!w) {
         call.fail(error);
         return;
     }
     whenActive(call, w,
-               [call, w, text = args.value(QStringLiteral("text")).toString()](
-                       const Activation &activation) { typeText(call, w, text, activation); });
+               [call, w, text = args.value(QStringLiteral("text")).toString(),
+                focused](const Activation &activation) {
+                   typeText(call, w, text, activation, focused);
+               });
 }
 
 } // namespace

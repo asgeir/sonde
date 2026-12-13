@@ -825,12 +825,74 @@ QStringList tabLines(const QObject *object)
     return lines;
 }
 
+/// @brief Most header sections sectionLines() lists.
+constexpr int kMaxSectionsListed = 50;
+
+/// @brief A QHeaderView's sections in the order shown, with where each is in window
+///        coordinates, for object_inspect: they aren't objects, and a click on one sorts
+///        or selects (design 0099's tabs, for headers).
+QStringList sectionLines(const QObject *object)
+{
+    const auto *header = qobject_cast<const QHeaderView *>(object);
+    if (!header || !header->model())
+        return { };
+    const bool horizontal = header->orientation() == Qt::Horizontal;
+    const QWidget *top = header->window();
+    const QWidget *viewport = header->viewport();
+    const QString kind = horizontal ? QStringLiteral("column") : QStringLiteral("row");
+    QStringList lines;
+    const int count = header->count();
+    for (int visual = 0; visual < qMin(count, kMaxSectionsListed); ++visual) {
+        const int logical = header->logicalIndex(visual);
+        const int pos = header->sectionViewportPosition(logical);
+        const int size = header->sectionSize(logical);
+        const QRect r = horizontal ? QRect(pos, 0, size, viewport->height())
+                                   : QRect(0, pos, viewport->width(), size);
+        const QPoint at = viewport->mapTo(top, r.topLeft());
+        const QPoint centre = viewport->mapTo(top, r.center());
+        QString line =
+                QStringLiteral("section %1 (%2 %3): \"%4\", centre (%5, %6), rect (%7, %8, %9x%10)")
+                        .arg(visual)
+                        .arg(kind)
+                        .arg(logical)
+                        .arg(header->model()
+                                     ->headerData(logical, header->orientation(), Qt::DisplayRole)
+                                     .toString())
+                        .arg(centre.x())
+                        .arg(centre.y())
+                        .arg(at.x())
+                        .arg(at.y())
+                        .arg(r.width())
+                        .arg(r.height());
+        if (header->isSectionHidden(logical)) {
+            line += QStringLiteral(", hidden");
+        } else if (!r.intersects(viewport->rect())) {
+            line += QStringLiteral(", scrolled out of sight");
+        }
+        if (header->isSortIndicatorShown() && header->sortIndicatorSection() == logical) {
+            line += header->sortIndicatorOrder() == Qt::AscendingOrder
+                    ? QStringLiteral(", sorted ascending")
+                    : QStringLiteral(", sorted descending");
+        }
+        lines << line;
+    }
+    if (count > kMaxSectionsListed)
+        lines << QStringLiteral("sections: %1 more not listed").arg(count - kMaxSectionsListed);
+    if (!lines.isEmpty()) {
+        lines.prepend(
+                QStringLiteral("sections (in the order shown, window coordinates): %1").arg(count));
+    }
+    return lines;
+}
+
 } // namespace
 
 void installWidgetsIntegration()
 {
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
-    ObjectTree::addInspectProvider(QStringLiteral("widgets"), tabLines);
+    ObjectTree::addInspectProvider(QStringLiteral("widgets"), [](const QObject *object) {
+        return tabLines(object) + sectionLines(object);
+    });
     static const bool once = [] {
         Graphics::install();
         ClickPoint::addResolver(checkableClickPoint);

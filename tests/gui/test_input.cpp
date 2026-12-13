@@ -23,7 +23,10 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QRadioButton>
 #include <QtWidgets/QScrollBar>
+#include <QtGui/QStandardItemModel>
+#include <QtWidgets/QHeaderView>
 #include <QtWidgets/QTabBar>
+#include <QtWidgets/QTableView>
 
 #if !defined(Q_OS_WIN)
 #  include <dlfcn.h>
@@ -317,6 +320,17 @@ TEST_F(GuiTest, KeyboardToolsSayWhetherFocusMoved)
     structured = r.value(QStringLiteral("structuredContent")).toObject();
     EXPECT_EQ(structured.value(QStringLiteral("focusBefore")).toString(), ObjectTree::idFor(edit));
     EXPECT_EQ(structured.value(QStringLiteral("focusAfter")).toString(), ObjectTree::idFor(next));
+
+    // Typing into an object moves focus to it first, and says so: before is where focus was
+    // until then.
+    r = call(QStringLiteral("input_text"),
+             { { QStringLiteral("object"), QStringLiteral("edit") },
+               { QStringLiteral("text"), QStringLiteral("x") },
+               { QStringLiteral("settleMs"), 0 } });
+    t = resultText(r);
+    EXPECT_TRUE(t.contains(QStringLiteral("Focus: ") + ObjectTree::describeBrief(next)
+                           + QStringLiteral(" -> ") + ObjectTree::idFor(edit)))
+            << t.toStdString();
 }
 
 TEST_F(GuiTest, KeyPressAndShortcuts)
@@ -1308,4 +1322,89 @@ TEST_F(GuiTest, ScrollSaysWhatScrolled)
     EXPECT_EQ(scrolled.at(0).toObject().value(QStringLiteral("object")).toString(),
               ObjectTree::idFor(bar));
     EXPECT_EQ(scrolled.at(0).toObject().value(QStringLiteral("to")).toInt(), bar->value());
+}
+
+TEST_F(GuiTest, ObjectAtPassesOverTheOverlayOfAPopupElsewhere)
+{
+    // A toast is a popup in Qt Quick Controls' overlay, which covers the window: where the
+    // toast isn't, a click reaches what is below, and object_at says so; a modal popup's
+    // overlay does take it.
+    QQmlComponent component(&engine);
+    component.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        ApplicationWindow {
+            title: "Toast Window"
+            width: 300; height: 200; visible: true
+            Button { objectName: "underToast"; x: 20; y: 20; width: 100; height: 40 }
+            Popup { objectName: "toast"; x: 150; y: 140; width: 120; height: 40; visible: true }
+            Popup { objectName: "dialog"; modal: true; dim: false; x: 150; y: 20; width: 60; height: 40 }
+        }
+    )",
+                      QUrl());
+    const std::unique_ptr<QObject> window(component.create());
+    ASSERT_TRUE(window) << component.errorString().toStdString();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(qobject_cast<QWindow *>(window.get())));
+    const QObject *underToast = window->findChild<QObject *>(QStringLiteral("underToast"));
+    ASSERT_NE(underToast, nullptr);
+    const auto at = [this] {
+        return text(QStringLiteral("object_at"),
+                    { { QStringLiteral("window"), QStringLiteral("Toast Window") },
+                      { QStringLiteral("x"), 70 },
+                      { QStringLiteral("y"), 40 } });
+    };
+    QString t = at();
+    EXPECT_FALSE(t.contains(QStringLiteral("QQuickOverlay"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(ObjectTree::describeBrief(underToast))) << t.toStdString();
+
+    auto *dialog = window->findChild<QObject *>(QStringLiteral("dialog"));
+    ASSERT_NE(dialog, nullptr);
+    dialog->setProperty("visible", true);
+    ASSERT_TRUE(QTest::qWaitFor([dialog] { return dialog->property("opened").toBool(); }));
+    t = at();
+    EXPECT_TRUE(t.contains(QStringLiteral("QQuickOverlay"))) << t.toStdString();
+}
+
+TEST_F(GuiTest, InspectingAHeaderGivesWhereEachSectionIs)
+{
+    // Header sections aren't objects either: object_inspect lists them in the order shown,
+    // and a click at a section's centre sorts by it.
+    QStandardItemModel model(3, 3);
+    model.setHorizontalHeaderLabels(
+            { QStringLiteral("Name"), QStringLiteral("Size"), QStringLiteral("Date") });
+    for (int row = 0; row < 3; ++row)
+        model.setItem(row, 1, new QStandardItem(QString::number(3 - row)));
+    auto *view = new QTableView(form.get());
+    view->setObjectName(QStringLiteral("sortable"));
+    view->setModel(&model);
+    view->setSortingEnabled(true);
+    view->sortByColumn(0, Qt::AscendingOrder);
+    view->horizontalHeader()->moveSection(2, 0); // Date shown first
+    view->setGeometry(0, 0, 300, 150);
+    view->show();
+    view->raise();
+    const QHeaderView *header = view->horizontalHeader();
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), ObjectTree::idFor(header) } });
+    EXPECT_TRUE(t.contains(QStringLiteral("sections (in the order shown, window coordinates): 3")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("section 0 (column 2): \"Date\""))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("(column 0): \"Name\""))
+                && t.contains(QStringLiteral(", sorted ascending")))
+            << t.toStdString();
+
+    const QRect r(header->sectionViewportPosition(1), 0, header->sectionSize(1),
+                  header->viewport()->height());
+    const QPoint centre = header->viewport()->mapTo(form.get(), r.center());
+    EXPECT_TRUE(t.contains(QStringLiteral("section 2 (column 1): \"Size\", centre (%1, %2)")
+                                   .arg(centre.x())
+                                   .arg(centre.y())))
+            << t.toStdString();
+    text(QStringLiteral("input_click"),
+         { { QStringLiteral("window"), QStringLiteral("form") },
+           { QStringLiteral("x"), centre.x() },
+           { QStringLiteral("y"), centre.y() },
+           { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(header->sortIndicatorSection(), 1);
+    delete view;
 }

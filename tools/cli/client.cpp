@@ -689,7 +689,8 @@ QJsonObject Client::request(const QString &method, const QJsonObject &params)
     return reply.value(QStringLiteral("result")).toObject();
 }
 
-void toolsCommand(const Options &options, const QString &command, const QStringList &rest)
+void toolsCommand(const Options &options, const QString &command, const QStringList &rest,
+                  bool shortcut)
 {
     // The options may come after the command too (design 0067).
     Options merged = options;
@@ -732,14 +733,22 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
         return;
     }
     const bool json = words.removeAll(QStringLiteral("--json")) > 0;
+    // sonde TOOL --help: what sonde describe TOOL prints.
+    if (!words.isEmpty()
+        && (words.contains(QStringLiteral("--help")) || words.contains(QStringLiteral("-h")))) {
+        describeTools(client, { words.first() });
+        return;
+    }
+    // What the user typed, for the errors: sonde call TOOL, or sonde TOOL.
+    const QString typed = shortcut ? QStringLiteral("sonde %1").arg(words.value(0))
+                                   : QStringLiteral("sonde call %1").arg(words.value(0));
     // A word too many was dropped without a word, such as an option after the JSON that
     // isn't one (design 0067).
     // key=value pairs, as other command lines take them: say what to give instead.
     if (words.size() > 1) {
         if (const auto pairs = pairsAsJson(words.mid(1))) {
-            fail(QStringLiteral("sonde call takes the arguments as one JSON object: sonde call "
-                                "%1 '%2'")
-                         .arg(words.first(),
+            fail(QStringLiteral("%1 takes the arguments as one JSON object: %1 '%2'")
+                         .arg(typed,
                               QString::fromUtf8(
                                       QJsonDocument(*pairs).toJson(QJsonDocument::Compact))));
         }
@@ -751,9 +760,10 @@ void toolsCommand(const Options &options, const QString &command, const QStringL
         QString error;
         const auto parsed = parseJson(words.at(1).toUtf8(), &error);
         if (!parsed) {
-            fail(QStringLiteral("the arguments are not JSON, which sonde call takes as one "
-                                "object, such as '{\"object\": \"okButton\"}': %1")
-                         .arg(error));
+            fail(QStringLiteral("the arguments are not JSON, which %1 takes as one object, such "
+                                "as '{\"object\": \"okButton\"}' (sonde describe %2 lists "
+                                "them): %3")
+                         .arg(typed, words.first(), error));
         }
         arguments = *parsed;
     }
