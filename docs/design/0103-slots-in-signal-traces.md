@@ -229,10 +229,25 @@ is exact when:
 - the signal is emitted from one thread only;
 - nothing removed posted events (`removePostedEvents()`).
 
-When a connection has delivered more than its signal was emitted, the delivery is marked
-"emitted before the trace". When its emission is older than the 1024 kept, it is marked
-"too far behind". The guide states the four conditions; the text form marks a queued tie
-as "queued from #N", not "in".
+Sonde marks each tie it can tell is not exact:
+
+| Condition broken | How Sonde tells | The delivery |
+|---|---|---|
+| Something was waiting when the trace started | The connection has delivered more than its signal was emitted | `from` is `null`; marked "emitted before the trace" |
+| The connection was made or broken during the trace | `connected` (section 8) changed between two emissions of the signal | Keeps its `from`; marked "uncertain: connections changed", for that signal's ties from that emission on |
+| The signal is emitted from several threads | Sonde knows each emission's thread: two threads can take numbers in one order and post in the other | Keeps its `from`; marked "uncertain: emitted from N threads" |
+| Posted events were removed | Not told. The usual cause is a receiver destroyed, which takes its whole connection away, so no later tie shifts | — |
+
+And when its emission is older than the 1024 kept, `from` is `null`, marked "too far
+behind".
+
+A tie with no mark is exact, but for one blind spot: a delivery that was waiting when
+the trace started is tied wrongly, and unmarked, until the connection has delivered more
+than its signal was emitted. That is likely only when the application is busy as the
+trace starts; an agent usually starts one while it is idle, then acts. The guide says so.
+
+The text form marks a queued tie as "queued from #N", not "in", and an uncertain one as
+"queued from #N (uncertain: emitted from 2 threads)".
 
 ### 5. Across threads
 
@@ -329,7 +344,8 @@ don't pay it.
 ```
 
 - `from`: the emission that caused it; `null` when "emitted before the trace" or "too
-  far behind", with a `note` saying which.
+  far behind", with a `note` saying which. A tie section 4 marks uncertain keeps its
+  `from`, with `uncertain` saying why.
 - `in`: what it ran inside on its own thread: its emission for a direct slot, `0` for a
   queued one at the top of its thread's loop.
 - `slot`: the method's signature, or `null` for a function; `function` only then.
@@ -388,9 +404,10 @@ source compatibility ([Stability](../guide/reference.md#stability)).
 - `receivers()` from the begin callback, on 6.8 and the newest Qt in CI, on the main
   thread and a worker: no deadlock (the spike of section 8, kept as a test).
 - A queued chain across two threads, with the tree and the ties as in the Summary.
-- The order ties of section 4: a connection made mid-trace, an event pending when the
-  trace starts, `removePostedEvents()`. Each is marked or documented as the section says,
-  not guessed.
+- The order ties of section 4, one case per row of its table: an event pending when the
+  trace starts, a connection made mid-trace, a signal emitted from two threads, a
+  receiver destroyed with deliveries waiting. Each is marked, or exact, as the table
+  says; the blind spot is shown as documented.
 - The bracket changes nothing the application sees: `deleteLater()` from a queued slot,
   with and without a nested `exec()`, deletes at the same point as without a trace
   (`notify()` nested once more raises `QThreadData`'s scope level, which deferred
@@ -455,10 +472,19 @@ when it was settled.
 
 ### 2. How a queued delivery is tied to its emission
 
-- **Recommended: by order, per connection, with the four conditions documented and the
-  two cases Sonde can detect marked** (section 4).
+**Settled on 2026-12-13: by order, with every tie Sonde can tell is uncertain marked**
+(section 4).
+
+- **Chosen: by order, per connection.** "Emitted before the trace" and "too far behind"
+  have no `from`. A tie after the signal's connections changed, or of a signal emitted
+  from several threads, keeps its `from`, marked uncertain with the reason; decision 1's
+  count is what makes the first of these visible. One blind spot remains, documented: a
+  delivery waiting as the trace started.
+- *Uncertain ties without `from`:* never states a cause Sonde isn't sure of, but the
+  tree breaks where the flow is most tangled. A marked "uncertain" says nothing wrong
+  either.
 - *Not tied:* record deliveries with their sender and signal only, and let the agent
-  match them. Nothing wrong is ever said, but the tree breaks at every queued hop.
+  match them. The tree breaks at every queued hop.
 
 ### 3. When to register the event-notify callback
 
