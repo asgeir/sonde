@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (unreleased) |
+| **Status** | Implemented (released in 1.16.0) |
 | **Implemented in** | "Read values in fewer calls (0100) (#77)" (2026-12-13) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |

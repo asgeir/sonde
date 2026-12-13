@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (unreleased) |
+| **Status** | Implemented (released in 1.16.0) |
 | **Implemented in** | "Name the screenshot in the skill's trigger (0098)" (2026-12-12) |
 | **Created** | 2026-12-12 |
-| **Updated** | 2026-12-12 |
+| **Updated** | 2026-12-13 |
 | **Updates** | [0096](0096-guidance-that-reaches-the-agent.md) (the skill's trigger, the instructions block) |
 | **Related** | [0088](0088-a-skill-for-checking-work.md) (the skill), [0072](0072-instructions-that-point-to-tools.md) (the instructions) |
 
