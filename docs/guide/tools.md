@@ -665,6 +665,43 @@ is. A signal's cell is the one at the time the signal came, even if rows have mo
 since. An invalid index is `null`, and a `QItemSelection` (from `selectionChanged`) is a
 list of ranges, `{"top", "left", "bottom", "right", "parent", "model"}`, at most 50.
 
+### Views without a model
+
+Some views paint their items from data of their own, with no
+`QAbstractItemModel`: Dolphin's file view, timelines, chat logs. `model_read`
+reads their rows too (design
+[0101](../design/0101-item-views-without-a-model.md)), from the first of:
+
+1. **A rows provider** the application registered for the view
+   ([extending](extending.md#rows-of-a-view-without-a-model)), even if the view
+   also has a model.
+2. **The item model** the view shows, as above.
+3. **What the view tells screen readers,** through `QAccessible`. Sonde reads
+   it without turning accessibility on, and with no screen reader running.
+
+The first line says which. In the widgets example, whose colour swatches are
+painted, with a provider:
+
+```text
+@0xac54e8640 QWidget#swatchStrip: read from the application's rows provider: 3 row(s) x 2 column(s).
+```
+
+and each row has its cells, its `centre` and `rect` in window coordinates for
+`input_click`, and `selected` or `current` when it is:
+
+```json
+{"row": 1, "cells": [{"display": "Teal"}, {"display": "#008080"}],
+ "centre": {"x": 236, "y": 103}, "rect": {"x": 178, "y": 87, "width": 116, "height": 32}}
+```
+
+Through accessibility, a row has the item's name as its one cell, and its
+description, `checked` and `expanded` when it gives them. `row`, `rows`,
+`find` and `columns` work as for a model; the rows are a flat list, so
+`parent` doesn't apply, and of a tree only the first level is read. The rows
+are what the application tells screen readers, not what it paints: when that
+matters, check with a screenshot. A view with neither says so, and how the
+application can give its rows.
+
 ## Waiting for the application
 
 Rather than sleeping, wait for what you need:

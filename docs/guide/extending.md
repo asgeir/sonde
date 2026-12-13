@@ -230,6 +230,45 @@ Sonde::nameGraphicsItemType(FlightLabel::Type, "FlightLabel");
 [examples/graphics-scene](../../examples/graphics-scene/) does both.
 
 
+## Rows of a view without a model
+
+A view that paints its items from data of its own, with no
+`QAbstractItemModel`, can give its rows to `model_read` with a rows provider
+(design [0101](../design/0101-item-views-without-a-model.md)). Without one,
+`model_read` reads what the view tells screen readers, if anything; a
+provider comes first, and can give what accessibility can't, such as several
+columns and data that isn't shown. From the widgets example's colour swatches
+([examples/widgets/main.cpp](../../examples/widgets/main.cpp)):
+
+```cpp
+#include <sonde/itemviews.h>
+
+Sonde::ItemViews::addRowsProvider("swatches", [](QObject *view, int first, int count)
+        -> std::optional<Sonde::ItemViews::Rows> {
+    if (view->objectName() != QLatin1StringView("swatchStrip"))
+        return std::nullopt;                      // not a view this provider knows
+    const auto *strip = static_cast<const SwatchStrip *>(view);
+    Sonde::ItemViews::Rows rows;
+    rows.total = int(strip->swatches().size());
+    rows.headers = {"Name", "Colour"};
+    for (int i = first; i < rows.total && rows.rows.size() < count; ++i) {
+        const auto &s = strip->swatches().at(i);
+        rows.rows << Sonde::ItemViews::Row{{s.name, s.colour.name()},
+                                           strip->swatchRect(i),   // in the view's coordinates
+                                           i == strip->selected(), false, {}};
+    }
+    return rows;
+});
+```
+
+- The provider is called on the main thread, with the range `model_read`
+  reads, so a view with a million rows makes only those.
+- `rect` is in the view's coordinates; Sonde gives it in the window's. Leave
+  it empty for a row that isn't shown.
+- `data` is a JSON object of anything else worth reading; its fields are
+  added to the row.
+- A second provider with the same key replaces the first.
+
 ## Objects on worker threads
 
 Sonde finds the objects that hang off the main thread's tree: the

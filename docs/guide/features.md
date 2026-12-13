@@ -31,6 +31,9 @@ for [the tour](using.md#the-tour).
 - **Several properties in one call,** just those, with a line for a name
   that isn't one, and why a C++ getter can't be read (`object_inspect` with
   `properties`; [several properties](tools.md#reading-several-properties))
+- **A view's rows without a model,** from a rows provider or from what the
+  view tells screen readers (`model_read`, `<sonde/itemviews.h>`;
+  [views without a model](tools.md#views-without-a-model))
 - **A long value a part at a time,** or a path into it, in every application
   (`object_inspect` with `property` and `from`;
   [reading a part](tools.md#reading-a-long-value-a-part-at-a-time))

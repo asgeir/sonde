@@ -226,6 +226,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_qmlwindows.cpp
         gui/test_actions.cpp
         gui/test_models.cpp
+        gui/test_itemviews.cpp
         gui/test_layout.cpp
         gui/test_overflow.cpp
         gui/test_bindings.cpp
