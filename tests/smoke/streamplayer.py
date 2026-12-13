@@ -48,6 +48,22 @@ def wait_until(predicate, timeout=30):
     return False
 
 
+def playback(client, name, since):
+    """What session name has played, and the time since since, for a failure's message: a
+    stall, a crawl and a failed read look different."""
+    values = properties(client, name)
+    return (f"framesShown {values.get('framesShown', '(not read)')}, "
+            f"audioPlayedMs {values.get('audioPlayedMs', '(not read)')}, "
+            f"after {time.time() - since:.1f} s")
+
+
+def log_tail(path, lines=15):
+    """The last lines of the player's output, indented, for a failure's message."""
+    with open(path, "rb") as f:
+        text = f.read().decode(errors="replace").splitlines()[-lines:]
+    return "\n".join("        " + line for line in text) or "        (no output)"
+
+
 def event_read_last(client):
     """The sequence number of the newest event."""
     result, _ = client.call("event_read", limit=1)
@@ -86,10 +102,13 @@ def run_stream_player(env):
         client.request("initialize", initialize("smoke")["params"])
         client.notify("notifications/initialized")
 
+        started = time.time()
         for name in ("session1", "session2"):
-            check(wait_until(lambda: number(client, name, "framesShown") >= 30
-                             and number(client, name, "audioPlayedMs") >= 1000),
-                  f"stream-player: {name} shows frames and plays audio")
+            played = wait_until(lambda: number(client, name, "framesShown") >= 30
+                                and number(client, name, "audioPlayedMs") >= 1000)
+            check(played, f"stream-player: {name} shows frames and plays audio"
+                  + ("" if played else f" ({playback(client, name, started)}; the player's "
+                                        f"output ends:\n{log_tail(log_path)})"))
         # The network thread, and five for each session: two decoders, the audio queue, the
         # audio device and the video buffer.
         check(wait_until(lambda: number(client, "supervisor", "threadsRunning") == 11),
@@ -111,8 +130,12 @@ def run_stream_player(env):
         check(number(client, "supervisor", "threadsRunning") == 6,
               "stream-player: closing session 2 stopped its five threads")
         frames = number(client, "session1", "framesShown")
-        check(wait_until(lambda: number(client, "session1", "framesShown") >= frames + 10),
-              "stream-player: session 1 plays on")
+        closed = time.time()
+        played = wait_until(lambda: number(client, "session1", "framesShown") >= frames + 10)
+        check(played, "stream-player: session 1 plays on"
+              + ("" if played else f" (framesShown was {frames}; now "
+                                   f"{playback(client, 'session1', closed)}; the player's "
+                                   f"output ends:\n{log_tail(log_path)})"))
 
         # A deadlock between the main thread and a pool thread, for 3 s (design 0061): the
         # stalls event while it lasts shows the pool thread waiting. In ServerThread mode
