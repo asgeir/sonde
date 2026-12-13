@@ -179,11 +179,15 @@ public:
         m_cv.wait(lock, [this] { return !m_task; });
     }
 
-    /// @brief Removes @p id once a request is waiting, before pumping it.
+    /// @brief Removes @p id once a request is waiting, before pumping it. Pumps first, on
+    ///        the thread: a walk of the tree posts a refresh of the port's objects, and a
+    ///        refresh left from an earlier call would otherwise count as the request.
     void removeWhenAsked(PortObjectId id)
     {
-        const std::scoped_lock lock(m_mutex);
-        m_removeWhenAsked = id;
+        onThread([this, id](ThreadPort &port) {
+            port.pump();
+            m_removeWhenAsked = id; // the thread holds m_mutex while it runs a task
+        });
     }
 
 private:

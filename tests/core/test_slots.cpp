@@ -479,7 +479,11 @@ QStringList deleteLaterSteps(TestObject *emitter)
     QStringList steps;
     for (const bool nested : { false, true }) {
         auto *receiver = new Receiver(QStringLiteral("doomed"));
-        QObject::connect(receiver, &QObject::destroyed, [&steps] { steps << "destroyed"; });
+        bool destroyed = false;
+        QObject::connect(receiver, &QObject::destroyed, [&steps, &destroyed] {
+            steps << "destroyed";
+            destroyed = true;
+        });
         const QMetaObject::Connection c = QObject::connect(
                 emitter, &TestObject::poked, receiver,
                 [receiver, nested, &steps] {
@@ -496,7 +500,11 @@ QStringList deleteLaterSteps(TestObject *emitter)
                 Qt::QueuedConnection);
         emitter->poke();
         steps << "emitted";
-        spin(20);
+        // Until the deferred delete has run, not for a fixed time: on a slow machine it can
+        // come after any fixed wait, and then steps (which is the caller's list, returned in
+        // place) would gain "destroyed" from whatever next runs the loop.
+        if (!waitUntil([&destroyed] { return destroyed; }))
+            steps << "never destroyed";
         steps << "after the loop";
         QObject::disconnect(c);
     }
