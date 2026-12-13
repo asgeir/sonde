@@ -145,7 +145,7 @@ has: section 8 says what the trace says about them.
 `signal_trace_start` gains one optional argument:
 
 ```json
-"slots": { "type": "boolean", "description": "Also record which slots each signal ran, on which thread and when." }
+"slots": { "type": "boolean", "description": "true to also record which slots each signal ran, on which thread and when." }
 ```
 
 Off by default. With it on, the trace records deliveries as well as emissions. It
@@ -588,11 +588,24 @@ entries dropped at `destroyed()`** (section 5).
 
 ### 6. The option's name and default
 
-- **Recommended: `slots`, a boolean, off.** Short, says what it adds, and costs no
-  more than a trace today when off.
+**Settled on 2026-12-13: `slots`, a boolean, off by default, on both tools** (section 1).
+
+- **Chosen: `slots`, a boolean, off.** Short, says what it adds, and costs no more than
+  a trace or watch today when off. Next to `signal_trace_start`'s `signals`, a regular
+  expression, an agent may take it for a filter and pass `"slots": "onSave"`; Sonde's
+  argument check refuses that ("argument 'slots' must be of type boolean",
+  `src/core/dispatch.cpp`), so the agent corrects it at once and nothing is recorded
+  wrongly. The description begins "true to" to make the type plain. A filter on slots,
+  if one is ever wanted, can widen the type to boolean or string without breaking a
+  client that sends `true`.
+- *`deliveries`:* more exact, since QML handlers and queued calls are not all slots, but
+  Qt's users and agents think in slots.
+- *`withSlots` or `followSlots`:* unlike `signals` at a glance, but longer for the same
+  meaning.
 - *On by default:* the tree whenever the callbacks are free. But deliveries roughly
-  double a trace's events, and an agent tracing to see *which signals* fire would read
-  more for nothing.
+  double a trace's events, so every existing use would read more, in tokens too, and
+  pay for it when it only wanted to know which signals fire; and every existing watch
+  would report more than it asked for.
 
 ### 7. The order lines
 
