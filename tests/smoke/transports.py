@@ -5,6 +5,7 @@ import base64
 import http.client
 import json
 import os
+import queue
 import shutil
 import signal
 import socket
@@ -513,6 +514,25 @@ def run_answer_early_no_text(env):
     check(status == 0, f"the bridge exits cleanly when stdin closes (status {status})")
 
 
+def stderr_line(process, text, timeout=20):
+    """The first line of process's stderr that contains text, or None if it doesn't come in
+    timeout seconds."""
+    found = queue.Queue()
+
+    def read():
+        for line in process.stderr:
+            if text in line:
+                found.put(line.strip())
+                return
+        found.put(None)
+
+    threading.Thread(target=read, daemon=True).start()
+    try:
+        return found.get(timeout=timeout)
+    except queue.Empty:
+        return None
+
+
 def run_docker_relay(env):
     """sonde bridge --docker as a relay (design 0051), with a stand-in docker whose `exec`
     runs the real sonde-bridge: a client that starts before the container, the container
@@ -603,6 +623,20 @@ esac
     finally:
         status = old.close()
     check(status == 1, f"and the relay exits with status 1 (status {status})")
+
+    # The same, with a client that speaks only once the relay has failed: it still hears why
+    # (the relay used to exit without a word, which a slow CI runner on #80 met).
+    late = StdioClient(command[:-2], cwd=work, env=dict(docker_env, OLD_BRIDGE="1"))
+    try:
+        failed = stderr_line(late.proc, "cannot connect")
+        check(failed is not None, f"the relay says on stderr why it failed ({failed})")
+        late.send(initialize("smoke", protocol="2025-06-18"))
+        r = late.wait(1, timeout=10)
+        check(r is not None and "Sonde 1.4 or newer" in r.get("error", {}).get("message", ""),
+              f"a client that asks after the relay failed hears why ({r})")
+    finally:
+        status = late.close()
+    check(status == 1, f"and that relay exits with status 1 (status {status})")
 
     # The client leaves right after an early answer, while docker exec is still starting: the
     # relay ends its child without hearing from it as it goes (it used to crash here).

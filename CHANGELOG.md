@@ -42,6 +42,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A waiting bridge that fails before the client speaks tells it why**
+  ([containers](docs/guide/containers.md)). `sonde bridge --docker` and
+  `sonde-bridge --wait` answer the client's requests with the reason when they fail for
+  good, as with an old `sonde-bridge` in the container. If the failure came before the
+  client's first request, from a slow client or a failure as quick as that one, the bridge
+  exited without a word. It now waits up to 10 s for the first request and answers it.
+
 - **Five small rough edges from the KDE field test**
   ([coordinates and screenshots](docs/guide/tools.md#coordinates-and-screenshots)):
   - `input_text` and `input_keys` with `object` said "Focus: unchanged" though they

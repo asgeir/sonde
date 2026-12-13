@@ -69,6 +69,12 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-13: `sonde bridge --docker` can fail without telling the client.** A CI run
+  on #80 had a client get no answer to `initialize` from a relay whose container held a
+  `sonde-bridge` older than 1.4. The relay fails at once there, and if that came before the
+  client's first request, it exited with only a line on stderr. Fixed: a waiting bridge
+  keeps the reason and answers the first request with it.
+
 - **2026-12-13: in an embedded server, `model_read` speaks of views.** Checking 0102 on
   plain-server, `sonde --local ps-server tools` listed `model_read` as "Read the rows of a
   view, from its item model or without one, or of a model", and its title is "Read an
