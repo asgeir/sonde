@@ -4,6 +4,7 @@
 /// @brief A QObject with properties and methods of many types, used to test
 ///        introspection and QVariant/JSON conversion.
 
+#include <QtCore/QDebug>
 #include <QtCore/QObject>
 #include <QtCore/QPoint>
 #include <QtCore/QRect>
@@ -18,6 +19,20 @@ struct Opaque
 {
     int value = 0; ///< Payload.
 };
+
+/// @brief A value type with no JSON or string conversion, but a QDebug operator.
+struct Printable
+{
+    int value = 0; ///< Payload.
+};
+
+/// @brief Writes @p p as "Printable(value)".
+inline QDebug operator<<(QDebug debug, const Printable &p)
+{
+    const QDebugStateSaver saver(debug);
+    debug.nospace() << "Printable(" << p.value << ')';
+    return debug;
+}
 
 /// @brief A gadget like QGeoCoordinate: two writable properties and a read-only one.
 struct Coordinate
@@ -245,4 +260,5 @@ private:
 } // namespace SondeTest
 
 Q_DECLARE_METATYPE(SondeTest::Opaque)
+Q_DECLARE_METATYPE(SondeTest::Printable)
 Q_DECLARE_OPERATORS_FOR_FLAGS(SondeTest::TestObject::Options)

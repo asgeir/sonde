@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented (unreleased) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0071](0071-windows-for-a-process-without-any.md) (object_inspect's structured content), [0094](0094-reading-past-a-cut-value.md) (one value a part at a time) |
@@ -140,6 +140,41 @@ once; the short hidden note; a `QAction` in a collection that isn't in the tree 
 stand-in `KActionCollection` in the test, as `action_list`'s tests do); a property of a
 type with only a debug operator. Checked through Sonde on an example. The walkthroughs
 whose output changes are rerun.
+
+## Implementation notes
+
+Implemented in "Read values in fewer calls (0100)" (2026-12-13).
+
+- **Decision 1:** the structured reply has `object_inspect`'s shape (`spec`, `class`,
+  `name`, `properties`), with `missing` for the names that aren't properties. The id
+  and class are worked out on the server's thread, the values on the object's, as for
+  the other ways of reading.
+- **Decision 2:** the hint is given whenever a name isn't a property, after the names
+  that come close: `verticalScrollBar` comes close to `verticalScrollBarPolicy`, and is
+  still a getter. A slot or invokable of that name is named instead, with
+  `object_invoke`. A `properties` reply gives the hint once, after its lines.
+- **Decision 3:** "in" is added to a match printed on its own line; a match listed
+  under another match is already placed by its indent. A Qt Quick item's visual parent
+  counts as its parent. The walk up stops at the application object.
+- **Decision 4:** the server remembers, per session, which object each spec part chose
+  when its note was last given; a note is given again when the choice changes. A call
+  with no session gets every note. The memory is bounded at 1,000 sessions, and
+  cleared, not expired, past that. `MatchNotes`' sink, a private API, now gets the spec
+  part and the chosen object's id with the note.
+- **Decision 5:** only a spec's first part falls back, and only when nothing in the
+  tree matched it. The actions come from the same `ShownActions` resolvers
+  `action_list` uses, so an action no menu or tool bar shows is still found only by
+  its id.
+- **Decision 6:** `QMetaType::hasRegisteredDebugStreamOperator()` and `debugStream()`;
+  Qt registers the operator for any type that has one where it is declared as a
+  metatype. A value cut off by depth keeps the plain `<TypeName>` placeholder.
+- **Budget:** the tool list was 93 bytes over; `window_resize`'s and `state_snapshot`'s
+  descriptions lost their pointers to `state_diff`, which the tools guide gives.
+- **Tests:** `InspectReadsAListOfProperties`, `ANameThatIsntAPropertySaysWhatToDo`,
+  `AClassSearchSaysWhereEachMatchIs`, `ASeveralMatchesNoteIsGivenOnceASession`,
+  `HiddenSubtreesAreCountedWhenVisibleOnlyWasAsked`,
+  `AnActionOwnedOutsideTheTreeIsFoundByName`, and `VariantToJson`'s opaque and
+  printable values. Checked through Sonde on parts-bin.
 
 ## Not in this design
 

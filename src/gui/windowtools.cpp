@@ -654,8 +654,8 @@ void installWindowResize(Server &server)
     def.title = QStringLiteral("Resize window");
     def.description = QStringLiteral(
             "Resize a top-level window, wait for its layouts to settle, and reply with the "
-            "size before and after: to check the UI at other sizes (then layout_explain, "
-            "window_screenshot, or state_snapshot before and state_diff after).");
+            "size before and after: to check the UI at other sizes (then layout_explain or "
+            "window_screenshot).");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
               Schema::property(JsonType::String, QStringLiteral("Window.")) },

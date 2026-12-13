@@ -14,6 +14,7 @@
 #include <sonde/standin.h>
 #include <sonde/schema.h>
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaMethod>
@@ -201,9 +202,49 @@ public:
         : m_maxDepth(qBound(0, args.value(QStringLiteral("depth")).toInt(8), 64)),
           m_maxNodes(qBound(1, args.value(QStringLiteral("maxNodes")).toInt(500), 20000)),
           m_className(args.value(QStringLiteral("className")).toString()),
-          m_visibleOnly(args.value(QStringLiteral("visibleOnly")).toBool(m_className.isEmpty()))
+          m_visibleOnly(args.value(QStringLiteral("visibleOnly")).toBool(m_className.isEmpty())),
+          m_visibleOnlyAsked(args.value(QStringLiteral("visibleOnly")).toBool(false))
     {
     }
+
+    /// @brief Where @p o is, for a match listed on its own: its nearest ancestor that isn't
+    ///        one of Qt's "qt_" helpers or a plain QWidget or QQuickItem with no name; a Qt
+    ///        Quick item's visual parent counts as its parent. nullptr if none.
+    static const QObject *placeOf(const QObject *o)
+    {
+        const auto parentOf = [](const QObject *x) -> const QObject * {
+            if (x->parent())
+                return x->parent();
+            return x->property("parent").value<QObject *>(); // a Qt Quick item's visual parent
+        };
+        const auto says = [](const QObject *x) {
+            if (x->objectName().startsWith(QLatin1StringView("qt_")))
+                return false;
+            const char *cls = x->metaObject()->className();
+            return !x->objectName().isEmpty()
+                    || (qstrcmp(cls, "QWidget") != 0 && qstrcmp(cls, "QQuickItem") != 0);
+        };
+        int steps = 0;
+        for (const QObject *a = parentOf(o); a && steps < kMaxPlaceSteps;
+             a = parentOf(a), ++steps) {
+            if (a == QCoreApplication::instance())
+                return nullptr;
+            if (says(a))
+                return a;
+        }
+        return nullptr;
+    }
+
+    /// @brief Adds where @p o is to its line, a match printed on its own: two panes' scroll
+    ///        bars look alike (design 0100).
+    void addPlace(const QObject *o)
+    {
+        if (const QObject *place = placeOf(o))
+            m_lines.last() += QStringLiteral(" in ") + describeBrief(place);
+    }
+
+    /// @brief How far up placeOf() looks.
+    static constexpr int kMaxPlaceSteps = 64;
 
     /// @brief Prints @p o and its descendants.
     void visit(QObject *o, int depth, int indent)
@@ -220,6 +261,8 @@ public:
             noteNamespaced(o);
         if (print && !addLine(o, indent))
             return;
+        if (print && !m_className.isEmpty() && indent == 0)
+            addPlace(o);
         const QObjectList kids = children(o);
         if (depth >= m_maxDepth) {
             if (!kids.isEmpty() && print)
@@ -263,7 +306,10 @@ public:
             text += QStringLiteral("\n... truncated at %1 lines (use root/depth/maxNodes)")
                             .arg(m_maxNodes);
         }
-        if (!m_hidden.isEmpty()) {
+        if (!m_hidden.isEmpty() && m_visibleOnlyAsked) {
+            // The agent asked to leave them out: a count is enough (design 0100).
+            text += QStringLiteral("\n(%1 hidden subtree(s) left out.)").arg(m_hidden.size());
+        } else if (!m_hidden.isEmpty()) {
             QStringList shown;
             for (qsizetype i = 0; i < qMin(m_hidden.size(), kHiddenListed); ++i)
                 shown << m_hidden.at(i).text;
@@ -349,6 +395,7 @@ private:
     int m_maxNodes; ///< Most lines printed.
     QString m_className; ///< Only print objects of this class or inheriting it (empty: all).
     bool m_visibleOnly; ///< Skip hidden subtrees.
+    bool m_visibleOnlyAsked; ///< visibleOnly was passed as true, not left to its default.
     QStringList m_lines; ///< Output so far.
     QSet<QObject *> m_seen; ///< Visited objects (guards against cycles in custom trees).
     QList<HiddenNote> m_hidden; ///< The hidden subtrees left out, those with actions first.
@@ -445,6 +492,27 @@ QString echoText(const QVariant &value, Echoed what, bool qmlEval = false)
     return text;
 }
 
+/// @brief The start of @p v as a line shows it; "property" reads it whole (designs 0092,
+///        0094). Sets @p cut if it was cut.
+QString shortValue(const QVariant &v, ValueBudget &budget, bool *cut)
+{
+    QString value = jsonText(variantToJson(v, budget));
+    if (value.size() > 200 || budget.takeCut()) {
+        value = value.left(197) + QStringLiteral("... (cut)");
+        *cut = true;
+    }
+    return value;
+}
+
+/// @brief "  name: Type = value (read-only) (bound)" for property @p p of @p o.
+QString propertyLine(QObject *o, const QMetaProperty &p, const QString &value)
+{
+    return QStringLiteral("  %1: %2 = %3%4%5")
+            .arg(QString::fromLatin1(p.name()), QString::fromLatin1(p.typeName()), value,
+                 p.isWritable() ? QString() : QStringLiteral(" (read-only)"),
+                 hasBinding(p, o) ? QStringLiteral(" (bound)") : QString());
+}
+
 /// @brief "  name: Type = value" lines for the static and dynamic properties of @p o
 ///        whose names contain @p filter (ignoring case; empty keeps them all), with
 ///        @p cut set if a value is longer than its line shows.
@@ -454,15 +522,6 @@ QString echoText(const QVariant &value, Echoed what, bool qmlEval = false)
 /// qml_binding tool covers those.
 QStringList propertyLines(QObject *o, const QString &filter, ValueBudget &budget, bool *cut)
 {
-    // A line shows the start of a value; "property" reads it whole (designs 0092, 0094).
-    const auto shortText = [&budget, cut](const QVariant &v) {
-        QString value = jsonText(variantToJson(v, budget));
-        if (value.size() > 200 || budget.takeCut()) {
-            value = value.left(197) + QStringLiteral("... (cut)");
-            *cut = true;
-        }
-        return value;
-    };
     QStringList out;
     const QMetaObject *mo = o->metaObject();
     const auto wanted = [&filter](const char *name) {
@@ -472,18 +531,15 @@ QStringList propertyLines(QObject *o, const QString &filter, ValueBudget &budget
         const QMetaProperty p = mo->property(i);
         if (!wanted(p.name()))
             continue;
-        out << QStringLiteral("  %1: %2 = %3%4%5")
-                        .arg(QString::fromLatin1(p.name()), QString::fromLatin1(p.typeName()),
-                             shortText(p.read(o)),
-                             p.isWritable() ? QString() : QStringLiteral(" (read-only)"),
-                             hasBinding(p, o) ? QStringLiteral(" (bound)") : QString());
+        out << propertyLine(o, p, shortValue(p.read(o), budget, cut));
     }
     const auto dynamicNames = o->dynamicPropertyNames();
     for (const QByteArray &name : dynamicNames) {
         if (name.startsWith("_q_") || !wanted(name.constData()))
             continue;
         out << QStringLiteral("  %1 (dynamic) = %2")
-                        .arg(QString::fromLatin1(name), shortText(o->property(name.constData())));
+                        .arg(QString::fromLatin1(name),
+                             shortValue(o->property(name.constData()), budget, cut));
     }
     return out;
 }
@@ -686,6 +742,25 @@ QStringList propertyNamesContaining(const QObject *o, const QString &part)
     return names;
 }
 
+/// @brief What to say about @p name, which isn't a property of @p o: how to call it if it
+///        is an invokable or a slot, else why a C++ getter can't be read (design 0100).
+QString notAPropertyHint(const QObject *o, const QByteArray &name)
+{
+    const QMetaObject *mo = o->metaObject();
+    for (int i = 0; i < mo->methodCount(); ++i) {
+        const QMetaMethod m = mo->method(i);
+        if (m.name() == name && m.methodType() != QMetaMethod::Signal
+            && m.access() != QMetaMethod::Private) {
+            return QStringLiteral(" %1 is a method Qt can call: use object_invoke.")
+                    .arg(QString::fromLatin1(m.methodSignature()));
+        }
+    }
+    return QStringLiteral(" Sonde reads what Qt's meta-object knows: properties, and slots or "
+                          "Q_INVOKABLE methods (object_invoke). A plain C++ getter isn't "
+                          "there; what it returns is often an object you can inspect "
+                          "(object_tree with root), or a property of one.");
+}
+
 /// @brief The value at @p path in @p o: a property, then keys and indices (design 0094).
 /// @return The value, with @p shown set to the path as the reply writes it; or a tool error
 ///         that says what there is instead.
@@ -703,6 +778,8 @@ std::variant<QVariant, ToolResult> valueAt(const QObject *o, const QString &path
         why += close.isEmpty() ? QStringLiteral(" object_inspect without \"property\" lists them.")
                                : QStringLiteral(" Properties whose names contain it: %1.")
                                          .arg(close.join(QStringLiteral(", ")));
+        if (!name.isEmpty())
+            why += notAPropertyHint(o, name);
         return ToolResult::error(why);
     }
     QVariant value = o->property(name.constData());
@@ -823,6 +900,116 @@ ToolResult inspectPart(const QObject *o, const QJsonObject &args, bool structure
     return ToolResult::text(partText(shown, type, part, cut));
 }
 
+/// @brief Who object_inspect's "properties" reply is about, worked out on the server's
+///        thread: its id, its class, and its brief description.
+struct InspectedObject
+{
+    QString spec; ///< Its id.
+    QString className; ///< classOf() it.
+    QString brief; ///< describeBrief() it.
+};
+
+/// @brief object_inspect's reply for "properties": just those, one line each, and a line
+///        for a name that isn't one (design 0100). Read on @p o's thread; @p who was
+///        worked out on the server's.
+ToolResult inspectList(QObject *o, const InspectedObject &who, const QStringList &names,
+                       bool structured)
+{
+    ValueBudget budget;
+    bool cut = false;
+    QStringList out{ who.brief };
+    QJsonArray properties;
+    QJsonArray missing;
+    QString hint;
+    const QMetaObject *mo = o->metaObject();
+    for (const QString &name : names) {
+        const QByteArray latin = name.toLatin1();
+        const int index = latin.startsWith("_q_") ? -1 : mo->indexOfProperty(latin.constData());
+        if (index >= 0) {
+            const QMetaProperty p = mo->property(index);
+            const QVariant value = p.read(o);
+            out << propertyLine(o, p, shortValue(value, budget, &cut));
+            properties.append(
+                    QJsonObject{ { QStringLiteral("name"), name },
+                                 { QStringLiteral("type"), QString::fromLatin1(p.typeName()) },
+                                 { QStringLiteral("class"), declaringClass(mo, index) },
+                                 { QStringLiteral("value"), variantToJson(value, budget) },
+                                 { QStringLiteral("writable"), p.isWritable() },
+                                 { QStringLiteral("dynamic"), false } });
+        } else if (!latin.startsWith("_q_") && o->dynamicPropertyNames().contains(latin)) {
+            const QVariant value = o->property(latin.constData());
+            out << QStringLiteral("  %1 (dynamic) = %2").arg(name, shortValue(value, budget, &cut));
+            properties.append(QJsonObject{
+                    { QStringLiteral("name"), name },
+                    { QStringLiteral("type"), QString::fromLatin1(value.metaType().name()) },
+                    { QStringLiteral("class"), who.className },
+                    { QStringLiteral("value"), variantToJson(value, budget) },
+                    { QStringLiteral("writable"), true },
+                    { QStringLiteral("dynamic"), true } });
+        } else {
+            out << QStringLiteral("  %1: (no such property)").arg(name);
+            missing.append(name);
+            if (hint.isEmpty())
+                hint = notAPropertyHint(o, latin).trimmed();
+        }
+    }
+    if (cut) {
+        out << QStringLiteral("A value was cut; read it whole with \"property\", a part at a "
+                              "time.");
+    }
+    if (!hint.isEmpty())
+        out << hint;
+    if (!structured)
+        return ToolResult::text(out.join(QLatin1Char('\n')));
+    QJsonObject data{ { QStringLiteral("spec"), who.spec },
+                      { QStringLiteral("class"), who.className },
+                      { QStringLiteral("name"), o->objectName() },
+                      { QStringLiteral("properties"), properties } };
+    if (!missing.isEmpty())
+        data.insert(QStringLiteral("missing"), missing);
+    return ToolResult::structured(data);
+}
+
+/// @brief object_inspect with "properties": checks the names, then reads them where
+///        object_inspect reads (design 0100).
+void inspectProperties(const ToolCall &call, const Server &server, QObject *o,
+                       const QJsonObject &args)
+{
+    // Just these, one line each (design 0100), read where object_inspect reads.
+    if (args.contains(QStringLiteral("property")) || args.contains(QStringLiteral("filter"))) {
+        call.finish(ToolResult::error(QStringLiteral(
+                "Give \"properties\" on its own, without \"property\" or \"filter\".")));
+        return;
+    }
+    QStringList names;
+    const QJsonArray list = args.value(QStringLiteral("properties")).toArray();
+    for (const auto &v : list) {
+        if (!v.isString() || v.toString().isEmpty()) {
+            call.finish(ToolResult::error(
+                    QStringLiteral("\"properties\" is a list of property names.")));
+            return;
+        }
+        names << v.toString();
+    }
+    if (names.isEmpty()) {
+        call.finish(ToolResult::error(QStringLiteral("\"properties\" is empty.")));
+        return;
+    }
+    const bool structured = wantsStructure(call);
+    const InspectedObject who{ idFor(o), classOf(o), describeBrief(o) };
+    const auto read = [o, who, names, structured] {
+        return inspectList(o, who, names, structured);
+    };
+    if (!threadOf(o).isEmpty()) {
+        runOnObjectThread(call, server, o, read);
+    } else if (const auto portObject = Detail::portObjectOf(o)) {
+        onPortObject(call, server, o, portObject->first, portObject->second, { }, std::nullopt,
+                     [call, read](bool) { call.finish(read()); });
+    } else {
+        call.finish(read());
+    }
+}
+
 /// @brief The object_inspect tool. An object of another thread is read on its thread
 ///        (design 0059); one a thread's port shows, through the port (design 0062).
 void objectInspect(const ToolCall &call, const Server &server)
@@ -832,6 +1019,10 @@ void objectInspect(const ToolCall &call, const Server &server)
     QObject *o = argumentObject(args, &error);
     if (!o) {
         call.finish(ToolResult::error(error));
+        return;
+    }
+    if (args.contains(QStringLiteral("properties"))) {
+        inspectProperties(call, server, o, args);
         return;
     }
     if (args.contains(QStringLiteral("property"))) {
@@ -916,10 +1107,13 @@ void installObjectInspect(Server &server)
                     { QStringLiteral("property"),
                       Schema::property(JsonType::String,
                                        QStringLiteral("One value, a part at a time: a name or "
-                                                      "a path (items/3/name).")) },
+                                                      "path (items/3/name).")) },
                     { QStringLiteral("from"),
                       Schema::property(JsonType::Integer,
                                        QStringLiteral("Where the part starts.")) },
+                    { QStringLiteral("properties"),
+                      Schema::arrayProperty(Schema::property(JsonType::String, { }),
+                                            QStringLiteral("Only these.")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };

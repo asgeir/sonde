@@ -39,44 +39,6 @@ the entry links to it.
   the agents' choice, on too few runs to say more, not a slower Sonde. Nothing to fix in
   the connection; whether agents use Sonde once it is up is the skill's question above.
 
-- **2026-12-12: two notes that agents called noise.** In the KDE rerun, one agent got
-  "Note: '…' matched 2 objects (1 hidden); used …, the first visible one" on every call
-  with the same object spec, though the visible one was the one it meant. Another, filtering
-  `object_tree` by class with `visibleOnly`, got the long "hidden subtree(s) omitted" list
-  after the matches it asked for. A fix to weigh: give the several-matches note once per
-  spec in a session, and shorten the hidden-subtree note to a count when `visibleOnly` was
-  passed explicitly.
-
-- **2026-12-11: object specs don't find a KDE action by its objectName.** In Dolphin,
-  `object_inspect {"object": "renamefile"}` says "No object matches", though
-  `action_list` lists the action as `renamefile`; its `@0x…` id works. The action's
-  parent is a `KActionCollection`, which isn't in the object tree (see the fixed
-  `action_list` entry below). A fix: resolve a name through the actions `action_list`
-  already finds.
-
-- **2026-12-11: `object_tree` by `className` doesn't say where each match is.** In a
-  Dolphin split view, `object_tree {"className": "QScrollBar", "visibleOnly": true}` gave
-  four bare ids, with nothing to tell which pane each belongs to; I paired them by
-  address while scoring, and a fixer gave up and used screenshots. A fix: print each
-  match's parent (or its nearest named ancestor) beside it.
-
-- **2026-12-11: `object_inspect` reads one property, or a substring filter.** Reading a
-  scroll bar's `value` and `maximum` took two calls, or a filter that matched other
-  properties too; one fixer passed `filter: "a"` to get "most properties". A fix: accept
-  a list of property names (and several objects at once).
-
-- **2026-12-11: a getter that isn't a property can't be read.** Fixers wanted Dolphin's
-  `viewPropertiesContext()` and `verticalScrollBar()->isVisible()`; neither is a
-  property or invokable, so no tool reaches them. Not fixable in general; the guide
-  could say what to try instead (the child object's own properties, as with the scroll
-  bar's `visible`).
-
-- **2026-12-11: signal arguments of a type QVariant can't print show only the type.** A
-  Dolphin fixer traced the directory lister's `refreshItems` and saw
-  `QList<std::pair<KFileItem,KFileItem>>` with no values and no hint why, so it fell
-  back to gdb. A fix: say the value can't be shown and why (no `QDebug` or `QVariant`
-  conversion), and suggest `object_inspect` on the sender afterwards.
-
 - **2026-12-11: a custom item view can't be read as text.** Dolphin draws its items in
   a `KItemListView` with no `QAbstractItemModel` and no names on the item widgets, so
   "what order are the files in?" (asked for in every run on one bug) has no answer but a
@@ -138,6 +100,56 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-12: two notes that agents called noise.** In the KDE rerun, one agent got
+  "Note: '…' matched 2 objects (1 hidden); used …, the first visible one" on every call
+  with the same object spec, though the visible one was the one it meant. Another, filtering
+  `object_tree` by class with `visibleOnly`, got the long "hidden subtree(s) omitted" list
+  after the matches it asked for. A fix to weigh: give the several-matches note once per
+  spec in a session, and shorten the hidden-subtree note to a count when `visibleOnly` was
+  passed explicitly.
+  Fixed in "Read values in fewer calls (0100)": the note comes once a session for each spec, and `visibleOnly` passed gives a count
+  ([0100](design/0100-reading-values.md)).
+
+- **2026-12-11: object specs don't find a KDE action by its objectName.** In Dolphin,
+  `object_inspect {"object": "renamefile"}` says "No object matches", though
+  `action_list` lists the action as `renamefile`; its `@0x…` id works. The action's
+  parent is a `KActionCollection`, which isn't in the object tree (see the fixed
+  `action_list` entry below). A fix: resolve a name through the actions `action_list`
+  already finds.
+  Fixed in "Read values in fewer calls (0100)": a spec's first part falls back to the actions shown in menus and tool bars
+  ([0100](design/0100-reading-values.md)).
+
+- **2026-12-11: `object_tree` by `className` doesn't say where each match is.** In a
+  Dolphin split view, `object_tree {"className": "QScrollBar", "visibleOnly": true}` gave
+  four bare ids, with nothing to tell which pane each belongs to; I paired them by
+  address while scoring, and a fixer gave up and used screenshots. A fix: print each
+  match's parent (or its nearest named ancestor) beside it.
+  Fixed in "Read values in fewer calls (0100)": each match is printed with its nearest named ancestor
+  ([0100](design/0100-reading-values.md)).
+
+- **2026-12-11: `object_inspect` reads one property, or a substring filter.** Reading a
+  scroll bar's `value` and `maximum` took two calls, or a filter that matched other
+  properties too; one fixer passed `filter: "a"` to get "most properties". A fix: accept
+  a list of property names (and several objects at once).
+  Fixed in "Read values in fewer calls (0100)": `properties` takes a list of names
+  ([0100](design/0100-reading-values.md)).
+
+- **2026-12-11: a getter that isn't a property can't be read.** Fixers wanted Dolphin's
+  `viewPropertiesContext()` and `verticalScrollBar()->isVisible()`; neither is a
+  property or invokable, so no tool reaches them. Not fixable in general; the guide
+  could say what to try instead (the child object's own properties, as with the scroll
+  bar's `visible`).
+  Fixed in "Read values in fewer calls (0100)": the error says why, and what to try; the guide has a section on it
+  ([0100](design/0100-reading-values.md)).
+
+- **2026-12-11: signal arguments of a type QVariant can't print show only the type.** A
+  Dolphin fixer traced the directory lister's `refreshItems` and saw
+  `QList<std::pair<KFileItem,KFileItem>>` with no values and no hint why, so it fell
+  back to gdb. A fix: say the value can't be shown and why (no `QDebug` or `QVariant`
+  conversion), and suggest `object_inspect` on the sender afterwards.
+  Fixed in "Read values in fewer calls (0100)": such a value is shown as `qDebug()` prints it, or as `<TypeName: no text form>`
+  ([0100](design/0100-reading-values.md)).
 
 - **2026-12-11: `input_scroll` doesn't say when nothing accepted the event.** In the same
   rerun, a scroll at a scroll bar already at its limit was ignored all the way up, and the

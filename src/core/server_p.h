@@ -886,6 +886,15 @@ public:
     ///        registry (the tool may have gone since the catalog was read) and creates
     ///        the call's context. Does nothing for a call cancelled meanwhile.
     void startToolCall(const std::shared_ptr<ToolCallPrivate> &call) const;
+    /// @brief Whether the several-matches note for spec part @p part, which chose object
+    ///        @p chosen, is news to session @p sessionId: not given before, or given when it
+    ///        chose another object. Remembers it (design 0100). The server's thread.
+    bool noteIsNew(const QString &sessionId, const QString &part, const QString &chosen) const;
+    /// @brief Most sessions noteIsNew() remembers.
+    static constexpr qsizetype kMaxNotedSessions = 1000;
+    /// @brief The object each spec part chose when its several-matches note was last
+    ///        given, by session. Only on the server's thread.
+    mutable QHash<QString, QHash<QString, QString>> matchNotesGiven;
     /// @brief Answers resources/read: on this thread for a thread-safe resource,
     ///        otherwise from the server's thread, with the start timeout.
     void startResourceRead(const QJsonValue &id, const QJsonObject &params,

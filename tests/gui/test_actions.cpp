@@ -261,3 +261,23 @@ TEST_F(ActionTest, AnActionOwnedOutsideTheTreeIsListedThroughItsMenu)
     EXPECT_TRUE(t.startsWith(QStringLiteral("Invoked"))) << t.toStdString();
     EXPECT_EQ(quits, 1);
 }
+
+// Such an action is found by its objectName too, as object_inspect {"object": "file_quit"}
+// would be in a KDE application (design 0100).
+TEST_F(ActionTest, AnActionOwnedOutsideTheTreeIsFoundByName)
+{
+    const auto collection = std::make_unique<QObject>(); // like a KActionCollection
+    auto *quit = new QAction(QStringLiteral("&Quit"), collection.get());
+    quit->setObjectName(QStringLiteral("file_quit"));
+    menu->addAction(quit);
+
+    const QString t =
+            text(QStringLiteral("object_inspect"),
+                 { { QStringLiteral("object"), QStringLiteral("file_quit") },
+                   { QStringLiteral("properties"), QJsonArray{ QStringLiteral("text") } } });
+    EXPECT_TRUE(t.startsWith(ObjectTree::describeBrief(quit))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("text: QString = \"&Quit\""))) << t.toStdString();
+    EXPECT_TRUE(text(QStringLiteral("object_inspect"),
+                     { { QStringLiteral("object"), QStringLiteral("no_such_action") } })
+                        .contains(QStringLiteral("No object matches")));
+}
