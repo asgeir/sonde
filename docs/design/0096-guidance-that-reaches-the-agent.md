@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (unreleased) |
+| **Status** | Implemented (released in 1.16.0) |
 | **Created** | 2026-12-11 |
 | **Updated** | 2026-12-13 |
 | **Implemented in** | "Give the application's instructions in the first tool result (0096)" (2026-12-11) |

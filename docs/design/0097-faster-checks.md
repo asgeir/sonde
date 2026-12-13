@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (unreleased) |
+| **Status** | Implemented (released in 1.16.0) |
 | **Created** | 2026-12-12 |
 | **Updated** | 2026-12-13 |
 | **Implemented in** | "Faster checks in the hooks and in CI (0097)" (2026-12-12) |
