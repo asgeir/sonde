@@ -23,6 +23,16 @@ documents in [docs/design/](docs/design/README.md) say why.
   description no longer gives an example, and `signal_unwatch`'s and
   `signal_trace_stop`'s ids say "From signal_watch." and "From signal_trace_start.".
 
+### For contributors
+
+- **The hooks check the workflow too** ([developing.md](docs/guide/developing.md#code-style-and-git-hooks),
+  design [0104](docs/design/0104-adopting-the-project-workflow.md)): the pre-commit hook
+  refuses a commit on `master`, and checks the design documents when one is staged; the
+  pre-push hook and CI's lint job check the design documents, and that a branch that
+  changes what ships changes this changelog, unless each commit that changes it has the
+  trailer `Changelog: none`. `tools/check.py design`, `changelog` and `branch` run them
+  by hand.
+
 ## 1.16.0 (2026-12-13)
 
 ### Added
