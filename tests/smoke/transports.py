@@ -549,13 +549,20 @@ def run_docker_relay(env):
     log = os.path.join(work, "docker.log")
     # `ps` lists abc123 while the marker exists; `exec -i [--user U] ID sonde-bridge ARGS`
     # runs the real sonde-bridge with ARGS, as the same process, so its pid can be killed
-    # to stand for the container stopping; with $OLD_BRIDGE, a sonde-bridge from before 1.4.
+    # to stand for the container stopping; with $OLD_BRIDGE, a sonde-bridge from before 1.4;
+    # with $DENIED, one that may not use the socket and answers the probe with that (1.16).
     with open(os.path.join(bin_dir, "docker"), "w") as f:
         f.write(f"""#!/bin/sh
 echo "$@" >> '{log}'
 case "$1" in
 ps) [ -f '{mark}' ] && echo abc123; exit 0 ;;
 exec) if [ -n "$OLD_BRIDGE" ]; then echo "sonde-bridge: Unknown option 'answer-after'." >&2; exit 1; fi
+      if [ -n "$DENIED" ]; then
+        read probe
+        echo '{{"jsonrpc":"2.0","id":"sonde-bridge:probe","error":{{"code":-32000,"message":"permission denied"}}}}'
+        echo "sonde-bridge: permission denied for 'x': the bridge must run as the same user" >&2
+        exit 1
+      fi
       shift 2
       if [ "$1" = --user ]; then shift 2; fi
       shift 2
@@ -637,6 +644,20 @@ esac
     finally:
         status = late.close()
     check(status == 1, f"and that relay exits with status 1 (status {status})")
+
+    # A sonde-bridge inside that may not use the socket answers the relay's probe with an
+    # error before it exits: that is a failure, not a connection (the relay used to take it
+    # for one, and reconnect for as long as the client stayed).
+    denied = StdioClient(command[:-2], stderr=subprocess.DEVNULL, cwd=work,
+                         env=dict(docker_env, DENIED="1"))
+    try:
+        denied.send(initialize("smoke", protocol="2025-06-18"))
+        r = denied.wait(1, timeout=15)
+        check(r is not None and "permission denied" in r.get("error", {}).get("message", ""),
+              f"a sonde-bridge inside that is refused the socket: the client hears so ({r})")
+    finally:
+        status = denied.close()
+    check(status == 1, f"and the relay exits with status 1 (status {status})")
 
     # The client leaves right after an early answer, while docker exec is still starting: the
     # relay ends its child without hearing from it as it goes (it used to crash here).

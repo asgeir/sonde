@@ -357,8 +357,10 @@ void DecoderLoop::run()
   `object_inspect`, `object_set`, `object_invoke` and `signal_watch` queue
   their work to it.
 - **If the thread doesn't pump** within `guiResponseTimeout` (5 s), the call
-  fails and says so; if the thread ends first, it fails with "The thread
-  has ended".
+  fails and says so, and its request is dropped: a later `pump()` doesn't run
+  it, so a retried `object_set` or method call happens once. A request that
+  had started when the time ran out finishes, and the call says it is slow.
+  If the thread ends first, the call fails with "The thread has ended".
 
 **A thread that must never wait,** such as an audio callback, publishes a
 `Sonde::Snapshot` instead:

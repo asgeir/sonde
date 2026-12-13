@@ -482,6 +482,9 @@ TEST_F(GuiTest, ClickAWidgetInAGraphicsScene)
                              { QStringLiteral("settleMs"), 0 } });
     EXPECT_EQ(clicks, 1) << t.toStdString();
     EXPECT_TRUE(t.startsWith(QStringLiteral("Clicked at"))) << t.toStdString();
+    // The scene hands it from the view to the widget: Qt's doing, not the application's.
+    EXPECT_TRUE(t.contains(QStringLiteral("proxiedButton"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("sent on"))) << t.toStdString();
 
     // A screenshot of it is cropped from the view's window, scaled with the view.
     const QPoint origin =
@@ -1361,6 +1364,30 @@ TEST_F(GuiTest, ObjectAtPassesOverTheOverlayOfAPopupElsewhere)
     ASSERT_NE(dialog, nullptr);
     dialog->setProperty("visible", true);
     ASSERT_TRUE(QTest::qWaitFor([dialog] { return dialog->property("opened").toBool(); }));
+    t = at();
+    EXPECT_TRUE(t.contains(QStringLiteral("QQuickOverlay"))) << t.toStdString();
+    dialog->setProperty("visible", false);
+    ASSERT_TRUE(QTest::qWaitFor([dialog] { return !dialog->property("visible").toBool(); }));
+    t = at();
+    ASSERT_FALSE(t.contains(QStringLiteral("QQuickOverlay"))) << t.toStdString();
+
+    // A modal popup made with no QObject parent, shown in the overlay, takes it too.
+    QQmlComponent loose(&engine);
+    loose.setData(R"(
+        import QtQuick
+        import QtQuick.Controls
+        Popup { objectName: "loose"; modal: true; dim: false; x: 150; y: 20; width: 60; height: 40 }
+    )",
+                  QUrl());
+    std::unique_ptr<QObject> popup(loose.beginCreate(engine.rootContext()));
+    ASSERT_TRUE(popup) << loose.errorString().toStdString();
+    ASSERT_EQ(popup->parent(), nullptr);
+    popup->setProperty(
+            "parent",
+            QVariant::fromValue(qobject_cast<QQuickWindow *>(window.get())->contentItem()));
+    loose.completeCreate();
+    popup->setProperty("visible", true);
+    ASSERT_TRUE(QTest::qWaitFor([&popup] { return popup->property("opened").toBool(); }));
     t = at();
     EXPECT_TRUE(t.contains(QStringLiteral("QQuickOverlay"))) << t.toStdString();
 }

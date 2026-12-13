@@ -255,6 +255,29 @@ TEST_F(ItemViewTest, AViewWithoutAModelIsReadThroughAccessibility)
     EXPECT_TRUE(paged.value(QStringLiteral("more")).toBool());
 }
 
+TEST_F(ItemViewTest, AListInsideTheObjectIsNamed)
+{
+    // The window holds the list: its rows are read, and the answer says whose they are.
+    page->setObjectName(QStringLiteral("page"));
+    const QJsonObject r = call(QStringLiteral("model_read"),
+                               { { QStringLiteral("object"), QStringLiteral("page") } });
+    ASSERT_FALSE(r.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(r).toJson().toStdString();
+    EXPECT_EQ(r.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("rowCount")),
+              4);
+    const QString t = resultText(r);
+    EXPECT_TRUE(t.contains(QStringLiteral("They are the rows of %1, inside it.")
+                                   .arg(ObjectTree::describeBrief(view))))
+            << t.toStdString();
+
+    // The view itself is read as itself.
+    const QString own = resultText(call(QStringLiteral("model_read"),
+                                        { { QStringLiteral("object"), QStringLiteral("files") } }));
+    EXPECT_FALSE(own.contains(QStringLiteral("inside it"))) << own.toStdString();
+}
+
 TEST_F(ItemViewTest, ARowsProviderComesBeforeAccessibilityAndAModel)
 {
     // The application's rows, with columns accessibility doesn't give.

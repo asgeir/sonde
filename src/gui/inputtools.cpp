@@ -636,6 +636,9 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
                            });
         return;
     }
+    // The fields first: a summary may give back the activation it borrowed (Qt Quick in the
+    // background), which moves the focus the fields report, and the text must agree.
+    const QJsonObject more = fields ? fields() : QJsonObject();
     QString text = summary();
     if (!moving.isEmpty()) {
         text += QStringLiteral("\nStill scrolling: %1. A press on a moving view stops it "
@@ -647,11 +650,8 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     // A modal window the input opened after it was delivered: a menu's action, or a queued
     // call, runs the dialog's exec() during the settle time (design 0092).
     QJsonObject structured = inactive.structured;
-    if (fields) {
-        const QJsonObject more = fields();
-        for (auto it = more.begin(); it != more.end(); ++it)
-            structured.insert(it.key(), it.value());
-    }
+    for (auto it = more.begin(); it != more.end(); ++it)
+        structured.insert(it.key(), it.value());
     if (QWindow *modal = QGuiApplication::modalWindow(); modal && modal != modalBefore) {
         text += QStringLiteral("\nA modal window opened and is waiting for an answer: %1. Its "
                                "controls are reachable with the input tools.")

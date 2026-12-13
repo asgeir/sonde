@@ -137,9 +137,12 @@ void onPortObject(const ToolCall &call, const Server &server, QObject *o,
     const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
     // As in runOnObjectThread(): owned by the queue or freed on return.
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
+    const auto request = std::make_shared<Detail::PortRequestState>();
     const bool posted =
             port->post({ [port, id, name = name.toStdString(), value, home, call,
-                          standIn = QPointer<QObject>(o), then = std::move(then)] {
+                          standIn = QPointer<QObject>(o), then = std::move(then), request] {
+                            if (!request->start())
+                                return; // the call gave up on it
                             bool written = false;
                             std::string thrown;
                             if (value)
@@ -169,7 +172,7 @@ void onPortObject(const ToolCall &call, const Server &server, QObject *o,
         call.fail(QStringLiteral("The thread has ended"));
         return;
     }
-    Detail::failIfNotPumped(call, server, context, o, *port);
+    Detail::failIfNotPumped(call, server, context, o, *port, request);
 }
 
 /// @brief Resolves the "object" argument, or explains why it can't.
@@ -1330,25 +1333,44 @@ void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
     const QObject *context = call.context();
     const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-    const bool posted =
-            port->post({ [port, id, name = method.toStdString(), values, home, call,
-                          standIn = QPointer<QObject>(o), method, qmlEval] {
-                            const auto invoked = port->invokeObject(id, name, values);
-                            port->readObject(id); // a method may change its values
-                            home->post([call, standIn, invoked, method, qmlEval] {
-                                if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
-                                    s->reread();
-                                if (standIn && !call.isFinished())
-                                    call.finish(invokedText(standIn, method, invoked, qmlEval));
-                            });
-                        },
-                         [call] { call.fail(QStringLiteral("The thread has ended")); } });
+    const auto request = std::make_shared<Detail::PortRequestState>();
+    const bool posted = port->post(
+            { [port, id, name = method.toStdString(), values, home, call,
+               standIn = QPointer<QObject>(o), method, qmlEval, request] {
+                 if (!request->start())
+                     return; // the call gave up on it: a method runs once at most
+                 const auto invoked = port->invokeObject(id, name, values);
+                 port->readObject(id); // a method may change its values
+                 home->post([call, standIn, invoked, method, qmlEval] {
+                     if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
+                         s->reread();
+                     if (call.isFinished())
+                         return;
+                     if (standIn) {
+                         call.finish(invokedText(standIn, method, invoked, qmlEval));
+                         return;
+                     }
+                     // Its stand-in went while it ran: a method that removed its own
+                     // object, say. The call is still answered.
+                     using Outcome = Detail::PortState::Invoked::Outcome;
+                     call.finish(
+                             invoked.outcome == Outcome::Called
+                                     ? ToolResult::text(
+                                               QStringLiteral("Invoked %1; the object is no longer "
+                                                              "in its thread's port.")
+                                                       .arg(method))
+                                     : ToolResult::error(
+                                               QStringLiteral("The object was removed from its "
+                                                              "thread's port")));
+                 });
+             },
+              [call] { call.fail(QStringLiteral("The thread has ended")); } });
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     if (!posted) {
         call.fail(QStringLiteral("The thread has ended"));
         return;
     }
-    Detail::failIfNotPumped(call, server, context, o, *port);
+    Detail::failIfNotPumped(call, server, context, o, *port, request);
 }
 
 /// @brief The object_invoke tool: tries each overload with a matching argument count. The
@@ -1437,17 +1459,28 @@ void installObjectInvoke(Server &server)
 ///        thread of @p port, which shows @p o, didn't pump (design 0062). @p context is the
 ///        call's, taken before the request was posted.
 void Detail::failIfNotPumped(const ToolCall &call, const Server &server, const QObject *context,
-                             const QObject *o, const Detail::PortState &port)
+                             const QObject *o, const Detail::PortState &port,
+                             const std::shared_ptr<PortRequestState> &request)
 {
     const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
     if (limit <= std::chrono::milliseconds::zero())
         return;
-    QTimer::singleShot(limit, context, [call, who = describeBrief(o), name = port.name, limit] {
-        call.fail(QStringLiteral("%1 is shown by thread %2, which didn't pump its port within "
-                                 "%3 s: it may be busy, or waiting with no wake set.")
-                          .arg(who, QString::fromStdString(name))
-                          .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1));
-    });
+    QTimer::singleShot(
+            limit, context, [call, who = describeBrief(o), name = port.name, limit, request] {
+                const QString seconds =
+                        QString::number(static_cast<double>(limit.count()) / 1000.0, 'f', 1);
+                const QString thread = QString::fromStdString(name);
+                // Given up before it ran, it never runs: a retry doesn't do it twice.
+                call.fail(request->abandon() ? QStringLiteral("%1 is shown by thread %2, which "
+                                                              "didn't pump its port within %3 s: "
+                                                              "it may be busy, or waiting with no "
+                                                              "wake set. The request was dropped "
+                                                              "and won't run later.")
+                                                       .arg(who, thread, seconds)
+                                             : QStringLiteral("%1's request started on thread %2 "
+                                                              "but hasn't finished within %3 s.")
+                                                       .arg(who, thread, seconds));
+            });
 }
 
 void installIntrospectionTools(Server &server)

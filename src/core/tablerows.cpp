@@ -110,6 +110,8 @@ QString rowsMessage(const QObject *view, const QJsonObject &args, const PickedRo
     }
     if (picked.more)
         lines << QStringLiteral("More rows: use 'row' and 'rows' to page, or 'find'.");
+    if (!read.within.isEmpty())
+        lines << QStringLiteral("They are the rows of %1, inside it.").arg(read.within);
     if (read.tree)
         lines << QStringLiteral("Only the tree's first level is read.");
     const QJsonArray roles = args.value(QStringLiteral("roles")).toArray();
@@ -408,8 +410,11 @@ bool readPortRows(const ToolCall &call, const Server &server)
     // Back to the server's thread through its link, as onPortObject() does.
     const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): owned by the queue
+    const auto request = std::make_shared<PortRequestState>();
     const bool posted =
-            port->post({ [port, id, args, home, call, standIn = QPointer<QObject>(o)] {
+            port->post({ [port, id, args, home, call, standIn = QPointer<QObject>(o), request] {
+                            if (!request->start())
+                                return; // the call gave up on it
                             auto read = pickPortRows(*port, id, args);
                             home->post([call, standIn, args, picked = std::move(read.first),
                                         error = std::move(read.second)] {
@@ -428,7 +433,7 @@ bool readPortRows(const ToolCall &call, const Server &server)
         call.fail(QStringLiteral("The thread has ended"));
         return true;
     }
-    failIfNotPumped(call, server, context, o, *port);
+    failIfNotPumped(call, server, context, o, *port, request);
     return true;
 }
 

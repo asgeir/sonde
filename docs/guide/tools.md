@@ -32,7 +32,7 @@ Tool names are `<group>_<verb>`. The client sends every tool's description and
 schema to the model in each session, so each group costs tokens whether the
 agent uses it or not. Instead of `installStandardTools()`, an application can
 call only the install functions it wants. About 6,000 tokens in all
-(measured for 1.15, as the list's compact JSON at about 4 bytes a token), and about 700
+(measured for 1.16, as the list's compact JSON at about 4 bytes a token), and about 700
 more for the server's instructions:
 
 | Group | Tools | Install function | About (tokens) |

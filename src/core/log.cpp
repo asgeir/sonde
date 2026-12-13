@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -74,18 +75,24 @@ void log(LogLevel level, std::string_view category, std::string_view message)
                                 std::chrono::system_clock::now().time_since_epoch())
                                 .count();
     Detail::LogQueue &q = Detail::queue();
-    const std::scoped_lock lock(q.mutex);
-    if (q.lines.size() >= Detail::kMaxLogLines) {
-        ++q.dropped;
-        return;
+    std::function<void()> wake;
+    {
+        const std::scoped_lock lock(q.mutex);
+        if (q.lines.size() >= Detail::kMaxLogLines) {
+            ++q.dropped;
+            return;
+        }
+        line.droppedBefore = std::exchange(q.dropped, 0);
+        q.lines.push_back(std::move(line));
+        if (q.wake && !q.wakePending) { // once per batch
+            q.wakePending = true;
+            wake = q.wake;
+        }
     }
-    line.droppedBefore = std::exchange(q.dropped, 0);
-    q.lines.push_back(std::move(line));
-    // Once per batch; under the lock, so the reader can't go while it is called.
-    if (q.wake && !q.wakePending) {
-        q.wakePending = true;
-        q.wake();
-    }
+    // Outside the lock: the reader may take the lines on this very thread. The wake keeps
+    // nothing that can go; it finds the reader under the reader's own lock.
+    if (wake)
+        wake();
 }
 
 } // namespace Sonde

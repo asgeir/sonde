@@ -371,7 +371,9 @@ def smoke_tests_together():
     applications more than it computes (design 0097). Each one's failures are shown under
     its own name."""
     start = step("smoke tests, with and without SONDE_THREADED=1, side by side")
-    runs = {"smoke test": None, "smoke test (SONDE_THREADED=1)": program_env(SONDE_THREADED="1")}
+    # Each in its own half of the smoke test's port blocks, so the two never meet.
+    runs = {"smoke test": program_env(SONDE_SMOKE_PORT_HALF="0"),
+            "smoke test (SONDE_THREADED=1)": program_env(SONDE_THREADED="1", SONDE_SMOKE_PORT_HALF="1")}
     command = [sys.executable, "tests/smoke_test.py", str(build_dir())]
     with ThreadPoolExecutor(len(runs)) as pool:
         results = dict(zip(runs, pool.map(lambda env: run_watched(command, env=env, live=False), runs.values())))
@@ -484,7 +486,7 @@ def head_tree_tested():
              if len(line.split()) == 2 and line.split()[1] == config]
     for tree in reversed(trees[-20:]):
         try:
-            changed = git("diff", "--name-only", tree, "HEAD^{tree}").splitlines()
+            changed = git("diff", "--name-only", "--no-renames", tree, "HEAD^{tree}").splitlines()
         except subprocess.CalledProcessError:
             continue  # a tree git no longer has
         if not any(f.startswith(CODE_PATHS) for f in changed):

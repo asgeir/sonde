@@ -40,6 +40,73 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **`LogLevel` moved to `<sonde/log.h>`,** which `<sonde/types.h>` includes, so code that
   names it compiles as before.
 
+- **Reading values takes fewer calls** ([several properties](docs/guide/tools.md#reading-several-properties),
+  design [0100](docs/design/0100-reading-values.md)):
+  - `object_inspect` takes `properties`, a list of names, and reads just those, one
+    line each; a name that isn't a property gets a line of its own.
+  - A name that isn't a property says why a C++ getter can't be read and what to try,
+    or, for a slot or invokable, to call it with `object_invoke`.
+  - `object_tree` with `className` says where each match is: its nearest named
+    ancestor.
+  - The note on a spec that matched several objects comes once a session for each
+    spec, and again only when the spec means another object.
+  - With `visibleOnly` passed, `object_tree` counts the hidden subtrees it left out,
+    rather than listing them.
+  - An action owned outside the object tree, as KDE's `KActionCollection` owns them,
+    is found by its `objectName`.
+  - A value with no conversion to JSON or text is shown as `qDebug()` prints it, or as
+    `<TypeName: no text form>`.
+
+- **The input tools say more plainly what an input did** (design
+  [0099](docs/design/0099-what-input-did.md)):
+  - The keyboard tools say whether focus moved: "Focus: unchanged, ..." or
+    "Focus: A -> B", with `focusBefore` and `focusAfter` in the structured content
+    ([where is focus?](docs/guide/tools.md#where-is-focus)).
+  - The delivery report has the release too: a widget that acts on the release, such
+    as `QTabBar` on a middle click, no longer looks as if it ignored the click. An
+    event the application sent on itself is marked "(sent on, not passed up)", and a
+    plain `QWidget` or `QQuickItem` with no name is named with its nearest named
+    ancestor ([where did the input go?](docs/guide/tools.md#where-did-the-input-go)).
+  - `input_scroll` says what the wheel moved: each scroll bar, slider or `Flickable`
+    whose position changed, or "Nothing scrolled", with `scrolled` in the structured
+    content. Qt doesn't say whether anything accepted the event, so the report can't.
+  - `object_inspect` of a `QTabBar` lists its tabs, with where each is in window
+    coordinates.
+  - The pointer tools no longer print the "wasn't active" note, which agents read as
+    the reason input failed; their structured content still has `windowActive: false`.
+    The keyboard tools keep it.
+  - "Outside the window" errors say where the window is on the screen, for a point
+    from `xdotool` ([coordinates](docs/guide/tools.md#coordinates-and-screenshots)).
+  - `input_keys`' description says its keys fire shortcuts as a real key's do.
+
+- **An agent that starts before the application now gets its instructions.** The
+  bridge answers the client's `initialize` itself while the application isn't running,
+  and a client reads instructions only then, so the application's own never reached
+  the agent: in the KDE field test, none of 36 agents saw them. The bridge now adds them
+  to the first tool result shown as text, once. Its own waiting text says what Sonde is for and to load
+  the `sonde` skill, and the skill, the agent-instructions template and the agent guide
+  say to load it before the first call to a Sonde tool (design
+  [0096](docs/design/0096-guidance-that-reaches-the-agent.md);
+  [the agent loop](docs/guide/agent-loop.md)).
+
+- **The `sonde` skill says how to make a check you can trust:** measure across a
+  sequence of steps rather than once, compare a value with a second, independent
+  source, try each condition the code depends on, compare before and after under the
+  same conditions, and look for side effects, each with the tools that do it. It also
+  says to use the project's own way of building and starting the application when its
+  instructions give one
+  ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
+
+- **The skill's trigger names the screenshot.** In a rerun of the KDE field test, the
+  agents that never called a Sonde tool took a screenshot as enough to call a fix done.
+  The skill's description, the agent-instructions template, the agent guide and the
+  bridge's waiting text now ask for the skill before saying a change works "even when a
+  screenshot seems to show it", and say what a screenshot misses. The block with the
+  application's late instructions now starts by saying the text above it is the tool's
+  result, or that the tool returned no text (design
+  [0098](docs/design/0098-checking-through-sonde.md);
+  [for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
+
 ### Fixed
 
 - **A waiting bridge that fails before the client speaks tells it why**
@@ -48,6 +115,19 @@ documents in [docs/design/](docs/design/README.md) say why.
   good, as with an old `sonde-bridge` in the container. If the failure came before the
   client's first request, from a slow client or a failure as quick as that one, the bridge
   exited without a word. It now waits up to 10 s for the first request and answers it.
+  A bridge in the container that refuses the socket ("permission denied") is a failure
+  too, not a connection.
+
+- **A request a thread port didn't pump in time is dropped**
+  ([threads without an event loop](docs/guide/extending.md#threads-without-an-event-loop)).
+  When `object_set`, `object_invoke` or `model_read` timed out waiting for a thread's
+  `pump()`, the request still ran at the next one: a retried call set the value, or ran
+  the method, twice. Now the call that gives up drops it, and says so.
+
+- **A modal popup made without a parent stops `object_at` passing over the overlay**
+  ([coordinates](docs/guide/tools.md#coordinates-and-screenshots)). A Qt Quick Controls popup created from code with
+  no QObject parent wasn't seen, so `object_at` named what was under its overlay, which
+  takes the input.
 
 - **Five small rough edges from the KDE field test**
   ([coordinates and screenshots](docs/guide/tools.md#coordinates-and-screenshots)):
@@ -103,76 +183,6 @@ documents in [docs/design/](docs/design/README.md) say why.
   `object_invoke`
   ([menus, toolbars and shortcuts](docs/guide/tools.md#menus-toolbars-and-shortcuts)).
 
-### Changed
-
-- **Reading values takes fewer calls** ([several properties](docs/guide/tools.md#reading-several-properties),
-  design [0100](docs/design/0100-reading-values.md)):
-  - `object_inspect` takes `properties`, a list of names, and reads just those, one
-    line each; a name that isn't a property gets a line of its own.
-  - A name that isn't a property says why a C++ getter can't be read and what to try,
-    or, for a slot or invokable, to call it with `object_invoke`.
-  - `object_tree` with `className` says where each match is: its nearest named
-    ancestor.
-  - The note on a spec that matched several objects comes once a session for each
-    spec, and again only when the spec means another object.
-  - With `visibleOnly` passed, `object_tree` counts the hidden subtrees it left out,
-    rather than listing them.
-  - An action owned outside the object tree, as KDE's `KActionCollection` owns them,
-    is found by its `objectName`.
-  - A value with no conversion to JSON or text is shown as `qDebug()` prints it, or as
-    `<TypeName: no text form>`.
-
-- **The input tools say more plainly what an input did** (design
-  [0099](docs/design/0099-what-input-did.md)):
-  - The keyboard tools say whether focus moved: "Focus: unchanged, ..." or
-    "Focus: A -> B", with `focusBefore` and `focusAfter` in the structured content
-    ([where is focus?](docs/guide/tools.md#where-is-focus)).
-  - The delivery report has the release too: a widget that acts on the release, such
-    as `QTabBar` on a middle click, no longer looks as if it ignored the click. An
-    event the application sent on itself is marked "(sent on, not passed up)", and a
-    plain `QWidget` or `QQuickItem` with no name is named with its nearest named
-    ancestor ([where did the input go?](docs/guide/tools.md#where-did-the-input-go)).
-  - `input_scroll` says what the wheel moved: each scroll bar, slider or `Flickable`
-    whose position changed, or "Nothing scrolled", with `scrolled` in the structured
-    content. Qt doesn't say whether anything accepted the event, so the report can't.
-  - `object_inspect` of a `QTabBar` lists its tabs, with where each is in window
-    coordinates.
-  - The pointer tools no longer print the "wasn't active" note, which agents read as
-    the reason input failed; their structured content still has `windowActive: false`.
-    The keyboard tools keep it.
-  - "Outside the window" errors say where the window is on the screen, for a point
-    from `xdotool` ([coordinates](docs/guide/tools.md#coordinates-and-screenshots)).
-  - `input_keys`' description says its keys fire shortcuts as a real key's do.
-
-
-- **An agent that starts before the application now gets its instructions.** The
-  bridge answers the client's `initialize` itself while the application isn't running,
-  and a client reads instructions only then, so the application's own never reached
-  the agent: in the KDE field test, none of 36 agents saw them. The bridge now adds them
-  to the first tool result shown as text, once. Its own waiting text says what Sonde is for and to load
-  the `sonde` skill, and the skill, the agent-instructions template and the agent guide
-  say to load it before the first call to a Sonde tool (design
-  [0096](docs/design/0096-guidance-that-reaches-the-agent.md);
-  [the agent loop](docs/guide/agent-loop.md)).
-
-- **The `sonde` skill says how to make a check you can trust:** measure across a
-  sequence of steps rather than once, compare a value with a second, independent
-  source, try each condition the code depends on, compare before and after under the
-  same conditions, and look for side effects, each with the tools that do it. It also
-  says to use the project's own way of building and starting the application when its
-  instructions give one
-  ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
-
-- **The skill's trigger names the screenshot.** In a rerun of the KDE field test, the
-  agents that never called a Sonde tool took a screenshot as enough to call a fix done.
-  The skill's description, the agent-instructions template, the agent guide and the
-  bridge's waiting text now ask for the skill before saying a change works "even when a
-  screenshot seems to show it", and say what a screenshot misses. The block with the
-  application's late instructions now starts by saying the text above it is the tool's
-  result, or that the tool returned no text (design
-  [0098](docs/design/0098-checking-through-sonde.md);
-  [for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
-
 ### For contributors
 
 - **Faster checks** (design [0097](docs/design/0097-faster-checks.md)): a commit that
@@ -196,6 +206,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   the application and for measuring a fix over many steps, and its guidance never
   reached the agents.
 
+### Known issues
+
+- **On a 32-bit build, a thread port's objects have 16-bit slots and generations** in
+  their ids: with more than 65,536 objects in one port, or one slot reused 65,536 times,
+  two objects can get the same id.
+- **A failed bridge answers a JSON-RPC batch one request at a time,** on a line each,
+  rather than as one array.
 
 ## 1.15.0 (2026-12-10)
 

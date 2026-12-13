@@ -58,7 +58,8 @@ def api(path):
 def pull_request(event):
     """Everything, unless every changed file is documentation. The checkout is the merge of
     the pull request into its base, so its first parent is the base."""
-    changed = git("diff", "--name-only", "HEAD^1", "HEAD").splitlines()
+    # --no-renames: a file moved into docs/ is a change to where it was, too.
+    changed = git("diff", "--name-only", "--no-renames", "HEAD^1", "HEAD").splitlines()
     docs_only = bool(changed) and all(map(is_documentation, changed))
     print(f"{len(changed)} files changed; {'documentation only' if docs_only else 'code too'}")
     for path in changed:
@@ -67,13 +68,17 @@ def pull_request(event):
 
 
 def checks_passed(sha):
-    """Whether every check run on sha passed or was skipped, and there was at least one."""
+    """Whether every check run on sha passed or was skipped, ci-ok among them."""
     runs = api(f"commits/{sha}/check-runs?per_page=100").get("check_runs", [])
     bad = [f"{run['name']}: {run['status']} {run['conclusion']}" for run in runs
            if run["status"] != "completed" or run["conclusion"] not in ("success", "skipped", "neutral")]
     for line in bad:
         print(f"  not passed: {line}")
-    return bool(runs) and not bad
+    # ci.yml's own gate must be among them: other workflows' checks alone say nothing.
+    gated = any(run["name"] == "ci-ok" and run["conclusion"] == "success" for run in runs)
+    if not gated:
+        print("  no passed ci-ok")
+    return gated and not bad
 
 
 def master_push(event):

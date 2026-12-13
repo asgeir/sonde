@@ -1,6 +1,7 @@
 #include <sonde/itemviews.h>
 
 #include <sonde/guiintegration.h>
+#include <sonde/objecttree.h>
 
 #include "itemviews_p.h"
 #include "threadcheck_p.h"
@@ -20,11 +21,12 @@ namespace Sonde::ItemViews {
 
 namespace {
 
-/// @brief The registered rows providers, by key, in the order they were added.
+/// @brief The registered rows providers, by key, in the order they were added. Never
+///        destroyed: an application may remove its provider from a destructor at exit.
 QList<QPair<QString, RowsProvider>> &providers()
 {
-    static QList<QPair<QString, RowsProvider>> list;
-    return list;
+    static auto *list = new QList<QPair<QString, RowsProvider>>;
+    return *list;
 }
 
 /// @brief How many levels below a view's own accessible interface a list is looked for:
@@ -67,7 +69,9 @@ namespace Detail {
 std::optional<ViewRows> fromProvider(QObject *view, int first, int count)
 {
     SONDE_CHECK_GUI_THREAD();
-    for (const auto &[key, provider] : std::as_const(providers())) {
+    // A copy (shared, so cheap): a provider may add or remove providers as it runs.
+    const auto all = providers();
+    for (const auto &[key, provider] : all) {
         Q_UNUSED(key);
         const std::optional<Rows> rows = provider(view, first, count);
         if (!rows)
@@ -130,6 +134,24 @@ QAccessibleInterface *rowsInterface(QAccessibleInterface *a)
         }
     }
     return nullptr;
+}
+
+/// @brief How model_read names list @p list, found inside @p view (a scroll area's, say):
+///        as the tree names it, or by its kind and accessible name.
+QString innerListName(const QAccessibleInterface *list, const QObject *view)
+{
+    if (const QObject *inner = list->object(); inner && inner != view)
+        return ObjectTree::describeBrief(inner);
+    QString kind = QStringLiteral("list");
+    if (list->role() == QAccessible::Table) {
+        kind = QStringLiteral("table");
+    } else if (list->role() == QAccessible::Tree) {
+        kind = QStringLiteral("tree");
+    }
+    const QString name = list->text(QAccessible::Name);
+    if (name.isEmpty())
+        return QStringLiteral("a %1 with no name").arg(kind);
+    return QStringLiteral("the %1 '%2'").arg(kind, name);
 }
 
 /// @brief @p a's rectangle in @p window's coordinates, or nothing if it isn't shown.
@@ -250,11 +272,16 @@ std::optional<ViewRows> fromAccessibility(QObject *view, int first, int count)
         return itemsInside(own ? own : QAccessible::queryAccessibleInterface(where->window), global,
                            first, count, window);
     }
+    const QString within = list == own ? QString() : innerListName(list, view);
     // Only a table's interface gives its columns; a list's (Dolphin's grid, say) may give
     // a table interface that counts the grid's columns, so its children are read instead.
-    if (list->role() == QAccessible::Table && list->tableInterface())
-        return tableRows(list->tableInterface(), window, first, count);
+    if (list->role() == QAccessible::Table && list->tableInterface()) {
+        ViewRows out = tableRows(list->tableInterface(), window, first, count);
+        out.within = within;
+        return out;
+    }
     ViewRows out;
+    out.within = within;
     out.source = Source::Accessibility;
     out.tree = list->role() == QAccessible::Tree;
     out.total = list->childCount();
