@@ -14,7 +14,8 @@ happened inside (0086). It doesn't say which slots ran. So the path is lost at e
 signal, and above all at a queued connection, where the slot runs later and often on
 another thread.
 
-This document adds an option, `slots`, to `signal_trace_start`. With it, a trace also
+This document adds an option, `slots`, to `signal_trace_start` and `signal_watch`. With
+it, a trace (or a watch) also
 records each *delivery* of a traced signal: the receiver, the slot where Qt says which,
 the connection type, the thread, when it began and how long it took. Each delivery
 names the emission that caused it. What a slot emits is listed inside it, so a trace
@@ -57,8 +58,8 @@ Non-goals:
 - **A profiler.** Durations are recorded because they come for free with the bracket
   (section 3), not to rank hot spots. Stack samples (0016) are the tool for that.
 - **Objects the trace doesn't follow.** Senders are still the trace's subtree, found
-  when it starts (0086, decision 4), except across a queued hop (section 5). Receivers
-  can be anywhere.
+  when it starts (0086, decision 4), or a watch's one object, except across a queued hop
+  (section 5). Receivers can be anywhere.
 
 ## The MCP specification
 
@@ -151,6 +152,24 @@ Off by default. With it on, the trace records deliveries as well as emissions. I
 needs Sonde's signal-spy set (0086): if another tool holds the callbacks, or this Qt
 doesn't export them, the reply says "slots: not recorded" and why, and the trace runs as
 today.
+
+`signal_watch` gains the same argument (decision 5), because it is the only tool that
+starts from a worker thread's object: a trace takes main-thread objects as senders only
+(0059), while a watch reaches worker objects already. With `slots`:
+
+- **The watched (sender, signal) joins the registry** the callbacks read, as a traced
+  sender does, when the watch starts, on the main thread. The watch already notices its
+  object's destruction; its entry goes then, and when the watch ends.
+- **Deliveries, ties and following** are as in a trace (sections 2 to 6). They are
+  events from the `signals` source with the watch's id where a trace's events have
+  `trace`.
+- **No summary:** a watch reports through events only, as today. `signal_unwatch`'s reply
+  says how many deliveries were recorded and how many only counted.
+- **Limits:** a watch lives until it is ended, so its deliveries have the limits of one
+  trace over its whole life: 500 deliveries, 200 followed records, 100 per (receiver,
+  slot). Reaching one is said once, in an event; past it, they are counted only.
+- **Without the spy set,** the reply says "slots: not recorded" and why, and the watch
+  works as today, through its connection.
 
 ### 2. Direct slots: the slot callbacks
 
@@ -271,7 +290,8 @@ worker's slot emits nests inside the delivery, and the next hop is tied to that 
 in turn. That is the point of the design: the tree in the Summary crosses two threads.
 
 A worker's objects are still not traced senders (0059 keeps the trace's subtree on the
-main thread). So the trace *follows* across queued hops (decision 4):
+main thread). A watch can start from one (section 1). And the trace *follows* across
+queued hops (decision 4):
 
 - **Inside a queued or blocking-queued delivery,** an emission is recorded whatever its
   object, and so are its own queued deliveries. That is how the worker's `saved`, and
@@ -300,7 +320,8 @@ inside it, as today.
 ### 7. What is recorded, and the limits
 
 - **Deliveries of traced emissions only:** the sender is in the trace's subtree, and the
-  signal passes `signals` and `exclude`. The receiver may be any object, on any thread.
+  signal passes `signals` and `exclude`; or it is a watch's object and signal. The
+  receiver may be any object, on any thread.
 - **The same limits as emissions:** deliveries count towards the 500 events of a trace,
   and each (receiver, slot) has its own 100, as each signal does (0042). Past them, they
   are counted, not recorded.
@@ -376,9 +397,10 @@ section 8 says the count isn't exact. The order lines (the first 40) include del
 indented by `from` rather than `in`, so the tree follows cause across threads, as in the
 Summary.
 
-**The tool list.** One property on `signal_trace_start`, about 110 bytes of the
-catalogue's 23,600 (`tests/gui/test_catalogue.cpp`). No change to either tool's
-description: the property's description says what it does, and the guide says the rest.
+**The tool list.** One property on `signal_trace_start` and one on `signal_watch`, about
+210 bytes of the catalogue's 23,600 (`tests/gui/test_catalogue.cpp`). No change to the
+tools' descriptions: the property's description says what it does, and the guide says
+the rest.
 The implementation measures the list and cuts words elsewhere if it is over.
 
 ### 10. The cost
@@ -402,7 +424,7 @@ The implementation measures the list and cuts words elsewhere if it is over.
 
 ### 11. Compatibility
 
-Everything is added: one optional argument, new fields in events and in the summary, a
+Everything is added: one optional argument on each of two tools, new fields in events and in the summary, a
 new event kind on an existing source. Clients that ignore unknown fields see no change,
 and with `slots` off nothing changes at all. `order` keeps its meaning. This keeps 1.x's
 source compatibility ([Stability](../guide/reference.md#stability)).
@@ -435,7 +457,11 @@ source compatibility ([Stability](../guide/reference.md#stability)).
 - The chaos test under ThreadSanitizer, with `slots` on and worker threads posting.
   Its application starts Sonde before its threads, as the guide says; a run that starts
   them first shows the registration race, and is how a change to that advice is judged.
-- `tests/smoke/sweep.py` calls `signal_trace_start` with `slots`.
+- A watch with `slots` on a worker thread's object: its queued slot on the main thread
+  is recorded and tied, and what that slot emits is followed; the watch's object
+  destroyed while watched removes its entry; the lifetime limits are reached and said
+  once.
+- `tests/smoke/sweep.py` calls `signal_trace_start` and `signal_watch` with `slots`.
 - The tour's trace chapter, run again with `slots`.
 
 ## Alternatives considered
@@ -547,11 +573,18 @@ entries dropped at `destroyed()`** (section 5).
 
 ### 5. `signal_watch`
 
-- **Recommended: unchanged.** A watch is one signal, through a connection (0086 kept it
-  so). To see what one signal runs, trace its object with `signals` set to its name and
-  `slots` on.
-- *Add `slots` to `signal_watch` too:* the same in two places, and watches would need the
-  spy set, which another tool may hold.
+**Settled on 2026-12-13: `signal_watch` gains `slots` too** (section 1).
+
+- **Chosen: add `slots` to `signal_watch`.** A trace takes main-thread objects as senders
+  only (0059), and a watch already reaches worker objects, so a watch is the only way to
+  start from a worker's signal. It costs one property in the tool list, and needs the spy
+  set for slots only; without it, the watch works as today.
+- *Unchanged* (this draft's first recommendation: "trace its object instead"): fails for
+  a worker's object, which a trace leaves out. Its signal's slots would be seen only if a
+  traced main-thread emission led to it.
+- *Let a trace take a worker object as its root, for that object alone:* one tool for
+  slots, but it reopens 0059's rule for traces, whose child-following and event filter
+  are what that rule was about.
 
 ### 6. The option's name and default
 
