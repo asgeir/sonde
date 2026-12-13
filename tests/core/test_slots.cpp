@@ -222,7 +222,8 @@ TEST_F(SlotsTest, ADirectMethodSlotIsRecordedAndADirectFunctionIsNot)
     const QList<QJsonObject> poked = emissions(all, QStringLiteral("poked()"));
     ASSERT_EQ(poked.size(), 1) << dump(all);
     const qint64 number = poked.at(0).value(QStringLiteral("emission")).toInteger();
-    EXPECT_EQ(poked.at(0).value(QStringLiteral("connected")).toInt(), 3) << dump(all);
+    // Counted during the emission, for the summary only (design 0107).
+    EXPECT_FALSE(poked.at(0).contains(QStringLiteral("connected"))) << dump(all);
     EXPECT_EQ(poked.at(0).value(QStringLiteral("thread")).toString(), QStringLiteral("main"));
 
     const QList<QJsonObject> runs = deliveries(all);
@@ -298,6 +299,24 @@ TEST_F(SlotsTest, SondesOwnConnectionsAreNeitherRecordedNorCounted)
             content(stopped).value(QStringLiteral("signals")).toArray().at(0).toObject();
     EXPECT_EQ(signalRow.value(QStringLiteral("connected")).toInt(), 1) << dump({ signalRow });
     EXPECT_EQ(signalRow.value(QStringLiteral("unseen")).toInt(), 0) << dump({ signalRow });
+}
+
+TEST_F(SlotsTest, ASignalConnectedOnlyToFunctorsSaysHowManyWerentSeen)
+{
+    // No slot callback comes for a functor: the count comes from Sonde's own connection's
+    // (design 0107).
+    Receiver receiver(QStringLiteral("receiver"));
+    QObject::connect(emitter, &TestObject::poked, &receiver, [] { });
+    QObject::connect(emitter, &TestObject::poked, &receiver, [] { });
+    const QJsonObject started = start();
+    emitter->poke();
+    emitter->poke();
+    const QJsonObject stopped = stop(started);
+    const QJsonObject signalRow =
+            content(stopped).value(QStringLiteral("signals")).toArray().at(0).toObject();
+    EXPECT_EQ(signalRow.value(QStringLiteral("connected")).toInt(), 2) << dump({ signalRow });
+    EXPECT_EQ(signalRow.value(QStringLiteral("unseen")).toInt(), 4) << dump({ signalRow });
+    EXPECT_FALSE(signalRow.contains(QStringLiteral("atMost"))) << dump({ signalRow });
 }
 
 TEST_F(SlotsTest, AQueuedChainAcrossTwoThreadsIsATreeByCause)
@@ -577,14 +596,16 @@ TEST_F(SlotsTest, CountingConnectionsFromTheBeginCallbackDoesntDeadlock)
         while (!done.load())
             Q_EMIT emitter->poked();
     });
-    // The context lives on this thread, so only the worker's emissions are queued to it. Were
-    // two threads to queue on a new connection at once, Qt's queued_activate() would race
-    // with itself: the first builds the connection's argument types, which the other reads
-    // with a relaxed load (TSan reports it in qobject.cpp).
+    // Connecting to another of the emitter's signals takes the same lock as receivers() in
+    // the begin callback (Qt's connection locks are shared by sender), which is what could
+    // deadlock. Not poked(): an emission calling a functor that another thread has just
+    // connected reads the slot object before anything orders its construction, since Qt
+    // publishes a connection with a relaxed store (TSan reports it in
+    // QSlotObjectBase::call(), directly, and in queued_activate(), queued from two threads).
     const QObject context;
     std::thread connecting([&] {
         while (!done.load()) {
-            const auto c = QObject::connect(emitter, &TestObject::poked, &context, [] { });
+            const auto c = QObject::connect(emitter, &TestObject::nudged, &context, [] { });
             QObject::disconnect(c);
         }
     });

@@ -53,11 +53,14 @@ race:QObjectPrivate::connectImpl
 # reference count set by a plain write, in the connect<> template before connectImpl() is
 # called, so the entry above doesn't match; a signal emitted on another thread finds the new
 # connection with loadRelaxed and takes a reference to the slot object in doActivate()
-# (SlotObjectGuard, qobject.cpp:3949), so nothing orders the initialisation before it. Reached
-# by the slots test that connects and disconnects a functor while another thread emits
-# (CountingConnectionsFromTheBeginCallbackDoesntDeadlock); Qt documents connecting and emitting
-# from different threads as safe. Found on 2026-12-13. SlotObjectGuard only takes and drops
-# that reference: the slot is called outside it, so matching it can't hide a race of ours.
+# (SlotObjectGuard, qobject.cpp:3949), so nothing orders the initialisation before it. Found on
+# 2026-12-13 by the slots test CountingConnectionsFromTheBeginCallbackDoesntDeadlock, which
+# connected and disconnected a functor while other threads emitted the signal; Qt documents
+# connecting and emitting from different threads as safe, so an application can reach it.
+# SlotObjectGuard only takes and drops that reference: the slot is called outside it, so
+# matching it can't hide a race of ours. The same emission then reads the slot object's
+# function in QSlotObjectBase::call(), which calls every functor slot, Sonde's too, so that
+# one isn't suppressed: the test now connects to a signal it doesn't emit instead.
 race:SlotObjectGuard
 
 # Qt QML: the debug server thread reads the client's QDataStream version during the handshake
