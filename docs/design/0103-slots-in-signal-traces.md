@@ -807,6 +807,12 @@ Implemented in "Record the slots each signal ran (0103)" (2026-12-13), as design
 - **The layout check** runs at the first `slots` trace or watch, as section 3 says, and
   its result is kept. Tests can make it fail (`forceLayoutProblemForTest()`); then queued
   slots are off, the reply says why, and direct ones are still recorded.
+- **Only the start of `QMetaCallEvent` is the same** in Qt 6.8 and 6.12. Qt 6.8 keeps
+  an argument buffer after the fields Sonde reads; Qt 6.12 has moved it to
+  `QQueuedMetaCallEvent`. The layout test first required the two sizes to be equal,
+  which held on the Qt 6.12 it was written on and failed to compile in CI on Qt 6.8.3;
+  it now requires Sonde's copy to fit, and the run-time tests still read each field
+  back from real events.
 - **Checked with Sonde:** on stream-player, a watch and a trace with `slots` on the
   scaler record each queued delivery to the video buffer, on the buffer's thread, tied
   to its emission; on the widgets demo and the tour, whose connections are all lambdas
