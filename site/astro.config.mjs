@@ -77,6 +77,7 @@ export default defineConfig({
 					label: 'Working on Sonde',
 					collapsed: true,
 					items: [
+						{ label: 'How Sonde is made', slug: 'docs/guide/how-sonde-is-made' },
 						{ label: 'How it works', slug: 'docs/guide/architecture' },
 						{ label: 'Developing', slug: 'docs/guide/developing' },
 						{ label: 'Reviewing', slug: 'docs/guide/reviewing' },
