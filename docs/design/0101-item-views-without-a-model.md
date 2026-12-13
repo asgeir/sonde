@@ -51,8 +51,15 @@ false throughout, queried `QAccessible::queryAccessibleInterface()` for three vi
 | A Qt Quick `ListView` whose delegates set `Accessible.name` | the window's interface, with the two items, names and rectangles |
 
 So reading needs no screen reader, and doesn't turn accessibility on for the rest of
-the application. Whether Dolphin's view gives its files this way is to be checked in the
-field-test environment before implementation.
+the application.
+
+**Checked on Dolphin** (2026-12-13), in the KDE field-test environment, offscreen, with a
+library preloaded to print the accessible tree of its file view, on a folder of four
+files: accessibility stayed inactive, and the view gave the four files in the order
+shown, each with its name, its type in the description, its rectangle, and focus on the
+current one. The list is not the scroll area's own interface but its one child, with the
+List role and a table interface: the reader looks below an interface with no rows of its
+own for one that has them.
 
 ## Design
 
