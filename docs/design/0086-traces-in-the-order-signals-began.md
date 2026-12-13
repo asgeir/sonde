@@ -4,9 +4,9 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-13 |
 | **Updates** | [0021](0021-signal-traces.md) (signal traces: the spy callbacks it rejected) |
-| **Updated by** | [0095](0095-qml-inside-its-signal.md) (what QML does, inside its signal) |
+| **Updated by** | [0095](0095-qml-inside-its-signal.md) (what QML does, inside its signal), [0103](0103-slots-in-signal-traces.md) (the slots each signal ran) |
 | **Related** | [0059](0059-objects-on-worker-threads.md) (worker threads), [0060](0060-every-tool-on-worker-threads.md) (the tool sweep), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour trial run), [0079](0079-activating-a-window-inside-qt.md) (a private Qt function looked up at runtime), [0082](0082-cells-in-values.md) (cells in values) |
 
 ## Summary
