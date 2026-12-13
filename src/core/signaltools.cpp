@@ -23,6 +23,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
 
@@ -114,21 +115,16 @@ constexpr int kMaxWatches = 64;
 /// @brief Name of the event source the emissions go to.
 constexpr QLatin1StringView kSourceName("signals");
 
-/// @brief Where the watchers' events go, for as long as the "signals" source lives.
-///
-/// Shared by the source and its watchers, which can outlive it (Watches::letGo()).
-/// A watcher of another thread's object emits on that thread, so the source can be
-/// destroyed during an emission: the mutex makes its destructor wait for that one.
-struct Sink
-{
-    std::mutex mutex; ///< Held while emitting, and while the source lets go.
-    EventSource *events = nullptr; ///< The source; nullptr once it is being destroyed.
-};
+/// @brief Where the watchers' events go: shared by the source and its watchers, which can
+///        outlive it (Watches::letGo()).
+using Sink = SignalSink;
 
 /// @brief The schema of the events' data, for each of its categories: an emission of a
 ///        watched signal (the signal's name), "destroyed", "trace" and "trace_end"
 ///        (signaltrace.cpp).
-QJsonObject signalsDataSchema()
+// One schema of every category's fields, as one table: splitting it would hide which
+// fields the categories share.
+QJsonObject signalsDataSchema() // NOLINT(readability-function-size)
 {
     using Schema::property;
     const QJsonObject row = Detail::closedObject(
@@ -147,10 +143,42 @@ QJsonObject signalsDataSchema()
                 property(JsonType::Integer, QStringLiteral("How many became events.")) },
               { QStringLiteral("capped"),
                 property(JsonType::Boolean,
-                         QStringLiteral("More were emitted than its share of events.")) } },
+                         QStringLiteral("More were emitted than its share of events.")) },
+              { QStringLiteral("followed"),
+                property(JsonType::Boolean, QStringLiteral("Reached across a queued hop.")) },
+              { QStringLiteral("connected"),
+                property(JsonType::Integer,
+                         QStringLiteral("With slots: connections at its last emission.")) },
+              { QStringLiteral("unseen"),
+                property(JsonType::Integer,
+                         QStringLiteral("With slots: deliveries not seen, over its emissions.")) },
+              { QStringLiteral("atMost"),
+                property(JsonType::Boolean, QStringLiteral("unseen is an upper bound.")) } },
             { QStringLiteral("object"), QStringLiteral("description"), QStringLiteral("signal"),
               QStringLiteral("count"), QStringLiteral("first"), QStringLiteral("last"),
               QStringLiteral("recorded"), QStringLiteral("capped") });
+    const QJsonObject slotRow = Detail::closedObject(
+            { { QStringLiteral("object"), property(JsonType::String, QStringLiteral("Its id.")) },
+              { QStringLiteral("description"),
+                property(JsonType::String, QStringLiteral("The receiver, briefly.")) },
+              { QStringLiteral("slot"), property(JsonType::String, QStringLiteral("The slot.")) },
+              { QStringLiteral("function"),
+                Schema::anyProperty(QStringLiteral("A function's name, or its module and "
+                                                   "offset.")) },
+              { QStringLiteral("connection"),
+                property(JsonType::String, QStringLiteral("direct, queued, blocking or qml.")) },
+              { QStringLiteral("count"),
+                property(JsonType::Integer, QStringLiteral("Deliveries.")) },
+              { QStringLiteral("first"),
+                property(JsonType::Integer, QStringLiteral("Number of the first.")) },
+              { QStringLiteral("last"),
+                property(JsonType::Integer, QStringLiteral("Number of the last.")) },
+              { QStringLiteral("thread"),
+                property(JsonType::String, QStringLiteral("Where it ran last.")) },
+              { QStringLiteral("ms"), property(JsonType::Number, QStringLiteral("Time in it.")) } },
+            { QStringLiteral("object"), QStringLiteral("description"), QStringLiteral("slot"),
+              QStringLiteral("connection"), QStringLiteral("count"), QStringLiteral("first"),
+              QStringLiteral("last"), QStringLiteral("thread"), QStringLiteral("ms") });
     return Detail::closedObject(
             {
                     { QStringLiteral("watch"),
@@ -200,11 +228,58 @@ QJsonObject signalsDataSchema()
                       Schema::arrayProperty(
                               property(JsonType::String, { }),
                               QStringLiteral("\"trace_end\": objects destroyed during it.")) },
+                    // The slots each signal ran (design 0103).
+                    { QStringLiteral("delivery"),
+                      property(JsonType::Integer,
+                               QStringLiteral("A slot run: its number, from the emissions' "
+                                              "counter.")) },
+                    { QStringLiteral("from"),
+                      Schema::anyProperty(QStringLiteral("A delivery's emission, or null when "
+                                                         "not tied (see note).")) },
+                    { QStringLiteral("slot"),
+                      Schema::anyProperty(QStringLiteral("The slot's signature, or null for a "
+                                                         "function.")) },
+                    { QStringLiteral("function"),
+                      Schema::anyProperty(QStringLiteral("A function's name, or its module and "
+                                                         "offset.")) },
+                    { QStringLiteral("connection"),
+                      property(JsonType::String,
+                               QStringLiteral("direct, queued, blocking or qml.")) },
+                    { QStringLiteral("thread"),
+                      property(JsonType::String, QStringLiteral("The thread it ran on.")) },
+                    { QStringLiteral("at"),
+                      property(JsonType::Number,
+                               QStringLiteral("When it began: ms since the trace started.")) },
+                    { QStringLiteral("ms"),
+                      property(JsonType::Number, QStringLiteral("How long a delivery took.")) },
+                    { QStringLiteral("uncertain"),
+                      property(JsonType::String,
+                               QStringLiteral("Why a delivery's tie may be wrong.")) },
+                    { QStringLiteral("note"),
+                      property(JsonType::String,
+                               QStringLiteral("Why from is null; or a limit reached.")) },
+                    { QStringLiteral("connected"),
+                      property(JsonType::Integer,
+                               QStringLiteral("Connections to the signal, Sonde's left out.")) },
+                    { QStringLiteral("followed"),
+                      property(JsonType::Boolean,
+                               QStringLiteral("An emission reached across a queued hop.")) },
+                    { QStringLiteral("deliveries"),
+                      property(JsonType::Integer,
+                               QStringLiteral("\"trace_end\": deliveries counted.")) },
+                    { QStringLiteral("deliveriesRecorded"),
+                      property(JsonType::Integer,
+                               QStringLiteral("\"trace_end\": deliveries recorded as events.")) },
+                    { QStringLiteral("slots"),
+                      Schema::arrayProperty(slotRow,
+                                            QStringLiteral("\"trace_end\": by receiver and "
+                                                           "slot; at most 200.")) },
             },
             { },
             QStringLiteral("By category: a watched signal's name (watch, object, signal, "
                            "arguments), \"destroyed\" (watch), \"trace\" (trace, emission, "
-                           "object, signal, arguments), \"trace_end\" (the trace's summary)."));
+                           "object, signal, arguments; or a delivery), \"delivery\" (a "
+                           "watch's), \"trace_end\" (the trace's summary)."));
 }
 
 /// @brief The "signals" source: lets go of its sink before anything of it goes.
@@ -254,6 +329,8 @@ public:
         : QObject(events),
           m_watch(watch),
           m_signal(signal),
+          m_signalIndex(SlotRecording::signalIndexOf(signal)),
+          m_senderKey(sender),
           m_sink(std::move(sink)),
           m_sender(describeBrief(sender)),
           m_senderId(idFor(sender)),
@@ -272,10 +349,18 @@ public:
         m_connection = QMetaObject::connect(sender, m_signal.methodIndex(), this,
                                             QObject::staticMetaObject.methodCount(),
                                             Qt::DirectConnection, nullptr);
+        if (m_connection && !m_counted.exchange(true))
+            SlotRecording::ownConnection(m_senderKey, m_signalIndex, 1);
         return static_cast<bool>(m_connection);
     }
     Q_DISABLE_COPY_MOVE(SignalWatcher)
-    ~SignalWatcher() override = default;
+    ~SignalWatcher() override { uncount(); }
+
+    /// @brief The watch's slot records (design 0103); set before it is connected.
+    void setSlots(std::shared_ptr<SlotRecording::WatchSlots> records)
+    {
+        m_slots = std::move(records);
+    }
 
     /// @brief Whether the connection was made.
     bool isConnected() const { return static_cast<bool>(m_connection); }
@@ -283,7 +368,11 @@ public:
     ///
     /// Through the connection's handle, so the sender is never touched: on another thread
     /// it may be being destroyed at this moment. Qt orders the two.
-    void disconnectSender() { QObject::disconnect(m_connection); }
+    void disconnectSender()
+    {
+        QObject::disconnect(m_connection);
+        uncount();
+    }
     /// @brief The watched signal's signature, e.g. "clicked(bool)".
     QString signature() const { return QString::fromLatin1(m_signal.methodSignature()); }
     /// @brief What is watched, e.g. "@0x.. QPushButton#ok clicked(bool)".
@@ -304,26 +393,39 @@ public:
     }
 
 private:
+    /// @brief Takes the connection out of the count of Sonde's own, once.
+    void uncount()
+    {
+        if (m_counted.exchange(false))
+            SlotRecording::ownConnection(m_senderKey, m_signalIndex, -1);
+    }
+
     /// @brief Emits one event for an emission whose arguments are argv[1..n].
     void record(void **argv)
     {
+        // With slots, the emission's number in the watch, and what it happened inside.
+        const auto numbers = m_slots
+                ? SlotRecording::watchEmission(*m_slots, m_senderKey, m_signalIndex)
+                : std::pair<qint64, qint64>{ 0, 0 };
         // Watching the event machinery's own signals would otherwise recurse.
         const SignalCapture::Guard guard;
         if (!guard.active())
             return;
         const QVariantList args = SignalCapture::arguments(m_signal, argv);
         if (m_otherThread || QThread::currentThread() == thread()) {
-            emitRecorded(args);
+            emitRecorded(args, numbers);
         } else {
             // Emitted from another thread (the object lives here, but a worker emitted the signal):
             // describe it and emit the event on this thread, where the tree may be touched.
             QMetaObject::invokeMethod(
-                    this, [this, args] { emitRecorded(args); }, Qt::QueuedConnection);
+                    this, [this, args, numbers] { emitRecorded(args, numbers); },
+                    Qt::QueuedConnection);
         }
     }
 
-    /// @brief Emits the event for one emission whose arguments record() captured.
-    void emitRecorded(const QVariantList &args)
+    /// @brief Emits the event for one emission whose arguments record() captured; with
+    ///        slots, @p numbers are its number and the one it happened inside.
+    void emitRecorded(const QVariantList &args, std::pair<qint64, qint64> numbers)
     {
         const SignalCapture::Guard guard;
         QStringList texts;
@@ -332,18 +434,29 @@ private:
         const std::scoped_lock lock(m_sink->mutex);
         if (!m_sink->events)
             return; // the source has gone (a queued emission, say)
-        m_sink->events->emitEvent(
-                LogLevel::Info,
-                QStringLiteral("%1 %2(%3)").arg(m_sender, name, texts.join(QStringLiteral(", "))),
-                name,
-                { { QStringLiteral("watch"), m_watch },
-                  { QStringLiteral("object"), m_senderId },
-                  { QStringLiteral("signal"), signature() },
-                  { QStringLiteral("arguments"), values } });
+        QJsonObject data{ { QStringLiteral("watch"), m_watch },
+                          { QStringLiteral("object"), m_senderId },
+                          { QStringLiteral("signal"), signature() },
+                          { QStringLiteral("arguments"), values } };
+        if (numbers.first > 0)
+            data.insert(QStringLiteral("emission"), numbers.first);
+        if (numbers.second > 0)
+            data.insert(QStringLiteral("in"), numbers.second);
+        m_sink->events->emitEvent(LogLevel::Info,
+                                  QStringLiteral("%1%2 %3(%4)")
+                                          .arg(numbers.first > 0
+                                                       ? QStringLiteral("#%1 ").arg(numbers.first)
+                                                       : QString(),
+                                               m_sender, name, texts.join(QStringLiteral(", "))),
+                                  name, data);
     }
 
     int m_watch; ///< Watch id.
     QMetaMethod m_signal; ///< The watched signal.
+    int m_signalIndex; ///< Its index, as Qt's callbacks give it.
+    const QObject *m_senderKey; ///< The sender, as a key only.
+    std::atomic<bool> m_counted{ false }; ///< Counted as one of Sonde's own connections.
+    std::shared_ptr<SlotRecording::WatchSlots> m_slots; ///< With `slots` (design 0103).
     std::shared_ptr<Sink> m_sink; ///< Where emissions go: the source, while it lives.
     QString m_sender; ///< describeBrief() of the sender, taken when the watch started.
     QString m_senderId; ///< idFor() of the sender.
@@ -358,6 +471,8 @@ struct Watches
     std::shared_ptr<Sink> sink = std::make_shared<Sink>(); ///< Shared with the watchers.
     QMap<int, QList<SignalWatcher *>> active; ///< Watchers by watch id.
     QMap<int, QList<SignalWatcher *>> retired; ///< Ended, until their object goes; by id.
+    /// @brief The slot records of the watches with `slots` (design 0103), by id.
+    QMap<int, std::shared_ptr<SlotRecording::WatchSlots>> slotRecords;
     int nextId = 1; ///< Id of the next watch.
 
     /// @brief Lets every watcher go as the signals source is destroyed: disconnected, and no
@@ -398,7 +513,13 @@ struct Watches
         }
         if (!senderGone && !watchers.isEmpty())
             retired.insert(id, watchers);
-        return what.join(QStringLiteral(", "));
+        QString result = what.join(QStringLiteral(", "));
+        if (const std::shared_ptr<SlotRecording::WatchSlots> s = slotRecords.take(id)) {
+            SlotRecording::stopWatch(*s);
+            if (!result.isEmpty())
+                result += QStringLiteral("; ") + SlotRecording::watchCounts(*s);
+        }
+        return result;
     }
 };
 
@@ -487,6 +608,9 @@ struct NewWatch
     QString objectId; ///< idFor() of the object.
     QString brief; ///< describeBrief() of the object.
     QString what; ///< describe() of the object, for an error.
+    bool slotsAsked = false; ///< `slots` was given.
+    std::shared_ptr<SlotRecording::WatchSlots> slotRecords; ///< Its slot records, when made.
+    QString slotsWhy; ///< Why not, when asked for and not made.
 };
 
 /// @brief Finishes @p call once the watchers of @p watch are connected (or failed to be):
@@ -505,22 +629,39 @@ void finishWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
         signatures << w->signature();
     }
     if (connected.isEmpty()) {
+        if (watch.slotRecords)
+            SlotRecording::stopWatch(*watch.slotRecords);
         call.fail(QStringLiteral("Could not connect to '%1' of %2").arg(watch.name, watch.what));
         return;
     }
     watches->active.insert(watch.id, connected);
+    QJsonObject slotsJson;
+    QString slotsText;
+    if (watch.slotRecords) {
+        watches->slotRecords.insert(watch.id, watch.slotRecords);
+        slotsJson = { { QStringLiteral("recorded"), true } };
+        slotsText = QStringLiteral(" Slots: recorded, as events with 'delivery' and 'from'. %1")
+                            .arg(SlotRecording::directGap());
+    } else if (watch.slotsAsked) {
+        slotsJson = { { QStringLiteral("recorded"), false },
+                      { QStringLiteral("why"), watch.slotsWhy } };
+        slotsText = QStringLiteral(" Slots: not recorded (%1).").arg(watch.slotsWhy);
+    }
     const quint64 last = ServerPrivate::get(&server)->lastSequence();
-    const QJsonObject result{ { QStringLiteral("watch"), watch.id },
-                              { QStringLiteral("object"), watch.objectId },
-                              { QStringLiteral("signals"), QJsonArray::fromStringList(signatures) },
-                              { QStringLiteral("lastSequence"), static_cast<qint64>(last) } };
+    QJsonObject result{ { QStringLiteral("watch"), watch.id },
+                        { QStringLiteral("object"), watch.objectId },
+                        { QStringLiteral("signals"), QJsonArray::fromStringList(signatures) },
+                        { QStringLiteral("lastSequence"), static_cast<qint64>(last) } };
+    if (!slotsJson.isEmpty())
+        result.insert(QStringLiteral("slots"), slotsJson);
     call.finish(ToolResult::structured(result).setMessage(
             QStringLiteral("Watch %1: %2 %3. Each emission becomes an event from source '%4'. "
                            "After acting, call event_wait with sources=['%4'] and "
-                           "sinceSequence=%5 (or event_read) to see them.")
+                           "sinceSequence=%5 (or event_read) to see them.%6")
                     .arg(watch.id)
                     .arg(watch.brief, signatures.join(QStringLiteral(", ")), kSourceName)
-                    .arg(last)));
+                    .arg(last)
+                    .arg(slotsText)));
 }
 
 /// @brief Who answers a watch of another thread's object: its thread, once it has
@@ -531,6 +672,16 @@ struct ConnectRace
     bool connected = false; ///< The thread connected; it answers.
     bool gaveUp = false; ///< The limit ran out first; the thread must not connect.
 };
+
+/// @brief Starts recording the slots of @p watch's signals @p matches of @p o: here, on the
+///        main thread, before its watchers are connected (design 0103, section 1).
+void startSlots(NewWatch &watch, QObject *o, const QList<QMetaMethod> &matches,
+                const std::shared_ptr<SignalSink> &sink)
+{
+    watch.slotRecords = SlotRecording::startWatch(watch.id, o, matches, sink, &watch.slotsWhy);
+    for (SignalWatcher *w : std::as_const(watch.watchers))
+        w->setSlots(watch.slotRecords);
+}
 
 /// @brief The signal_watch tool. An object of another thread is connected on its thread.
 void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Watches> &watches)
@@ -565,6 +716,9 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
     watch.what = describe(o);
     for (const QMetaMethod &m : matches)
         watch.watchers << new SignalWatcher(watch.id, o, m, watches->events, watches->sink);
+    watch.slotsAsked = args.value(QStringLiteral("slots")).toBool();
+    if (watch.slotsAsked)
+        startSlots(watch, o, matches, watches->sink);
 
     const QString thread = threadOf(o);
     if (thread.isEmpty()) {
@@ -612,6 +766,8 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
                 return; // its thread answers
             race->gaveUp = true;
         }
+        if (watch.slotRecords)
+            SlotRecording::stopWatch(*watch.slotRecords);
         qDeleteAll(watch.watchers); // never connected
         const QString where = thread == QLatin1String("an unnamed thread")
                 ? thread
@@ -629,9 +785,19 @@ ToolResult signalUnwatch(const std::shared_ptr<Watches> &watches, const QJsonObj
 {
     if (args.value(QStringLiteral("all")).toBool()) {
         const QList<int> ids = watches->active.keys();
-        for (const int id : ids)
-            watches->remove(id);
-        return ToolResult::text(QStringLiteral("Ended %1 watch(es)").arg(ids.size()));
+        QStringList withSlots; // their slot counts would be lost otherwise
+        for (const int id : ids) {
+            const bool slotted = watches->slotRecords.contains(id);
+            const QString what = watches->remove(id);
+            if (slotted)
+                withSlots << QStringLiteral("watch %1 (%2)").arg(id).arg(what);
+        }
+        return ToolResult::text(
+                QStringLiteral("Ended %1 watch(es)%2")
+                        .arg(ids.size())
+                        .arg(withSlots.isEmpty() ? QString()
+                                                 : QStringLiteral(": ")
+                                             + withSlots.join(QStringLiteral("; "))));
     }
     if (!args.contains(QStringLiteral("watch"))) {
         return ToolResult::error(
@@ -676,14 +842,15 @@ void installSignalTools(Server &server)
     watch.profile = ToolProfile::Observe;
     watch.title = QStringLiteral("Watch a signal");
     watch.description = QStringLiteral(
-            "Record each emission of one signal as an event (source 'signals'), with its "
-            "arguments, e.g. to check that a click emits clicked().");
+            "Record each emission of one signal, with its arguments, as an event from "
+            "'signals'.");
     watch.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("signal"),
                       Schema::property(JsonType::String, QStringLiteral("Signal name.")) },
+                    { QStringLiteral("slots"), slotsProperty() },
             },
             { QStringLiteral("object"), QStringLiteral("signal") });
     server.addAsyncTool(watch, [&server, watches](const ToolCall &call) {
@@ -694,17 +861,19 @@ void installSignalTools(Server &server)
     unwatch.name = QStringLiteral("signal_unwatch");
     unwatch.profile = ToolProfile::Observe;
     unwatch.title = QStringLiteral("Stop watching a signal");
-    unwatch.description = QStringLiteral("End a watch started with signal_watch, or all of them.");
+    unwatch.description = QStringLiteral("End a watch, or all of them.");
     unwatch.inputSchema = Schema::object({
             { QStringLiteral("watch"),
-              Schema::property(JsonType::Integer, QStringLiteral("Watch id from signal_watch.")) },
+              Schema::property(JsonType::Integer, QStringLiteral("From signal_watch.")) },
             { QStringLiteral("all"),
               Schema::property(JsonType::Boolean, QStringLiteral("End every watch.")) },
     });
     server.addTool(unwatch,
                    [watches](const QJsonObject &args) { return signalUnwatch(watches, args); });
 
-    installSignalTraceTools(server, events);
+    // Once, as the server is set up, and never taken away (design 0103, decision 3).
+    SlotRecording::registerEventNotify();
+    installSignalTraceTools(server, events, watches->sink);
 }
 
 } // namespace Sonde

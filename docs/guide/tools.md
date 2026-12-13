@@ -1480,6 +1480,80 @@ sonde signal_trace_stop '{"trace": 1}'
   `signal_trace_start`'s reply and the summary say which order the trace
   used, and the summary's `order` is `"began"` or `"heard"`.
 
+### Which slots ran? `slots`
+
+Give `"slots": true` to `signal_trace_start` or `signal_watch`, and Sonde
+also records each *delivery* of the signal: the receiver, the slot where Qt
+says which, the connection type, the thread it ran on, when it began and how
+long it took (design [0103](../design/0103-slots-in-signal-traces.md)). Each
+delivery names the emission that caused it, and what a slot emits is listed
+under it, so the summary reads as a tree that crosses threads. On the stream
+player, whose scaler hands each frame to the video buffer on the buffer's
+own thread:
+
+```bash
+sonde signal_trace_start '{"object": "s1.video.3.scale", "slots": true}'
+# Trace 1: 3 signal(s) of 1 object(s). ...
+# Slots: recorded, each under the emission that caused it. Direct connections to
+# member-function pointers and lambdas aren't seen; what they emit is.
+sonde signal_trace_stop '{"trace": 1}'
+```
+
+```text
+By cause, each under what caused it:
+  #1 @0xc0300c980 Player::Stage#s1.video.3.scale output("<Player::Media: no text form>")  Thread (pooled)   14.124
+    #2 -> @0xc03046a80 Player::VideoBuffer#s1.video.4.buffer (a member function of Player::Stage) queued from #1  s1-video-buffer   15.104  0.00 ms
+  #3 @0xc0300c980 Player::Stage#s1.video.3.scale output("<Player::Media: no text form>")  Thread (pooled)   39.680
+    #4 -> @0xc03046a80 Player::VideoBuffer#s1.video.4.buffer (a member function of Player::Stage) queued from #3  s1-video-buffer   39.702  0.00 ms
+  ...
+```
+
+A line with `->` is a delivery: its receiver, its slot, the connection
+(`direct`, `queued`, `blocking` or `qml`), and for a queued one the emission
+it came from. Then the thread, the time in ms since the trace started, and
+the time spent in the slot. The summary's `slots` lists each receiver and
+slot with its count, and each signal's row says how many connections it had
+(`connected`) and how many deliveries no hook saw (`unseen`).
+
+- **What is seen.** Every queued delivery, of every kind, on the thread
+  that runs it, and direct calls of slots and signals connected by name
+  (`SIGNAL`/`SLOT`, `QMetaMethod`, Designer's `connectSlotsByName()`). A
+  direct connection to a member-function pointer or a lambda calls nothing
+  Sonde can hook: it is counted in `unseen`, and what it emits is still
+  nested in its signal. A watch says the same when it ends: "10 not seen
+  over 10 emission(s)".
+- **Naming.** A slot with a name in the meta-object is named
+  (`onPoked()`). Otherwise the delivery has `function`: on macOS its
+  demangled name, shortened ("lambda in MainWindow::setUp()", "a member
+  function of Player::Stage"); on Linux, where a function's name is often
+  not exported, a module and an offset, as stack samples give.
+- **Across threads.** What a queued slot emits is followed, even when its
+  object isn't traced, up to 3 queued hops from a traced signal, and up to
+  200 such records a trace; the rest are counted. What a nested event loop
+  in a slot runs (a dialog's `exec()`) isn't counted as caused by that slot.
+- **Which emission.** A queued delivery is tied to its emission by order,
+  per connection. When that can be wrong, the delivery's event says so in
+  `uncertain`: "emitted from 2 threads", or "connections changed" after a
+  connection to the signal was made or removed during the trace. A delivery
+  that waited from before the trace has a `note` and no `from`; one
+  emitted just before the trace started is tied to its first emission, a
+  blind spot.
+- **Events.** A trace's deliveries are `trace` events with `delivery`,
+  `from`, `connection`, `thread`, `at` and `ms`; a watch's are `delivery`
+  events, and its emissions get `emission` numbers. A delivery's event comes
+  when the slot returns, so they aren't in number order. At most 100 are
+  recorded per slot, 500 a trace, as for emissions; a watch records 500 and
+  then counts.
+- **The cost.** While a trace or watch with `slots` runs, every emission,
+  every slot called by name and every event in the application passes
+  through Sonde's callbacks, so keep such traces short. Without one, Sonde's
+  event callback stays registered and costs at most 3 ns an event (0103,
+  section 10).
+- **When it can't.** Slots need Qt's signal-spy callbacks, as the order
+  does, and queued ones a check of a private Qt layout made when the server
+  starts. When either is missing, the reply says `Slots: not recorded` or
+  that queued deliveries aren't, and why; the trace runs without them.
+
 ## Menus, toolbars and shortcuts
 
 An application's commands are usually `QAction`s, in menus, tool bars and

@@ -10,6 +10,7 @@
 #include <sonde/stalleventsource.h>
 
 #include "eventsource_p.h"
+#include "signalspy_p.h"
 #include "jsonschema.h"
 #include "testobject.h"
 #include "testsupport.h"
@@ -396,6 +397,48 @@ TEST(EventSchemas, Signals)
     client.callTool(QStringLiteral("signal_trace_stop"),
                     { { QStringLiteral("trace"), trace.value(QStringLiteral("trace")) } });
     ASSERT_TRUE(waitUntil([&] { return categoryCount(QStringLiteral("trace_end")) > 0; }));
+
+    // The slots each signal ran (design 0103): a direct slot, a queued function inside which
+    // an untraced object emits (followed), and ties made uncertain by a new connection.
+    if (Detail::signalSpyCallbackSet()) {
+        const auto receiver = std::make_unique<TestObject>(QCoreApplication::instance(),
+                                                           QStringLiteral("schemaReceiver"));
+        const auto other = std::make_unique<TestObject>(QCoreApplication::instance(),
+                                                        QStringLiteral("schemaOther"));
+        QObject::connect(object.get(), SIGNAL(nudged(int)), receiver.get(), SLOT(poke()));
+        QObject::connect(
+                object.get(), &TestObject::nudged, receiver.get(),
+                [&other](int) { Q_EMIT other->poked(); }, Qt::QueuedConnection);
+        const QJsonObject slotTrace =
+                client.callTool(QStringLiteral("signal_trace_start"),
+                                { { QStringLiteral("object"), QStringLiteral("schemaEmitter") },
+                                  { QStringLiteral("slots"), true } })
+                        .value(QStringLiteral("structuredContent"))
+                        .toObject();
+        Q_EMIT object->nudged(1);
+        QObject::connect(
+                object.get(), &TestObject::nudged, receiver.get(), [](int) { },
+                Qt::QueuedConnection);
+        Q_EMIT object->nudged(2);
+        spin(20);
+        client.callTool(QStringLiteral("signal_trace_stop"),
+                        { { QStringLiteral("trace"), slotTrace.value(QStringLiteral("trace")) } });
+        ASSERT_TRUE(waitUntil([&] { return categoryCount(QStringLiteral("trace_end")) > 1; }));
+
+        // A watch's deliveries, past the limit of 100 per slot: said once, with a note.
+        ASSERT_FALSE(
+                client.callTool(QStringLiteral("signal_watch"),
+                                { { QStringLiteral("object"), QStringLiteral("schemaEmitter") },
+                                  { QStringLiteral("signal"), QStringLiteral("poked") },
+                                  { QStringLiteral("slots"), true } })
+                        .value(QStringLiteral("isError"))
+                        .toBool());
+        QObject::connect(object.get(), SIGNAL(poked()), receiver.get(), SLOT(poke()));
+        for (int i = 0; i < 101; ++i)
+            object->poke();
+        ASSERT_TRUE(waitUntil([&] { return categoryCount(QStringLiteral("delivery")) > 100; }));
+        client.callTool(QStringLiteral("signal_unwatch"), { { QStringLiteral("all"), true } });
+    }
 
     const QList<Event> all = snapshot(events, mutex);
     expectMatch(source, all);

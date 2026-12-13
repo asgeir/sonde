@@ -3,6 +3,26 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **The slots each signal ran** ([which slots ran?](docs/guide/tools.md#which-slots-ran-slots),
+  design [0103](docs/design/0103-slots-in-signal-traces.md)): `signal_trace_start` and
+  `signal_watch` take `slots`. With it, each delivery of a traced or watched signal is
+  recorded too: the receiver, the slot, the connection type, the thread, when it began
+  and how long it took, and the emission that caused it. Queued deliveries are all seen,
+  and what their slots emit is followed across up to 3 hops, so a trace's summary reads
+  as a tree by cause across threads. Each signal says how many of its connections no
+  hook saw. Without `slots`, nothing changes.
+
+### Changed
+
+- **Shorter wording in the signal tools,** to make room for `slots` in the tool list's
+  budget: `signal_trace_start`'s `signals` and `exclude` say "regex", `signal_watch`'s
+  description no longer gives an example, and `signal_unwatch`'s and
+  `signal_trace_stop`'s ids say "From signal_watch." and "From signal_trace_start.".
+
 ## 1.16.0 (2026-12-13)
 
 ### Added

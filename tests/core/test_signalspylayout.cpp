@@ -1,11 +1,13 @@
-// Sonde's copy of Qt's signal-spy callback set has Qt's layout (design 0086), and the call
-// into QML Sonde wraps is the one it declares (design 0095). Built only
+// Sonde's copy of Qt's signal-spy callback set has Qt's layout (design 0086), the call
+// into QML Sonde wraps is the one it declares (design 0095), and Sonde's copy of
+// QMetaCallEvent's layout reads a real one back (design 0103). Built only
 // where Qt's private headers are installed (Qt6::CorePrivate); CI builds it.
 
 #include "signalspy_p.h"
 
 #include <QtCore/private/qobject_p.h>
 
+#include <array>
 #include <cstddef>
 
 #include <gtest/gtest.h>
@@ -41,4 +43,54 @@ TEST(SignalSpyLayout, TheLookupFindsQtsCallIntoQml)
 {
     EXPECT_EQ(static_cast<void *>(Sonde::Detail::declarativeSignalEmitted()),
               static_cast<void *>(&QAbstractDeclarativeData::signalEmitted));
+}
+
+// Design 0103: what Sonde reads from a queued call, read back from real ones. By behaviour,
+// not by member names, which are private and differ between Qt versions.
+static_assert(sizeof(Sonde::Detail::MetaCallEventLayout) == sizeof(QMetaCallEvent));
+
+namespace {
+
+/// @brief A static metacall function, only for its address.
+void callFunction(QObject * /*object*/, QMetaObject::Call /*call*/, int /*id*/, void ** /*argv*/) {
+}
+
+} // namespace
+
+TEST(SignalSpyLayout, AMethodsQueuedCallReadsBack)
+{
+    const QObject sender;
+    std::array<void *, 1> args{ nullptr };
+    const QMetaCallEvent event(3, 5, &callFunction, &sender, 7, args.data(), nullptr);
+    const auto &view = reinterpret_cast<const Sonde::Detail::MetaCallEventLayout &>(event);
+    EXPECT_EQ(view.type(), QEvent::MetaCall);
+    EXPECT_EQ(view.sender, event.sender());
+    EXPECT_EQ(view.signalId, event.signalId());
+    EXPECT_EQ(view.methodOffset + view.methodRelative, event.id());
+    EXPECT_EQ(view.methodOffset, 3);
+    EXPECT_EQ(view.methodRelative, 5);
+    EXPECT_EQ(view.callFunction, reinterpret_cast<void *>(&callFunction));
+    EXPECT_EQ(static_cast<void *>(view.args), static_cast<void *>(args.data()));
+    EXPECT_EQ(view.slotObj, nullptr);
+    EXPECT_EQ(view.latch, nullptr);
+}
+
+TEST(SignalSpyLayout, AFunctorsQueuedCallReadsBack)
+{
+    const QObject sender;
+    std::array<void *, 1> args{ nullptr };
+    const auto lambda = [] { };
+    auto *slot = new QtPrivate::QCallableObject<decltype(lambda), QtPrivate::List<>, void>(lambda);
+    {
+        const QMetaCallEvent event(slot, &sender, 9, args.data(), nullptr);
+        const auto &view = reinterpret_cast<const Sonde::Detail::MetaCallEventLayout &>(event);
+        EXPECT_EQ(view.sender, &sender);
+        EXPECT_EQ(view.signalId, 9);
+        EXPECT_EQ(view.slotObj, static_cast<void *>(slot));
+        EXPECT_EQ(view.latch, nullptr);
+        // The function that calls the slot comes after the reference count.
+        const auto *base = static_cast<const Sonde::Detail::SlotObjectLayout *>(view.slotObj);
+        EXPECT_NE(base->impl, nullptr);
+    }
+    slot->destroyIfLastRef();
 }

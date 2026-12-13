@@ -246,6 +246,11 @@ Non-goals:
   among them, but a longer action would drown in frames. Leaving
   `QQuickWindow`'s rendering signals out unless they are asked for is the
   likely answer.
+- **Slots (0103, 2026-12-13):** `signal_trace_start` takes `slots`. The trace then also
+  records each delivery of a traced signal (the receiver, the slot where Qt says which,
+  the connection type, the thread, when and for how long), follows what queued slots
+  emit across up to 3 hops, and its order lines become a tree by cause. Without `slots`,
+  a trace is as before. See [0103](0103-slots-in-signal-traces.md).
 
 ## Open questions
 

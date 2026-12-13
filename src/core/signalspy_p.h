@@ -6,6 +6,7 @@
 
 #include <sonde/sonde_core_export.h>
 
+#include <QtCore/QEvent>
 #include <QtCore/QObject>
 
 #include <atomic>
@@ -53,5 +54,29 @@ using DeclarativeSignalEmitted = void (*)(QAbstractDeclarativeData *data, QObjec
 /// A plain function pointer, which QtCore reads and QtQml writes without synchronisation.
 /// Looked up once by its exported name.
 SONDE_CORE_EXPORT DeclarativeSignalEmitted *declarativeSignalEmitted();
+
+/// @brief The layout of QtCore's private QAbstractMetaCallEvent and QMetaCallEvent
+///        (qobject_p.h): the same in Qt 6.8 to 6.12 (design 0103, spike 3). Checked against
+///        the private header where it is installed, and at run time before it is relied on.
+struct MetaCallEventLayout : QEvent
+{
+    int signalId; ///< The signal's index, as the signal-spy callbacks give it.
+    const QObject *sender; ///< The sender; nullptr for a call not made by a signal.
+    void *latch; ///< Non-null for a blocking-queued call (QSemaphore or QLatch).
+    void *slotObj; ///< The slot object, for a functor; nullptr for a method.
+    void **args; ///< The arguments.
+    void *callFunction; ///< The receiver's static metacall, for a method.
+    int nargs; ///< How many arguments.
+    ushort methodOffset; ///< The method's class's offset.
+    ushort methodRelative; ///< The method's index within its class.
+};
+
+/// @brief The start of QtPrivate::QSlotObjectBase: a reference count and the function that
+///        calls the slot.
+struct SlotObjectLayout
+{
+    int ref; ///< QAtomicInt.
+    void (*impl)(); ///< The function, as it is in the module that made the connection.
+};
 
 } // namespace Sonde::Detail

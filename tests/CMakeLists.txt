@@ -65,6 +65,7 @@ sonde_add_test(sonde_core_tests
     core/test_limits.cpp
     core/test_protocollimits.cpp
     core/test_signals.cpp
+    core/test_slots.cpp
     core/test_state.cpp
     core/test_stalls.cpp
     core/test_stacksamples.cpp

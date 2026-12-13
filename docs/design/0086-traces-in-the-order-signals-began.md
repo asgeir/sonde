@@ -44,7 +44,10 @@ Non-goals:
 - **Objects created after the trace starts.** The trace follows the objects it found when
   it started, as today (decision 4).
 - **Timing slots.** The callbacks could time each slot. That would be a profiler, and
-  belongs in a design of its own.
+  belongs in a design of its own. ([0103](0103-slots-in-signal-traces.md) records each
+  slot a traced signal ran, with when it began and how long it took, behind `slots`;
+  with it, the order lines below become a tree by cause, with each line's thread and
+  time.)
 
 ## The MCP specification
 

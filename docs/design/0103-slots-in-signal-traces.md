@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (2026-12-13); not implemented |
+| **Status** | Implemented |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
+| **Implemented in** | "Record the slots each signal ran (0103)" (2026-12-13) |
 | **Updates** | [0009](0009-signal-watches.md) (signal watches: `slots`), [0021](0021-signal-traces.md) (signal traces: `slots`), [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began: its non-goal, timing slots, and its order lines) |
 | **Related** | [0095](0095-qml-inside-its-signal.md) (QML inside its signal), [0059](0059-objects-on-worker-threads.md) (worker threads), [0060](0060-every-tool-on-worker-threads.md) (the tool sweep), [0042](0042-a-focused-set-of-tool-changes.md) (the per-signal limit), [0016](0016-main-thread-stack-samples.md) (stack samples), [0075](0075-the-events-extension.md) (the Events extension) |
 
@@ -749,6 +750,72 @@ get there.
 ### Still open
 
 Nothing.
+
+## Implementation notes
+
+Implemented in "Record the slots each signal ran (0103)" (2026-12-13), as designed except:
+
+- **When the callback is registered:** when the signal tools are installed
+  (`installStandardTools()` or `installIntrospectionTools()`), not when the server starts
+  listening. That is the same moment in the usual `main()`, and earlier where a server is
+  made and only later started. An application that installs the tools but never
+  listens registers it too. The guide ([using.md](../guide/using.md), step 2) says to
+  install them before starting threads.
+- **A followed object's `destroyed()` is connected.** Section 5 says the spy set reports
+  every object's `destroyed()`. It doesn't: `~QObject` emits it only when something is
+  connected to it. Without a connection, a followed object's entry outlived it, and an
+  object made later at its address had its emissions counted against the first one's
+  ties. Sonde now connects to `destroyed()` when it starts following an object, and
+  disconnects when the trace ends; the connection counts as Sonde's own.
+  `SlotsTest.AFollowedObjectsAddressReusedStartsAfresh` reuses the address with
+  placement `new`, and fails without the connection.
+- **What a nested event loop runs isn't followed.** Found by section 12's tests: a queued
+  slot that ran `QEventLoop::exec()` (or a dialog's) made everything that loop ran look
+  caused by the slot, Sonde's own socket included, and the trace followed it. Each frame
+  now keeps its thread's `QThread::loopLevel()`, and following stops at a frame of a
+  lower level. `QCoreApplication::processEvents()` called in a slot runs no new loop
+  level, so what it runs is still nested in the slot.
+  `GuiTest.ASlotThatRunsADialogBehavesAsWithoutATraceAndIsntFollowedInto` and
+  `SlotsTest.DeliveringItselfChangesNothingTheApplicationSees` fail without it.
+- **A thread's last emissions.** Found by the GCC build in the sonde-dev image, where
+  glibc reported a corrupt heap as a `std::thread` ended during a trace with `slots`.
+  A thread's `thread_local` objects are destroyed before Qt lets go of the `QThread` it
+  adopted for it, which emits signals; with `slots` every emission pushes a frame, so the
+  callback pushed onto a stack already destroyed. (Before, only traced senders' emissions
+  used the stack, and an adopted thread's own aren't traced.) The stack and the cached
+  thread name now say when they have gone, and the thread's last emissions get a small
+  stack that is never freed. macOS's allocator didn't notice; the two tests that emit
+  from a `std::thread` aborted on Linux.
+- **A delivery's event is made when the slot returns,** with its number taken when it
+  began, so events aren't in number order. The summary and the order lines sort by
+  number.
+- **Blocking-queued deliveries** are tied by order, as queued ones are; the emitting
+  thread is still inside the emission, which shows in the times.
+- **"connections changed"** marks every later tie of that signal in the trace, not only
+  the next.
+- **A watch's deliveries** are events of category `delivery`, and its emissions' events
+  get `emission` and `in`. `signal_unwatch` gives each watch's counts, "not seen"
+  included, by id or with `all`; with `all` it first said only how many watches ended.
+- **`function`** is a string where the name is certain, and `{ "module", "offset" }`
+  otherwise.
+- **The line about what isn't seen** says "member-function pointers and lambdas", not
+  "functions and lambdas": on stream-player, whose stages connect `&Stage::input`, the
+  first wording read as free functions.
+- **The tool list:** the property says "Also record the slots each signal ran.", and
+  words were cut in the signal tools to stay within 23,600 bytes (the changelog lists
+  them).
+- **The layout check** runs at the first `slots` trace or watch, as section 3 says, and
+  its result is kept. Tests can make it fail (`forceLayoutProblemForTest()`); then queued
+  slots are off, the reply says why, and direct ones are still recorded.
+- **Checked with Sonde:** on stream-player, a watch and a trace with `slots` on the
+  scaler record each queued delivery to the video buffer, on the buffer's thread, tied
+  to its emission; on the widgets demo and the tour, whose connections are all lambdas
+  and member-function pointers, only the counts change. Both are in
+  [rough-edges.md](../rough-edges.md), with the slot named only by its class.
+- **Not run here:** ThreadSanitizer, and the chaos test, which runs only in its
+  container. CI's TSan job runs the unit tests and the smoke test, whose sweep calls both
+  tools with `slots`; the chaos test draws `slots` at random, as it does every boolean
+  argument, in both its CI runs.
 
 ## References
 
