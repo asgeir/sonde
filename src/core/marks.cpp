@@ -446,6 +446,13 @@ void setMarkThreadName(const std::string &name)
     r.threadNames[t_ring.ring->ordinal] = name;
 }
 
+std::string callingThreadName()
+{
+    if (!t_pendingName.empty())
+        return t_pendingName;
+    return systemThreadName();
+}
+
 std::string markClock()
 {
 #if defined(__linux__)

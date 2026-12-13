@@ -5,6 +5,7 @@
 ///        asynchronous tool-call handles, resources, log levels and events.
 
 #include <sonde/global.h>
+#include <sonde/log.h>
 
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
@@ -27,17 +28,7 @@ namespace Sonde {
 
 class Server;
 
-/// @brief MCP (RFC 5424) log levels, from lowest to highest severity.
-enum class LogLevel {
-    Debug, ///< Detailed debugging information.
-    Info, ///< General informational messages.
-    Notice, ///< Normal but significant events.
-    Warning, ///< Warning conditions.
-    Error, ///< Error conditions.
-    Critical, ///< Critical conditions.
-    Alert, ///< Action must be taken immediately.
-    Emergency, ///< The system is unusable.
-};
+// LogLevel is in <sonde/log.h>, which has no Qt types (design 0102).
 
 /// @brief The MCP wire name of @p level, e.g. "warning".
 SONDE_CORE_EXPORT QString logLevelName(LogLevel level);

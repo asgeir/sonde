@@ -114,10 +114,22 @@ Registry &registry()
     return r;
 }
 
-/// @brief Replaces the entry for @p key, or appends one.
+/// @brief Removes the entry for @p key, if there is one.
+template <typename List>
+void removeEntry(List &list, const QString &key)
+{
+    list.removeIf([&key](const auto &entry) { return entry.first == key; });
+}
+
+/// @brief Replaces the entry for @p key, or appends one; an empty @p value removes it
+///        (design 0102).
 template <typename List, typename Value>
 void upsert(List &list, const QString &key, Value value)
 {
+    if (!value) {
+        removeEntry(list, key);
+        return;
+    }
     for (auto &entry : list) {
         if (entry.first == key) {
             entry.second = std::move(value);
@@ -148,6 +160,24 @@ void addInspectProvider(const QString &key, InspectProvider provider)
 {
     SONDE_CHECK_GUI_THREAD();
     upsert(registry().inspect, key, std::move(provider));
+}
+
+void removeRootsProvider(const QString &key)
+{
+    SONDE_CHECK_GUI_THREAD();
+    removeEntry(registry().roots, key);
+}
+
+void removeChildrenProvider(const QString &key)
+{
+    SONDE_CHECK_GUI_THREAD();
+    removeEntry(registry().children, key);
+}
+
+void removeInspectProvider(const QString &key)
+{
+    SONDE_CHECK_GUI_THREAD();
+    removeEntry(registry().inspect, key);
 }
 
 QStringList inspectLines(const QObject *object)

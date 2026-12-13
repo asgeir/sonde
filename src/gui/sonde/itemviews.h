@@ -45,8 +45,11 @@ struct Rows
 ///        provider doesn't know the view. Called on the main thread.
 using RowsProvider = std::function<std::optional<Rows>(QObject *view, int first, int count)>;
 
-/// @brief Adds @p provider under @p key; a second one with the same key replaces it. Call
-///        it on the main thread.
+/// @brief Adds @p provider under @p key; a second one with the same key replaces it, and
+///        an empty one removes it. Call it on the main thread.
 SONDE_GUI_EXPORT void addRowsProvider(const QString &key, RowsProvider provider);
+/// @brief Removes the provider under @p key, if there is one: before what it reads goes
+///        (design 0102). Call it on the main thread.
+SONDE_GUI_EXPORT void removeRowsProvider(const QString &key);
 
 } // namespace Sonde::ItemViews

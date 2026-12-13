@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <exception>
+#include <string>
 #include <utility>
 
 namespace Sonde {
@@ -112,19 +114,18 @@ QString portClass()
 /// @brief The stand-ins of a port's objects, below @p owner, the port's stand-in.
 QObjectList portObjects(QObject *owner, const std::shared_ptr<PortState> &port)
 {
-    std::vector<PortObject> objects;
-    {
-        const std::scoped_lock lock(port->mutex);
-        objects = port->objects;
-    }
     QObjectList out;
-    for (std::size_t i = 0; i < objects.size(); ++i) {
+    // Only names are copied here: the functions stay with the thread (design 0102).
+    for (const PortState::Shown &shown : port->shown()) {
         StandInFacts facts;
-        facts.className = QString::fromStdString(objects.at(i).className);
-        facts.objectName = QString::fromStdString(objects.at(i).name);
+        facts.className = QString::fromStdString(shown.className);
+        facts.objectName = QString::fromStdString(shown.name);
         // As of the thread's last pump: read there, never here.
-        facts.properties = [port, i] { return toVariantMap(port->cachedValues(i)); };
-        out << ObjectTree::standIn(owner, i + 1, facts);
+        facts.properties = [port, key = shown.key] {
+            const auto id = port->idOfKey(key);
+            return id ? toVariantMap(port->cachedValues(*id)) : QVariantMap();
+        };
+        out << ObjectTree::standIn(owner, shown.key, facts);
     }
     // Read again soon, for the next walk.
     port->refreshSoon();
@@ -165,7 +166,7 @@ QObjectList threadRoots()
         facts.properties = [port] {
             const std::scoped_lock lock(port->mutex);
             return QVariantMap{
-                { QStringLiteral("objects"), static_cast<qint64>(port->objects.size()) },
+                { QStringLiteral("objects"), static_cast<qint64>(port->entries.size()) },
                 { QStringLiteral("requestsWaiting"), static_cast<qint64>(port->queue.size()) }
             };
         };
@@ -213,7 +214,129 @@ std::optional<QObjectList> threadChildren(QObject *o)
     return std::nullopt;
 }
 
+/// @brief Runs @p f, a function the application gave; what it throws comes back as a
+///        message instead of unwinding into the application's own loop (design 0102).
+template <typename F>
+std::optional<std::string> guarded(F &&f)
+{
+    try {
+        std::forward<F>(f)();
+        return std::nullopt;
+    } catch (const std::exception &e) {
+        return std::string(e.what());
+    } catch (...) {
+        return std::string("an exception that isn't a std::exception");
+    }
+}
+
 } // namespace
+
+quintptr PortState::keyFor(std::uint64_t id)
+{
+    if constexpr (sizeof(quintptr) >= sizeof(std::uint64_t)) {
+        return static_cast<quintptr>(id);
+    } else {
+        const auto slot = static_cast<quintptr>(id & 0xffffU);
+        const auto generation = static_cast<quintptr>((id >> 32U) & 0xffffU);
+        return generation << 16U | slot;
+    }
+}
+
+std::optional<std::size_t> PortState::find(std::uint64_t id) const
+{
+    const auto slot = static_cast<std::size_t>(id & 0xffffffffU);
+    const auto generation = static_cast<std::uint32_t>(id >> 32U);
+    if (id == 0 || slot >= slotTable.size() || slotTable.at(slot).generation != generation)
+        return std::nullopt;
+    return slotTable.at(slot).entry;
+}
+
+PortObjectId PortState::add(PortObject object)
+{
+    std::uint64_t id = 0;
+    if (object.rows)
+        portObjectHasRows(); // model_read, where Qt's doesn't come (design 0102)
+    {
+        const std::scoped_lock lock(mutex);
+        std::uint32_t slot = 0;
+        if (freeSlots.empty()) {
+            slot = static_cast<std::uint32_t>(slotTable.size());
+            slotTable.emplace_back();
+        } else {
+            slot = freeSlots.back();
+            freeSlots.pop_back();
+        }
+        Slot &s = slotTable.at(slot);
+        if (++s.generation == 0) // 0 names nothing
+            s.generation = 1;
+        s.entry = entries.size();
+        id = static_cast<std::uint64_t>(s.generation) << 32U | slot;
+        Entry entry;
+        entry.id = id;
+        entry.key = keyFor(id);
+        entry.object = std::move(object);
+        entries.push_back(std::move(entry));
+    }
+    // Read once now, on the thread, so the tree has values before the first pump.
+    readObject(id);
+    return PortObjectId(id);
+}
+
+void PortState::remove(PortObjectId id)
+{
+    PortObject gone; // destroyed here, outside the lock, before remove() returns
+    {
+        const std::scoped_lock lock(mutex);
+        const auto at = find(id.m_value);
+        if (!at)
+            return;
+        gone = std::move(entries.at(*at).object);
+        const bool seen = entries.at(*at).seen;
+        entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(*at));
+        // The objects after it moved up one: their slotTable say so (the indirection).
+        for (std::size_t i = *at; i < entries.size(); ++i)
+            slotTable.at(entries.at(i).id & 0xffffffffU).entry = i;
+        const auto slot = static_cast<std::uint32_t>(id.m_value & 0xffffffffU);
+        slotTable.at(slot).entry.reset();
+        // A stand-in made for it may still hold its key until the next walk.
+        (seen ? resting : freeSlots).push_back(slot);
+    }
+}
+
+std::vector<PortState::Shown> PortState::shown()
+{
+    const std::scoped_lock lock(mutex);
+    // A walk is about to give the objects there are: what rested since the last is free.
+    freeSlots.insert(freeSlots.end(), resting.begin(), resting.end());
+    resting.clear();
+    std::vector<Shown> out;
+    out.reserve(entries.size());
+    for (Entry &e : entries) {
+        e.seen = true;
+        out.push_back({ e.key, e.object.className, e.object.name });
+    }
+    return out;
+}
+
+std::optional<std::uint64_t> PortState::idOfKey(quintptr key)
+{
+    const std::scoped_lock lock(mutex);
+    for (const Entry &e : entries) {
+        if (e.key == key)
+            return e.id;
+    }
+    return std::nullopt;
+}
+
+std::vector<std::uint64_t> PortState::ids()
+{
+    const std::scoped_lock lock(mutex);
+    std::vector<std::uint64_t> out;
+    out.reserve(entries.size());
+    for (const Entry &e : entries)
+        out.push_back(e.id);
+    return out;
+}
 
 bool PortState::post(Request &&request)
 {
@@ -269,9 +392,11 @@ void PortState::pump()
         pending.store(0);
     }
     // Only what had come in: a request queued while these run waits for the next pump.
+    // Nothing that a request throws reaches the thread's own loop (design 0102); the
+    // application's functions are caught where they are called, with their message.
     for (const Request &r : taken) {
         if (r.run)
-            r.run();
+            (void)guarded(r.run);
     }
 }
 
@@ -293,26 +418,148 @@ void PortState::end()
     }
 }
 
-void PortState::readObject(std::size_t index)
+bool PortState::readObject(std::uint64_t id)
 {
     std::function<Values()> read;
     {
         const std::scoped_lock lock(mutex);
-        if (index >= objects.size())
-            return;
-        read = objects.at(index).read;
+        const auto at = find(id);
+        if (!at)
+            return false;
+        read = entries.at(*at).object.read;
     }
-    Values values = read ? read() : Values();
+    // On this thread, between the application's own calls: removal can't happen meanwhile.
+    Values values;
+    if (read) {
+        if (const auto error = guarded([&] { values = read(); }))
+            values = Values{ { "readError", *error } };
+    }
+    read = nullptr; // the copy goes before the object could be removed
     const std::scoped_lock lock(mutex);
-    if (cache.size() <= index)
-        cache.resize(index + 1);
-    cache.at(index) = std::move(values);
+    if (const auto at = find(id))
+        entries.at(*at).cache = std::move(values);
+    return true;
 }
 
-Values PortState::cachedValues(std::size_t index)
+bool PortState::writeObject(std::uint64_t id, const std::string &valueName, const Value &value,
+                            std::string *error)
+{
+    std::function<bool(const std::string &, const Value &)> write;
+    {
+        const std::scoped_lock lock(mutex);
+        if (const auto at = find(id))
+            write = entries.at(*at).object.write;
+    }
+    if (!write)
+        return false;
+    bool written = false;
+    if (const auto thrown = guarded([&] { written = write(valueName, value); })) {
+        *error = *thrown;
+        return false;
+    }
+    return written;
+}
+
+namespace {
+
+/// @brief @p m as "name(argument, ...)".
+std::string signatureOf(const PortMethod &m)
+{
+    std::string out = m.name + '(';
+    for (std::size_t i = 0; i < m.arguments.size(); ++i)
+        out += (i == 0 ? "" : ", ") + m.arguments.at(i);
+    return out + ')';
+}
+
+} // namespace
+
+PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &method,
+                                           const std::vector<Value> &arguments)
+{
+    Invoked out;
+    std::optional<PortMethod> found;
+    {
+        const std::scoped_lock lock(mutex);
+        const auto at = find(id);
+        if (!at)
+            return out; // Removed
+        for (const PortMethod &m : entries.at(*at).object.methods) {
+            out.signatures.push_back(signatureOf(m));
+            if (m.name == method && !found)
+                found = m;
+        }
+    }
+    if (!found) {
+        out.outcome = Invoked::Outcome::NoMethod;
+        return out;
+    }
+    if (found->arguments.size() != arguments.size()) {
+        out.outcome = Invoked::Outcome::WrongCount;
+        return out;
+    }
+    Values named;
+    for (std::size_t i = 0; i < arguments.size(); ++i)
+        named[found->arguments.at(i)] = arguments.at(i);
+    if (!found->call) {
+        out.outcome = Invoked::Outcome::Called;
+        return out;
+    }
+    if (const auto thrown = guarded([&] { out.result = found->call(named); })) {
+        out.outcome = Invoked::Outcome::Threw;
+        out.error = *thrown;
+        return out;
+    }
+    out.outcome = Invoked::Outcome::Called;
+    return out;
+}
+
+std::vector<std::string> PortState::methodSignatures(std::uint64_t id)
 {
     const std::scoped_lock lock(mutex);
-    return index < cache.size() ? cache.at(index) : Values();
+    std::vector<std::string> out;
+    if (const auto at = find(id)) {
+        for (const PortMethod &m : entries.at(*at).object.methods)
+            out.push_back(signatureOf(m));
+    }
+    return out;
+}
+
+PortState::RowsRead PortState::readRows(std::uint64_t id, int first, int count)
+{
+    RowsRead out;
+    std::function<std::optional<PortRows>(int, int)> rows;
+    {
+        const std::scoped_lock lock(mutex);
+        const auto at = find(id);
+        if (!at)
+            return out; // Removed
+        rows = entries.at(*at).object.rows;
+    }
+    if (!rows) {
+        out.outcome = RowsRead::Outcome::NoRows;
+        return out;
+    }
+    if (const auto thrown = guarded([&] { out.rows = rows(first, count); })) {
+        out.outcome = RowsRead::Outcome::Threw;
+        out.error = *thrown;
+        return out;
+    }
+    out.outcome = RowsRead::Outcome::Read;
+    return out;
+}
+
+bool PortState::hasRows(std::uint64_t id)
+{
+    const std::scoped_lock lock(mutex);
+    const auto at = find(id);
+    return at && static_cast<bool>(entries.at(*at).object.rows);
+}
+
+Values PortState::cachedValues(std::uint64_t id)
+{
+    const std::scoped_lock lock(mutex);
+    const auto at = find(id);
+    return at ? entries.at(*at).cache : Values();
 }
 
 void PortState::refreshSoon()
@@ -328,14 +575,12 @@ void PortState::refreshSoon()
               const auto self = weak.lock();
               if (!self)
                   return;
-              std::size_t count = 0;
               {
                   const std::scoped_lock lock(self->mutex);
                   self->refreshQueued = false;
-                  count = self->objects.size();
               }
-              for (std::size_t i = 0; i < count; ++i)
-                  self->readObject(i);
+              for (const std::uint64_t id : self->ids())
+                  self->readObject(id);
           },
            { } });
 }
@@ -351,7 +596,7 @@ std::shared_ptr<PortState> portForThread(const QThread *thread)
     return nullptr;
 }
 
-std::optional<std::pair<std::shared_ptr<PortState>, std::size_t>>
+std::optional<std::pair<std::shared_ptr<PortState>, std::uint64_t>>
 portObjectOf(const QObject *object)
 {
     const auto key = ObjectTree::standInKey(object);
@@ -360,8 +605,12 @@ portObjectOf(const QObject *object)
         return std::nullopt;
     const auto ownerKey = ObjectTree::standInKey(owner);
     for (const auto &port : livePorts()) {
-        if (ownerKey && keyOf(port.get()) == *ownerKey && *key >= 1)
-            return std::make_pair(port, static_cast<std::size_t>(*key - 1));
+        if (!ownerKey || keyOf(port.get()) != *ownerKey)
+            continue;
+        // A removed object's stand-in still names its port: its id, which names nothing
+        // now, makes the request fail as "removed".
+        const auto id = port->idOfKey(*key);
+        return std::make_pair(port, id.value_or(0));
     }
     return std::nullopt;
 }
@@ -413,6 +662,24 @@ void installThreadPortTree()
     threadsOwner(); // made here, on the main thread
     ObjectTree::addRootsProvider(QStringLiteral("sonde.threads"), threadRoots);
     ObjectTree::addChildrenProvider(QStringLiteral("sonde.threads"), threadChildren);
+    // A port's object: its methods and rows, for object_inspect (design 0102).
+    ObjectTree::addInspectProvider(QStringLiteral("sonde.threads"), [](const QObject *o) {
+        QStringList lines;
+        const auto portObject = portObjectOf(o);
+        if (!portObject)
+            return lines;
+        const auto &[port, id] = *portObject;
+        QStringList signatures;
+        for (const std::string &signature : port->methodSignatures(id))
+            signatures << QString::fromStdString(signature);
+        if (!signatures.isEmpty()) {
+            lines << QStringLiteral("methods (object_invoke): ")
+                            + signatures.join(QStringLiteral(", "));
+        }
+        if (port->hasRows(id))
+            lines << QStringLiteral("rows: a table, read with model_read");
+        return lines;
+    });
 }
 
 QVariant toVariant(const Value &value)
@@ -505,14 +772,14 @@ void ThreadPort::setWake(std::function<void()> wake)
     // previous goes here, outside the lock: its captures' destructors may take locks.
 }
 
-void ThreadPort::addObject(PortObject object)
+PortObjectId ThreadPort::addObject(PortObject object)
 {
-    {
-        const std::scoped_lock lock(d->mutex);
-        d->objects.push_back(std::move(object));
-    }
-    // Read once now, on the thread, so the tree has values before the first pump.
-    d->readObject(d->objects.size() - 1);
+    return d->add(std::move(object));
+}
+
+void ThreadPort::removeObject(PortObjectId id)
+{
+    d->remove(id);
 }
 
 void ThreadPort::pump()

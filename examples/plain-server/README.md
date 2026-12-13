@@ -9,7 +9,8 @@ update. Both take [timing marks](../../docs/guide/without-qt.md#timing-marks), s
 - **The server** ([server.cpp](server.cpp)) uses Sonde::Embedded, which runs Qt and
   Sonde's server on a thread of their own. Its loop waits in `select()` and pumps a thread
   port between commands: `settings` and `stats` show its state, and `stats.applyUs` makes
-  each command take longer.
+  each command take longer. `clients` is a table of the connected clients, for
+  `model_read`, with a `drop(peer)` method; it logs each connection with `Sonde::log()`.
 - **The client** ([client.cpp](client.cpp)) is an ordinary Qt application with Sonde::Core.
   Its `commands` object shows what it sent and received; `ratePerSecond` changes the rate.
 
@@ -27,6 +28,10 @@ build/sonde marks client=local:ps-client server=local:ps-server --legs client.se
 
 ```bash
 build/sonde --local ps-server object_set '{"object":"stats","property":"applyUs","value":500}'
+```
+
+```bash
+build/sonde --local ps-server model_read '{"object":"clients"}'
 ```
 
 The guide, [without-qt.md](../../docs/guide/without-qt.md), shows the output. Sonde::Embedded

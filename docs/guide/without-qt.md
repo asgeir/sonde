@@ -105,8 +105,8 @@ int main()
 ```
 
 - **What it is:** a shared library with Qt (Core and Network) and Sonde::Core inside. Its
-  headers, `<sonde/embedded.h>`, `<sonde/marks.h>` and `<sonde/threadport.h>`, use no Qt
-  type, so your build needs no Qt headers. The process needs Qt's libraries at run time.
+  headers, `<sonde/embedded.h>`, `<sonde/marks.h>`, `<sonde/log.h>` and
+  `<sonde/threadport.h>`, use no Qt type, so your build needs no Qt headers. The process needs Qt's libraries at run time.
 - **`start()`** starts a thread that runs Qt and Sonde's server, and listens where
   `SONDE_LOCAL` or `SONDE_HTTP` say, or where `setLocalName()` and `setHttp()` say.
   Without either, it does nothing, as a Qt application with Sonde does.
@@ -147,6 +147,47 @@ for (;;) {
 
 An agent can then read and write the loop's state: `object_set` on `stats.applyUs` makes
 the example's server slower, and `sonde marks` shows it in the server's own leg.
+
+The example's `clients` object is a table, with a method to drop one
+([removing, tables and methods](extending.md#removing-tables-and-methods)):
+
+```bash
+build/sonde --local ps-server model_read '{"object":"clients"}'
+```
+
+```text
+@0xa150dabc0 ClientTable#clients: read on its thread, from its port: 1 row(s) x 2 column(s).
+```
+
+with the rows in the structured result: `"headers": ["Peer", "Commands"]`, and a row
+whose cells are `127.0.0.1:51282` and `62`. `object_invoke` with `"method": "drop"` and
+`"args": ["127.0.0.1:51282"]` closes that client, on the loop's thread.
+
+### Logging: Sonde::log()
+
+```cpp
+#include <sonde/log.h>   // no Qt types
+
+Sonde::log(Sonde::LogLevel::Info, "server.clients", peer + " connected");
+```
+
+The line becomes a `log` event, as `qInfo()` does in a Qt application: `event_read` and
+`event_wait` read it, with its level, category and the thread that logged it in
+`data.thread`. From any thread, at any time, before `start()` too: up to 1000 lines wait
+for Sonde to read them, and past that lines are dropped; the next line that gets through
+says how many in `data.dropped`. It takes a short lock and copies the strings, so a
+real-time thread should use a mark instead. It prints nothing: your own log stays as it
+is. The levels are MCP's eight, from `Debug` to `Emergency`.
+
+### Telling the agent about the application
+
+```cpp
+sonde.setInstructions("Its loop's thread is server-loop: settings has the settings, "
+                      "and clients is a table of the connected clients (model_read).");
+```
+
+Before `start()`. Sonde adds it to what it tells every client when it connects, after its
+own instructions: `sonde describe` shows it.
 
 ### A gRPC server's completion queue
 

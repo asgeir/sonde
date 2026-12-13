@@ -69,6 +69,13 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-13: in an embedded server, `model_read` speaks of views.** Checking 0102 on
+  plain-server, `sonde --local ps-server tools` listed `model_read` as "Read the rows of a
+  view, from its item model or without one, or of a model", and its title is "Read an
+  item model", though there it reads only port objects' tables. An agent may not think
+  of it for a service's table. A fix: Core's definition says "or a port object's table"
+  when it is Core's tool, which costs no words in a Qt application's list.
+
 - **2026-12-11: a custom item view can't be read as text.** Dolphin draws its items in
   a `KItemListView` with no `QAbstractItemModel` and no names on the item widgets, so
   "what order are the files in?" (asked for in every run on one bug) has no answer but a

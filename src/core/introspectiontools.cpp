@@ -6,6 +6,7 @@
 #include "server_p.h"
 
 #include "standin_p.h"
+#include "tablerows_p.h"
 #include "threadport_p.h"
 #include "valuebudget_p.h"
 
@@ -121,12 +122,12 @@ void runOnObjectThread(const ToolCall &call, const Server &server, QObject *o,
                        });
 }
 
-/// @brief Reads, or with @p name writes @p value then reads, the object of @p port at
-///        @p index on the port's thread (design 0062); then refreshes stand-in @p o and runs
-///        @p then, here. If the thread doesn't pump within @p server's guiResponseTimeout,
-///        the call fails.
+/// @brief Reads, or with @p name writes @p value then reads, object @p id of @p port on
+///        the port's thread (design 0062); then refreshes stand-in @p o and runs @p then,
+///        here. If the thread doesn't pump within @p server's guiResponseTimeout, the call
+///        fails; so it does if the object was removed, or its write function threw.
 void onPortObject(const ToolCall &call, const Server &server, QObject *o,
-                  const std::shared_ptr<Detail::PortState> &port, std::size_t index,
+                  const std::shared_ptr<Detail::PortState> &port, std::uint64_t id,
                   const QString &name, const std::optional<Value> &value,
                   std::function<void(bool written)> then)
 {
@@ -137,21 +138,25 @@ void onPortObject(const ToolCall &call, const Server &server, QObject *o,
     // As in runOnObjectThread(): owned by the queue or freed on return.
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
     const bool posted =
-            port->post({ [port, index, name = name.toStdString(), value, home, call,
+            port->post({ [port, id, name = name.toStdString(), value, home, call,
                           standIn = QPointer<QObject>(o), then = std::move(then)] {
                             bool written = false;
-                            if (value) {
-                                std::function<bool(const std::string &, const Value &)> write;
-                                {
-                                    const std::scoped_lock lock(port->mutex);
-                                    if (index < port->objects.size())
-                                        write = port->objects.at(index).write;
-                                }
-                                written = write && write(name, *value);
-                            }
-                            port->readObject(index);
+                            std::string thrown;
+                            if (value)
+                                written = port->writeObject(id, name, *value, &thrown);
+                            const bool there = port->readObject(id);
                             // Back on the server's thread, unless the server or the call has ended.
-                            home->post([call, standIn, written, then] {
+                            home->post([call, standIn, written, there, thrown, then] {
+                                if (!there) {
+                                    call.fail(QStringLiteral("The object was removed from its "
+                                                             "thread's port"));
+                                    return;
+                                }
+                                if (!thrown.empty()) {
+                                    call.fail(QStringLiteral("Its write function threw: %1")
+                                                      .arg(QString::fromStdString(thrown)));
+                                    return;
+                                }
                                 if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
                                     s->reread();
                                 if (standIn && !call.isFinished())
@@ -164,15 +169,7 @@ void onPortObject(const ToolCall &call, const Server &server, QObject *o,
         call.fail(QStringLiteral("The thread has ended"));
         return;
     }
-    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
-    if (limit <= std::chrono::milliseconds::zero())
-        return;
-    QTimer::singleShot(limit, context, [call, who = describeBrief(o), name = port->name, limit] {
-        call.fail(QStringLiteral("%1 is shown by thread %2, which didn't pump its port within "
-                                 "%3 s: it may be busy, or waiting with no wake set.")
-                          .arg(who, QString::fromStdString(name))
-                          .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1));
-    });
+    Detail::failIfNotPumped(call, server, context, o, *port);
 }
 
 /// @brief Resolves the "object" argument, or explains why it can't.
@@ -1282,6 +1279,78 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
     return ToolResult::text(text);
 }
 
+/// @brief The text of what invoking @p method on port object @p o did (design 0102).
+ToolResult invokedText(const QObject *o, const QString &method,
+                       const Detail::PortState::Invoked &invoked, bool qmlEval)
+{
+    using Outcome = Detail::PortState::Invoked::Outcome;
+    QStringList signatures;
+    for (const std::string &signature : invoked.signatures)
+        signatures << QString::fromStdString(signature);
+    const QString known = signatures.isEmpty()
+            ? QStringLiteral("it has no methods")
+            : QStringLiteral("its methods are ") + signatures.join(QStringLiteral(", "));
+    switch (invoked.outcome) {
+    case Outcome::Removed:
+        return ToolResult::error(QStringLiteral("The object was removed from its thread's port"));
+    case Outcome::NoMethod:
+        return ToolResult::error(
+                QStringLiteral("%1 has no method named '%2': %3").arg(describe(o), method, known));
+    case Outcome::WrongCount:
+        return ToolResult::error(
+                QStringLiteral("'%1' takes other arguments: %2").arg(method, known));
+    case Outcome::Threw:
+        return ToolResult::error(
+                QStringLiteral("%1 threw: %2").arg(method, QString::fromStdString(invoked.error)));
+    case Outcome::Called:
+        break;
+    }
+    QString text = QStringLiteral("Invoked %1").arg(method);
+    if (const QVariant result = Detail::toVariant(invoked.result); result.isValid())
+        text += QStringLiteral(" -> ") + echoText(result, Echoed::ReturnValue, qmlEval);
+    return ToolResult::text(text);
+}
+
+/// @brief object_invoke on object @p id of @p port, which stand-in @p o shows: the method
+///        runs on the port's thread, at its next pump (design 0102).
+void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
+                  const std::shared_ptr<Detail::PortState> &port, std::uint64_t id,
+                  const QString &method, const QJsonArray &callArgs, bool qmlEval)
+{
+    std::vector<Value> values;
+    for (const auto &a : callArgs) {
+        const auto v = Detail::fromVariant(a.toVariant());
+        if (!v) {
+            call.finish(ToolResult::error(QStringLiteral(
+                    "A port object's method takes bools, numbers, strings or null")));
+            return;
+        }
+        values.push_back(*v);
+    }
+    const QObject *context = call.context();
+    const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
+    const bool posted =
+            port->post({ [port, id, name = method.toStdString(), values, home, call,
+                          standIn = QPointer<QObject>(o), method, qmlEval] {
+                            const auto invoked = port->invokeObject(id, name, values);
+                            port->readObject(id); // a method may change its values
+                            home->post([call, standIn, invoked, method, qmlEval] {
+                                if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
+                                    s->reread();
+                                if (standIn && !call.isFinished())
+                                    call.finish(invokedText(standIn, method, invoked, qmlEval));
+                            });
+                        },
+                         [call] { call.fail(QStringLiteral("The thread has ended")); } });
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+    if (!posted) {
+        call.fail(QStringLiteral("The thread has ended"));
+        return;
+    }
+    Detail::failIfNotPumped(call, server, context, o, *port);
+}
+
 /// @brief The object_invoke tool: tries each overload with a matching argument count. The
 ///        arguments are converted here; an object of another thread is called on its thread
 ///        (design 0059).
@@ -1304,6 +1373,11 @@ void objectInvoke(const ToolCall &call, const Server &server)
         return;
     }
 
+    if (const auto portObject = Detail::portObjectOf(o)) {
+        invokeOnPort(call, server, o, portObject->first, portObject->second,
+                     QString::fromLatin1(name), callArgs, qmlEval);
+        return;
+    }
     const bool here = threadOf(o).isEmpty();
     const QMetaObject *mo = o->metaObject();
     QStringList candidates;
@@ -1359,6 +1433,23 @@ void installObjectInvoke(Server &server)
 
 } // namespace
 
+/// @brief Fails @p call if it hasn't finished within @p server's guiResponseTimeout: the
+///        thread of @p port, which shows @p o, didn't pump (design 0062). @p context is the
+///        call's, taken before the request was posted.
+void Detail::failIfNotPumped(const ToolCall &call, const Server &server, const QObject *context,
+                             const QObject *o, const Detail::PortState &port)
+{
+    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
+    if (limit <= std::chrono::milliseconds::zero())
+        return;
+    QTimer::singleShot(limit, context, [call, who = describeBrief(o), name = port.name, limit] {
+        call.fail(QStringLiteral("%1 is shown by thread %2, which didn't pump its port within "
+                                 "%3 s: it may be busy, or waiting with no wake set.")
+                          .arg(who, QString::fromStdString(name))
+                          .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1));
+    });
+}
+
 void installIntrospectionTools(Server &server)
 {
     server.appendInstructions(QStringLiteral(
@@ -1372,6 +1463,7 @@ void installIntrospectionTools(Server &server)
             "is the nearest ancestor that fits it, and [property] means it has that property: "
             "'#label/^[coordinate]'. Visible objects match first."));
     Detail::installThreadPortTree(); // threads without an event loop (design 0062)
+    Detail::installPortModelRead(server); // port objects' tables (design 0102)
     installObjectTree(server);
     installObjectInspect(server);
     installObjectSetProperty(server);

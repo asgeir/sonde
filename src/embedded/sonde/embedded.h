@@ -4,8 +4,8 @@
 /// @brief Sonde in code that isn't Qt (design 0068): an EmbeddedServer starts Sonde's
 ///        server on a hidden thread of its own, with Qt inside. No Qt types, so an
 ///        application builds without Qt's headers. Show the application's state with
-///        ThreadPort and Snapshot (<sonde/threadport.h>), and time it with Sonde::mark()
-///        (<sonde/marks.h>).
+///        ThreadPort and Snapshot (<sonde/threadport.h>), time it with Sonde::mark()
+///        (<sonde/marks.h>), and log with Sonde::log() (<sonde/log.h>).
 
 #include <sonde/sonde_embedded_export.h>
 
@@ -48,6 +48,10 @@ public:
     void setHttp(std::uint16_t port, std::string address = { });
     /// @brief Asks HTTP clients for bearer @p token.
     void setToken(std::string token);
+    /// @brief Tells clients how the application is organised, after Sonde's own instructions
+    ///        (Server::appendInstructions()): which objects to look at, what its tables
+    ///        and methods are for. Call it before start() (design 0102).
+    void setInstructions(std::string instructions);
 
     /// @brief Starts Sonde's thread and listens, as set, or as SONDE_HTTP, SONDE_LOCAL and
     ///        SONDE_TOKEN say. Without either, does nothing and returns true: the process

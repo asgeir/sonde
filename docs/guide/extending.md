@@ -219,6 +219,11 @@ Sonde::ObjectTree::addChildrenProvider("myapp.label-fields", [](QObject *o) -> s
 - A stand-in's children are what every provider gives for it, together:
   you can add your own below Sonde's stand-ins for Graphics View items.
 - Nothing in it needs RTTI or exceptions.
+- **Before what a provider reads goes,** remove it:
+  `removeChildrenProvider("myapp.label-fields")`, and likewise
+  `removeRootsProvider()` and `removeInspectProvider()`. Giving an `add…`
+  function an empty `std::function` removes the provider too (design
+  [0102](../design/0102-what-the-non-qt-api-lacks.md)).
 
 **Graphics View items** get stand-ins from Sonde. To name an item class of
 yours (without RTTI, Sonde can't know it), register its `type()`:
@@ -371,8 +376,50 @@ thread stopped publishing. In a real-time thread, publish numbers: a
 string allocates.
 
 A `Sonde::Value` holds nothing, a `bool`, an integer, a `double` or a
-string. The stream-player example's decoders pump a port, and its audio
+string. It is made from any integer type, `size_t` and `uint64_t` among
+them; an unsigned value above the largest `int64_t` becomes its decimal
+text. The stream-player example's decoders pump a port, and its audio
 device publishes a snapshot with its real tick period.
+
+### Removing, tables and methods
+
+A port's objects can come and go, have a table of rows, and have methods
+(design [0102](../design/0102-what-the-non-qt-api-lacks.md)):
+
+```cpp
+Sonde::PortObject table{ "ClientTable", "clients",
+                         [this] { return Sonde::Values{ { "count", m_clients.size() } }; } };
+table.rows = [this](int first, int count) -> std::optional<Sonde::PortRows> {
+    Sonde::PortRows rows{ int(m_clients.size()), { "Peer", "Commands" }, { } };
+    for (int i = first; i < rows.total && i < first + count; ++i)
+        rows.rows.push_back({ { m_clients[i].peer, std::to_string(m_clients[i].commands) } });
+    return rows;
+};
+table.methods = { { "drop", { "peer" }, [this](const Sonde::Values &args) {
+    return drop(args.at("peer"));   // throw a std::exception to fail the call
+} } };
+const Sonde::PortObjectId id = port.addObject(std::move(table));
+// ...
+port.removeObject(id);   // once it returns, Sonde calls none of its functions
+```
+
+- **`removeObject(id)`**, on the port's thread as `addObject()` is, removes
+  it: its stand-in goes at the next walk of the tree, and a request already
+  queued for it fails, saying it was removed. An id names one object only: a later one never
+  reuses it.
+- **`rows`** is what `model_read` reads, on the thread, at its next pump,
+  with the paging, `find` and `columns` it gives a view. Each `PortRow` has
+  its cells, whether it is `selected` or `current`, and `data`: values
+  added to the row, such as an id. In a process with no Qt user interface
+  `model_read` appears once a port object has rows.
+- **`methods`** are what `object_invoke` calls, with the arguments in
+  order, on the thread; `object_inspect` lists them. A method returns a
+  `Value`, or an empty one for nothing.
+- **What the functions throw** fails that one request, and says what:
+  `read`, `write`, `rows` and the methods alike. It doesn't reach the
+  thread's loop.
+- **Optional members** have default initializers, so `{ class, name, read }`
+  leaves the rest out, without `-Wmissing-field-initializers`.
 
 ## Using Sonde's helpers, and toolkits of your own
 

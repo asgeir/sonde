@@ -4,9 +4,12 @@
 //
 // Sonde::Embedded gives it Sonde: the loop's state shows through a ThreadPort, pumped
 // between commands and woken through a socket of the loop's own, and it marks each command
-// when it arrives and when it is applied, for `sonde marks`.
+// when it arrives and when it is applied, for `sonde marks`. Its clients are a table, for
+// model_read, with a method to drop one, for object_invoke; it logs each connection with
+// Sonde::log() (design 0102).
 
 #include <sonde/embedded.h>
+#include <sonde/log.h>
 #include <sonde/marks.h>
 #include <sonde/threadport.h>
 
@@ -18,6 +21,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -125,10 +130,25 @@ int number(std::string_view text, int fallback)
     return error == std::errc() && end == text.data() + text.size() ? value : fallback;
 }
 
+/// @brief "ADDRESS:PORT" of @p s's peer.
+std::string peerOf(Socket s)
+{
+    sockaddr_in address{ };
+    socklen_t size = sizeof(address);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the sockets API
+    if (getpeername(s, reinterpret_cast<sockaddr *>(&address), &size) != 0)
+        return "?";
+    std::array<char, INET_ADDRSTRLEN> text{ };
+    inet_ntop(AF_INET, &address.sin_addr, text.data(), text.size());
+    return std::string(text.data()) + ":" + std::to_string(ntohs(address.sin_port));
+}
+
 /// @brief One connected client, and what it has sent that isn't a whole line yet.
 struct Client
 {
     Socket socket = kNoSocket; ///< Its connection.
+    std::string peer; ///< Its address and port.
+    std::int64_t commands = 0; ///< Commands it sent that were applied.
     std::string buffer; ///< A partial line.
 };
 
@@ -149,6 +169,15 @@ public:
                            [this](const std::string &name, const Sonde::Value &value) {
                                return setStat(name, value);
                            } });
+        // The clients, a row each, for model_read; drop(peer) closes one, for object_invoke.
+        Sonde::PortObject clients{ "ClientTable", "clients", [this] {
+                                      return Sonde::Values{ { "count", m_clients.size() } };
+                                  } };
+        clients.rows = [this](int first, int count) { return clientRows(first, count); };
+        clients.methods = { { "drop", { "peer" }, [this](const Sonde::Values &arguments) {
+                                 return drop(arguments.at("peer"));
+                             } } };
+        m_loop.addObject(std::move(clients));
     }
 
     /// @brief Whether poll() reported @p event on @p fd.
@@ -173,6 +202,8 @@ public:
             m_loop.pump(); // here the loop's state is consistent: Sonde reads and writes it
             std::vector<std::string> updates;
             for (std::size_t i = 0; i + 2 < fds.size(); ++i) {
+                if (m_clients.at(i).socket == kNoSocket) // dropped by Sonde, in pump()
+                    continue;
                 if (happened(fds.at(i + 2), POLLIN) || happened(fds.at(i + 2), POLLHUP)
                     || happened(fds.at(i + 2), POLLERR))
                     read(m_clients.at(i), updates);
@@ -211,7 +242,7 @@ private:
     /// @brief The statistics, for Sonde.
     Sonde::Values stats() const
     {
-        return { { "clients", static_cast<std::int64_t>(m_clients.size()) },
+        return { { "clients", m_clients.size() },
                  { "applied", m_applied },
                  { "applyUs", m_applyUs } };
     }
@@ -226,12 +257,46 @@ private:
         return true;
     }
 
+    /// @brief Rows @p first to @p first + @p count - 1 of the clients, for Sonde.
+    std::optional<Sonde::PortRows> clientRows(int first, int count) const
+    {
+        Sonde::PortRows rows{ static_cast<int>(m_clients.size()), { "Peer", "Commands" }, { } };
+        for (int i = first; i < rows.total && i < first + count; ++i) {
+            const Client &c = m_clients.at(static_cast<std::size_t>(i));
+            rows.rows.push_back({ { c.peer, std::to_string(c.commands) } });
+        }
+        return rows;
+    }
+
+    /// @brief Closes the client at @p peer, from Sonde.
+    Sonde::Value drop(const Sonde::Value &peer)
+    {
+        const auto *text = std::get_if<std::string>(&peer.variant());
+        for (Client &c : m_clients) {
+            if (text != nullptr && c.peer == *text && c.socket != kNoSocket) {
+                close(c, "dropped through Sonde");
+                return { };
+            }
+        }
+        throw std::invalid_argument("no client at that peer");
+    }
+
+    /// @brief Closes @p c, and logs why: @p why.
+    static void close(Client &c, const char *why)
+    {
+        closeSocket(c.socket);
+        c.socket = kNoSocket;
+        Sonde::log(Sonde::LogLevel::Info, "server.clients", c.peer + " " + why);
+    }
+
     /// @brief Accepts a client.
     void accept()
     {
         const Socket accepted = ::accept(m_listener, nullptr, nullptr);
-        if (accepted != kNoSocket)
-            m_clients.push_back({ accepted, { } });
+        if (accepted == kNoSocket)
+            return;
+        m_clients.push_back({ accepted, peerOf(accepted), 0, { } });
+        Sonde::log(Sonde::LogLevel::Info, "server.clients", m_clients.back().peer + " connected");
     }
 
     /// @brief Reads what @p c sent, applies each whole line, and adds its update to
@@ -241,8 +306,7 @@ private:
         std::array<char, 4096> data{ };
         const auto got = recv(c.socket, data.data(), static_cast<int>(data.size()), 0);
         if (got <= 0) {
-            closeSocket(c.socket);
-            c.socket = kNoSocket;
+            close(c, "disconnected");
             return;
         }
         c.buffer.append(data.data(), static_cast<std::size_t>(got));
@@ -254,8 +318,14 @@ private:
             std::string value;
             std::string id;
             line >> verb >> name >> value >> id;
-            if (verb == "set" && m_settings.count(name) != 0)
+            if (verb == "set" && m_settings.count(name) != 0) {
                 updates.push_back(apply(name, value, id));
+                ++c.commands;
+            } else {
+                std::string message = c.peer;
+                message.append(" sent an unknown command: ").append(verb).append(" ").append(name);
+                Sonde::log(Sonde::LogLevel::Warning, "server.commands", message);
+            }
         }
     }
 
@@ -327,6 +397,9 @@ int main(int argc, char **argv) // NOLINT(misc-const-correctness): main's own si
 
     // Sonde first: it must be the first in the process to start Qt (design 0068).
     Sonde::EmbeddedServer sonde("plain-server", "1.0");
+    sonde.setInstructions("This is a settings server. Its loop's thread is server-loop: settings "
+                          "has the settings, stats counts commands, and clients is a table of "
+                          "the connected clients (model_read), with drop(peer) to close one.");
     if (!sonde.start()) {
         static_cast<void>(
                 std::fprintf(stderr, "Sonde didn't start: %s\n", sonde.lastError().c_str()));

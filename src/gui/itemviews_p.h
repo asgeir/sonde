@@ -6,6 +6,8 @@
 
 #include <sonde/itemviews.h>
 
+#include "tablerows_p.h"
+
 #include <QtCore/QJsonObject>
 #include <QtCore/QList>
 #include <QtCore/QRectF>
@@ -17,33 +19,12 @@ class QObject;
 
 namespace Sonde::ItemViews::Detail {
 
-/// @brief Where rows came from.
-enum class Source {
-    Provider, ///< A rows provider the application registered.
-    Accessibility, ///< What the view tells screen readers.
-};
-
+/// @brief Where rows came from: Sonde::Core's, which knows port objects too (design 0102).
+using Source = Sonde::Detail::RowsSource;
 /// @brief One row, with its rectangle in window coordinates.
-struct WindowRow
-{
-    QStringList cells; ///< Each column's text.
-    std::optional<QRectF> rect; ///< Where it is in the window; empty if it isn't shown.
-    bool selected = false; ///< Whether it is selected.
-    bool current = false; ///< Whether it is the current row.
-    QJsonObject
-            data; ///< Anything else: the provider's data, or accessibility's description and state.
-};
-
+using WindowRow = Sonde::Detail::TableRow;
 /// @brief Rows read from a view, and what is known about all of them.
-struct ViewRows
-{
-    Source source = Source::Provider; ///< Where they came from.
-    int total = 0; ///< How many rows the view has.
-    int columns = 1; ///< How many columns.
-    QStringList headers; ///< Column headers, if any.
-    QList<WindowRow> rows; ///< The rows asked for.
-    bool tree = false; ///< The rows are a tree's first level only.
-};
+using ViewRows = Sonde::Detail::TableRows;
 
 /// @brief Rows of @p view from @p first, at most @p count, from the first rows provider
 ///        that knows it; std::nullopt if none does. Main thread.

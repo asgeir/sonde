@@ -305,9 +305,21 @@ TEST_F(ItemViewTest, ARowsProviderComesBeforeAccessibilityAndAModel)
     EXPECT_EQ(over.value(QStringLiteral("source")).toString(), QStringLiteral("provider"));
     EXPECT_EQ(cellText(over, 0), QStringLiteral("from the provider"));
 
-    ItemViews::addRowsProvider(QStringLiteral("test"), [](QObject *, int, int) {
-        return std::optional<ItemViews::Rows>();
-    });
+    // Removed, the model is read again (design 0102).
+    ItemViews::removeRowsProvider(QStringLiteral("test"));
+    const QJsonObject again = read({ { QStringLiteral("object"), QStringLiteral("modelled") } });
+    EXPECT_FALSE(again.contains(QStringLiteral("source")));
+    EXPECT_EQ(again.value(QStringLiteral("rows"))
+                      .toArray()
+                      .at(0)
+                      .toObject()
+                      .value(QStringLiteral("cells"))
+                      .toArray()
+                      .at(0)
+                      .toObject()
+                      .value(QStringLiteral("display"))
+                      .toString(),
+              QStringLiteral("from the model"));
 }
 
 TEST_F(ItemViewTest, AQtQuickListIsReadThroughAccessibility)

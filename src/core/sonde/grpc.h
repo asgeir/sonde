@@ -72,8 +72,11 @@ public:
     CompletionQueuePort(const CompletionQueuePort &) = delete;
     CompletionQueuePort &operator=(const CompletionQueuePort &) = delete;
 
-    /// @brief Shows @p object, until the port ends (ThreadPort::addObject()).
-    void addObject(PortObject object) { m_port.addObject(std::move(object)); }
+    /// @brief Shows @p object, until removeObject() or the port's end
+    ///        (ThreadPort::addObject()). @return Its id.
+    PortObjectId addObject(PortObject object) { return m_port.addObject(std::move(object)); }
+    /// @brief Stops showing object @p id (ThreadPort::removeObject()).
+    void removeObject(PortObjectId id) { m_port.removeObject(id); }
 
     /// @brief Whether @p tag is this port's alarm. If it is, runs the requests that have
     ///        come in, on this thread, before returning true. Call it from the loop's

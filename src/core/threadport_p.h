@@ -21,6 +21,11 @@ QT_BEGIN_NAMESPACE
 class QThread;
 QT_END_NAMESPACE
 
+namespace Sonde {
+class Server;
+class ToolCall;
+} // namespace Sonde
+
 namespace Sonde::Detail {
 
 /// @brief A ThreadPort's state, shared with Sonde. The thread's own calls (pump(),
@@ -44,10 +49,79 @@ public:
     /// @brief Ends it: drops what is waiting (ThreadPort's destructor).
     void end();
 
-    /// @brief Reads object @p index now, on the thread, into its cached values. Thread only.
-    void readObject(std::size_t index);
-    /// @brief The cached values of object @p index: as of the last read. Any thread.
-    Values cachedValues(std::size_t index);
+    /// @brief An object as the tree shows it: what a walk copies, without its functions.
+    struct Shown
+    {
+        quintptr key = 0; ///< Its stand-in's key.
+        std::string className; ///< Its class.
+        std::string name; ///< Its name.
+    };
+
+    /// @brief Adds @p object (ThreadPort::addObject()). Thread only.
+    PortObjectId add(PortObject object);
+    /// @brief Removes object @p id, and destroys its functions before returning
+    ///        (ThreadPort::removeObject()). Thread only.
+    void remove(PortObjectId id);
+    /// @brief The objects, in the order added, for a walk of the tree; frees the slotTable of
+    ///        objects removed since the walk before. Main thread.
+    std::vector<Shown> shown();
+    /// @brief The id of the object whose stand-in has key @p key, if there is one.
+    std::optional<std::uint64_t> idOfKey(quintptr key);
+
+    /// @brief Reads object @p id now, on the thread, into its cached values. Thread only.
+    /// @return false if there is no such object (it was removed).
+    bool readObject(std::uint64_t id);
+    /// @brief Writes value @p valueName of object @p id, on the thread. @return Whether it
+    ///        did; with @p error set if its function threw.
+    bool writeObject(std::uint64_t id, const std::string &valueName, const Value &value,
+                     std::string *error);
+    /// @brief What invokeObject() did.
+    struct Invoked
+    {
+        /// @brief How it went.
+        enum class Outcome {
+            Called, ///< The method ran; result holds what it returned.
+            Removed, ///< There is no such object (it was removed).
+            NoMethod, ///< It has no method of that name.
+            WrongCount, ///< It has, with another number of arguments.
+            Threw, ///< The method threw; error holds what.
+        };
+        Outcome outcome = Outcome::Removed; ///< How it went.
+        Value result; ///< What it returned.
+        std::string error; ///< What it threw.
+        std::vector<std::string> signatures; ///< Its methods, for the errors.
+    };
+    /// @brief Calls method @p method of object @p id with @p arguments, in order, on the
+    ///        thread. Thread only.
+    Invoked invokeObject(std::uint64_t id, const std::string &method,
+                         const std::vector<Value> &arguments);
+    /// @brief Object @p id's methods, as "name(argument, ...)"; empty if it has none or
+    ///        isn't there. Any thread: copies names only.
+    std::vector<std::string> methodSignatures(std::uint64_t id);
+    /// @brief Whether object @p id has rows to read. Any thread.
+    bool hasRows(std::uint64_t id);
+    /// @brief What readRows() read.
+    struct RowsRead
+    {
+        /// @brief How it went.
+        enum class Outcome {
+            Read, ///< rows holds what it gave, or nothing if it has no rows now.
+            Removed, ///< There is no such object (it was removed).
+            NoRows, ///< It has no rows function.
+            Threw, ///< Its rows function threw; error holds what.
+        };
+        Outcome outcome = Outcome::Removed; ///< How it went.
+        std::optional<PortRows> rows; ///< What it gave.
+        std::string error; ///< What it threw.
+    };
+    /// @brief Rows @p first to at most @p first + @p count - 1 of object @p id's table, on
+    ///        the thread. Thread only.
+    RowsRead readRows(std::uint64_t id, int first, int count);
+
+    /// @brief The cached values of object @p id: as of the last read. Any thread.
+    Values cachedValues(std::uint64_t id);
+    /// @brief The ids of the objects now. Any thread.
+    std::vector<std::uint64_t> ids();
     /// @brief Queues a read of every object, unless one is queued. Any thread.
     void refreshSoon();
 
@@ -78,9 +152,35 @@ public:
     ///        it back, nothing of it, its captures included, is used or destroyed elsewhere.
     std::function<void()> retire(std::unique_lock<std::mutex> &lock,
                                  const std::shared_ptr<Wake> &old);
-    std::vector<PortObject> objects; ///< addObject(), in order.
-    std::vector<Values> cache; ///< Each object's values, as last read.
+    /// @brief An object and what Sonde keeps of it.
+    struct Entry
+    {
+        std::uint64_t id = 0; ///< Its id: generation << 32 | slot.
+        quintptr key = 0; ///< Its stand-in's key (keyFor(id)).
+        PortObject object; ///< What the thread gave.
+        Values cache; ///< Its values, as last read.
+        bool seen = false; ///< A walk of the tree gave it, so a stand-in may hold its key.
+    };
+    /// @brief A slot of the indirection table: its generation, and where its object is in
+    ///        entries, if it has one (design 0102, decision 1).
+    struct Slot
+    {
+        std::uint32_t generation = 0; ///< Bumped each time the slot is given out.
+        std::optional<std::size_t> entry; ///< Where its object is in entries.
+    };
+    std::vector<Entry> entries; ///< The objects, in the order added: the tree's order.
+    std::vector<Slot> slotTable; ///< By slot number.
+    std::vector<std::uint32_t> freeSlots; ///< Slots with no object, ready to give out.
+    /// @brief Slots of removed objects that a walk had given: a stand-in may still hold
+    ///        their key, so they wait for the next walk before they are free.
+    std::vector<std::uint32_t> resting;
     bool refreshQueued = false; ///< A refreshSoon() read is waiting.
+
+    /// @brief The stand-in key of id @p id: the whole id where a quintptr holds 64 bits;
+    ///        else the slot's low 16 bits and the generation's.
+    static quintptr keyFor(std::uint64_t id);
+    /// @brief Where object @p id is in entries, if it is there. With mutex held.
+    std::optional<std::size_t> find(std::uint64_t id) const;
 };
 
 /// @brief A Snapshot's state, shared with Sonde.
@@ -97,10 +197,19 @@ public:
 /// @brief The live port of thread @p thread, or none. Any thread.
 std::shared_ptr<PortState> portForThread(const QThread *thread);
 
-/// @brief The port, and index of the object, that stand-in @p object shows; or none.
-///        Main thread.
-std::optional<std::pair<std::shared_ptr<PortState>, std::size_t>>
+/// @brief The port, and id of the object, that stand-in @p object shows; or none. Main
+///        thread.
+std::optional<std::pair<std::shared_ptr<PortState>, std::uint64_t>>
 portObjectOf(const QObject *object);
+
+/// @brief Fails @p call if it hasn't finished within @p server's guiResponseTimeout: the
+///        thread of @p port, which shows @p o, didn't pump (design 0062). @p context is the
+///        call's, taken before the request was posted.
+void failIfNotPumped(const ToolCall &call, const Server &server, const QObject *context,
+                     const QObject *o, const PortState &port);
+/// @brief Notes that a port object has rows: model_read appears where only port objects
+///        give it rows (design 0102). Any thread.
+void portObjectHasRows();
 
 /// @brief For a stand-in of a port, or of one of its objects: the port. For a snapshot's:
 ///        nullptr, with @p isSnapshot set. Otherwise nullptr. Main thread.

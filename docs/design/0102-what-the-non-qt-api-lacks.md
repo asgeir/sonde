@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0062](0062-threads-without-an-event-loop.md) (thread ports), [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde in code that isn't Qt), [0101](0101-item-views-without-a-model.md) (rows providers) |
@@ -333,3 +333,42 @@ profiles, tokens and limits come from the environment, as they do for a Qt appli
 - **Children of a port's object.** Rows cover lists; a deeper tree waits for a case.
 - **Rows on a snapshot,** removing tools, resources and event sources: see above.
 - **Custom tools for code that isn't Qt:** methods first; see 4.
+
+## Implementation notes
+
+Implemented on 2026-12-13, after "Read views without a model (0101)" (2026-12-13).
+
+- **Ids** are as decided: 32 bits of generation and 32 of slot. The object table keeps
+  the order of adding; a slot freed by a removal rests until the next walk of the tree
+  if a walk had seen its object, so a stand-in key isn't reused while the tree still
+  shows the old object. On a 32-bit build the stand-in key is 16 bits of each.
+- **`model_read` in Core.** Core has the tool's definition, the reading of rows that
+  aren't an item model's (0101's paging, `find`, `columns` and the result), and port
+  objects' rows (`src/core/tablerows.cpp`). Reading a `QAbstractItemModel` stays in
+  `Sonde::Gui`: only a Qt application has one, and moving it would move roles and cells
+  with no one to use them. Gui's `model_read` asks Core first whether the object is a
+  port's, so a Qt application's tool list doesn't change. Core adds its own `model_read`
+  at the first port object with rows, on the server's thread, unless the server has
+  Gui's by then.
+- **`object_invoke` takes the arguments in order only,** not by name: its `args` is an
+  array, and a second form would cost the tool list words for little.
+- **Levels:** `Sonde::log()` takes all eight of MCP's levels, the existing `LogLevel`
+  moved to `<sonde/log.h>`, not Qt's four: a service's logger has more than four, and
+  the events already carry eight.
+- **The log's queue** holds 1000 lines. A line wakes the reader once per batch: the
+  first line after the reader took the last batch posts one queued call to the
+  `LogEventSource`, from the thread that logged, under the queue's lock, so the source
+  can't go while it posts. Lines before a source exists are read at its first turn of
+  the loop. **An embedded server now has a `LogEventSource`,** which it didn't: so
+  `Sonde::log()`'s lines, and Qt's own messages on Sonde's thread, are events there.
+- **`setInstructions()`** appends the text after Sonde's own instructions
+  (`Server::appendInstructions()`), rather than replacing them: the agent still needs
+  Sonde's.
+- **`-Wmissing-field-initializers`** (in `-Wextra`) warns on a brace list that leaves out
+  a trailing member, unless that member has a default member initializer. So every
+  optional member of `PortObject`, `PortRows`, `PortRow` and `PortMethod` has `= { }`,
+  and `{ class, name, read }` stays clean. Checked with Apple clang and GCC 14.2.
+- **`pump()` catches** what a request throws, so the four functions of a port object
+  fail their request with the exception's text instead of unwinding the thread's loop.
+- The plain-server example has a table of its clients, a `drop(peer)` method, log lines
+  and instructions; [without-qt.md](../guide/without-qt.md) shows them.

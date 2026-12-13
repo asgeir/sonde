@@ -3,6 +3,7 @@
 
 #include <sonde/logeventsource.h>
 
+#include "log_p.h"
 #include "eventsource_p.h"
 
 #include <QtCore/QHash>
@@ -271,6 +272,10 @@ QJsonObject dataSchema()
                        QStringLiteral("Thread that logged, by objectName or id; only for "
                                       "another thread than the source's (usually the main "
                                       "thread).")) },
+            { QStringLiteral("dropped"),
+              property(JsonType::Integer,
+                       QStringLiteral("Lines from Sonde::log() dropped just before this one, "
+                                      "the queue being full.")) },
     });
 }
 
@@ -283,6 +288,23 @@ bool claimInstance(LogEventSource *source)
     state().instance = source;
     state().listening = true;
     return true;
+}
+
+/// @brief The event for @p line, from Sonde::log() (design 0102).
+Event eventFor(const Detail::LogLine &line)
+{
+    Event e;
+    e.timestamp = QDateTime::fromMSecsSinceEpoch(line.msSinceEpoch);
+    e.source = QStringLiteral("log");
+    e.level = line.level;
+    e.message = QString::fromStdString(line.message);
+    if (!line.category.empty())
+        e.category = QString::fromStdString(line.category);
+    if (!line.thread.empty())
+        e.data.insert(QStringLiteral("thread"), QString::fromStdString(line.thread));
+    if (line.droppedBefore > 0)
+        e.data.insert(QStringLiteral("dropped"), static_cast<qint64>(line.droppedBefore));
+    return e;
 }
 
 } // namespace
@@ -317,6 +339,20 @@ LogEventSource::LogEventSource(QObject *parent)
         // the destructor); installing it again would make the chain loop.
     }
     applyCaptureFilter(); // captured categories turn on now that something listens
+
+    // Lines from Sonde::log(), read here on this source's thread: those kept until now, at
+    // the next turn of the loop (once the server has connected this source), and each
+    // batch after that (design 0102).
+    const QPointer<LogEventSource> self(this);
+    const auto drain = [self] {
+        if (!self)
+            return;
+        for (const Detail::LogLine &line : Detail::takeLogLines())
+            Q_EMIT self->eventOccurred(eventFor(line));
+    };
+    Detail::setLogWake(
+            [this, drain] { QMetaObject::invokeMethod(this, drain, Qt::QueuedConnection); });
+    QMetaObject::invokeMethod(this, drain, Qt::QueuedConnection);
 }
 
 bool LogEventSource::isActive() const
@@ -328,6 +364,8 @@ LogEventSource::~LogEventSource()
 {
     if (!d->active)
         return;
+    Detail::setLogWake({ }); // once it returns, nothing posts to this source
+
     {
         const QMutexLocker lock(&state().mutex);
         state().instance = nullptr;

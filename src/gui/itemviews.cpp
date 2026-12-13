@@ -43,6 +43,10 @@ constexpr int kMaxVisited = 5000;
 void addRowsProvider(const QString &key, RowsProvider provider)
 {
     SONDE_CHECK_GUI_THREAD();
+    if (!provider) {
+        removeRowsProvider(key);
+        return;
+    }
     for (auto &entry : providers()) {
         if (entry.first == key) {
             entry.second = std::move(provider);
@@ -50,6 +54,12 @@ void addRowsProvider(const QString &key, RowsProvider provider)
         }
     }
     providers().append({ key, std::move(provider) });
+}
+
+void removeRowsProvider(const QString &key)
+{
+    SONDE_CHECK_GUI_THREAD();
+    providers().removeIf([&key](const auto &entry) { return entry.first == key; });
 }
 
 namespace Detail {
