@@ -32,6 +32,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   changes what ships changes this changelog, unless each commit that changes it has the
   trailer `Changelog: none`. `tools/check.py design`, `changelog` and `branch` run them
   by hand.
+- **Rules that say how they are enforced** ([AGENTS.md](AGENTS.md#rules), design
+  [0104](docs/design/0104-adopting-the-project-workflow.md)): each rule ends with the check
+  that enforces it, or *Review*; rules that were only in an agent's notes are in the
+  guides now: GCC and clang 23 before pushing C++, with an image for clang 23 and
+  clang-tidy 23 ([tests/lint/Dockerfile](tests/lint/Dockerfile)), SSH keepalives for a
+  push, loads that can't outlive a command, and [running a field
+  test](docs/field-tests/running.md). The plan is in [docs/roadmap.md](docs/roadmap.md),
+  and new design documents have "Prior art" and "Decisions" sections
+  ([0001](docs/design/0001-design-documents.md)).
 
 ## 1.16.0 (2026-12-13)
 

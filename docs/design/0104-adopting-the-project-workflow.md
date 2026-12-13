@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; the preparatory commit (D5) and the checks (D5 to D8) done |
+| **Status** | Implemented (unreleased) |
+| **Implemented in** | "Make the design documents consistent for their check (0104)" (2026-12-13), "Check the design documents, the changelog and the branch (0104)" (2026-12-13), "Rules, a roadmap and the guides for the project workflow (0104)" (2026-12-13) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0001](0001-design-documents.md) (decisions and prior art in design documents), [0097](0097-faster-checks.md) (what the hooks run) |
@@ -318,6 +319,22 @@ then the documents and rules.
 - **CI's strictness** comes from `CI=true`, which GitHub sets: there the changelog check
   fails without `master` to compare with, rather than skipping, and the lint job's
   checkout fetches the whole history (6 MiB).
+- **The documents and rules (D1 to D4, D9),** "Rules, a roadmap and the guides for the
+  project workflow (0104)" (2026-12-13):
+  - **One image, not two.** D9 named a clang image and a clang-tidy 23 image. CI's lint
+    job builds with clang 23 and checks with clang-tidy 23, so one image with both,
+    `tests/lint/Dockerfile`, checks Linux-only code as CI does; the old clang image used
+    Debian's clang 19, a compiler CI doesn't run. It installs CI's Qt, the newest 6.12,
+    with aqtinstall: against Debian's Qt 6.8, its first run failed on 23 reports of a
+    leak inside Qt 6.8's `qobjectdefs.h` (`invokeMethod` with a functor), which CI's
+    Qt 6.12 doesn't give.
+  - **The field-test rule** is in [docs/field-tests/running.md](../field-tests/running.md),
+    enforced by auditing the transcripts. The audit script lives with the private runs,
+    not in this repository, so `AGENTS.md` doesn't name it.
+  - **The planted bugs** are enforced by review only: no test fails when one is fixed.
+  - **The roadmap** took the live part of the plan as of 2026-12-13, without anything
+    private. The memory file goes once this is on `master` (D3).
+  - "Making a release" gained a first step, so its other steps moved down by one.
 
 ## Open questions
 

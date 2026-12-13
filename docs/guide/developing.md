@@ -211,6 +211,16 @@ Things to know:
   by hand. These checks, and the branch check, are in `tools/workflow_checks.py`,
   copied unchanged from the project-workflow plugin; a fix to them goes into the
   plugin first.
+- **Push with SSH keepalives.** The pre-push hook runs for about three minutes
+  while the connection to GitHub is already open, and an idle connection can
+  be dropped: the push then fails with "the remote end hung up unexpectedly"
+  although every check passed. Keep the connection alive, and check with
+  `git ls-remote` that the push arrived:
+
+  ```bash
+  GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20 -o ServerAliveCountMax=30" git push
+  ```
+
 - **Skip the hooks once** with `git commit --no-verify` or
   `git push --no-verify`, for example for a work-in-progress commit on a
   branch. Run the checks before you ask for review anyway.
@@ -367,6 +377,17 @@ Add a new test file to the `sonde_add_test(...)` list in
 - **Test the error paths too.** Most branches in this code are error handling,
   and the coverage target expects them to be exercised: wrong argument types,
   unknown objects, closed windows, malformed HTTP.
+- **Reproduce a timing failure under load with a load that can't outlive the
+  command.** A failure seen only on a busy CI runner often shows up locally
+  when every core is busy. Start the load so it ends by itself or with the
+  shell, and check afterwards that nothing is left (`pgrep yes`); a load
+  started in a subshell and killed by `jobs -p` once left 32 processes running.
+  macOS has no `timeout`:
+
+  ```bash
+  for i in 1 2 3 4 5 6 7 8; do sh -c 'yes >/dev/null & p=$!; sleep 120; kill $p' & done
+  ```
+
 - **Bug fix? Write the failing test first.** It proves the bug, and proves
   the fix.
 - **QtTest is available** (`QSignalSpy`, `QTest::qWaitForWindowExposed`,
@@ -835,6 +856,27 @@ guide, and every new changelog entry links to one) and `tests/check_site.py`
 (the website's pages, redirects and `llms-full.txt`; with `--dist`, the built
 site).
 
+**New C++ needs GCC, and Linux-only C++ needs clang 23, before you push.**
+A Mac's hooks build with Apple Clang, so two kinds of failure only show up in
+CI ([design 0104](../design/0104-adopting-the-project-workflow.md)):
+- GCC warns about things clang doesn't, such as a test's local named like a
+  member of its fixture (`button`, `edit`, `name`; `GuiTest` has many), which
+  `-Wshadow` makes an error. `mise run docker-test` builds everything with GCC
+  in the `sonde-dev` image and runs the unit tests, as CI's docker job does.
+- Code under `#if Q_OS_LINUX` isn't compiled on a Mac at all. CI's lint job
+  builds it with clang 23 and its warnings, and checks it with clang-tidy 23,
+  which has checks older ones lack. [tests/lint/Dockerfile](../../tests/lint/Dockerfile)
+  does the same:
+
+  ```bash
+  docker build -t sonde-lint tests/lint
+  docker run --rm -v "$PWD":/src:ro -v sonde-lint-build:/build sonde-lint
+  ```
+
+  It uses CI's Qt (the newest 6.12, installed with aqtinstall), since
+  clang-tidy finds things in Qt 6.8's headers that it doesn't in 6.12's. The
+  volume keeps the build and clang-tidy's cache between runs.
+
 If you touched parsing, number conversion or object lifetimes, also run the
 [sanitizers](#sanitizers). If you touched the HTTP parser, dispatch or JSON
 conversion, run the [fuzzers](#fuzzing) for a few minutes too.
@@ -927,6 +969,12 @@ expand a skipped matrix job, so `test (Linux, ...)` never reports when it is ski
   on the unit tests (the chaos test runs under both nightly), and the
   fuzzers. Run them yourself when they apply ([Coverage](#coverage),
   [Sanitizers](#sanitizers), [Fuzzing](#fuzzing)).
+- **Push in batches, and take turns.** GitHub's macOS runners are scarce: a
+  queued macOS job is cancelled after 15 minutes without a runner, and a newer
+  push to the same branch cancels the older run's queued jobs. Fix failures
+  locally and push them together; when several people or agents work on the
+  repository, take turns with CI. If macOS was cancelled for want of a runner,
+  rerun it off-peak with `gh run rerun RUN --failed` rather than pushing again.
 - **Changing a tool version:** update `mise.toml` and the `env` block at the
   top of `ci.yml` together.
 
@@ -1017,30 +1065,33 @@ walkthrough: when its output changes, run the walkthrough again with
 
 Releases are made from `master`, once its CI is green:
 
-1. **Run the [sanitizers](#sanitizers)** (UBSan and ASan) over the whole
+1. **Choose the version from "Unreleased":** only fixes and small changes
+   make a patch release (1.16.1); new features worth one make a minor release
+   (1.17.0). Say which, and why, when proposing the release.
+2. **Run the [sanitizers](#sanitizers)** (UBSan and ASan) over the whole
    suite.
-2. **Review the code, for a minor or major release.** When the release
+3. **Review the code, for a minor or major release.** When the release
    raises the minor version (1.12.0) or the major version (2.0.0), review
    every change since the last such release thoroughly: for 1.12.0,
    `git diff v1.11.0...master`. Look for bugs, races between threads,
    undefined behaviour and lifetimes, not style. Fix what it finds before
    the release, or put it in the changelog's known issues. A patch release
    doesn't need one.
-3. **Review the examples.** The README's "See it in action" list should
+4. **Review the examples.** The README's "See it in action" list should
    name the three to five examples that best show what Sonde can do. When
    an example has been added or has grown, ask whether it belongs there,
    and what it would replace. Check that every folder in `examples/` has a
    README, and a row in [examples/README.md](../../examples/README.md).
-4. **Check the fetched dependencies:** a newer QuickJS release
+5. **Check the fetched dependencies:** a newer QuickJS release
    ([quickjs-ng](https://github.com/quickjs-ng/quickjs/releases)) than the
    one pinned in `cmake/SondeQuickJS.cmake` (`SONDE_QUICKJS_VERSION`, and the
    hash), and its changelog for security
    fixes. Dependabot doesn't watch FetchContent. Update the URL and hash in
    a change of their own, before the release commit.
-5. **Read the latest [Qt next](#qts-next-release-weekly) run.** A failure
+6. **Read the latest [Qt next](#qts-next-release-weekly) run.** A failure
    doesn't block the release, but each break it shows should be in the
    changelog's known issues.
-6. **Make the release commit**, "Release X.Y.Z", on a branch, with:
+7. **Make the release commit**, "Release X.Y.Z", on a branch, with:
    - the version in the top-level `CMakeLists.txt`, `sonde-version` in
      `templates/skills/sonde/SKILL.md` and `version` in
      `plugins/sonde/.claude-plugin/plugin.json`, then
@@ -1050,11 +1101,11 @@ Releases are made from `master`, once its CI is green:
      [for-agents.md](for-agents.md)'s `find_package(Sonde X.Y ...)` and
      `GIT_TAG vX.Y.Z` lines, and the website home page's quick start
      (`site/src/content/docs/index.mdx`).
-7. **Merge it, then tag it.** Open a pull request for the release commit and
+8. **Merge it, then tag it.** Open a pull request for the release commit and
    merge it with "Rebase and merge" once its checks pass. Then tag the
    commit it made on `master` `vX.Y.Z`, annotated "Sonde X.Y.Z", and push the
    tag.
-8. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
+9. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
    Use the changelog section as the notes, with its links made absolute to
    the tag (`https://github.com/asgeir/sonde/blob/vX.Y.Z/...`). Publishing
    puts the documentation of that version on the website.

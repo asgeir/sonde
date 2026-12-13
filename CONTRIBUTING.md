@@ -15,29 +15,24 @@ problem goes through [SECURITY.md](SECURITY.md) instead, not a public issue.
 
 [developing.md](docs/guide/developing.md) says how to build Sonde, run the
 tests, and work with the git hooks; [architecture.md](docs/guide/architecture.md)
-says how it fits together. A few rules matter most:
+says how it fits together. The rules are in [AGENTS.md](AGENTS.md#rules),
+each with how it is enforced; they apply to people as much as to agents.
+The ones that matter most:
 
 - **A design document comes first** for a change to the architecture, the
-  public API, the tools or the `sonde` command, threads or processes, and
-  for anything a reviewer would otherwise ask "why this way?" about: a
-  numbered document in [docs/design/](docs/design/README.md),
-  agreed before the code. [0001](docs/design/0001-design-documents.md)
-  explains how.
-- **Check the MCP specification first:** before designing a feature, or
-  changing one, look for an MCP specification revision, official extension or
-  SEP that already targets it, and use it where it fits. Say what you checked
-  in the design document, or in the pull request
-  ([0001](docs/design/0001-design-documents.md#the-mcp-specification)).
+  public API, the tools or the `sonde` command, agreed before the code
+  ([0001](docs/design/0001-design-documents.md)).
+- **Check the MCP specification first,** and say what you checked under
+  ["Prior art"](docs/design/0001-design-documents.md#prior-art).
 - **1.x stays source compatible** ([Stability](docs/guide/reference.md#stability)):
-  in the C++ API, the tools and their arguments, and the `sonde` command's
-  commands and options, add and deprecate; don't rename or remove.
+  add and deprecate; don't rename or remove.
+- **A flaky test is a timing bug** to fix, not to retry or loosen.
+- **Say what changed** in the [changelog](CHANGELOG.md)'s "Unreleased"
+  section, the guides, and the [roadmap](docs/roadmap.md).
 - **Run the checks** before asking for review: `mise run check` (or
   `python3 tools/check.py pre-push`), which the pre-push hook runs too, and
   the [sanitizers](docs/guide/developing.md#sanitizers) if you touched
   parsing, number conversion or object lifetimes.
-- **A flaky test is a timing bug** to fix, not to retry or loosen.
-- **Say what changed** in the [changelog](CHANGELOG.md)'s "Unreleased"
-  section, and update the guides the change touches.
 
 [reviewing.md](docs/guide/reviewing.md) is what a reviewer checks; reading
 it first saves a round.
@@ -88,8 +83,15 @@ docs/
 │   ├── release.md         an MCP interface in a release build: what to do and not do
 │   ├── feedback.md        questions an agent answers when its user asks for feedback on Sonde
 │   └── images/            screenshots used by the guides
+├── roadmap.md             what is being done now, next and later, and what is waiting
+├── rough-edges.md         where Sonde was awkward or wrong in our own use, open and fixed
 ├── field-tests/
-│   └── wireshark.md       a field test: agents fixing bugs in Wireshark, with and without Sonde
+│   ├── running.md         how to run a field test so that its results count
+│   ├── wireshark.md       a field test: agents fixing bugs in Wireshark, with and without Sonde
+│   ├── kde.md             a field test: real, recently fixed bugs in KDE applications
+│   ├── stream-player.md   a field test: an application whose work runs on worker threads
+│   ├── tool-list.md       a field test: how well agents find and use the tools
+│   └── tour-runs.md       a field test: the tour with an agent as the user
 ├── design/                numbered design documents (RFC style): why things are the way they are
 │   ├── README.md          the roster, with status
 │   ├── 0001-design-documents.md   how design documents work

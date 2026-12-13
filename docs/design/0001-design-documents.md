@@ -66,19 +66,36 @@ a reviewer or an AI agent can find out why before changing something.
 - **Sections**, in this order. Leave out the ones that don't apply.
   1. **Summary:** a paragraph.
   2. **Motivation:** the problem, and the goals and non-goals.
-  3. **The MCP specification:** what MCP already offers for this, and what
-     Sonde takes from it (see [below](#the-mcp-specification)).
-  4. **Design:** what was decided. Concrete: APIs, data, rules.
-  5. **Alternatives considered:** what was rejected, and why.
-  6. **Implementation notes:** what changed while it was being implemented,
+  3. **Prior art:** what already exists for this, and what Sonde takes from it.
+     It always starts with "### The MCP specification" (see
+     [below](#prior-art)).
+  4. **Decisions:** each choice the design makes, with its options, as it is
+     discussed and settled (see [below](#decisions)).
+  5. **Design:** what was decided, put together. Concrete: APIs, data, rules.
+  6. **Alternatives considered:** what was rejected as a whole, and why.
+  7. **Implementation notes:** what changed while it was being implemented,
      and afterwards (review findings, test discoveries), each with its commit
      (subject line and date, as in the header).
      This is the part RFCs usually lack, and the most useful one later.
-  7. **Open questions** or **Decisions:** questions still open, or how they
-     were settled.
-  8. **References:** the code, tests and guides involved.
+  8. **Open questions:** questions still open, and how they were settled.
+  9. **References:** the code, tests and guides involved.
 
-## The MCP specification
+  Documents before 0104 have no "Prior art" or "Decisions" section: they have
+  "The MCP specification" (from 2026-12-08), and settle their decisions in a
+  numbered list after the design. They stay as they are.
+
+## Prior art
+
+Look for what already exists before inventing: in MCP first, then anywhere
+else that fits, such as Qt's own APIs, GammaRay and other inspectors, or a
+library. The section lists what was checked, each with a link and a verdict:
+used, not suitable and why, or watched, for a draft that may change.
+
+### The MCP specification
+
+The section's first subsection, always, under this heading, so it can't be
+left out quietly. It may say "Not applicable", with the reason, for a change
+that isn't about the server, such as one to the hooks.
 
 Sonde is an MCP server, so a feature it needs may already exist in MCP, or be on
 its way. Before designing a new feature, or changing one, look for it in:
@@ -87,10 +104,8 @@ its way. Before designing a new feature, or changing one, look for it in:
 - SEPs that are accepted or final, and those in progress in a working group;
 - rejected SEPs, only where one explains why something doesn't exist.
 
-Use what fits, rather than inventing a shape of Sonde's own. The section lists
-what was checked, each with a link and a verdict: used, not suitable and why,
-or watched, for a draft that may change. A change too small for a design
-document says the same in its pull request.
+Use what fits, rather than inventing a shape of Sonde's own. A change too
+small for a design document says what it checked in its pull request.
 
 Why: twice in one week Sonde found the specification had moved without it.
 The 2026-07-28 revision dropped the handshake (0073), and the tool groups we
@@ -99,6 +114,45 @@ hoped for had been rejected (the survey in
 0040 found Sonde had misread how text and structured content relate.
 
 Documents written before 2026-12-08 don't have this section.
+
+### Other prior art
+
+Anything else checked, with the same verdicts. Leave it out when there was
+nothing else to check.
+
+## Decisions
+
+Each choice the design has to make is a decision of its own, numbered D1, D2
+and on, so that "D3" can be named in a review or a commit without ambiguity:
+
+```markdown
+### D3. Where the cache lives
+
+- **A (recommended): in the build directory.** Why, briefly.
+- B: in the user's cache directory. What it gives, and what it costs.
+
+*Decided (2026-12-13):* A, as recommended.
+```
+
+The recommended option comes first and says so. Once settled, the decision
+gets a *Decided* line with the date and the answer as it was given: the
+option, a variant of it (A′), or what the discussion changed, and why. The
+"Design" section then puts the decisions together.
+
+## Discussing a document
+
+A design document is agreed before the code, with the maintainer, one
+decision at a time:
+- present one decision, with the recommendation first and the reason for it;
+- record the answer in that decision's *Decided* line as it was given,
+  including any conditions, before moving to the next;
+- when an answer changes an earlier decision or the design, change them too;
+- once every decision is settled, the status becomes Accepted, and the code
+  can start.
+
+A decision that turns out wrong while building is not rewritten: the
+implementation notes say what changed and why, and the maintainer agrees to
+the change as to the decision.
 
 ## Statuses
 
@@ -154,3 +208,8 @@ update the document too.
 - On 2026-12-08 the maintainer added the rule in "The MCP specification": check
   the specification, its extensions and its SEPs before designing a feature,
   and add the section that says what was checked.
+- [0104](0104-adopting-the-project-workflow.md) added "Decisions" and
+  "Discussing a document", and made "The MCP specification" the first part of
+  "Prior art". It also made `tools/check.py design` check every document's
+  form, links and roster row, in "Check the design documents, the changelog
+  and the branch (0104)" (2026-12-13).
