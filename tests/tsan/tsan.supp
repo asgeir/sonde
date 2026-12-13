@@ -49,6 +49,17 @@ race:maybeSignalConnected
 # calls every slot, would.
 race:QObjectPrivate::connectImpl
 
+# Qt Core: the same race for a functor's slot object. QObject::connect() makes it, with its
+# reference count set by a plain write, in the connect<> template before connectImpl() is
+# called, so the entry above doesn't match; a signal emitted on another thread finds the new
+# connection with loadRelaxed and takes a reference to the slot object in doActivate()
+# (SlotObjectGuard, qobject.cpp:3949), so nothing orders the initialisation before it. Reached
+# by the slots test that connects and disconnects a functor while another thread emits
+# (CountingConnectionsFromTheBeginCallbackDoesntDeadlock); Qt documents connecting and emitting
+# from different threads as safe. Found on 2026-12-13. SlotObjectGuard only takes and drops
+# that reference: the slot is called outside it, so matching it can't hide a race of ours.
+race:SlotObjectGuard
+
 # Qt QML: the debug server thread reads the client's QDataStream version during the handshake
 # straight into the plain global QQmlDebugConnector::s_dataStreamVersion
 # (QQmlDebugServerImpl::receiveMessage), while the main thread reads it each time the engine

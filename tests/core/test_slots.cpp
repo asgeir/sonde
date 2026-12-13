@@ -345,7 +345,11 @@ TEST_F(SlotsTest, AQueuedChainAcrossTwoThreadsIsATreeByCause)
     EXPECT_LT(at(QStringLiteral("      #3 ")), at(QStringLiteral("        #4 -> ")))
             << summary.toStdString();
     EXPECT_TRUE(summary.contains(QStringLiteral("queued from #3"))) << summary.toStdString();
-    QMetaObject::invokeMethod(saver, &QObject::deleteLater);
+    // Not deleteLater(): statusBar goes when the test returns, and its destructor calls into
+    // saver, its sender, which the io thread would be destroying at the same time.
+    io.quit();
+    io.wait();
+    delete saver;
 }
 
 TEST_F(SlotsTest, FollowingStopsAfterThreeHops)
@@ -479,7 +483,11 @@ QStringList deleteLaterSteps(TestObject *emitter)
     QStringList steps;
     for (const bool nested : { false, true }) {
         auto *receiver = new Receiver(QStringLiteral("doomed"));
-        QObject::connect(receiver, &QObject::destroyed, [&steps] { steps << "destroyed"; });
+        bool destroyed = false;
+        QObject::connect(receiver, &QObject::destroyed, [&steps, &destroyed] {
+            steps << "destroyed";
+            destroyed = true;
+        });
         const QMetaObject::Connection c = QObject::connect(
                 emitter, &TestObject::poked, receiver,
                 [receiver, nested, &steps] {
@@ -496,7 +504,11 @@ QStringList deleteLaterSteps(TestObject *emitter)
                 Qt::QueuedConnection);
         emitter->poke();
         steps << "emitted";
-        spin(20);
+        // Until the deferred delete has run, not for a fixed time: on a slow machine it can
+        // come after any fixed wait, and then steps (which is the caller's list, returned in
+        // place) would gain "destroyed" from whatever next runs the loop.
+        if (!waitUntil([&destroyed] { return destroyed; }))
+            steps << "never destroyed";
         steps << "after the loop";
         QObject::disconnect(c);
     }
@@ -634,6 +646,10 @@ TEST_F(SlotsTest, AWatchOnAWorkersObjectRecordsItsSlotsAndFollows)
     // The watched object destroyed: its entry goes, and the watch ends.
     QMetaObject::invokeMethod(worker, &QObject::deleteLater);
     ASSERT_TRUE(waitUntil([&] { return !events(watch, QStringLiteral("destroyed")).isEmpty(); }));
+    // destroyed() comes at the start of its destructor: let it end before display goes,
+    // whose destructor calls into worker, its sender.
+    thread.quit();
+    thread.wait();
 }
 
 TEST_F(SlotsTest, AFollowedObjectsAddressReusedStartsAfresh)

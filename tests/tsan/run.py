@@ -3,7 +3,7 @@
 (design 0032).
 
     python3 tests/tsan/run.py [--image IMAGE] [--no-pull] [--chaos-steps N] [--chaos-random N]
-                              [--chaos-seed SEED]... [--chaos-only]
+                              [--chaos-seed SEED]... [--chaos-only] [--tests REGEX]
 
 Runs tests/tsan/run-in-container.sh in the image (default ghcr.io/asgeir/sonde-tsan-qt:6.8.5)
 with this checkout mounted: it builds build-tsan/, then runs the unit tests (each in both
@@ -11,6 +11,9 @@ threading modes) and the smoke test, also with SONDE_THREADED=1. Then it runs th
 (design 0029) on that build, in a second container of the same image, locked down as
 tests/chaos/run.py locks its own: seeds 1, 2 and 3 and --chaos-random more, in both modes
 (design 0060). --chaos-only skips the tests, for a longer chaos run on a build made before.
+--tests REGEX runs only the unit tests whose names match (ctest -R; both threading modes, as
+each test's ".worker" copy matches too), and neither the smoke test nor the chaos test: for
+checking a fix under TSan without the whole run.
 Every process writes its ThreadSanitizer reports to build-tsan-out/tsan.<pid>.
 
 Exits with status 1 if a test failed or anything was reported. On GitHub Actions each report
@@ -100,7 +103,11 @@ def main():
     parser.add_argument("--chaos-seed", action="append", default=[], metavar="SEED",
                         help="a chaos seed to run besides 1, 2, 3, such as one a CI run names; may be repeated")
     parser.add_argument("--chaos-only", action="store_true", help="only the chaos test, on build-tsan/")
+    parser.add_argument("--tests", metavar="REGEX",
+                        help="only the unit tests matching REGEX (ctest -R), without the smoke and chaos tests")
     args = parser.parse_args()
+    if args.tests is not None and (args.chaos_only or args.chaos_seed):
+        parser.error("--tests runs no chaos test: leave out --chaos-only and --chaos-seed")
     if not shutil.which("docker"):
         print("run.py: Docker is needed: the TSan build runs in its image (design 0032)")
         return 1
@@ -118,9 +125,9 @@ def main():
     status = 0
     if not args.chaos_only:
         status = subprocess.run(["docker", "run", "--rm", *user, "-v", f"{ROOT}:/sonde", "-v", f"{out}:/out",
-                                 "-e", "GITHUB_ACTIONS", args.image, "sh",
-                                 "/sonde/tests/tsan/run-in-container.sh"]).returncode
-    if run_chaos(args, user, out) != 0:
+                                 "-e", "GITHUB_ACTIONS", "-e", f"SONDE_TSAN_TESTS={args.tests or ''}",
+                                 args.image, "sh", "/sonde/tests/tsan/run-in-container.sh"]).returncode
+    if args.tests is None and run_chaos(args, user, out) != 0:
         status = 1
 
     logs = sorted(glob.glob(os.path.join(out, "tsan.*")))

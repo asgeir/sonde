@@ -25,6 +25,9 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### For contributors
 
+- **[How Sonde is made](docs/guide/how-sonde-is-made.md):** a page on how Sonde is
+  built with coding agents, and why: design decisions settled one at a time, rules that
+  say how they are enforced, using Sonde on Sonde, field tests, and what isn't known yet.
 - **The hooks check the workflow too** ([developing.md](docs/guide/developing.md#code-style-and-git-hooks),
   design [0104](docs/design/0104-adopting-the-project-workflow.md)): the pre-commit hook
   refuses a commit on `master`, and checks the design documents when one is staged; the
