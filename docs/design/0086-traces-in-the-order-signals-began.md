@@ -3,6 +3,7 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Implement five fixes from the tour's trial run (0082-0086)" (2026-12-09) |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0021](0021-signal-traces.md) (signal traces: the spy callbacks it rejected) |

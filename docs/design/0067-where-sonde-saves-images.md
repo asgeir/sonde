@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Save sonde's images in .sonde/state/images, and read options after the command" (2026-12-06) |
 | **Created** | 2026-12-06 |
-| **Updated** | 2026-12-06 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0028](0028-one-command-and-one-directory.md) (one command, one project directory), [0030](0030-sonde-command-in-cpp.md) (the command in C++), [0035](0035-repro-scripts.md) (repro scripts), [0064](0064-a-guided-tour.md) (the tour) |
 
 ## Summary

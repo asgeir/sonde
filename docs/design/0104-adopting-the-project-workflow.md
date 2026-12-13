@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; not implemented |
+| **Status** | Accepted; the preparatory commit (D5) done |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0001](0001-design-documents.md) (decisions and prior art in design documents), [0097](0097-faster-checks.md) (what the hooks run) |
@@ -289,13 +289,21 @@ then the documents and rules.
 
 ## Implementation notes
 
-None yet.
+- **The preparatory commit (D5),** "Make the design documents consistent for their check
+  (0104)" (2026-12-13), found 49 problems, not 45: 0104's own two links back, to 0001 and
+  0097, were missing too. Every one of the 26 missing "Implemented in" rows has a
+  confirmed commit, so none says "not recorded": the draft had searched commit subjects
+  for "(NNNN)" only, and missed forms such as "(design 0068, phase 1)", "as design 0034
+  decided" and "(0082-0086)", and commits that name the document only in their message.
+  Each commit was confirmed by what it changed. Each "Updated by" link added reuses the
+  description of the "Updates" row it answers.
 
 ## Open questions
 
-- **0068's status.** It says "Implemented (phase 1 in 1.12.0; phase 2, the gRPC adapter,
-  unreleased)", while the roster says Accepted. It is Implemented if phase 2 is built,
-  and Accepted with phase 1 done if not. Settled in the preparatory commit (D5).
+- **0068's status,** settled in the preparatory commit: phase 2, the gRPC adapter, was
+  built in "Wake a gRPC loop through its completion queue (0068, phase 2) (#11)"
+  (2026-12-07) and released in 1.13.0, so 0068 is Implemented, and the roster said
+  Accepted by mistake.
 
 ## References
 

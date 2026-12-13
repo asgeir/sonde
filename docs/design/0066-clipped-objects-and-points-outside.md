@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Show a clipped object's visible part; refuse a point outside the window" (2026-12-06) |
 | **Created** | 2026-12-06 |
-| **Updated** | 2026-12-06 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0064](0064-a-guided-tour.md) (the tour, whose check found this), [0045](0045-smaller-screenshots-by-default.md) (smaller screenshots by default, and the hint) |
 
 ## Summary

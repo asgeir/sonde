@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Implement five fixes from the tour's trial run (0082-0086)" (2026-12-09) |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0037](0037-reading-big-applications.md) (`object_invoke` takes a cell), [0021](0021-signal-traces.md) (signal traces), [0059](0059-objects-on-worker-threads.md) (reading on the object's thread), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour trial run) |
 
 ## Summary

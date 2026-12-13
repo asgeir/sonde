@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Take a stall's level from its stack samples (0080)" (2026-12-09) |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0005](0005-events.md) (events and their levels), [0013](0013-models-state-and-layout.md) (stalls in the background marked), [0016](0016-main-thread-stack-samples.md) (stack samples), [0061](0061-stalls-while-they-last-and-every-thread.md) (ongoing stalls, `idleIn()`), [0079](0079-activating-a-window-inside-qt.md) (input from the background) |
 
 ## Summary

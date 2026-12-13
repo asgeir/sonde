@@ -4,9 +4,9 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
-| **Updated** | 2026-11-29 |
+| **Updated** | 2026-12-13 |
 | **Implemented in** | "Add container workflow: guide, dev image, docker bridge and Docker test" (2026-11-29) |
-| **Updated by** | [0010](0010-agent-loop.md) (`--reconnect`, and where it doesn't help) |
+| **Updated by** | [0010](0010-agent-loop.md) (`--reconnect`, and where it doesn't help), [0028](0028-one-command-and-one-directory.md) (`qtmcp-docker-bridge`) |
 | **Related** | [0002](0002-core-server.md) |
 
 ## Summary

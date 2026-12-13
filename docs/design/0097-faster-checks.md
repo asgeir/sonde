@@ -4,9 +4,10 @@
 |---|---|
 | **Status** | Implemented (unreleased) |
 | **Created** | 2026-12-12 |
-| **Updated** | 2026-12-12 |
+| **Updated** | 2026-12-13 |
 | **Implemented in** | "Faster checks in the hooks and in CI (0097)" (2026-12-12) |
 | **Updates** | [0014](0014-code-style-and-hooks.md) (the hooks), [0024](0024-continuous-integration.md) (what runs where) |
+| **Updated by** | [0104](0104-adopting-the-project-workflow.md) (what the hooks run) |
 | **Related** | [0032](0032-threadsanitizer-in-ci.md) (TSan in CI), [0029](0029-randomised-tests.md) (the chaos test) |
 
 ## Summary

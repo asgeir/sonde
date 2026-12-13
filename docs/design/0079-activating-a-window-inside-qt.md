@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Act from the background as in an active window, inside Qt only (0079) (#33)" (2026-12-08) |
 | **Created** | 2026-12-08 |
-| **Updated** | 2026-12-08 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0078](0078-acting-on-an-inactive-window.md) (acting on an inactive window; this design revisits its decision 2), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (the inactive-window note), [0048](0048-handing-control-between-user-and-agent.md) (taking turns), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour run) |
 
 ## Summary

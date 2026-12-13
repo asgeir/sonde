@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Done: the application is built and the field test run ([the report](../field-tests/stream-player.md)) |
+| **Status** | Implemented: the application is built and the field test run ([the report](../field-tests/stream-player.md)) |
 | **Implemented in** | "Add the stream-player example" (2026-12-05); "Report the stream-player field test" (2026-12-05) |
 | **Created** | 2026-12-05 |
-| **Updated** | 2026-12-05 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0015](0015-threaded-transport.md) (WorkerThread mode), [0016](0016-main-thread-stack-samples.md) (stack samples), [0009](0009-signal-watches.md) (signal watches), [0021](0021-signal-traces.md) (signal traces), [the Wireshark field test](../field-tests/wireshark.md) |
 
 ## Summary

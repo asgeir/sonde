@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "QML in a QQuickWidget, and a guided tour" (2026-12-06) |
 | **Created** | 2026-12-06 |
-| **Updated** | 2026-12-06 |
+| **Updated** | 2026-12-13 |
 | **Related** | [0064](0064-a-guided-tour.md) (the tour, which found this), [0004](0004-gui-integrations-and-input.md) (GUI integrations and input) |
 
 ## Summary

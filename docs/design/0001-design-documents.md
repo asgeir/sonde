@@ -4,7 +4,8 @@
 |---|---|
 | **Status** | Active |
 | **Created** | 2026-11-29 |
-| **Updated** | 2026-12-08 |
+| **Updated** | 2026-12-13 |
+| **Updated by** | [0104](0104-adopting-the-project-workflow.md) (decisions and prior art in design documents) |
 | **Related** | Every document in [this directory](README.md) |
 
 ## Summary

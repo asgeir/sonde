@@ -4,10 +4,10 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-11-30 |
-| **Updated** | 2026-11-30 |
+| **Updated** | 2026-12-13 |
 | **Implemented in** | "Add a library of QML templates, and trust for it" (2026-11-30) |
 | **Updates** | [0011](0011-qml-windows.md) |
-| **Updated by** | [0034](0034-instruments.md) (Sonde's own library, settings for templates) |
+| **Updated by** | [0034](0034-instruments.md) (Sonde's own library, settings for templates), [0028](0028-one-command-and-one-directory.md) (the project library) |
 | **Related** | [0006](0006-containers.md) (applications in containers), [0010](0010-agent-loop.md), [0013](0013-models-state-and-layout.md) (`qml_eval`), [0018](0018-endpoints-per-checkout.md) (checkouts) |
 
 ## Summary

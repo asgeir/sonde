@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Measure what agents miss, and explain events in the instructions (0072)" (2026-12-09) |
 | **Created** | 2026-12-08 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-13 |
 | **Updates** | [0027](0027-tool-names-and-token-cost.md) (the instructions' sections) |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the tool-list test), [0040](0040-what-the-model-sees.md) (what the model sees), [0002](0002-core-server.md) (prompts as a non-goal) |
 

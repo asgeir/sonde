@@ -3,8 +3,9 @@
 | | |
 |---|---|
 | **Status** | Implemented |
+| **Implemented in** | "Implement five fixes from the tour's trial run (0082-0086)" (2026-12-09) |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-13 |
 | **Updates** | [0048](0048-handing-control-between-user-and-agent.md) (the hand-over panel's button) |
 | **Related** | [0049](0049-show-me-recording-the-users-turn.md) (recording the user's turn), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour trial run), [0079](0079-activating-a-window-inside-qt.md) (activating a window) |
 

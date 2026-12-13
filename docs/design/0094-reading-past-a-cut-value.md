@@ -5,8 +5,9 @@
 | **Status** | Implemented |
 | **Implemented in** | "Read a long value a part at a time (0094)" (2026-12-10) |
 | **Created** | 2026-12-10 |
-| **Updated** | 2026-12-10 |
+| **Updated** | 2026-12-13 |
 | **Updates** | [0092](0092-tools-that-do-what-they-say.md) (the size budget, and how to read the rest) |
+| **Updated by** | [0100](0100-reading-values.md) (one value a part at a time) |
 | **Related** | [0071](0071-windows-for-a-process-without-any.md) (structured `object_inspect`), [0081](0081-tool-profiles.md) (profiles) |
 
 ## Summary
