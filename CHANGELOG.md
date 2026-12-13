@@ -5,6 +5,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **Views without a model** ([views without a model](docs/guide/tools.md#views-without-a-model),
+  design [0101](docs/design/0101-item-views-without-a-model.md)): `model_read` reads the
+  rows of a view that paints its items itself, such as Dolphin's file view, from a rows
+  provider the application registers (`Sonde::ItemViews::addRowsProvider()` in
+  `<sonde/itemviews.h>`), or else from what the view tells screen readers, with each
+  row's place in window coordinates. The widgets example has a provider.
+
 ### Fixed
 
 - **Five small rough edges from the KDE field test**

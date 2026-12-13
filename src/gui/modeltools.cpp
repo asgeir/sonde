@@ -1,6 +1,7 @@
 /// @file modeltools.cpp
 /// @brief The model_read / model_locate tools: the data in item models, and where cells are shown.
 
+#include "itemviews_p.h"
 #include "modelargs_p.h"
 #include "server_p.h"
 #include "valuebudget_p.h"
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <optional>
 
 namespace Sonde {
@@ -130,6 +132,8 @@ QJsonValue cellJson(const QVariant &v, int role, ValueBudget &budget)
     return variantToJson(v, budget);
 }
 
+QAbstractItemModel *modelOf(QObject *o, QString *error);
+
 /// @brief The model named by @p spec (a model, or a view or combo box showing one), with the
 ///        object it was found through. @return The model, or nullptr with @p error set.
 QAbstractItemModel *resolveModel(const QString &spec, QObject **view, QString *error)
@@ -139,7 +143,16 @@ QAbstractItemModel *resolveModel(const QString &spec, QObject **view, QString *e
         *error = found.error().message;
         return nullptr;
     }
-    QObject *o = *found;
+    QAbstractItemModel *model = modelOf(*found, error);
+    if (model)
+        *view = *found;
+    return model;
+}
+
+/// @brief The model @p o is, or the one it shows (see resolveModel()).
+/// @return The model, or nullptr with @p error set.
+QAbstractItemModel *modelOf(QObject *o, QString *error)
+{
     if (o->thread() != QThread::currentThread()) {
         // A model's data is its thread's to read (design 0059).
         *error = QStringLiteral("%1: the model tools read a model from the main thread")
@@ -161,7 +174,6 @@ QAbstractItemModel *resolveModel(const QString &spec, QObject **view, QString *e
                           .arg(describe(o));
         return nullptr;
     }
-    *view = o;
     return model;
 }
 
@@ -258,8 +270,8 @@ QJsonArray headerLabels(const QAbstractItemModel *model, const QList<int> &colum
 /// @brief The columns 'columns' asks for, by number or header text (case and '&'
 ///        ignored), or the first kMaxColumns if it is absent (design 0037).
 /// @return The columns, or std::nullopt with @p error set.
-std::optional<QList<int>> chooseColumns(const QAbstractItemModel *model, const QJsonArray &asked,
-                                        int columnCount, QString *error)
+std::optional<QList<int>> chooseColumns(const std::function<QString(int)> &header,
+                                        const QJsonArray &asked, int columnCount, QString *error)
 {
     QList<int> columns;
     if (asked.isEmpty()) {
@@ -267,11 +279,7 @@ std::optional<QList<int>> chooseColumns(const QAbstractItemModel *model, const Q
             columns << c;
         return columns;
     }
-    const auto label = [model](int c) {
-        return model->headerData(c, Qt::Horizontal, Qt::DisplayRole)
-                .toString()
-                .remove(QLatin1Char('&'));
-    };
+    const auto label = [&header](int c) { return header(c).remove(QLatin1Char('&')); };
     for (const auto &v : asked) {
         int found = -1;
         if (v.isDouble()) {
@@ -378,15 +386,218 @@ QStringList repeatedRoles(const QJsonArray &rows)
     return names;
 }
 
+/// @brief Reads rows of a view through @p fetch (first, count), for model_read (design 0101).
+using FetchRows = std::function<std::optional<ItemViews::Detail::ViewRows>(int first, int count)>;
+
+/// @brief A row read from a view without a model, as model_read's rows give one.
+QJsonObject viewRowJson(const ItemViews::Detail::WindowRow &r, int index, const QList<int> &columns)
+{
+    QJsonArray cells;
+    for (const int c : columns)
+        cells.append(QJsonObject{ { QStringLiteral("display"), r.cells.value(c) } });
+    QJsonObject row{ { QStringLiteral("row"), index }, { QStringLiteral("cells"), cells } };
+    if (r.rect) {
+        const QRectF &rect = *r.rect;
+        row.insert(QStringLiteral("centre"),
+                   QJsonObject{ { QStringLiteral("x"), qRound(rect.center().x()) },
+                                { QStringLiteral("y"), qRound(rect.center().y()) } });
+        row.insert(QStringLiteral("rect"),
+                   QJsonObject{ { QStringLiteral("x"), qRound(rect.x()) },
+                                { QStringLiteral("y"), qRound(rect.y()) },
+                                { QStringLiteral("width"), qRound(rect.width()) },
+                                { QStringLiteral("height"), qRound(rect.height()) } });
+    }
+    if (r.selected)
+        row.insert(QStringLiteral("selected"), true);
+    if (r.current)
+        row.insert(QStringLiteral("current"), true);
+    for (auto it = r.data.begin(); it != r.data.end(); ++it) {
+        if (!row.contains(it.key()))
+            row.insert(it.key(), it.value());
+    }
+    return row;
+}
+
+/// @brief The rows model_read gives of a view without a model, and what it read.
+struct PickedRows
+{
+    ItemViews::Detail::ViewRows read; ///< The first page read: the source, counts, headers.
+    QList<QPair<int, ItemViews::Detail::WindowRow>> rows; ///< The rows, each with its number.
+    bool more = false; ///< There are more rows than those given.
+};
+
+/// @brief Whether a cell of @p row contains @p text, case ignored.
+bool viewRowContains(const ItemViews::Detail::WindowRow &row, const QString &text)
+{
+    return std::any_of(row.cells.cbegin(), row.cells.cend(), [&text](const QString &cell) {
+        return cell.contains(text, Qt::CaseInsensitive);
+    });
+}
+
+/// @brief The rows 'row' and 'rows' ask for, or those 'find' matches, read through
+///        @p fetch; std::nullopt if the view gives none.
+std::optional<PickedRows> pickViewRows(const QJsonObject &args, const FetchRows &fetch)
+{
+    const int limit = qBound(1, args.value(QStringLiteral("rows")).toInt(kDefaultRows), kMaxRows);
+    const QString findText = args.value(QStringLiteral("find")).toString();
+    if (findText.isEmpty()) {
+        const int first = qMax(0, args.value(QStringLiteral("row")).toInt(0));
+        auto read = fetch(first, limit);
+        if (!read)
+            return std::nullopt;
+        PickedRows picked{ *read, { }, false };
+        for (qsizetype i = 0; i < read->rows.size(); ++i)
+            picked.rows.append({ first + static_cast<int>(i), read->rows.at(i) });
+        picked.more = first + static_cast<int>(read->rows.size()) < read->total;
+        return picked;
+    }
+    // Searched a page at a time, as far as model_read searches a model.
+    std::optional<PickedRows> picked;
+    for (int start = 0; start < kMaxSearchedRows; start += kMaxRows) {
+        const auto page = fetch(start, kMaxRows);
+        if (!page)
+            break;
+        if (!picked)
+            picked = PickedRows{ *page, { }, false };
+        for (qsizetype i = 0; i < page->rows.size(); ++i) {
+            if (!viewRowContains(page->rows.at(i), findText))
+                continue;
+            if (picked->rows.size() == limit) {
+                picked->more = true;
+                return picked;
+            }
+            picked->rows.append({ start + static_cast<int>(i), page->rows.at(i) });
+        }
+        if (start + kMaxRows >= page->total)
+            break;
+    }
+    return picked;
+}
+
+/// @brief model_read's text for rows of a view without a model.
+QString viewRowsMessage(const QObject *view, const QJsonObject &args, const PickedRows &picked)
+{
+    const ItemViews::Detail::ViewRows &read = picked.read;
+    const bool provider = read.source == ItemViews::Detail::Source::Provider;
+    QStringList lines{
+        QStringLiteral("%1: %2: %3 row(s)%4.")
+                .arg(describeBrief(view),
+                     provider ? QStringLiteral("read from the application's rows provider")
+                              : QStringLiteral("no item model; read through accessibility, as "
+                                               "a screen reader would"))
+                .arg(read.total)
+                .arg(read.columns > 1 ? QStringLiteral(" x %1 column(s)").arg(read.columns)
+                                      : QString())
+    };
+    if (picked.rows.isEmpty()) {
+        lines << (args.value(QStringLiteral("find")).toString().isEmpty()
+                          ? QStringLiteral("No rows.")
+                          : QStringLiteral("No row matches."));
+    }
+    if (picked.more)
+        lines << QStringLiteral("More rows: use 'row' and 'rows' to page, or 'find'.");
+    if (read.tree)
+        lines << QStringLiteral("Only the tree's first level is read.");
+    const QJsonArray roles = args.value(QStringLiteral("roles")).toArray();
+    if (!roles.isEmpty() && roles != QJsonArray{ QStringLiteral("display") })
+        lines << QStringLiteral("These rows have only their text: 'roles' doesn't apply.");
+    if (!provider) {
+        lines << QStringLiteral("The rows are what the application tells screen readers; "
+                                "centre and rect are in window coordinates.");
+    }
+    return lines.join(QLatin1Char(' '));
+}
+
+/// @brief model_read for a view without a model: its rows from a rows provider or from
+///        accessibility, read through @p fetch (design 0101).
+ToolResult viewRowsResult(const QObject *view, const QJsonObject &args, const FetchRows &fetch)
+{
+    if (args.contains(QStringLiteral("parent"))) {
+        return ToolResult::error(
+                QStringLiteral(
+                        "%1 has no item model, and its rows are read as a flat list: 'parent' "
+                        "doesn't apply")
+                        .arg(describeBrief(view)));
+    }
+    const auto picked = pickViewRows(args, fetch);
+    if (!picked)
+        return ToolResult::error(QStringLiteral("%1 gave no rows").arg(describeBrief(view)));
+
+    QString error;
+    const QStringList &headers = picked->read.headers;
+    const auto columns = chooseColumns([&headers](int c) { return headers.value(c); },
+                                       args.value(QStringLiteral("columns")).toArray(),
+                                       picked->read.columns, &error);
+    if (!columns)
+        return ToolResult::error(error);
+
+    QJsonArray rowsJson;
+    for (const auto &[index, row] : std::as_const(picked->rows))
+        rowsJson.append(viewRowJson(row, index, *columns));
+    QJsonArray headerJson;
+    if (!headers.isEmpty()) {
+        for (const int c : std::as_const(*columns))
+            headerJson.append(headers.value(c));
+    }
+    const bool provider = picked->read.source == ItemViews::Detail::Source::Provider;
+    const QJsonObject structured{ { QStringLiteral("view"), idFor(view) },
+                                  { QStringLiteral("source"),
+                                    provider ? QStringLiteral("provider")
+                                             : QStringLiteral("accessibility") },
+                                  { QStringLiteral("rowCount"), picked->read.total },
+                                  { QStringLiteral("columnCount"), picked->read.columns },
+                                  { QStringLiteral("headers"), headerJson },
+                                  { QStringLiteral("rows"), rowsJson },
+                                  { QStringLiteral("more"), picked->more } };
+    return ToolResult::structured(structured).setMessage(viewRowsMessage(view, args, *picked));
+}
+
+/// @brief model_read's result for @p target if its rows come from a provider, or, when
+///        @p hasModel is false, from accessibility; std::nullopt otherwise (design 0101).
+std::optional<ToolResult> readViewRows(QObject *target, const QJsonObject &args, bool hasModel)
+{
+    if (!target)
+        return std::nullopt;
+    if (ItemViews::Detail::fromProvider(target, 0, 0)) {
+        return viewRowsResult(target, args, [target](int first, int count) {
+            return ItemViews::Detail::fromProvider(target, first, count);
+        });
+    }
+    if (!hasModel && ItemViews::Detail::fromAccessibility(target, 0, 0)) {
+        return viewRowsResult(target, args, [target](int first, int count) {
+            return ItemViews::Detail::fromAccessibility(target, first, count);
+        });
+    }
+    return std::nullopt;
+}
+
+/// @brief model_read's error for @p target, which has no model, nor rows from a provider
+///        or accessibility: @p error, and how the application can give its rows.
+QString noRowsError(const QObject *target, const QString &error)
+{
+    if (!target || qobject_cast<const QAbstractItemModel *>(target))
+        return error;
+    return error
+            + QStringLiteral(". It gives no rows to screen readers either: the application can "
+                             "name its items for them, or give its rows with "
+                             "Sonde::ItemViews::addRowsProvider()");
+}
+
 /// @brief The model_read tool.
 ToolResult modelRead(const QJsonObject &args)
 {
+    // A rows provider first, then the model, then accessibility (design 0101).
+    const auto found = find(args.value(QStringLiteral("object")).toString());
+    QObject *const target =
+            found && (*found)->thread() == QThread::currentThread() ? *found : nullptr;
     QString error;
     QObject *view = nullptr;
     const QAbstractItemModel *model =
             resolveModel(args.value(QStringLiteral("object")).toString(), &view, &error);
+    if (auto result = readViewRows(target, args, model != nullptr))
+        return *result;
     if (!model)
-        return ToolResult::error(error);
+        return ToolResult::error(noRowsError(target, error));
     const auto parent = parentIndex(model, args.value(QStringLiteral("parent")).toArray(), &error);
     const auto roles = parent
             ? rolesFor(model, args.value(QStringLiteral("roles")).toArray(), &error)
@@ -396,8 +607,11 @@ ToolResult modelRead(const QJsonObject &args)
 
     const int rowCount = model->rowCount(*parent);
     const int columnCount = model->columnCount(*parent);
-    const auto columns = chooseColumns(model, args.value(QStringLiteral("columns")).toArray(),
-                                       columnCount, &error);
+    const auto columns = chooseColumns(
+            [model](int c) {
+                return model->headerData(c, Qt::Horizontal, Qt::DisplayRole).toString();
+            },
+            args.value(QStringLiteral("columns")).toArray(), columnCount, &error);
     if (!columns)
         return ToolResult::error(error);
     const bool someColumns = args.contains(QStringLiteral("columns"));
@@ -594,8 +808,8 @@ void installModelTools(Server &server)
     read.name = QStringLiteral("model_read");
     read.title = QStringLiteral("Read an item model");
     read.description = QStringLiteral(
-            "Read an item model, through the view that shows it or directly: row and column "
-            "counts, headers, and a range of rows.");
+            "Read the rows of a view, from its item model or without one, or of a model: "
+            "counts, headers, a range of rows.");
     QJsonObject readProps = commonProperties();
     readProps.insert(QStringLiteral("row"),
                      Schema::property(JsonType::Integer, QStringLiteral("First row.")));

@@ -10,6 +10,7 @@
 //   claude mcp add widgets-demo -- sonde-bridge --wait sonde-widgets-demo
 
 #include <sonde/guitools.h>
+#include <sonde/itemviews.h>
 #ifdef SONDE_DEMO_QML_WINDOWS
 #  include <sonde/qmltools.h>
 #endif
@@ -17,6 +18,8 @@
 #include <sonde/widgetsintegration.h>
 
 #include <QtCore/QCommandLineParser>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
 #include <QtCore/QLoggingCategory>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
@@ -34,6 +37,86 @@
 #include <QtWidgets/QVBoxLayout>
 
 Q_LOGGING_CATEGORY(lcDemo, "demo.ui")
+
+/// @brief Colour swatches the view paints itself, with no item model: model_read reads
+///        them through the rows provider main() registers (design 0101).
+class SwatchStrip : public QWidget
+{
+public:
+    /// @brief One swatch: its name and colour.
+    struct Swatch
+    {
+        QString name; ///< What the user sees.
+        QColor colour; ///< What it paints.
+    };
+
+    SwatchStrip()
+    {
+        setObjectName(QStringLiteral("swatchStrip"));
+        setFixedHeight(kHeight);
+    }
+
+    /// @brief The swatches, in the order shown.
+    const QList<Swatch> &swatches() const { return m_swatches; }
+    /// @brief The selected swatch, or -1.
+    int selected() const { return m_selected; }
+    /// @brief Where swatch @p i is, in the strip's coordinates.
+    QRect swatchRect(int i) const
+    {
+        const int w = width() / static_cast<int>(m_swatches.size());
+        return { i * w, 0, w, kHeight };
+    }
+
+protected:
+    /// @brief Paints each swatch with its name.
+    void paintEvent(QPaintEvent * /*event*/) override
+    {
+        QPainter p(this);
+        for (int i = 0; i < m_swatches.size(); ++i) {
+            p.fillRect(swatchRect(i).adjusted(2, 2, -2, -2), m_swatches.at(i).colour);
+            p.setPen(i == m_selected ? Qt::white : Qt::black);
+            p.drawText(swatchRect(i), Qt::AlignCenter, m_swatches.at(i).name);
+        }
+    }
+    /// @brief Selects the swatch clicked.
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        for (int i = 0; i < m_swatches.size(); ++i) {
+            if (swatchRect(i).contains(event->position().toPoint())) {
+                m_selected = i;
+                qCInfo(lcDemo) << "Swatch" << m_swatches.at(i).name;
+                update();
+            }
+        }
+    }
+
+private:
+    static constexpr int kHeight = 32; ///< The strip's height.
+    /// @brief The swatches, in the order shown.
+    QList<Swatch> m_swatches{ { QStringLiteral("Coral"), QColor(0xff7f50) },
+                              { QStringLiteral("Teal"), QColor(0x008080) },
+                              { QStringLiteral("Gold"), QColor(0xffd700) } };
+    int m_selected = -1; ///< The selected swatch.
+};
+
+/// @brief The swatch strip's rows for model_read: each swatch's name and colour.
+std::optional<Sonde::ItemViews::Rows> swatchRows(const QObject *view, int first, int count)
+{
+    // SwatchStrip has no Q_OBJECT, so it is known by its name (Sonde builds without RTTI too).
+    if (view->objectName() != QLatin1StringView("swatchStrip"))
+        return std::nullopt;
+    const auto *strip = static_cast<const SwatchStrip *>(view);
+    Sonde::ItemViews::Rows rows;
+    rows.total = static_cast<int>(strip->swatches().size());
+    rows.headers = { QStringLiteral("Name"), QStringLiteral("Colour") };
+    for (int i = first; i < rows.total && rows.rows.size() < count; ++i) {
+        const SwatchStrip::Swatch &s = strip->swatches().at(i);
+        rows.rows << Sonde::ItemViews::Row{
+            { s.name, s.colour.name() }, strip->swatchRect(i), i == strip->selected(), false, { }
+        };
+    }
+    return rows;
+}
 
 /// @brief Demo window: a small form whose actions log through the "demo.ui" category.
 class MainWindow : public QMainWindow
@@ -56,6 +139,8 @@ public:
         color->setObjectName(QStringLiteral("colorCombo"));
         color->addItems({ QStringLiteral("Red"), QStringLiteral("Green"), QStringLiteral("Blue") });
         form->addRow(QStringLiteral("Color:"), color);
+
+        form->addRow(QStringLiteral("Swatch:"), new SwatchStrip);
 
         auto *volume = new QSlider(Qt::Horizontal);
         volume->setObjectName(QStringLiteral("volumeSlider"));
@@ -142,6 +227,7 @@ int main(int argc, char **argv)
     Sonde::Server mcp;
     Sonde::installWidgetsIntegration();
     Sonde::installStandardTools(mcp);
+    Sonde::ItemViews::addRowsProvider(QStringLiteral("swatches"), swatchRows);
 #ifdef SONDE_DEMO_QML_WINDOWS
     Sonde::installQmlTools(mcp); // qml_eval, qml_binding, ui_open, ui_close
 #endif

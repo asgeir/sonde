@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented (unreleased) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0037](0037-reading-big-applications.md) (`model_read`) |
@@ -186,6 +186,43 @@ model, which wins over the model; a Qt Quick `ListView` with `Accessible.name`; 
 error for a view with none of them. An example gets a provider, so the guide shows
 real output.
 Checked on Dolphin in the field-test environment (only that it works is recorded here).
+
+## Implementation notes
+
+Implemented in "Read views without a model (0101)" (2026-12-13).
+
+- **Which interface holds the rows:** the view's own, or the first below it, breadth
+  first and at most three levels down, that is a List, Tree or Table with children: its
+  children are the rows. Dolphin's list is its scroll area's one child.
+- **A view that is no list to screen readers,** such as a Qt Quick `ListView` whose
+  delegates are list items: its rows are the list and tree items below it whose centres
+  are inside it, in the tree's order. On Qt 6.8 a Qt Quick item without an accessible
+  role has no interface at all, so the items are looked for below its window's
+  interface; on Qt 6.12 every item has one. The GCC build on Debian's Qt 6.8 found this,
+  and the test's delegates wrap their accessible item in a plain `Item`, which a first
+  version, taking the first interface with items as the list, read as one row on 6.12.
+- **Lists are read by their children,** even with a table interface: in grid view,
+  Dolphin's table interface counted the grid's three columns and no rows, while its
+  children were right (checked in the field-test environment). Only the Table role is
+  read by rows and columns.
+- **A row's state:** `selected`, and `current` from the focused state (Dolphin marks its
+  current item so); the description, `checked` and `expanded` are added when given.
+- **`find`** searches a page of 500 rows at a time, up to `model_read`'s limit for a
+  model; `columns` takes numbers or the provider's headers; `roles` gives a note, and
+  `parent` an error.
+- **The order** is provider, model, accessibility: `model_read` asks the providers
+  before it looks for a model.
+- **The description** of `model_read` now says it reads a view's rows without a model;
+  it was shortened to stay within the tool list's budget.
+- **The example:** the widgets example's colour swatches are painted, with a provider;
+  the tools guide shows its real output. It checks the view by objectName, since Sonde
+  builds without RTTI too.
+- **Tests:** `ItemViewTest` in `tests/gui/test_itemviews.cpp`: a painted view through
+  accessibility (order, centres, selection, `find`, paging), a provider before
+  accessibility and before a model, a Qt Quick `ListView`, and the error. Checked
+  through Sonde on the widgets example: a click at a row's centre selects it. Not yet
+  run through `model_read` on Dolphin itself; the Dolphin check above read its
+  `QAccessible` interface directly.
 
 ## Not in this design
 

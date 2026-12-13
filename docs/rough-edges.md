@@ -39,12 +39,6 @@ the entry links to it.
   the agents' choice, on too few runs to say more, not a slower Sonde. Nothing to fix in
   the connection; whether agents use Sonde once it is up is the skill's question above.
 
-- **2026-12-11: a custom item view can't be read as text.** Dolphin draws its items in
-  a `KItemListView` with no `QAbstractItemModel` and no names on the item widgets, so
-  "what order are the files in?" (asked for in every run on one bug) has no answer but a
-  screenshot. Needs a design: read `QAccessible` text, or a hook for an application to
-  expose its items.
-
 - **2026-12-11: a stale instance keeps the local socket and nothing says so.** A
   Dolphin left running held `kde-mcp`; the next one started without Sonde and a fixer
   spent time on why the tools had gone. A fix: when listening fails because the name is
@@ -74,6 +68,16 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-11: a custom item view can't be read as text.** Dolphin draws its items in
+  a `KItemListView` with no `QAbstractItemModel` and no names on the item widgets, so
+  "what order are the files in?" (asked for in every run on one bug) has no answer but a
+  screenshot. Needs a design: read `QAccessible` text, or a hook for an application to
+  expose its items.
+  Fixed in "Read views without a model (0101)": `model_read` reads such a view's rows
+  from a rows provider, or from what it tells screen readers. Dolphin's accessible
+  interface gives its files in order (checked through `QAccessible` itself, not yet
+  through `model_read`; [0101](design/0101-item-views-without-a-model.md)).
 
 - **2026-12-13: `input_text` with `object` said "Focus: unchanged".** Checking design
   0099, typing into an object that didn't have focus reported "Focus: unchanged" and

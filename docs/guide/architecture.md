@@ -96,6 +96,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
 | `src/gui/actiontools.cpp` | `action_list`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
 | `src/gui/modeltools.cpp` | `model_read`, `model_locate`. Views are resolved to models, and cells to rectangles, through `GuiIntegration::model()` and `cellGeometry()` |
+| `src/gui/itemviews.cpp`, `itemviews_p.h`, `sonde/itemviews.h` | Rows of a view without a model, for `model_read`: rows providers, and the view's `QAccessible` interface (design 0101) |
 | `src/gui/inputtools_p.h` | `Sonde::Input`: what the mouse and keyboard tools share, including `DeliveryRecorder`, which reports where their events went |
 | `src/gui/inputtools.cpp` | The mouse tools, the shared parts (targets, schemas, waiting for the application to settle), and `installInputTools()` |
 | `src/gui/keyboardtools.cpp` | `input_keys` and `input_text` |

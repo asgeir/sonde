@@ -2,6 +2,7 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     sonde/guiintegration.h
     sonde/guitools.h
     sonde/bugrecorder.h
+    sonde/itemviews.h
     bugrecorder.cpp
     guiintegration_p.h
     guiintegration.cpp
@@ -22,6 +23,8 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     keyboardtools.cpp
     actiontools.cpp
     modeltools.cpp
+    itemviews_p.h
+    itemviews.cpp
 )
 add_library(Sonde::Gui ALIAS SondeGui)
 

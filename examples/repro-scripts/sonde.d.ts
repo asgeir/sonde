@@ -297,7 +297,7 @@ interface ModelReadArgs {
     /** Rows to read. */
     rows?: number;
 }
-/** Read an item model, through the view that shows it or directly: row and column counts, headers, and a range of rows. */
+/** Read the rows of a view, from its item model or without one, or of a model: counts, headers, a range of rows. */
 declare function model_read(args: ModelReadArgs): SondeResult;
 
 interface ModelLocateArgs {
