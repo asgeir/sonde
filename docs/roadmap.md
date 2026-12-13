@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Adopting the project workflow** ([0104](design/0104-adopting-the-project-workflow.md)):
-  the design-document, changelog and branch checks, the rules with how each is enforced,
-  and this roadmap.
+Nothing: the next item comes from "Next", when the maintainer picks it.
 
 ## Next
 
