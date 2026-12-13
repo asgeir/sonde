@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented (unreleased) |
+| **Implemented in** | "Say what an input did (0099)" (2026-12-13) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0008](0008-input-delivery-reports.md) (the delivery report), [0053](0053-focus-and-hover.md) (focus), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) and [0078](0078-acting-on-an-inactive-window.md) (the inactive-window note) |
@@ -187,3 +188,52 @@ read as Qt's order).
 - `object_at` under a toast returning the overlay, and `input_scroll`'s `deltaY`
   direction and `modifiers` in its description. Small fixes, after this one, weighed
   against the token budget.
+
+## Implementation notes
+
+Implemented in "Say what an input did (0099)" (2026-12-13).
+
+- **Decision 1.** As designed. With the window inactive, the unchanged case reads
+  "Focus: unchanged; none while the window is inactive; its keys go to ...". The longer
+  `input_keys` description went over the tool list's budget, so three of its examples
+  ('Escape', 'PgDown', 'Shift+Tab') went to make room for "Fires shortcuts as a real
+  key."
+- **Decision 2: replaced, after a spike.** The spike (a Qt Widgets and a Qt Quick
+  window, Qt 6.11, `offscreen`) found that Qt doesn't report it where the design hoped.
+  `flushWindowSystemEvents()` returns whether the window's own event was accepted, and
+  that isn't the answer: in Qt Widgets it was "accepted" for a wheel event no widget took
+  (a `QLabel`, a scroll bar at its limit), because `QWidgetWindow` sends the widgets a
+  copy and doesn't copy the result back; in Qt Quick it was "not accepted" even for a
+  `Flickable` that scrolled. An application event filter runs before each handler, so
+  it can't see the last receiver's answer either. Decided instead, by the maintainer
+  (2026-12-13): `input_scroll` says what moved. It reads every `QAbstractSlider`'s
+  `value` and every `QQuickFlickable`'s `contentX` and `contentY` in the window (through
+  the object tree, so a Qt Quick item with no QObject parent is found; at most 20,000
+  objects), before the event and after the settle time, and lists those that changed
+  (at most 5 in the text; all in the structured `scrolled`), or says "Nothing
+  scrolled". A scroll bar is named with the widget it scrolls. The delivery report's
+  last receiver still isn't marked accepted or not.
+- **Decision 3.** Mouse releases are recorded; key releases still aren't (a key's
+  release rarely goes anywhere its press didn't, and they would double the key lines).
+- **Decision 4.** Text only: `tabs (window coordinates): N`, then a line per tab with
+  its text, centre and rectangle, and "current", "hidden" or "scrolled out of sight". Not
+  in the structured content: object_inspect's extra lines come from inspect providers
+  (`ObjectTree::addInspectProvider`), which give text, and a structured hook would change
+  the public API. At most 50 tabs are listed.
+- **Decision 5.** As designed. A pointer tool's call doesn't count as telling the
+  session, so the next keyboard tool still gives the note in full.
+- **Decision 6.** As designed, for `object_at` and the pointer tools.
+- **Decision 7.** The mark reads "(sent on, not passed up)", not "[sent on by its
+  handler]": Qt itself also sends an event to a widget that isn't the parent (a press
+  outside a popup is replayed), so the report says what it knows. It is checked only
+  between two widgets: Qt Quick offers an event to items that aren't each other's
+  parents, and a Graphics View hands it to its scene. The nearest named ancestor is
+  added only for a plain `QWidget` or `QQuickItem` with no name; most unnamed objects
+  have a class that says what they are, and naming every one's ancestor would double
+  the report. It is dropped again when that ancestor is the next object in the chain,
+  where it said nothing (found rerunning the invisible-overlay walkthrough).
+- **Tests.** `KeyboardToolsSayWhetherFocusMoved`, `ScrollSaysWhatScrolled`,
+  `ScrollSaysWhatTheFlickableMoved`, `ClickReportsAReleaseThatWentElsewhere`,
+  `ScrollReportsAnEventSentOnByAHandler`, `InspectingATabBarGivesWhereEachTabIs`, and
+  checks added to the inactive-window and `object_at` tests. Checked by hand in
+  acme-orders with `build/sonde`.

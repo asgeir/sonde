@@ -135,7 +135,7 @@ TEST_F(FocusHoverTest, FocusIsFollowedThroughTheSceneAndTheProxy)
     const QString typed =
             text(QStringLiteral("input_text"), { { QStringLiteral("text"), QStringLiteral("x") } });
     EXPECT_EQ(first->text(), QStringLiteral("x")) << typed.toStdString();
-    EXPECT_TRUE(typed.contains(QStringLiteral("Focus: ") + ObjectTree::describe(first)))
+    EXPECT_TRUE(typed.contains(QStringLiteral("Focus: unchanged, ") + ObjectTree::describe(first)))
             << typed.toStdString();
     EXPECT_TRUE(typed.contains(QStringLiteral("the scene's focus item, in ")
                                + ObjectTree::describeBrief(view.get())))

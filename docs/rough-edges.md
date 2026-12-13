@@ -12,14 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-12: no direct way to read which widget has focus.** In the 0098 measuring
-  runs three agents checking Konsole's focus shortcuts looked for one. One read
-  `app_info` after every key, which repeats the whole application summary; one tried a
-  `focusWidget` property that doesn't exist; one found `[focus=true]` in an object spec by
-  trying. A fix to weigh: name the focus widget in a short reply (a `focus` argument to
-  `object_inspect`, or `state_wait` on it), and say in the skill which tool answers "what
-  has focus".
-
 - **2026-12-12: the skill's "before saying a change works" doesn't fire on its own.** In
   the KDE skill-arm rerun, every agent that called a Sonde tool loaded the skill first,
   but the four that never called one didn't load it either, though each said it had read
@@ -47,12 +39,6 @@ the entry links to it.
   the agents' choice, on too few runs to say more, not a slower Sonde. Nothing to fix in
   the connection; whether agents use Sonde once it is up is the skill's question above.
 
-- **2026-12-12: `input_scroll` and `object_at` take window coordinates, xdotool screen
-  ones.** An agent in the KDE rerun mixed the two, kept converting by hand, and got
-  "outside the window" from `object_at` for a screen point. A fix: say "window
-  coordinates" in the error and give the window's position on screen, or accept a
-  `screen` flag.
-
 - **2026-12-12: two notes that agents called noise.** In the KDE rerun, one agent got
   "Note: '…' matched 2 objects (1 hidden); used …, the first visible one" on every call
   with the same object spec, though the visible one was the one it meant. Another, filtering
@@ -60,30 +46,6 @@ the entry links to it.
   after the matches it asked for. A fix to weigh: give the several-matches note once per
   spec in a session, and shorten the hidden-subtree note to a count when `visibleOnly` was
   passed explicitly.
-
-- **2026-12-12: `input_keys` doesn't say when focus didn't move.** In the KDE rerun, two
-  agents checking Konsole's focus shortcuts used `input_keys`' "Focus:" line as their test,
-  and compared the ids with the previous call's by hand to see a key that did nothing. A
-  fix: report focus before and after, or say "focus unchanged".
-
-- **2026-12-11: a tab in a `QTabBar` can't be aimed at.** In the KDE rerun, an agent
-  middle-clicking Dolphin's tabs had to read the tabs' positions off a screenshot: no tool
-  gives `tabRect(i)`, and the tabs aren't objects or model rows. Like headers in an item view
-  (Wireshark field test). A fix: accept a tab index where input tools take an object, or
-  report the tabs' rectangles in `object_inspect` of a `QTabBar`.
-
-- **2026-12-11: a widget that acts on release looks as if it ignored the click.** In the
-  same rerun, `input_click` with the middle button on a `QTabBar` reported the press passed
-  on to the main window, and the tab closed: `QTabBar` acts on the release. The agent read
-  the chain as the click being ignored. A fix: report the release's delivery too, or say
-  that the chain is the press's.
-
-- **2026-12-11: `input_scroll` doesn't say when nothing accepted the event.** In the same
-  rerun, a scroll at a scroll bar already at its limit was ignored all the way up, and the
-  reply listed the whole parent chain, as for an event passed on and accepted. The agent
-  read it as a propagation bug. A fix: say "no object accepted it" at the end of the
-  chain. The agent also wanted the delivered `angleDelta` and modifiers, and the scroll
-  bars' value changes the event caused.
 
 - **2026-12-11: object specs don't find a KDE action by its objectName.** In Dolphin,
   `object_inspect {"object": "renamefile"}` says "No object matches", though
@@ -121,13 +83,6 @@ the entry links to it.
   screenshot. Needs a design: read `QAccessible` text, or a hook for an application to
   expose its items.
 
-- **2026-12-11: the delivery report reads oddly for events forwarded inside a
-  handler.** Dolphin's smooth scroller sends a wheel event on to a scroll bar from
-  inside the container's handler; `input_scroll`'s report lists the scroll bar between
-  the viewport and the container, as if Qt had passed it up. Another click named a bare
-  `QWidget` as the receiver, not the item view it belongs to. A fix: mark a nested
-  delivery as such, and name the nearest named ancestor of an anonymous receiver.
-
 - **2026-12-11: `input_scroll`'s `modifiers` and synthetic wheel events aren't
   explained.** Two fixers distrusted Shift + `input_scroll` and checked with real X input
   instead, because it builds the `QWheelEvent` itself and skips the platform's own
@@ -135,12 +90,6 @@ the entry links to it.
   say in the description that modifiers are set on the event (no key is pressed, the
   pointer isn't moved) and that the event doesn't pass through the platform. (See also
   the entry on `deltaY`'s direction.)
-
-- **2026-12-11: the "wasn't active" note reads as a cause.** In Dolphin under Xvfb the
-  input tools' first reply in a session says the window wasn't active, and later ones
-  "(Window inactive.)", though the input arrived; a fixer took it for the reason a key
-  did nothing. A fix: say whether it made a difference to this input, or give it only
-  with keyboard input, where focus matters.
 
 - **2026-12-11: a stale instance keeps the local socket and nothing says so.** A
   Dolphin left running held `kde-mcp`; the next one started without Sonde and a fixer
@@ -189,6 +138,78 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-11: `input_scroll` doesn't say when nothing accepted the event.** In the same
+  rerun, a scroll at a scroll bar already at its limit was ignored all the way up, and the
+  reply listed the whole parent chain, as for an event passed on and accepted. The agent
+  read it as a propagation bug. A fix: say "no object accepted it" at the end of the
+  chain. The agent also wanted the delivered `angleDelta` and modifiers, and the scroll
+  bars' value changes the event caused.
+  Fixed in "Say what an input did (0099)", another way: Qt doesn't say whether anything
+  accepted it (a spike, 2026-12-13), so `input_scroll` says what moved instead, each
+  scroll bar, slider or Flickable whose position changed, or "Nothing scrolled". The
+  delivered event's details are still to do.
+
+- **2026-12-12: no direct way to read which widget has focus.** In the 0098 measuring
+  runs three agents checking Konsole's focus shortcuts looked for one. One read
+  `app_info` after every key, which repeats the whole application summary; one tried a
+  `focusWidget` property that doesn't exist; one found `[focus=true]` in an object spec by
+  trying. A fix to weigh: name the focus widget in a short reply (a `focus` argument to
+  `object_inspect`, or `state_wait` on it), and say in the skill which tool answers "what
+  has focus".
+  Fixed in "Say what an input did (0099)": the keyboard tools say whether focus moved,
+  and the skill and the tools guide point to `event_read` with the `focus` source for
+  keys sent from outside Sonde.
+
+- **2026-12-12: `input_scroll` and `object_at` take window coordinates, xdotool screen
+  ones.** An agent in the KDE rerun mixed the two, kept converting by hand, and got
+  "outside the window" from `object_at` for a screen point. A fix: say "window
+  coordinates" in the error and give the window's position on screen, or accept a
+  `screen` flag.
+  Fixed in "Say what an input did (0099)": the error gives the window's position on the
+  screen and says to subtract it.
+
+- **2026-12-12: `input_keys` doesn't say when focus didn't move.** In the KDE rerun, two
+  agents checking Konsole's focus shortcuts used `input_keys`' "Focus:" line as their test,
+  and compared the ids with the previous call's by hand to see a key that did nothing. A
+  fix: report focus before and after, or say "focus unchanged".
+  Fixed in "Say what an input did (0099)": "Focus: unchanged, ..." or "Focus: A -> B",
+  with `focusBefore` and `focusAfter` in the structured content.
+
+- **2026-12-11: a tab in a `QTabBar` can't be aimed at.** In the KDE rerun, an agent
+  middle-clicking Dolphin's tabs had to read the tabs' positions off a screenshot: no tool
+  gives `tabRect(i)`, and the tabs aren't objects or model rows. Like headers in an item view
+  (Wireshark field test). A fix: accept a tab index where input tools take an object, or
+  report the tabs' rectangles in `object_inspect` of a `QTabBar`.
+  Fixed in "Say what an input did (0099)": `object_inspect` of a `QTabBar` lists its
+  tabs with their centres and rectangles in window coordinates. Header sections are
+  still to do.
+
+- **2026-12-11: a widget that acts on release looks as if it ignored the click.** In the
+  same rerun, `input_click` with the middle button on a `QTabBar` reported the press passed
+  on to the main window, and the tab closed: `QTabBar` acts on the release. The agent read
+  the chain as the click being ignored. A fix: report the release's delivery too, or say
+  that the chain is the press's.
+  Fixed in "Say what an input did (0099)": the report has the release, on its own line
+  when it went elsewhere.
+
+- **2026-12-11: the delivery report reads oddly for events forwarded inside a
+  handler.** Dolphin's smooth scroller sends a wheel event on to a scroll bar from
+  inside the container's handler; `input_scroll`'s report lists the scroll bar between
+  the viewport and the container, as if Qt had passed it up. Another click named a bare
+  `QWidget` as the receiver, not the item view it belongs to. A fix: mark a nested
+  delivery as such, and name the nearest named ancestor of an anonymous receiver.
+  Fixed in "Say what an input did (0099)": an event a widget didn't get from Qt passing
+  it up is marked "(sent on, not passed up)", and a plain unnamed `QWidget` or
+  `QQuickItem` is named with its nearest named ancestor.
+
+- **2026-12-11: the "wasn't active" note reads as a cause.** In Dolphin under Xvfb the
+  input tools' first reply in a session says the window wasn't active, and later ones
+  "(Window inactive.)", though the input arrived; a fixer took it for the reason a key
+  did nothing. A fix: say whether it made a difference to this input, or give it only
+  with keyboard input, where focus matters.
+  Fixed in "Say what an input did (0099)": only the keyboard tools print it; the pointer
+  tools keep `windowActive: false` in their structured content.
 
 - **2026-12-11: a tool result that is empty looks broken next to the late instructions.**
   In the KDE rerun of design 0096, `object_tree {"className": "KItemListRoleEditor"}`

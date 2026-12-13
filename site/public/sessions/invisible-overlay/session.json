@@ -4,7 +4,7 @@
    "say": "The report: since the coupon feature went in, \"Place order\" sometimes does nothing, though Ctrl+Return works. First, what does the order form look like?",
    "call": "window_screenshot",
    "args": {},
-   "reply": "@0x16f675be8 QMainWindow \"Acme Orders\", 360x300 px. Image pixels are window coordinates.",
+   "reply": "@0x16b2ad948 QMainWindow \"Acme Orders\", 360x300 px. Image pixels are window coordinates.",
    "image": "1.png"
   },
   {
@@ -14,7 +14,7 @@
     "className": "QWidget",
     "root": "orderWindow"
    },
-   "reply": "@0x16f675be8 QMainWindow#orderWindow windowTitle=\"Acme Orders\"\n  @0xaa332b570 QWidget\n    @0xaa3102580 QLabel text=\"Quantity:\"\n    @0xaa3060bd0 QSpinBox#quantity text=\"1\"\n      @0xaa3100060 QLineEdit#qt_spinbox_lineedit text=\"1\"\n    @0xaa24048a0 QLabel text=\"Coupon:\"\n    @0xaa3328210 QLineEdit#couponEdit placeholderText=\"Coupon code\"\n    @0xaa332b630 QPushButton#applyCoupon text=\"Apply\"\n    @0xaa3102730 QLabel text=\"Total:\"\n    @0xaa3060cc0 QLabel#totalLabel text=\"$12.50\"\n    @0xaa332b690 QPushButton#placeOrder text=\"Place order\"\n    @0xaa3102760 QLabel#toast (hidden)\n  @0xaa332b810 QStatusBar\n    @0xaa3063de0 QSizeGrip"
+   "reply": "@0x16b2ad948 QMainWindow#orderWindow windowTitle=\"Acme Orders\"\n  @0x86515a160 QWidget\n    @0x865046910 QLabel text=\"Quantity:\"\n    @0x865008720 QSpinBox#quantity text=\"1\"\n      @0x865059260 QLineEdit#qt_spinbox_lineedit text=\"1\"\n    @0x865123240 QLabel text=\"Coupon:\"\n    @0x86515bfc0 QLineEdit#couponEdit placeholderText=\"Coupon code\"\n    @0x8651ffde0 QPushButton#applyCoupon text=\"Apply\"\n    @0x865046970 QLabel text=\"Total:\"\n    @0x865122ee0 QLabel#totalLabel text=\"$12.50\"\n    @0x86515a910 QPushButton#placeOrder text=\"Place order\"\n    @0x8651ffb70 QLabel#toast (hidden)\n  @0x8651ff990 QStatusBar\n    @0x8650469d0 QSizeGrip"
   },
   {
    "say": "Before chasing the bug, a baseline: does ordering work without a coupon? The application logs every order, so note where the log is now.",
@@ -22,7 +22,7 @@
    "args": {
     "limit": 1
    },
-   "reply": "{\"$message\":\"1 event(s); the buffer holds #1..#3; older matches omitted (raise limit or use sinceSequence)\",\"count\":1,\"events\":[{\"data\":{\"from\":[],\"reason\":\"ActiveWindowFocusReason\",\"to\":[\"@0xaa3060bd0 QSpinBox#quantity (the focus object of @0x16f675be8 QMainWindow \\\"Acme Orders\\\")\"]},\"level\":\"info\",\"message\":\"@0xaa3060bd0 QSpinBox#quantity text=\\\"1\\\" (ActiveWindowFocusReason), from none\",\"sequence\":3,\"source\":\"focus\",\"timestamp\":\"2026-12-05T05:24:06.937\"}],\"lastSequence\":3,\"more\":true}"
+   "reply": "{\"$message\":\"1 event(s); the buffer holds #1..#3; older matches omitted (raise limit or use sinceSequence)\",\"count\":1,\"events\":[{\"data\":{\"from\":[],\"reason\":\"ActiveWindowFocusReason\",\"to\":[\"@0x865008720 QSpinBox#quantity (the focus object of @0x16b2ad948 QMainWindow \\\"Acme Orders\\\")\"]},\"level\":\"info\",\"message\":\"@0x865008720 QSpinBox#quantity text=\\\"1\\\" (ActiveWindowFocusReason), from none\",\"sequence\":3,\"source\":\"focus\",\"timestamp\":\"2026-12-13T00:31:43.636\"}],\"lastSequence\":3,\"more\":true}"
   },
   {
    "say": "Click Place order, by its label, not by pixels.",
@@ -30,7 +30,7 @@
    "args": {
     "object": "QPushButton[text=Place order]"
    },
-   "reply": "Clicked at (180, 249) in @0x16f675be8 QMainWindow \"Acme Orders\" on @0xaa332b690 QPushButton#placeOrder text=\"Place order\"\nDelivered to (in order; each object before the last ignored the event and Qt passed it on):\n  press: @0xaa332b690 QPushButton#placeOrder"
+   "reply": "Clicked at (180, 249) in @0x16b2ad948 QMainWindow \"Acme Orders\" on @0x86515a910 QPushButton#placeOrder text=\"Place order\"\nDelivered to (in order; each object before the last ignored it):\n  press, release: @0x86515a910 QPushButton#placeOrder"
   },
   {
    "say": "And wait for the log line the click should produce. It comes: the order was placed.",
@@ -40,7 +40,7 @@
     "sinceSequence": 3,
     "timeoutMs": 2000
    },
-   "reply": "{\"events\":[{\"category\":\"acme.order\",\"data\":{\"file\":\".../examples/acme-orders/main.cpp\",\"function\":\"void OrderWindow::placeOrder()\",\"line\":122},\"level\":\"info\",\"message\":\"Order placed: quantity 1 total \\\"$12.50\\\"\",\"sequence\":5,\"source\":\"log\",\"timestamp\":\"2026-12-05T05:24:07.225\"}],\"lastSequence\":5,\"matched\":true,\"met\":true}"
+   "reply": "{\"events\":[{\"category\":\"acme.order\",\"data\":{\"file\":\".../examples/acme-orders/main.cpp\",\"function\":\"void OrderWindow::placeOrder()\",\"line\":122},\"level\":\"info\",\"message\":\"Order placed: quantity 1 total \\\"$12.50\\\"\",\"sequence\":5,\"source\":\"log\",\"timestamp\":\"2026-12-13T00:31:43.924\"}],\"lastSequence\":5,\"matched\":true,\"met\":true}"
   },
   {
    "say": "Now the report's steps: type the coupon...",
@@ -49,7 +49,7 @@
     "object": "couponEdit",
     "text": "save10"
    },
-   "reply": "Typed 6 character(s) in @0x16f675be8 QMainWindow \"Acme Orders\". Focus: @0xaa3328210 QLineEdit#couponEdit text=\"save10\"\nDelivered to (in order; each object before the last ignored the event and Qt passed it on):\n  key x6: @0xaa3328210 QLineEdit#couponEdit"
+   "reply": "{\"$message\":\"Typed 6 character(s) in @0x16b2ad948 QMainWindow \\\"Acme Orders\\\". Focus: unchanged, @0x86515bfc0 QLineEdit#couponEdit text=\\\"save10\\\"\\nDelivered to (in order; each object before the last ignored it):\\n  key x6: @0x86515bfc0 QLineEdit#couponEdit\",\"focusAfter\":\"@0x86515bfc0\",\"focusBefore\":\"@0x86515bfc0\"}"
   },
   {
    "say": "...and apply it.",
@@ -57,20 +57,20 @@
    "args": {
     "object": "applyCoupon"
    },
-   "reply": "Clicked at (311, 53.5) in @0x16f675be8 QMainWindow \"Acme Orders\" on @0xaa332b630 QPushButton#applyCoupon text=\"Apply\"\nDelivered to (in order; each object before the last ignored the event and Qt passed it on):\n  press: @0xaa332b630 QPushButton#applyCoupon"
+   "reply": "Clicked at (311, 53.5) in @0x16b2ad948 QMainWindow \"Acme Orders\" on @0x8651ffde0 QPushButton#applyCoupon text=\"Apply\"\nDelivered to (in order; each object before the last ignored it):\n  press, release: @0x8651ffde0 QPushButton#applyCoupon"
   },
   {
    "say": "A confirmation, a \"toast\", appears over the button for a moment.",
    "call": "window_screenshot",
    "args": {},
-   "reply": "@0x16f675be8 QMainWindow \"Acme Orders\", 360x300 px. Image pixels are window coordinates.",
+   "reply": "@0x16b2ad948 QMainWindow \"Acme Orders\", 360x300 px. Image pixels are window coordinates.",
    "image": "8.png"
   },
   {
    "say": "Two seconds later it has gone, and the form looks normal.",
    "call": "window_screenshot",
    "args": {},
-   "reply": "@0x16f675be8 QMainWindow \"Acme Orders\", 360x300 px. Image pixels are window coordinates.",
+   "reply": "@0x16b2ad948 QMainWindow \"Acme Orders\", 360x300 px. Image pixels are window coordinates.",
    "image": "9.png"
   },
   {
@@ -79,7 +79,7 @@
    "args": {
     "object": "placeOrder"
    },
-   "reply": "Clicked at (180, 249) in @0x16f675be8 QMainWindow \"Acme Orders\" on @0xaa3102760 QLabel#toast\nDelivered to (in order; each object before the last ignored the event and Qt passed it on):\n  press: @0xaa3102760 QLabel#toast -> @0xaa332b570 QWidget -> @0x16f675be8 QMainWindow#orderWindow\nNote: the press did not reach @0xaa332b690 QPushButton#placeOrder text=\"Place order\" or anything inside it; something else is receiving input at that point."
+   "reply": "Clicked at (180, 249) in @0x16b2ad948 QMainWindow \"Acme Orders\" on @0x8651ffb70 QLabel#toast\nDelivered to (in order; each object before the last ignored it):\n  press, release: @0x8651ffb70 QLabel#toast -> @0x86515a160 QWidget -> @0x16b2ad948 QMainWindow#orderWindow\nNote: the press did not reach @0x86515a910 QPushButton#placeOrder text=\"Place order\" or anything inside it; something else is receiving input at that point."
   },
   {
    "say": "And no order is placed: the bug, reproduced.",
@@ -98,7 +98,7 @@
     "depth": 2,
     "root": "orderWindow"
    },
-   "reply": "@0x16f675be8 QMainWindow#orderWindow windowTitle=\"Acme Orders\"\n  @0x104225620 QMainWindowLayout#_layout\n  @0xaa332b570 QWidget\n    @0xaa2c121a0 QVBoxLayout [+1 children]\n    @0xaa3102580 QLabel text=\"Quantity:\"\n    @0xaa3060bd0 QSpinBox#quantity text=\"1\" [+2 children]\n    @0xaa24048a0 QLabel text=\"Coupon:\"\n    @0xaa3328210 QLineEdit#couponEdit text=\"save10\" [+1 children]\n    @0xaa332b630 QPushButton#applyCoupon text=\"Apply\"\n    @0xaa3102730 QLabel text=\"Total:\"\n    @0xaa3060cc0 QLabel#totalLabel text=\"$11.25\"\n    @0xaa332b690 QPushButton#placeOrder text=\"Place order\"\n    @0xaa3102760 QLabel#toast\n  @0x10423e430 QShortcut\n  @0xaa332b810 QStatusBar\n    @0xaa3063de0 QSizeGrip\n    @0xaa332d2c0 QHBoxLayout [+1 children]"
+   "reply": "@0x16b2ad948 QMainWindow#orderWindow windowTitle=\"Acme Orders\"\n  @0x108931cf0 QMainWindowLayout#_layout\n  @0x86515a160 QWidget\n    @0x865129080 QVBoxLayout [+1 children]\n    @0x865046910 QLabel text=\"Quantity:\"\n    @0x865008720 QSpinBox#quantity text=\"1\" [+2 children]\n    @0x865123240 QLabel text=\"Coupon:\"\n    @0x86515bfc0 QLineEdit#couponEdit text=\"save10\" [+1 children]\n    @0x8651ffde0 QPushButton#applyCoupon text=\"Apply\"\n    @0x865046970 QLabel text=\"Total:\"\n    @0x865122ee0 QLabel#totalLabel text=\"$11.25\"\n    @0x86515a910 QPushButton#placeOrder text=\"Place order\"\n    @0x8651ffb70 QLabel#toast\n  @0x864edc0e0 QShortcut\n  @0x8651ff990 QStatusBar\n    @0x8650469d0 QSizeGrip\n    @0x8650e9840 QHBoxLayout [+1 children]"
   },
   {
    "say": "What is at the point we clicked? The toast.",
@@ -107,7 +107,7 @@
     "x": 180,
     "y": 249
    },
-   "reply": "@0xaa3102760 QLabel#toast\n  geometry in window: 1,221 358x56\n  in @0xaa332b570 QWidget\n  in @0x16f675be8 QMainWindow#orderWindow windowTitle=\"Acme Orders\""
+   "reply": "@0x8651ffb70 QLabel#toast\n  geometry in window: 1,221 358x56\n  in @0x86515a160 QWidget\n  in @0x16b2ad948 QMainWindow#orderWindow windowTitle=\"Acme Orders\""
   },
   {
    "say": "Visible, with no text and a transparent background: drawn as nothing, but covering the button.",
@@ -116,7 +116,7 @@
     "methods": false,
     "object": "toast"
    },
-   "reply": "@0xaa3102760 QLabel#toast\ninherits: QLabel > QFrame > QWidget > QObject\nparent: @0xaa332b570 QWidget\nchildren: 0\n\nproperties:\n  objectName: QString = \"toast\"\n  modal: bool = false (read-only)\n  windowModality: Qt::WindowModality = \"NonModal\"\n  enabled: bool = true\n  geometry: QRect = {\"height\":56,\"width\":358,\"x\":1,\"y\":221}\n  frameGeometry: QRect = {\"height\":56,\"width\":358,\"x\":1,\"y\":221} (read-only)\n  normalGeometry: QRect = {\"height\":0,\"width\":0,\"x\":0,\"y\":0} (read-only)\n  x: int = 1 (read-only)\n  y: int = 221 (read-only)\n  pos: QPoint = {\"x\":1,\"y\":221}\n  frameSize: QSize = {\"height\":56,\"width\":358} (read-only)\n  size: QSize = {\"height\":56,\"width\":358}\n  width: int = 358 (read-only)\n  height: int = 56 (read-only)\n  rect: QRect = {\"height\":56,\"width\":358,\"x\":0,\"y\":0} (read-only)\n  childrenRect: QRect = {\"height\":0,\"width\":0,\"x\":0,\"y\":0} (read-only)\n  childrenRegion: QRegion = \"<QRegion>\" (read-only)\n  sizePolicy: QSizePolicy = {}\n  minimumSize: QSize = {\"height\":0,\"width\":0}\n  maximumSize: QSize = {\"height\":16777215,\"width\":16777215}\n  minimumWidth: int = 0\n  minimumHeight: int = 0\n  maximumWidth: int = 16777215\n  maximumHeight: int = 16777215\n  sizeIncrement: QSize = {\"height\":0,\"width\":0}\n  baseSize: QSize = {\"height\":0,\"width\":0}\n  palette: QPalette = {}\n  font: QFont = {}\n  cursor: QCursor = \"<QCursor>\"\n  mouseTracking: bool = false\n  tabletTracking: bool = false\n  isActiveWindow: bool = true (read-only)\n  focusPolicy: Qt::FocusPolicy = \"NoFocus\"\n  focus: bool = false (read-only)\n  contextMenuPolicy: Qt::ContextMenuPolicy = \"DefaultContextMenu\"\n  updatesEnabled: bool = true\n  visible: bool = true\n  minimized: bool = false (read-only)\n  maximized: bool = false (read-only)\n  fullScreen: bool = false (read-only)\n  sizeHint: QSize = {\"height\":15,\"width\":7} (read-only)\n  minimumSizeHint: QSize = {\"height\":15,\"width\":7} (read-only)\n  acceptDrops: bool = false\n  windowTitle: QString = \"\"\n  windowIcon: QIcon = {}\n  windowIconText: QString = \"\"\n  windowOpacity: double = 1\n  windowModified: bool = false\n  toolTip: QString = \"\"\n  toolTipDuration: int = -1\n  statusTip: QString = \"\"\n  whatsThis: QString = \"\"\n  accessibleName: QString = \"\"\n  accessibleDescription: QString = \"\"\n  accessibleIdentifier: QString = \"\"\n  layoutDirection: Qt::LayoutDirection = \"LeftToRight\"\n  autoFillBackground: bool = false\n  styleSheet: QString = \"QLabel#toast { color: #1b5e20; font-weight: bold; background: transparent; }\"\n  locale: QLocale = {}\n  windowFilePath: QString = \"\"\n  inputMethodHints: QFlags<Qt::InputMethodHint> = \"ImhNone\"\n  frameShape: QFrame::Shape = \"NoFrame\"\n  frameShadow: QFrame::Shadow = \"Plain\"\n  lineWidth: int = 1\n  midLineWidth: int = 0\n  frameWidth: int = 0 (read-only)\n  frameRect: QRect = {\"height\":56,\"width\":358,\"x\":0,\"y\":0}\n  text: QString = \"\"\n  textFormat: Qt::TextFormat = \"AutoText\"\n  pixmap: QPixmap = \"<QPixmap>\"\n  scaledContents: bool = false\n  alignment: QFlags<Qt::AlignmentFlag> = \"AlignCenter\"\n  wordWrap: bool = false\n  margin: int = 0\n  indent: int = -1\n  openExternalLinks: bool = false\n  textInteractionFlags: QFlags<Qt::TextInteractionFlag> = \"LinksAccessibleByMouse\"\n  hasSelectedText: bool = false (read-only)\n  selectedText: QString = \"\" (read-only)"
+   "reply": "@0x8651ffb70 QLabel#toast\ninherits: QLabel > QFrame > QWidget > QObject\nparent: @0x86515a160 QWidget\nchildren: 0\n\nproperties:\n  objectName: QString = \"toast\"\n  modal: bool = false (read-only)\n  windowModality: Qt::WindowModality = \"NonModal\"\n  enabled: bool = true\n  geometry: QRect = {\"height\":56,\"width\":358,\"x\":1,\"y\":221}\n  frameGeometry: QRect = {\"height\":56,\"width\":358,\"x\":1,\"y\":221} (read-only)\n  normalGeometry: QRect = {\"height\":0,\"width\":0,\"x\":0,\"y\":0} (read-only)\n  x: int = 1 (read-only)\n  y: int = 221 (read-only)\n  pos: QPoint = {\"x\":1,\"y\":221}\n  frameSize: QSize = {\"height\":56,\"width\":358} (read-only)\n  size: QSize = {\"height\":56,\"width\":358}\n  width: int = 358 (read-only)\n  height: int = 56 (read-only)\n  rect: QRect = {\"height\":56,\"width\":358,\"x\":0,\"y\":0} (read-only)\n  childrenRect: QRect = {\"height\":0,\"width\":0,\"x\":0,\"y\":0} (read-only)\n  childrenRegion: QRegion = \"<QRegion>\" (read-only)\n  sizePolicy: QSizePolicy = {}\n  minimumSize: QSize = {\"height\":0,\"width\":0}\n  maximumSize: QSize = {\"height\":16777215,\"width\":16777215}\n  minimumWidth: int = 0\n  minimumHeight: int = 0\n  maximumWidth: int = 16777215\n  maximumHeight: int = 16777215\n  sizeIncrement: QSize = {\"height\":0,\"width\":0}\n  baseSize: QSize = {\"height\":0,\"width\":0}\n  palette: QPalette = {}\n  font: QFont = {}\n  cursor: QCursor = \"<QCursor>\"\n  mouseTracking: bool = false\n  tabletTracking: bool = false\n  isActiveWindow: bool = true (read-only)\n  focusPolicy: Qt::FocusPolicy = \"NoFocus\"\n  focus: bool = false (read-only)\n  contextMenuPolicy: Qt::ContextMenuPolicy = \"DefaultContextMenu\"\n  updatesEnabled: bool = true\n  visible: bool = true\n  minimized: bool = false (read-only)\n  maximized: bool = false (read-only)\n  fullScreen: bool = false (read-only)\n  sizeHint: QSize = {\"height\":15,\"width\":7} (read-only)\n  minimumSizeHint: QSize = {\"height\":15,\"width\":7} (read-only)\n  acceptDrops: bool = false\n  windowTitle: QString = \"\"\n  windowIcon: QIcon = {}\n  windowIconText: QString = \"\"\n  windowOpacity: double = 1\n  windowModified: bool = false\n  toolTip: QString = \"\"\n  toolTipDuration: int = -1\n  statusTip: QString = \"\"\n  whatsThis: QString = \"\"\n  accessibleName: QString = \"\"\n  accessibleDescription: QString = \"\"\n  accessibleIdentifier: QString = \"\"\n  layoutDirection: Qt::LayoutDirection = \"LeftToRight\"\n  autoFillBackground: bool = false\n  styleSheet: QString = \"QLabel#toast { color: #1b5e20; font-weight: bold; background: transparent; }\"\n  locale: QLocale = {}\n  windowFilePath: QString = \"\"\n  inputMethodHints: QFlags<Qt::InputMethodHint> = \"ImhNone\"\n  frameShape: QFrame::Shape = \"NoFrame\"\n  frameShadow: QFrame::Shadow = \"Plain\"\n  lineWidth: int = 1\n  midLineWidth: int = 0\n  frameWidth: int = 0 (read-only)\n  frameRect: QRect = {\"height\":56,\"width\":358,\"x\":0,\"y\":0}\n  text: QString = \"\"\n  textFormat: Qt::TextFormat = \"AutoText\"\n  pixmap: QPixmap = \"<QPixmap>\"\n  scaledContents: bool = false\n  alignment: QFlags<Qt::AlignmentFlag> = \"AlignCenter\"\n  wordWrap: bool = false\n  margin: int = 0\n  indent: int = -1\n  openExternalLinks: bool = false\n  textInteractionFlags: QFlags<Qt::TextInteractionFlag> = \"LinksAccessibleByMouse\"\n  hasSelectedText: bool = false (read-only)\n  selectedText: QString = \"\" (read-only)"
   },
   {
    "say": "The button is underneath it.",
@@ -125,7 +125,7 @@
     "methods": false,
     "object": "placeOrder"
    },
-   "reply": "@0xaa332b690 QPushButton#placeOrder text=\"Place order\"\ninherits: QPushButton > QAbstractButton > QWidget > QObject\nparent: @0xaa332b570 QWidget\nchildren: 0\n\nproperties:\n  objectName: QString = \"placeOrder\"\n  modal: bool = false (read-only)\n  windowModality: Qt::WindowModality = \"NonModal\"\n  enabled: bool = true\n  geometry: QRect = {\"height\":40,\"width\":342,\"x\":9,\"y\":229}\n  frameGeometry: QRect = {\"height\":40,\"width\":342,\"x\":9,\"y\":229} (read-only)\n  normalGeometry: QRect = {\"height\":0,\"width\":0,\"x\":0,\"y\":0} (read-only)\n  x: int = 9 (read-only)\n  y: int = 229 (read-only)\n  pos: QPoint = {\"x\":9,\"y\":229}\n  frameSize: QSize = {\"height\":40,\"width\":342} (read-only)\n  size: QSize = {\"height\":40,\"width\":342}\n  width: int = 342 (read-only)\n  height: int = 40 (read-only)\n  rect: QRect = {\"height\":40,\"width\":342,\"x\":0,\"y\":0} (read-only)\n  childrenRect: QRect = {\"height\":0,\"width\":0,\"x\":0,\"y\":0} (read-only)\n  childrenRegion: QRegion = \"<QRegion>\" (read-only)\n  sizePolicy: QSizePolicy = {}\n  minimumSize: QSize = {\"height\":40,\"width\":0}\n  maximumSize: QSize = {\"height\":16777215,\"width\":16777215}\n  minimumWidth: int = 0\n  minimumHeight: int = 40\n  maximumWidth: int = 16777215\n  maximumHeight: int = 16777215\n  sizeIncrement: QSize = {\"height\":0,\"width\":0}\n  baseSize: QSize = {\"height\":0,\"width\":0}\n  palette: QPalette = {}\n  font: QFont = {}\n  cursor: QCursor = \"<QCursor>\"\n  mouseTracking: bool = false\n  tabletTracking: bool = false\n  isActiveWindow: bool = true (read-only)\n  focusPolicy: Qt::FocusPolicy = \"StrongFocus\"\n  focus: bool = false (read-only)\n  contextMenuPolicy: Qt::ContextMenuPolicy = \"DefaultContextMenu\"\n  updatesEnabled: bool = true\n  visible: bool = true\n  minimized: bool = false (read-only)\n  maximized: bool = false (read-only)\n  fullScreen: bool = false (read-only)\n  sizeHint: QSize = {\"height\":25,\"width\":85} (read-only)\n  minimumSizeHint: QSize = {\"height\":25,\"width\":85} (read-only)\n  acceptDrops: bool = false\n  windowTitle: QString = \"\"\n  windowIcon: QIcon = {}\n  windowIconText: QString = \"\"\n  windowOpacity: double = 1\n  windowModified: bool = false\n  toolTip: QString = \"\"\n  toolTipDuration: int = -1\n  statusTip: QString = \"\"\n  whatsThis: QString = \"\"\n  accessibleName: QString = \"\"\n  accessibleDescription: QString = \"\"\n  accessibleIdentifier: QString = \"\"\n  layoutDirection: Qt::LayoutDirection = \"LeftToRight\"\n  autoFillBackground: bool = false\n  styleSheet: QString = \"\"\n  locale: QLocale = {}\n  windowFilePath: QString = \"\"\n  inputMethodHints: QFlags<Qt::InputMethodHint> = \"ImhNone\"\n  text: QString = \"Place order\"\n  icon: QIcon = {}\n  iconSize: QSize = {\"height\":21,\"width\":21}\n  shortcut: QKeySequence = {}\n  checkable: bool = false\n  checked: bool = false\n  autoRepeat: bool = false\n  autoExclusive: bool = false\n  autoRepeatDelay: int = 300\n  autoRepeatInterval: int = 100\n  down: bool = false\n  autoDefault: bool = false\n  default: bool = false\n  flat: bool = false"
+   "reply": "@0x86515a910 QPushButton#placeOrder text=\"Place order\"\ninherits: QPushButton > QAbstractButton > QWidget > QObject\nparent: @0x86515a160 QWidget\nchildren: 0\n\nproperties:\n  objectName: QString = \"placeOrder\"\n  modal: bool = false (read-only)\n  windowModality: Qt::WindowModality = \"NonModal\"\n  enabled: bool = true\n  geometry: QRect = {\"height\":40,\"width\":342,\"x\":9,\"y\":229}\n  frameGeometry: QRect = {\"height\":40,\"width\":342,\"x\":9,\"y\":229} (read-only)\n  normalGeometry: QRect = {\"height\":0,\"width\":0,\"x\":0,\"y\":0} (read-only)\n  x: int = 9 (read-only)\n  y: int = 229 (read-only)\n  pos: QPoint = {\"x\":9,\"y\":229}\n  frameSize: QSize = {\"height\":40,\"width\":342} (read-only)\n  size: QSize = {\"height\":40,\"width\":342}\n  width: int = 342 (read-only)\n  height: int = 40 (read-only)\n  rect: QRect = {\"height\":40,\"width\":342,\"x\":0,\"y\":0} (read-only)\n  childrenRect: QRect = {\"height\":0,\"width\":0,\"x\":0,\"y\":0} (read-only)\n  childrenRegion: QRegion = \"<QRegion>\" (read-only)\n  sizePolicy: QSizePolicy = {}\n  minimumSize: QSize = {\"height\":40,\"width\":0}\n  maximumSize: QSize = {\"height\":16777215,\"width\":16777215}\n  minimumWidth: int = 0\n  minimumHeight: int = 40\n  maximumWidth: int = 16777215\n  maximumHeight: int = 16777215\n  sizeIncrement: QSize = {\"height\":0,\"width\":0}\n  baseSize: QSize = {\"height\":0,\"width\":0}\n  palette: QPalette = {}\n  font: QFont = {}\n  cursor: QCursor = \"<QCursor>\"\n  mouseTracking: bool = false\n  tabletTracking: bool = false\n  isActiveWindow: bool = true (read-only)\n  focusPolicy: Qt::FocusPolicy = \"StrongFocus\"\n  focus: bool = false (read-only)\n  contextMenuPolicy: Qt::ContextMenuPolicy = \"DefaultContextMenu\"\n  updatesEnabled: bool = true\n  visible: bool = true\n  minimized: bool = false (read-only)\n  maximized: bool = false (read-only)\n  fullScreen: bool = false (read-only)\n  sizeHint: QSize = {\"height\":25,\"width\":85} (read-only)\n  minimumSizeHint: QSize = {\"height\":25,\"width\":85} (read-only)\n  acceptDrops: bool = false\n  windowTitle: QString = \"\"\n  windowIcon: QIcon = {}\n  windowIconText: QString = \"\"\n  windowOpacity: double = 1\n  windowModified: bool = false\n  toolTip: QString = \"\"\n  toolTipDuration: int = -1\n  statusTip: QString = \"\"\n  whatsThis: QString = \"\"\n  accessibleName: QString = \"\"\n  accessibleDescription: QString = \"\"\n  accessibleIdentifier: QString = \"\"\n  layoutDirection: Qt::LayoutDirection = \"LeftToRight\"\n  autoFillBackground: bool = false\n  styleSheet: QString = \"\"\n  locale: QLocale = {}\n  windowFilePath: QString = \"\"\n  inputMethodHints: QFlags<Qt::InputMethodHint> = \"ImhNone\"\n  text: QString = \"Place order\"\n  icon: QIcon = {}\n  iconSize: QSize = {\"height\":21,\"width\":21}\n  shortcut: QKeySequence = {}\n  checkable: bool = false\n  checked: bool = false\n  autoRepeat: bool = false\n  autoExclusive: bool = false\n  autoRepeatDelay: int = 300\n  autoRepeatInterval: int = 100\n  down: bool = false\n  autoDefault: bool = false\n  default: bool = false\n  flat: bool = false"
   },
   {
    "say": "Does it explain every clue? A keyboard shortcut doesn't go through the mouse...",
@@ -133,7 +133,7 @@
    "args": {
     "keys": "Ctrl+Return"
    },
-   "reply": "Pressed Ctrl+Return in @0x16f675be8 QMainWindow \"Acme Orders\". Focus: @0xaa332b630 QPushButton#applyCoupon text=\"Apply\"\nDelivered to (in order; each object before the last ignored the event and Qt passed it on):\n  key: (shortcut) @0x10423e430 QShortcut"
+   "reply": "{\"$message\":\"Pressed Ctrl+Return in @0x16b2ad948 QMainWindow \\\"Acme Orders\\\". Focus: unchanged, @0x8651ffde0 QPushButton#applyCoupon text=\\\"Apply\\\"\\nDelivered to (in order; each object before the last ignored it):\\n  key: (shortcut) @0x864edc0e0 QShortcut\",\"focusAfter\":\"@0x8651ffde0\",\"focusBefore\":\"@0x8651ffde0\"}"
   },
   {
    "say": "...so Ctrl+Return places the order, as the report said.",
@@ -143,7 +143,7 @@
     "sinceSequence": 8,
     "timeoutMs": 2000
    },
-   "reply": "{\"events\":[{\"category\":\"acme.order\",\"data\":{\"file\":\".../examples/acme-orders/main.cpp\",\"function\":\"void OrderWindow::placeOrder()\",\"line\":122},\"level\":\"info\",\"message\":\"Order placed: quantity 1 total \\\"$11.25\\\"\",\"sequence\":9,\"source\":\"log\",\"timestamp\":\"2026-12-05T05:24:13.063\"}],\"lastSequence\":9,\"matched\":true,\"met\":true}"
+   "reply": "{\"events\":[{\"category\":\"acme.order\",\"data\":{\"file\":\".../examples/acme-orders/main.cpp\",\"function\":\"void OrderWindow::placeOrder()\",\"line\":122},\"level\":\"info\",\"message\":\"Order placed: quantity 1 total \\\"$11.25\\\"\",\"sequence\":9,\"source\":\"log\",\"timestamp\":\"2026-12-13T00:31:50.252\"}],\"lastSequence\":9,\"matched\":true,\"met\":true}"
   },
   {
    "say": "Prove it before changing code: hide the toast in the running application.",
@@ -153,7 +153,7 @@
     "property": "visible",
     "value": false
    },
-   "reply": "@0xaa3102760 QLabel#toast (hidden).visible = false"
+   "reply": "@0x8651ffb70 QLabel#toast (hidden).visible = false"
   },
   {
    "say": "Click Place order once more: it reaches the button.",
@@ -161,7 +161,7 @@
    "args": {
     "object": "placeOrder"
    },
-   "reply": "Clicked at (180, 249) in @0x16f675be8 QMainWindow \"Acme Orders\" on @0xaa332b690 QPushButton#placeOrder text=\"Place order\"\nDelivered to (in order; each object before the last ignored the event and Qt passed it on):\n  press: @0xaa332b690 QPushButton#placeOrder"
+   "reply": "Clicked at (180, 249) in @0x16b2ad948 QMainWindow \"Acme Orders\" on @0x86515a910 QPushButton#placeOrder text=\"Place order\"\nDelivered to (in order; each object before the last ignored it):\n  press, release: @0x86515a910 QPushButton#placeOrder"
   },
   {
    "say": "And the order is placed. The theory holds; the fix is to hide the toast instead of clearing it.",
@@ -171,7 +171,7 @@
     "sinceSequence": 9,
     "timeoutMs": 2000
    },
-   "reply": "{\"events\":[{\"category\":\"acme.order\",\"data\":{\"file\":\".../examples/acme-orders/main.cpp\",\"function\":\"void OrderWindow::placeOrder()\",\"line\":122},\"level\":\"info\",\"message\":\"Order placed: quantity 1 total \\\"$11.25\\\"\",\"sequence\":11,\"source\":\"log\",\"timestamp\":\"2026-12-05T05:24:13.289\"}],\"lastSequence\":11,\"matched\":true,\"met\":true}"
+   "reply": "{\"events\":[{\"category\":\"acme.order\",\"data\":{\"file\":\".../examples/acme-orders/main.cpp\",\"function\":\"void OrderWindow::placeOrder()\",\"line\":122},\"level\":\"info\",\"message\":\"Order placed: quantity 1 total \\\"$11.25\\\"\",\"sequence\":11,\"source\":\"log\",\"timestamp\":\"2026-12-13T00:31:50.500\"}],\"lastSequence\":11,\"matched\":true,\"met\":true}"
   }
  ]
 }

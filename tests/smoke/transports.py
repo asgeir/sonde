@@ -85,7 +85,7 @@ def run_http():
 
     r, text = c.call("input_click", object="QPushButton[text=Greet]")
     check("QPushButton#greetButton" in text, f"input_click hits button: {text}")
-    check("press: " in text and "Note:" not in text, "input_click reports the press reached the button")
+    check("press, release: " in text and "Note:" not in text, "input_click reports the press and release reached the button")
     r, text = c.call("event_wait", sinceSequence=last, sources=["signals"], timeoutMs=2000)
     check(r["structuredContent"]["matched"] and "clicked(false)" in text, f"signal_watch saw clicked(): {text}")
     r, text = c.call("signal_unwatch", watch=watch)

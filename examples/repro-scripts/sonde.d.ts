@@ -154,7 +154,7 @@ interface InputKeysArgs {
     /** Window. */
     window?: string;
 }
-/** Press a key or key combination in QKeySequence syntax: 'Return', 'Escape', 'Tab', 'PgDown', 'F5', 'Ctrl+S', 'Shift+Tab', or a sequence such as 'Ctrl+K, Ctrl+C'. */
+/** Press a key or key combination in QKeySequence syntax: 'Return', 'Tab', 'F5', 'Ctrl+S', or a sequence such as 'Ctrl+K, Ctrl+C'. Fires shortcuts as a real key. */
 declare function input_keys(args: InputKeysArgs): SondeResult;
 
 interface InputScrollArgs {

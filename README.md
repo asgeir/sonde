@@ -25,10 +25,10 @@ real output, trimmed):
 
 ```text
 $ sonde input_click '{"object": "placeOrder"}'
-Clicked at (180, 249) in @0x16f675be8 QMainWindow "Acme Orders" on @0xaa3102760 QLabel#toast
-Delivered to (in order; each object before the last ignored the event and Qt passed it on):
-  press: @0xaa3102760 QLabel#toast -> @0xaa332b570 QWidget -> @0x16f675be8 QMainWindow#orderWindow
-Note: the press did not reach @0xaa332b690 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+Clicked at (180, 249) in @0x16b2ad948 QMainWindow "Acme Orders" on @0x8651ffb70 QLabel#toast
+Delivered to (in order; each object before the last ignored it):
+  press, release: @0x8651ffb70 QLabel#toast -> @0x86515a160 QWidget -> @0x16b2ad948 QMainWindow#orderWindow
+Note: the press did not reach @0x86515a910 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
 ```
 
 A transparent "coupon applied" label was never hidden, only emptied, and

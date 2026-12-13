@@ -159,6 +159,10 @@ def run_sweep(client, log_path, label="sweep", events=False, profile=None):
             for key in ("snapshot", "trace"):
                 if key in structured:
                     found[key] = structured[key]
+            # The keyboard tools say where focus was and is (design 0099).
+            if (tool in ("input_keys", "input_text") and not body.get("result", {}).get("isError")
+                    and not {"focusBefore", "focusAfter"} <= set(structured)):
+                unanswered.append(f"{arguments}: no focusBefore and focusAfter in {structured}")
         check(not unanswered, f"{label}: {tool}, {len(calls)} call(s) answered"
               + ("" if not unanswered else ": " + "; ".join(unanswered)))
 

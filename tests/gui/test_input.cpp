@@ -23,6 +23,7 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QRadioButton>
 #include <QtWidgets/QScrollBar>
+#include <QtWidgets/QTabBar>
 
 #if !defined(Q_OS_WIN)
 #  include <dlfcn.h>
@@ -290,6 +291,34 @@ TEST_F(GuiTest, InvalidButtons)
             text(QStringLiteral("input_click"), a).contains(QStringLiteral("Invalid arguments")));
 }
 
+TEST_F(GuiTest, KeyboardToolsSayWhetherFocusMoved)
+{
+    // A key that moves nothing says so, and one that does names both ends (design 0099).
+    QJsonObject r = call(QStringLiteral("input_keys"),
+                         { { QStringLiteral("object"), QStringLiteral("edit") },
+                           { QStringLiteral("keys"), QStringLiteral("End") },
+                           { QStringLiteral("settleMs"), 0 } });
+    QString t = resultText(r);
+    EXPECT_TRUE(t.contains(QStringLiteral("Focus: unchanged, ") + ObjectTree::idFor(edit)))
+            << t.toStdString();
+    QJsonObject structured = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(structured.value(QStringLiteral("focusBefore")).toString(), ObjectTree::idFor(edit));
+    EXPECT_EQ(structured.value(QStringLiteral("focusAfter")).toString(), ObjectTree::idFor(edit));
+
+    r = call(QStringLiteral("input_keys"),
+             { { QStringLiteral("keys"), QStringLiteral("Tab") },
+               { QStringLiteral("settleMs"), 0 } });
+    t = resultText(r);
+    QWidget *const next = QApplication::focusWidget();
+    ASSERT_NE(next, edit) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Focus: ") + ObjectTree::describeBrief(edit)
+                           + QStringLiteral(" -> ") + ObjectTree::idFor(next)))
+            << t.toStdString();
+    structured = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(structured.value(QStringLiteral("focusBefore")).toString(), ObjectTree::idFor(edit));
+    EXPECT_EQ(structured.value(QStringLiteral("focusAfter")).toString(), ObjectTree::idFor(next));
+}
+
 TEST_F(GuiTest, KeyPressAndShortcuts)
 {
     edit->clear();
@@ -454,8 +483,8 @@ TEST_F(GuiTest, ClickAWidgetInAGraphicsScene)
 
 TEST_F(GuiTest, InputToAnInactiveWindowSaysSo)
 {
-    // Another window takes activation; input to the form still arrives, and the reply says
-    // the form wasn't active, and what that changes (design 0047).
+    // Another window takes activation; input to the form still arrives, and the structured
+    // content says the form wasn't active (designs 0047, 0099).
     QWidget other;
     other.setWindowTitle(QStringLiteral("Other Window"));
     other.resize(120, 80);
@@ -464,17 +493,14 @@ TEST_F(GuiTest, InputToAnInactiveWindowSaysSo)
     ASSERT_TRUE(QTest::qWaitForWindowActive(&other, 2000));
     ASSERT_FALSE(form->isActiveWindow());
 
+    // A pointer tool: no note, since pointer events arrive as usual, but the structured
+    // field says it (design 0099).
     QJsonObject r = call(QStringLiteral("input_click"),
                          { { QStringLiteral("object"), QStringLiteral("button") },
                            { QStringLiteral("settleMs"), 0 } });
     EXPECT_EQ(buttonClicks, 1);
     QString t = resultText(r);
-    EXPECT_TRUE(t.contains(QStringLiteral(
-            "wasn't active (another of its windows is). Keyboard focus and the text caret may "
-            "differ from real use; pointer events were delivered as usual. To act as with an "
-            "active window, ask the user to click the window once, or hand it over with "
-            "app_handover.")))
-            << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
     EXPECT_EQ(r.value(QStringLiteral("structuredContent"))
                       .toObject()
                       .value(QStringLiteral("windowActive")),
@@ -554,7 +580,8 @@ TEST_F(GuiTest, KeysFromTheBackgroundActInsideQtOnly)
     EXPECT_TRUE(t.contains(QStringLiteral("Note: the application is in the background, so "
                                           "Sonde made")))
             << t.toStdString();
-    EXPECT_TRUE(t.contains(QStringLiteral("Focus: ") + ObjectTree::idFor(edit))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Focus: unchanged, ") + ObjectTree::idFor(edit)))
+            << t.toStdString();
     const QJsonObject structured = r.value(QStringLiteral("structuredContent")).toObject();
     EXPECT_EQ(structured.value(QStringLiteral("activatedInQt")), QJsonValue(true));
     EXPECT_EQ(structured.value(QStringLiteral("windowActive")), QJsonValue(false));
@@ -570,11 +597,17 @@ TEST_F(GuiTest, KeysFromTheBackgroundActInsideQtOnly)
     EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
     EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
 
-    // The mouse tools leave the window as it is, with 0078's note.
-    t = text(QStringLiteral("input_move"),
-             { { QStringLiteral("object"), QStringLiteral("button") },
-               { QStringLiteral("settleMs"), 0 } });
-    EXPECT_TRUE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
+    // The mouse tools leave the window as it is, and say so only in the structured content
+    // (design 0099).
+    const QJsonObject moved = call(QStringLiteral("input_move"),
+                                   { { QStringLiteral("object"), QStringLiteral("button") },
+                                     { QStringLiteral("settleMs"), 0 } });
+    t = resultText(moved);
+    EXPECT_FALSE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
+    EXPECT_EQ(moved.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("windowActive")),
+              QJsonValue(false));
 }
 
 TEST_F(GuiTest, KeysFromTheBackgroundReachAQuickItemWithActiveFocus)
@@ -681,8 +714,8 @@ TEST_F(GuiTest, KeysFromTheBackgroundWithoutActivationInsideQtSayWhatTheyMissed)
     EXPECT_TRUE(t.contains(QStringLiteral("QAction#saveAction, but it didn't fire: shortcuts need "
                                           "an active window. Keyboard focus")))
             << t.toStdString();
-    EXPECT_TRUE(t.contains(QStringLiteral("Focus: none while the window is inactive; its keys go "
-                                          "to")))
+    EXPECT_TRUE(t.contains(QStringLiteral("Focus: unchanged; none while the window is inactive; "
+                                          "its keys go to")))
             << t.toStdString();
     const QJsonObject missed = r.value(QStringLiteral("structuredContent"))
                                        .toObject()
@@ -717,8 +750,8 @@ TEST_F(GuiTest, KeysFromTheBackgroundWithoutActivationInsideQtSayWhatTheyMissed)
     EXPECT_EQ(saves, 1) << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
     putInBackground();
-    t = text(QStringLiteral("input_move"),
-             { { QStringLiteral("object"), QStringLiteral("button") },
+    t = text(QStringLiteral("input_keys"),
+             { { QStringLiteral("keys"), QStringLiteral("Ctrl+J") },
                { QStringLiteral("settleMs"), 0 } });
     EXPECT_TRUE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
 }
@@ -745,9 +778,93 @@ TEST_F(GuiTest, ClickReportsDelivery)
                            { { QStringLiteral("object"), QStringLiteral("button") },
                              { QStringLiteral("settleMs"), 0 } });
     EXPECT_TRUE(t.contains(QStringLiteral("Delivered to"))) << t.toStdString();
-    EXPECT_TRUE(t.contains(QStringLiteral("press: ") + ObjectTree::idFor(button)))
+    // A release that goes where the press did shares its line (design 0099).
+    EXPECT_TRUE(t.contains(QStringLiteral("press, release: ") + ObjectTree::idFor(button)))
             << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("did not reach"))) << t.toStdString();
+}
+
+namespace {
+/// @brief Acts on the release, as QTabBar does on a middle click: ignores the press.
+class ActsOnRelease : public QWidget
+{
+public:
+    using QWidget::QWidget;
+    int releases = 0; ///< Releases it took.
+
+protected:
+    /// @brief Ignores the press, which goes on to the parent.
+    void mousePressEvent(QMouseEvent *event) override { event->ignore(); }
+    /// @brief Takes the release.
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        ++releases;
+        event->accept();
+    }
+};
+
+/// @brief Sends a wheel event on to @p target from its own handler, as Dolphin's smooth
+///        scroller does.
+class SendsWheelOn : public QWidget
+{
+public:
+    /// @brief Sends its wheel events on to @p target.
+    SendsWheelOn(QWidget *target, QWidget *parent) : QWidget(parent), m_target(target) { }
+
+protected:
+    /// @brief Sends a copy of @p event to the target, and takes it.
+    void wheelEvent(QWheelEvent *event) override
+    {
+        QWheelEvent copy(event->position(), event->globalPosition(), event->pixelDelta(),
+                         event->angleDelta(), event->buttons(), event->modifiers(), event->phase(),
+                         event->inverted());
+        QCoreApplication::sendEvent(m_target, &copy);
+        event->accept();
+    }
+
+private:
+    QWidget *m_target; ///< Where its wheel events go.
+};
+} // namespace
+
+TEST_F(GuiTest, ClickReportsAReleaseThatWentElsewhere)
+{
+    // The press goes up to the form, the release stays: the reply shows both (design 0099).
+    auto *widget = new ActsOnRelease(form.get());
+    widget->setObjectName(QStringLiteral("onRelease"));
+    widget->setGeometry(button->geometry());
+    widget->show();
+    widget->raise();
+    const QString t = text(QStringLiteral("input_click"),
+                           { { QStringLiteral("object"), QStringLiteral("onRelease") },
+                             { QStringLiteral("settleMs"), 0 } });
+    const QString id = ObjectTree::idFor(widget);
+    EXPECT_EQ(widget->releases, 1);
+    delete widget;
+    EXPECT_TRUE(t.contains(QStringLiteral("  press: ") + id)) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("  release: ") + id)) << t.toStdString();
+}
+
+TEST_F(GuiTest, ScrollReportsAnEventSentOnByAHandler)
+{
+    // The sibling it is sent to isn't the sender's parent: Qt didn't pass it up.
+    auto *sink = new QWidget(form.get());
+    sink->setObjectName(QStringLiteral("sink"));
+    auto *sender = new SendsWheelOn(sink, form.get());
+    sender->setObjectName(QStringLiteral("sender"));
+    sender->setGeometry(button->geometry());
+    sender->show();
+    sender->raise();
+    const QString t = text(QStringLiteral("input_scroll"),
+                           { { QStringLiteral("object"), QStringLiteral("sender") },
+                             { QStringLiteral("deltaY"), 1 },
+                             { QStringLiteral("settleMs"), 0 } });
+    const QString senderId = ObjectTree::describeBrief(sender);
+    const QString sinkId = ObjectTree::describeBrief(sink);
+    delete sender;
+    delete sink;
+    EXPECT_TRUE(t.contains(senderId + QStringLiteral(" -> (sent on, not passed up) ") + sinkId))
+            << t.toStdString();
 }
 
 TEST_F(GuiTest, ClickThroughAnOverlayIsExplained)
@@ -1119,4 +1236,76 @@ TEST_F(GuiTest, AClickThatOpensADialogWithOpenNamesIt)
     const QString plain = text(QStringLiteral("input_click"),
                                { { QStringLiteral("object"), QStringLiteral("check") } });
     EXPECT_FALSE(plain.contains(QStringLiteral("modal"))) << plain.toStdString();
+}
+
+TEST_F(GuiTest, InspectingATabBarGivesWhereEachTabIs)
+{
+    // Tabs aren't objects: object_inspect says where each is, in the coordinates the
+    // input tools take, and a click there reaches the tab (design 0099).
+    auto *bar = new QTabBar(form.get());
+    bar->setObjectName(QStringLiteral("tabs"));
+    bar->addTab(QStringLiteral("Home"));
+    bar->addTab(QStringLiteral("tmp"));
+    bar->addTab(QStringLiteral("usr"));
+    bar->move(0, form->height() - 40);
+    bar->resize(bar->sizeHint());
+    bar->show();
+    bar->raise();
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("tabs") } });
+    const QPoint centre = bar->mapTo(form.get(), bar->tabRect(2).center());
+    EXPECT_TRUE(t.contains(QStringLiteral("tabs (window coordinates): 3"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(
+            QStringLiteral("tab 2: \"usr\", centre (%1, %2)").arg(centre.x()).arg(centre.y())))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("tab 0: \"Home\""))
+                && t.contains(QStringLiteral(", current")))
+            << t.toStdString();
+    text(QStringLiteral("input_click"),
+         { { QStringLiteral("window"), QStringLiteral("form") },
+           { QStringLiteral("x"), centre.x() },
+           { QStringLiteral("y"), centre.y() },
+           { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(bar->currentIndex(), 2);
+    delete bar;
+}
+
+TEST_F(GuiTest, ScrollSaysWhatScrolled)
+{
+    // What the wheel moved, or that nothing did: Qt doesn't say whether anything accepted
+    // the event, but the scroll bars do (design 0099).
+    list->scrollToTop();
+    const QScrollBar *bar = list->verticalScrollBar();
+    ASSERT_EQ(bar->value(), 0);
+    QJsonObject r = call(QStringLiteral("input_scroll"),
+                         { { QStringLiteral("object"), QStringLiteral("list") },
+                           { QStringLiteral("deltaY"), -1 },
+                           { QStringLiteral("settleMs"), 0 } });
+    QString t = resultText(r);
+    EXPECT_EQ(bar->value(), 0) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Nothing scrolled"))) << t.toStdString();
+    EXPECT_TRUE(r.value(QStringLiteral("structuredContent"))
+                        .toObject()
+                        .value(QStringLiteral("scrolled"))
+                        .toArray()
+                        .isEmpty());
+
+    r = call(QStringLiteral("input_scroll"),
+             { { QStringLiteral("object"), QStringLiteral("list") },
+               { QStringLiteral("deltaY"), 1 },
+               { QStringLiteral("settleMs"), 0 } });
+    t = resultText(r);
+    ASSERT_GT(bar->value(), 0) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Scrolled:\n  ") + ObjectTree::describeBrief(bar)
+                           + QStringLiteral(" in ") + ObjectTree::describeBrief(list)
+                           + QStringLiteral(": value 0 -> %1").arg(bar->value())))
+            << t.toStdString();
+    const QJsonArray scrolled = r.value(QStringLiteral("structuredContent"))
+                                        .toObject()
+                                        .value(QStringLiteral("scrolled"))
+                                        .toArray();
+    ASSERT_EQ(scrolled.size(), 1);
+    EXPECT_EQ(scrolled.at(0).toObject().value(QStringLiteral("object")).toString(),
+              ObjectTree::idFor(bar));
+    EXPECT_EQ(scrolled.at(0).toObject().value(QStringLiteral("to")).toInt(), bar->value());
 }

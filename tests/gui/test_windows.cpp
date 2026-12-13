@@ -274,6 +274,12 @@ TEST_F(GuiTest, ObjectAtAPointOutsideTheWindowFails)
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("is outside")))
             << resultText(r).toStdString();
+    // It says where the window is, for a point taken from the screen (design 0099).
+    const QPoint onScreen = form->windowHandle()->mapToGlobal(QPoint(0, 0));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("the window is at (%1, %2) on the screen")
+                                               .arg(onScreen.x())
+                                               .arg(onScreen.y())))
+            << resultText(r).toStdString();
     EXPECT_TRUE(fails(QStringLiteral("object_at"),
                       { { QStringLiteral("window"), QStringLiteral("form") },
                         { QStringLiteral("x"), 10 },

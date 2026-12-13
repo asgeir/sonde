@@ -140,7 +140,8 @@ TEST_F(ActionTest, ClickingAnActionInAnOpenMenuClicksItsEntry)
     const QString clicked = text(QStringLiteral("input_click"),
                                  { { QStringLiteral("object"), QStringLiteral("wrapAction") } });
     EXPECT_TRUE(clicked.startsWith(QStringLiteral("Clicked"))) << clicked.toStdString();
-    EXPECT_TRUE(clicked.contains(QStringLiteral("press: ") + ObjectTree::describeBrief(menu)))
+    EXPECT_TRUE(
+            clicked.contains(QStringLiteral("press, release: ") + ObjectTree::describeBrief(menu)))
             << clicked.toStdString();
     EXPECT_FALSE(clicked.contains(QStringLiteral("did not reach"))) << clicked.toStdString();
     EXPECT_FALSE(wrap->isChecked())
