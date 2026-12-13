@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
+| **Implemented in** | "Count a signal's connections inside Qt's reference (0107)" (2026-12-13) |
 | **Updates** | [0103](0103-slots-in-signal-traces.md) (section 8: how much wasn't seen) |
 | **Related** | [0032](0032-threadsanitizer-in-ci.md) (ThreadSanitizer in CI), [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began) |
 
@@ -151,6 +152,18 @@ callback never comes.
 ## Open questions
 
 None.
+
+## Implementation notes
+
+Implemented in "Count a signal's connections inside Qt's reference (0107)" (2026-12-13), as designed. `countConnections()` runs from
+`slotBegin()` when the receiver `isSondes()`, and the emission's frame keeps Sonde's own
+connections (`own`) from its start. The emission event's `connected` went from the
+events' schema too. The commit also carries the slots test's change from #89, "Don't call a
+functor another thread just connected in the slots test" (2026-12-13), since without it the
+test reaches Qt's race in `QSlotObjectBase::call()`. New test:
+`ASignalConnectedOnlyToFunctorsSaysHowManyWerentSeen`. CI's TSan job is the check of the
+race itself; it can't run on Apple silicon
+([rough edges](../rough-edges.md#open)).
 
 ## References
 
