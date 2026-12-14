@@ -211,7 +211,17 @@ Things to know:
   [the roster](../design/README.md). `python3 tools/check.py design` runs the check
   by hand. These checks, and the branch check, are in `tools/workflow_checks.py`,
   copied unchanged from the project-workflow plugin; a fix to them goes into the
-  plugin first.
+  plugin first. Sonde's own part, in `tools/check.py`, finds a document whose Status
+  still says "unreleased" once a release has the commits its "Implemented in" row
+  names: a `v*` tag has them, or a release commit (one whose changelog has no
+  "Unreleased" section) does.
+- **The planted bugs stay** (0104). The smoke test and `TicketTriage.Example`
+  reproduce acme-orders', the tour's and the ticket-triage application's; nothing
+  reproduces pump-monitor's, parts-bin's low-stock rule or the repro-scripts history,
+  so [tools/planted.json](../../tools/planted.json) records a digest of each of their
+  files, checked at the commit, the push and in CI. A change that keeps the bug
+  records them again, in the same commit, with
+  `python3 tools/check.py planted --update`.
 - **Push with SSH keepalives.** The pre-push hook runs for about three minutes
   while the connection to GitHub is already open, and an idle connection can
   be dropped: the push then fails with "the remote end hung up unexpectedly"

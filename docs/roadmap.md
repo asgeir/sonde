@@ -21,9 +21,6 @@ Nothing: the next item comes from "Next", when the maintainer picks it.
   (20 of 60 calls) and the packages job's 140 calls it can't cache; the Windows smoke
   tests side by side, as on Linux and macOS; the slowest smoke sections (the stream
   player, the tour, the reconnect waits).
-- **Checks that could follow 0104:** a pre-commit check on the files with planted bugs;
-  the chaos program refusing to run outside its container; a design document still
-  saying "unreleased" after its release.
 
 ## Later
 

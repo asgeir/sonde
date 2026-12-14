@@ -308,9 +308,10 @@ jobs:
           echo "$RUNNER_TEMP/gitleaks" >> "$GITHUB_PATH"
 
       # Quick, so first. With CI=true, the changelog check fails if master is missing.
-      - name: Design documents, the changelog and secrets
+      - name: Design documents, planted bugs, the changelog and secrets
         run: |
           python tools/check.py design
+          python tools/check.py planted
           python tools/check.py changelog
           python tools/check.py secrets
 

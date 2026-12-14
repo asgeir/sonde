@@ -344,6 +344,23 @@ then the documents and rules.
   that only `GIT_INDEX_FILE` names: without them gitleaks scanned the old index and let
   a token through. `tools/workflow_checks.py` is now the plugin's 0.2.0, which differs
   from the copy above only in saying its version.
+- **The checks D4 left for later,** "Check the planted bugs and released design
+  documents" (2026-12-14):
+  - **The chaos test** already refused to run outside its container: the program exits
+    with status 2 without the `SONDE_CHAOS_CONTAINER=1` its Dockerfile sets, unless
+    given `--force`. Only `AGENTS.md` changed.
+  - **Three planted bugs were already checked by tests,** which this document missed:
+    the smoke test reproduces acme-orders' (`repro.js` exits 4) and the tour's
+    (`tour.js`, chapter 11), and `TicketTriage.Example` the ticket-triage
+    application's. The other three, pump-monitor's timing bug (it takes minutes to
+    show), parts-bin's low-stock rule and the repro-scripts history, have a digest
+    of each of their files in `tools/planted.json`, which `check.py planted` checks
+    at the commit, the push and in CI's lint job. A digest rather than marked regions:
+    a comment around the bug would give its place away to anyone who searches.
+  - **"Unreleased" after a release:** part of `check.py design`, in Sonde's
+    `check.py` rather than the plugin's `workflow_checks.py`. It finds an
+    "Implemented in" commit by its subject (with or without a squash merge's
+    "(#N)"), and skips a document whose commits it doesn't find all of.
 
 ## Open questions
 

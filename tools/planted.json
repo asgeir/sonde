@@ -1,0 +1,41 @@
+{
+  "about": "Files that keep a planted bug no test reproduces (design 0104). tools/check.py planted checks them; after a change meant to keep the bug, record them again with `python3 tools/check.py planted --update`.",
+  "files": {
+    "examples/pump-monitor/main.cpp": {
+      "keeps": "pump-monitor's timing bug, for its walkthrough",
+      "sha256": "a570c0b6af9d7474530c3ae7940f911af90fb99be91132e6400cbf8ee2bb07e2"
+    },
+    "examples/parts-bin/main.cpp": {
+      "keeps": "parts-bin's low-stock rule in its widgets, for its walkthrough",
+      "sha256": "1bb0cb6118acfa5bc3c15c83a7da44b41dfc45eb8e71ba4f68eda69ec4fa33a5"
+    },
+    "examples/repro-scripts/history/0001-Order-form-quantity-total-and-Place-order.patch": {
+      "keeps": "the history that brings acme-orders' bug in, for `git bisect run`",
+      "sha256": "7332d68baf67cd4d13104ab86304daffc45da8436861218735aad431339aa80c"
+    },
+    "examples/repro-scripts/history/0002-Place-an-order-with-Ctrl-Return-too.patch": {
+      "keeps": "the history that brings acme-orders' bug in, for `git bisect run`",
+      "sha256": "3e41c15d1fa473f2b4cb0b88ebeb5e0dc59ec3072d416b898c60bd4618aa3212"
+    },
+    "examples/repro-scripts/history/0003-Add-coupons-SAVE10-takes-10-off.patch": {
+      "keeps": "the history that brings acme-orders' bug in, for `git bisect run`",
+      "sha256": "03c512a21d618b90cad85125a06845d8b5f6c4f2c0ab56b878474127fc550f27"
+    },
+    "examples/repro-scripts/history/0004-Confirm-an-applied-coupon-with-a-message-over-the-fo.patch": {
+      "keeps": "the history that brings acme-orders' bug in, for `git bisect run`",
+      "sha256": "0fc16842e9aa01d714211e7184cb56b060b9e87f4f0d014f51913c613c29978b"
+    },
+    "examples/repro-scripts/history/0005-Explain-Place-order-in-a-tooltip.patch": {
+      "keeps": "the history that brings acme-orders' bug in, for `git bisect run`",
+      "sha256": "f58e12c43872f0e02665051d79ecffa7797f522433f6588cc1daaea952d073e0"
+    },
+    "examples/repro-scripts/history/0006-Say-Ready-in-the-status-bar-when-the-form-opens.patch": {
+      "keeps": "the history that brings acme-orders' bug in, for `git bisect run`",
+      "sha256": "0b3b5a79aee8402b8761f75f0d62745fe1032e4d06953a724f741cd56694f113"
+    },
+    "examples/repro-scripts/history/0007-Show-the-total-in-bold.patch": {
+      "keeps": "the history that brings acme-orders' bug in, for `git bisect run`",
+      "sha256": "6f5837447e3819da8b06279d681e69a8f3e3a3abe356705ad23d14bb32d0526e"
+    }
+  }
+}
