@@ -15,6 +15,7 @@
 #include "showntext_p.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include <QtCore/QAbstractItemModel>
@@ -22,6 +23,7 @@
 #include <QtCore/QMetaMethod>
 #include <QtCore/QSet>
 #include <QtQml/QJSValue>
+#include <QtQml/qqml.h>
 #include <QtQml/QQmlContext>
 #include <QtQml/QQmlEngine>
 #include <QtQuick/QQuickItem>
@@ -46,6 +48,8 @@ QList<QQuickItem *> paintOrder(const QQuickItem *parent)
     return kids;
 }
 
+QString releasedByView(const QObject *object);
+
 /// Topmost visible item containing `scenePos`, depth first in paint order; @p skip, and what
 /// is below it, are passed over.
 QQuickItem *deepestItemAt(QQuickItem *item, const QPointF &scenePos,
@@ -53,7 +57,7 @@ QQuickItem *deepestItemAt(QQuickItem *item, const QPointF &scenePos,
 {
     // Sonde's hand-over panel isn't the application's (design 0048).
     if (item == skip || !item->isVisible() || item->opacity() <= 0
-        || item->property("sondeHandoverPanel").toBool()) {
+        || item->property("sondeHandoverPanel").toBool() || !releasedByView(item).isEmpty()) {
         return nullptr;
     }
     const auto kids = paintOrder(item);
@@ -101,6 +105,132 @@ QQuickItem *itemFrom(QObject *view, const char *name, const QVariant &arg)
                      QGenericReturnArgument("QQuickItem*", static_cast<void *>(&item)),
                      QGenericArgument(m.parameterTypeName(0).constData(), converted.constData())))
             return item;
+    }
+    return nullptr;
+}
+
+/// @brief The attached object @p view's type gives @p item (`ListView.view` and the like),
+///        if there is one: a ListView or GridView makes one for each delegate, and for its
+///        header and footer too. None is created here.
+const QObject *viewAttached(const QQuickItem *item, QObject *view)
+{
+    for (const QMetaObject *mo = view->metaObject(); mo; mo = mo->superClass()) {
+        if (const QQmlAttachedPropertiesFunc func = qmlAttachedPropertiesFunction(view, mo)) {
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only read, none created
+            return qmlAttachedPropertiesObject(const_cast<QQuickItem *>(item), func, false);
+        }
+    }
+    return nullptr;
+}
+
+/// @brief Calls @p view's invokable @p name(@p x, @p y) returning a QQuickItem*.
+QQuickItem *itemFrom(QObject *view, const char *name, qreal x, qreal y)
+{
+    QQuickItem *item = nullptr;
+    QMetaObject::invokeMethod(view, name, Qt::DirectConnection, Q_RETURN_ARG(QQuickItem *, item),
+                              Q_ARG(qreal, x), Q_ARG(qreal, y));
+    return item;
+}
+
+/// @brief Where @p item is in its view's model: its model item's index (or row and column),
+///        else the delegate's own required properties of those names. std::nullopt if
+///        neither says.
+std::optional<QVariant> placeInModel(const QQuickItem *item, bool table)
+{
+    // A delegate's own context has the delegate as its object, and the context it was
+    // created in has its model item (a QQmlDelegateModelItem: a removed row's index is -1).
+    // With required properties, Qt takes the model item out of the context.
+    const QObject *source = nullptr;
+    const QQmlContext *context = qmlContext(item);
+    for (int level = 0; context && level < 2 && !source; ++level) {
+        if (const QObject *o = context->contextObject(); o && o->inherits("QQmlDelegateModelItem"))
+            source = o;
+        context = context->parentContext();
+    }
+    if (!source)
+        source = item;
+    if (table) {
+        const QVariant row = source->property("row");
+        const QVariant column = source->property("column");
+        if (!row.isValid() || !column.isValid())
+            return std::nullopt;
+        return QVariant(QPoint(column.toInt(), row.toInt()));
+    }
+    QVariant index = source->property("index");
+    if (!index.isValid())
+        return std::nullopt;
+    return index;
+}
+
+/// @brief Whether @p item, a child of @p view's content item, is one of its delegates, not
+///        the header, footer, highlight or a section delegate of a ListView or GridView.
+bool isDelegateOf(const QQuickItem *item, QObject *view, bool table)
+{
+    for (const char *own : { "headerItem", "footerItem", "highlightItem" }) {
+        if (view->property(own).value<QQuickItem *>() == item)
+            return false;
+    }
+    // A section delegate is made in a context that names its section.
+    const QQmlContext *context = table ? nullptr : qmlContext(item);
+    for (int level = 0; context && level < 2; ++level, context = context->parentContext()) {
+        if (context->contextProperty(QStringLiteral("section")).isValid())
+            return false;
+    }
+    // Every delegate has the view's attached object, which a TableView makes only when the
+    // delegate uses it.
+    const QObject *attached = viewAttached(item, view);
+    return attached ? attached->property("view").value<QObject *>() == view : table;
+}
+
+/// @brief The item @p view holds where @p item, one of its delegates, is: at its place in
+///        the model, or, when nothing says where that is, at its centre in the content
+///        item's coordinates. @p item itself when that can't be told: an item with no size
+///        can't be told from a neighbour at its centre.
+const QQuickItem *heldInPlaceOf(const QQuickItem *item, QObject *view, bool table)
+{
+    if (const std::optional<QVariant> place = placeInModel(item, table))
+        return itemFrom(view, table ? "itemAtCell" : "itemAtIndex", *place);
+    if (item->width() <= 0 || item->height() <= 0)
+        return item;
+    const QPointF centre = item->position() + QPointF(item->width(), item->height()) / 2;
+    if (!table)
+        return itemFrom(view, "itemAt", centre.x(), centre.y());
+    QPoint cell;
+    QMetaObject::invokeMethod(view, "cellAtPosition", Qt::DirectConnection,
+                              Q_RETURN_ARG(QPoint, cell), Q_ARG(QPointF, centre),
+                              Q_ARG(bool, false));
+    return itemFrom(view, "itemAtCell", QVariant(cell));
+}
+
+/// @brief "released by its view" when @p object is a delegate a ListView, GridView or
+///        TableView (or TreeView) no longer holds as one of its items: pooled for reuse, or
+///        removed and still in its remove transition (design 0108). Qt culls such a delegate
+///        but leaves it visible. Empty for anything else, including the view's own items,
+///        its header, footer, highlight and section delegates.
+QString releasedByView(const QObject *object)
+{
+    const auto *item = qobject_cast<const QQuickItem *>(object);
+    const QQuickItem *content = item ? item->parentItem() : nullptr;
+    QQuickItem *view = content ? content->parentItem() : nullptr;
+    if (!view)
+        return { };
+    const bool table = view->inherits("QQuickTableView");
+    if ((!table && !view->inherits("QQuickItemView"))
+        || view->property("contentItem").value<QQuickItem *>() != content
+        || !isDelegateOf(item, view, table)) {
+        return { };
+    }
+    return heldInPlaceOf(item, view, table) == item ? QString()
+                                                    : QStringLiteral("released by its view");
+}
+
+/// @brief @p item, or the ancestor of it, that its view released (releasedByView()): Qt
+///        culls the whole delegate. nullptr if there is none.
+const QQuickItem *releasedAncestor(const QQuickItem *item)
+{
+    for (const QQuickItem *at = item; at; at = at->parentItem()) {
+        if (!releasedByView(at).isEmpty())
+            return at;
     }
     return nullptr;
 }
@@ -235,7 +365,7 @@ struct DrawnOver
     ///        whole subtree. @return whether there is room for more.
     bool addSubtree(const QQuickItem *subtree)
     {
-        if (!subtree->isVisible() || subtree->opacity() <= 0)
+        if (!subtree->isVisible() || subtree->opacity() <= 0 || !releasedByView(subtree).isEmpty())
             return true;
         if (subtree->flags().testFlag(QQuickItem::ItemHasContents)
             && sceneRect(subtree).intersects(mine) && !add(subtree))
@@ -260,7 +390,7 @@ QJsonArray itemsAbove(const QQuickItem *item)
                 after = true;
                 continue;
             }
-            if (!after || !s->isVisible() || s->opacity() <= 0)
+            if (!after || !s->isVisible() || s->opacity() <= 0 || !releasedByView(s).isEmpty())
                 continue;
             // A later sibling of the item itself counts even with no contents of its own (an
             // empty MouseArea over a button takes its clicks); further out, only what draws.
@@ -302,6 +432,14 @@ QJsonArray itemNotes(const QQuickItem *item, const QJsonObject &clip, const QJso
         notes.append(item->property("visible").toBool()
                              ? QStringLiteral("not visible: a parent is hidden")
                              : QStringLiteral("hidden"));
+    }
+    if (const QQuickItem *released = releasedAncestor(item)) {
+        notes.append(released == item
+                             ? QStringLiteral("released by its view (pooled for reuse, or being "
+                                              "removed): it isn't one of the view's rows now")
+                             : QStringLiteral("in %1, which its view released (pooled for reuse, "
+                                              "or being removed)")
+                                       .arg(ObjectTree::describeBrief(released)));
     }
     if (item->opacity() <= 0)
         notes.append(QStringLiteral("fully transparent (opacity 0), but it still takes input"));
@@ -457,6 +595,12 @@ public:
         }
         if (!item->isVisible())
             return failure(QStringLiteral("%1 is hidden").arg(ObjectTree::describeBrief(item)));
+        // A delegate its view let go is still visible, but culled (design 0108).
+        if (const QQuickItem *released = releasedAncestor(item)) {
+            return failure(QStringLiteral("%1 was released by its view (pooled for reuse, or "
+                                          "being removed): it isn't one of the view's rows now")
+                                   .arg(ObjectTree::describeBrief(released)));
+        }
         const QRectF scene = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
         // A QQuickWidget's scene is drawn in the widget's window (design 0065): there, a
         // user sees it, and input reaches it through the widget.
@@ -729,6 +873,7 @@ void installQuickGuiIntegration()
 {
     Gui::registerIntegration(std::make_unique<QuickIntegration>());
     ObjectTree::addInspectProvider(QStringLiteral("quick"), qmlSourceLines);
+    ObjectTree::addHiddenProvider(QStringLiteral("quick"), releasedByView);
     static const bool once = [] {
         ShownText::addResolver(quickText);
         return true;

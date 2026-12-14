@@ -105,6 +105,7 @@ struct Registry
     QList<std::pair<QString, RootsProvider>> roots; ///< Roots providers by key.
     QList<std::pair<QString, ChildrenProvider>> children; ///< Children providers by key.
     QList<std::pair<QString, InspectProvider>> inspect; ///< Inspect providers by key.
+    QList<std::pair<QString, HiddenProvider>> hidden; ///< Hidden providers by key (design 0108).
 };
 
 /// @brief The process-wide provider registry.
@@ -162,6 +163,12 @@ void addInspectProvider(const QString &key, InspectProvider provider)
     upsert(registry().inspect, key, std::move(provider));
 }
 
+void addHiddenProvider(const QString &key, HiddenProvider provider)
+{
+    SONDE_CHECK_GUI_THREAD();
+    upsert(registry().hidden, key, std::move(provider));
+}
+
 void removeRootsProvider(const QString &key)
 {
     SONDE_CHECK_GUI_THREAD();
@@ -178,6 +185,30 @@ void removeInspectProvider(const QString &key)
 {
     SONDE_CHECK_GUI_THREAD();
     removeEntry(registry().inspect, key);
+}
+
+void removeHiddenProvider(const QString &key)
+{
+    SONDE_CHECK_GUI_THREAD();
+    removeEntry(registry().hidden, key);
+}
+
+QString hiddenReason(const QObject *object)
+{
+    if (object->thread() != QThread::currentThread())
+        return { }; // not read from this thread (design 0059)
+    // property() reads a declared property and a stand-in's dynamic one alike.
+    const QVariant visible = object->property("visible");
+    if (visible.isValid() && !visible.toBool())
+        return QStringLiteral("hidden");
+    // A copy (shared, so cheap): a provider may add or remove providers as it runs.
+    const auto providers = registry().hidden;
+    for (const auto &[key, provider] : providers) {
+        Q_UNUSED(key);
+        if (QString reason = provider(object); !reason.isEmpty())
+            return reason;
+    }
+    return { };
 }
 
 QStringList inspectLines(const QObject *object)
@@ -552,11 +583,7 @@ MatchNotes *&currentMatchNotes()
 ///        and windows says whether it is on screen), or true if it has none.
 bool isShown(const QObject *o)
 {
-    if (o->thread() != QThread::currentThread())
-        return true; // not read from this thread (design 0059)
-    // property() reads a declared property and a stand-in's dynamic one alike.
-    const QVariant visible = o->property("visible");
-    return !visible.isValid() || visible.toBool();
+    return hiddenReason(o).isEmpty();
 }
 
 /// @brief Which of @p found a spec means: the first one shown, else the first
@@ -594,7 +621,8 @@ QString severalMatchesNote(const QString &part, const QObjectList &found, const 
             others << QStringLiteral("%1 more").arg(found.size() - 1 - kMaxOtherMatches);
             break;
         }
-        others << idFor(o) + (isShown(o) ? QString() : QStringLiteral(" (hidden)"));
+        const QString reason = hiddenReason(o);
+        others << idFor(o) + (reason.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(reason));
     }
     return QStringLiteral("Note: '%1' matched %2; used %3, %4. Others: %5. Give an id or a "
                           "longer spec to pick another.")
@@ -982,9 +1010,8 @@ QString describe(const QObject *o)
         s += QStringLiteral(" %1=\"%2\"").arg(QString::fromLatin1(prop), value);
         break;
     }
-    const QVariant visible = o->property("visible");
-    if (visible.isValid() && !visible.toBool())
-        s += QStringLiteral(" (hidden)");
+    if (const QString reason = hiddenReason(o); !reason.isEmpty())
+        s += QStringLiteral(" (%1)").arg(reason);
     const QVariant enabled = o->property("enabled");
     if (enabled.isValid() && !enabled.toBool())
         s += QStringLiteral(" (disabled)");

@@ -25,6 +25,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   says who holds the name and whether it answers. Once the holder answers again, its
   first answer to a tool call notes that a newer copy couldn't listen.
 
+- **Hidden providers** ([teaching the tools a toolkit](docs/guide/extending.md#teaching-the-tools-a-toolkit-of-your-own),
+  design [0108](docs/design/0108-delegates-a-view-let-go.md)):
+  `ObjectTree::addHiddenProvider()` says why an object isn't shown though its
+  `visible` property says it is, and `ObjectTree::hiddenReason()` gives the reason
+  the tools see.
+
 ### Changed
 
 - **`sonde TOOL` no longer repeats the message as JSON** ([what a result looks like](docs/guide/tools.md#what-a-result-looks-like),
@@ -170,6 +176,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   [for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 
 ### Fixed
+
+- **Rows a Qt Quick view let go no longer pass for live ones**
+  ([rows a view let go](docs/guide/tools.md#rows-a-view-let-go), design
+  [0108](docs/design/0108-delegates-a-view-let-go.md)). A `ListView`, `GridView` or
+  `TableView` delegate waiting in the reuse pool, or in its remove transition, was
+  listed by `object_tree` like a row, and `input_click` on it clicked the row now in its
+  place. `object_tree` now leaves it out and names it "(released by its view)", and the
+  input tools refuse it.
 
 - **A waiting bridge that fails before the client speaks tells it why**
   ([containers](docs/guide/containers.md)). `sonde bridge --docker` and

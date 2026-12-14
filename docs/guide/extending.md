@@ -528,6 +528,22 @@ for, which ends the search with that message. The hooks:
 | `createHandoverPanel` | the panel for taking turns with the user ([app_handover](tools.md#taking-turns-with-the-user)) |
 | `appInfo` | fields of your own in `app_info`'s reply |
 
+When something of your toolkit isn't shown though its `visible` property
+says it is, say why with a hidden provider, and `object_tree` treats it as
+hidden, naming the reason in its note, as Sonde::Quick does for the
+delegates a view let go
+([rows a view let go](tools.md#rows-a-view-let-go)):
+
+```cpp
+Sonde::ObjectTree::addHiddenProvider("myapp.canvas", [](const QObject *o) {
+    const auto *item = qobject_cast<const CanvasItem *>(o);
+    return item && item->isCollapsed() ? QStringLiteral("collapsed") : QString();
+});
+```
+
+`ObjectTree::hiddenReason()` gives the reason the tools see: "hidden" for a
+false `visible`, else the first provider's.
+
 New hooks are added in minor releases, with a default, so an integration
 written for an older 1.x builds with a newer one
 ([Stability](reference.md#stability)). For things your toolkit draws that

@@ -577,3 +577,249 @@ TEST_F(FlickTest, ScrollSaysWhatTheFlickableMoved)
             t.contains(ObjectTree::describeBrief(item.get()) + QStringLiteral(": contentY 0 -> ")))
             << t.toStdString();
 }
+
+namespace {
+
+/// @brief The item @p view holds at @p index (its itemAtIndex()), or nullptr.
+QQuickItem *heldAt(QObject *view, int index)
+{
+    QQuickItem *held = nullptr;
+    QMetaObject::invokeMethod(view, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, held),
+                              Q_ARG(int, index));
+    return held;
+}
+
+} // namespace
+
+/// @brief Delegates a Qt Quick view let go (design 0108).
+class ReleasedDelegateTest : public GuiTest
+{
+protected:
+    /// @brief Creates the window @p qml declares, and waits until it is exposed.
+    QObject *open(const char *qml)
+    {
+        QQmlComponent component(&engine);
+        component.setData(qml, QUrl());
+        scene.reset(component.create());
+        EXPECT_TRUE(scene) << component.errorString().toStdString();
+        if (scene) {
+            EXPECT_TRUE(QTest::qWaitForWindowExposed(qobject_cast<QWindow *>(scene.get())));
+        }
+        return scene.get();
+    }
+    /// @brief The items named @p objectName in the window, found through parent items: a
+    ///        delegate's QObject parent isn't in the window.
+    QList<QQuickItem *> allNamed(const QString &objectName) const
+    {
+        QList<QQuickItem *> found;
+        QList<QQuickItem *> pending{ qobject_cast<QQuickWindow *>(scene.get())->contentItem() };
+        while (!pending.isEmpty()) {
+            QQuickItem *at = pending.takeFirst();
+            if (at->objectName() == objectName)
+                found << at;
+            pending << at->childItems();
+        }
+        return found;
+    }
+    /// @brief The first item named @p objectName in the window, or nullptr.
+    QQuickItem *named(const QString &objectName) const
+    {
+        const QList<QQuickItem *> found = allNamed(objectName);
+        return found.isEmpty() ? nullptr : found.first();
+    }
+
+    std::unique_ptr<QObject> scene; ///< The window under test.
+};
+
+TEST_F(ReleasedDelegateTest, ARemovedRowOfAReusingListIsHiddenAndRefused)
+{
+    ASSERT_TRUE(open(R"(
+        import QtQuick
+        Window {
+            width: 200; height: 200; visible: true
+            function removeFirst() { rowsModel.remove(0) }
+            ListView {
+                objectName: "rows"; anchors.fill: parent; reuseItems: true
+                header: Item { objectName: "top"; width: 200; height: 10 }
+                footer: Item { objectName: "bottom"; width: 200; height: 10 }
+                section.property: "kind"
+                section.delegate: Item { objectName: "kind-" + section; width: 200; height: 10 }
+                model: ListModel {
+                    id: rowsModel
+                    ListElement { name: "r0"; kind: "a" }
+                    ListElement { name: "r1"; kind: "a" }
+                    ListElement { name: "r2"; kind: "a" }
+                }
+                delegate: Rectangle {
+                    required property string name
+                    objectName: name; width: 200; height: 30
+                    Text { objectName: name + "-text"; text: parent.name }
+                }
+            }
+        }
+    )"));
+    QObject *view = named(QStringLiteral("rows"));
+    QQuickItem *r0 = named(QStringLiteral("r0"));
+    QQuickItem *r1 = named(QStringLiteral("r1"));
+    ASSERT_TRUE(view && r0 && r1);
+    EXPECT_TRUE(ObjectTree::hiddenReason(r0).isEmpty());
+
+    QMetaObject::invokeMethod(scene.get(), "removeFirst");
+    // The view lays out its rows again when it next polishes.
+    ASSERT_TRUE(QTest::qWaitFor([&] { return heldAt(view, 0) == r1; }));
+    ASSERT_EQ(named(QStringLiteral("r0")), r0); // pooled, not destroyed
+    EXPECT_TRUE(r0->isVisible()); // Qt culls it, and leaves it visible
+    EXPECT_EQ(ObjectTree::hiddenReason(r0), QStringLiteral("released by its view"));
+    EXPECT_TRUE(ObjectTree::hiddenReason(r1).isEmpty());
+    // The view's own items aren't delegates of a row.
+    for (const char *own : { "top", "bottom", "kind-a" }) {
+        QQuickItem *ownItem = named(QString::fromLatin1(own));
+        ASSERT_TRUE(ownItem) << own;
+        EXPECT_TRUE(ObjectTree::hiddenReason(ownItem).isEmpty()) << own;
+    }
+
+    // object_tree leaves it out and names it in the note.
+    const QString t = text(QStringLiteral("object_tree"),
+                           { { QStringLiteral("root"), QStringLiteral("rows") } });
+    const QString tree = t.left(t.indexOf(QStringLiteral("hidden subtree(s) omitted")));
+    EXPECT_TRUE(tree.contains(QStringLiteral("#r1"))) << t.toStdString();
+    EXPECT_FALSE(tree.contains(QStringLiteral("#r0"))) << t.toStdString();
+    EXPECT_TRUE(
+            t.contains(ObjectTree::describeBrief(r0) + QStringLiteral(" (released by its view)")))
+            << t.toStdString();
+    const QString all = text(QStringLiteral("object_tree"),
+                             { { QStringLiteral("root"), QStringLiteral("rows") },
+                               { QStringLiteral("visibleOnly"), false } });
+    EXPECT_TRUE(all.contains(QStringLiteral("#r0 (released by its view)"))) << all.toStdString();
+
+    // Input refuses it, and what is inside it, naming the delegate.
+    const auto geometry = Gui::objectGeometry(r0);
+    ASSERT_FALSE(geometry);
+    EXPECT_TRUE(geometry.error().message.contains(QStringLiteral("released by its view")));
+    const auto inside = Gui::objectGeometry(named(QStringLiteral("r0-text")));
+    ASSERT_FALSE(inside);
+    EXPECT_TRUE(inside.error().message.startsWith(ObjectTree::describeBrief(r0)))
+            << inside.error().message.toStdString();
+    EXPECT_TRUE(fails(QStringLiteral("input_click"),
+                      { { QStringLiteral("object"), QStringLiteral("r0") } }));
+    EXPECT_TRUE(Gui::objectGeometry(r1));
+
+    // What is at the row's place is the live row, not the pooled one over it.
+    const QPointF centre = r1->mapToScene(QPointF(r1->width() / 2, r1->height() / 2));
+    QObject *hit = Gui::objectAt(qobject_cast<QWindow *>(scene.get()), centre);
+    EXPECT_TRUE(hit == r1 || (hit && r1->isAncestorOf(qobject_cast<QQuickItem *>(hit))))
+            << ObjectTree::describe(hit).toStdString();
+}
+
+TEST_F(ReleasedDelegateTest, ARowInItsRemoveTransitionIsReleased)
+{
+    ASSERT_TRUE(open(R"(
+        import QtQuick
+        Window {
+            width: 200; height: 200; visible: true
+            function removeFirst() { rowsModel.remove(0) }
+            ListView {
+                objectName: "rows"; anchors.fill: parent
+                model: ListModel { id: rowsModel; ListElement { name: "a0" } ListElement { name: "a1" } }
+                delegate: Rectangle { required property string name; objectName: name; width: 200; height: 30 }
+                remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 600000 } }
+            }
+        }
+    )"));
+    QObject *view = named(QStringLiteral("rows"));
+    QQuickItem *a0 = named(QStringLiteral("a0"));
+    QQuickItem *a1 = named(QStringLiteral("a1"));
+    ASSERT_TRUE(view && a0 && a1);
+    QMetaObject::invokeMethod(scene.get(), "removeFirst");
+    ASSERT_TRUE(QTest::qWaitFor([&] { return heldAt(view, 0) == a1; }));
+    ASSERT_EQ(named(QStringLiteral("a0")), a0); // still fading out
+    EXPECT_EQ(ObjectTree::hiddenReason(a0), QStringLiteral("released by its view"));
+    EXPECT_TRUE(ObjectTree::hiddenReason(a1).isEmpty());
+}
+
+TEST_F(ReleasedDelegateTest, ARowPooledOutOfViewIsReleasedThoughItKeepsItsIndex)
+{
+    ASSERT_TRUE(open(R"(
+        import QtQuick
+        Window {
+            width: 200; height: 200; visible: true
+            ListView {
+                objectName: "rows"; width: 200; height: 200; reuseItems: true; cacheBuffer: 0
+                model: 50
+                delegate: Rectangle { required property int index; objectName: "row-" + index; width: 200; height: 40 }
+            }
+        }
+    )"));
+    QObject *view = named(QStringLiteral("rows"));
+    const QQuickItem *third = named(QStringLiteral("row-2"));
+    ASSERT_TRUE(view && third && heldAt(view, 2) == third);
+    // Rows leave the view as it shrinks, and no other row needs their delegates, so they
+    // wait in the pool with their old data, index and all.
+    view->setProperty("height", 40);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return heldAt(view, 2) == nullptr; }));
+    ASSERT_EQ(named(QStringLiteral("row-2")), third);
+    EXPECT_EQ(third->property("index").toInt(), 2);
+    EXPECT_EQ(ObjectTree::hiddenReason(third), QStringLiteral("released by its view"));
+    EXPECT_TRUE(ObjectTree::hiddenReason(heldAt(view, 0)).isEmpty());
+}
+
+TEST_F(ReleasedDelegateTest, ACellATablePooledIsReleased)
+{
+    ASSERT_TRUE(open(R"(
+        import QtQuick
+        import Qt.labs.qmlmodels
+        Window {
+            width: 200; height: 200; visible: true
+            TableView {
+                objectName: "table"; width: 200; height: 200
+                model: TableModel {
+                    TableModelColumn { display: "a" }
+                    rows: Array.from({ length: 50 }, (_, i) => ({ a: "a" + i }))
+                }
+                delegate: Rectangle { required property int row; objectName: "cell-" + row; implicitWidth: 200; implicitHeight: 40 }
+            }
+        }
+    )"));
+    QObject *table = named(QStringLiteral("table"));
+    const QQuickItem *third = named(QStringLiteral("cell-2"));
+    ASSERT_TRUE(table && third);
+    const auto cellAt = [table](int row) {
+        QQuickItem *held = nullptr;
+        QMetaObject::invokeMethod(table, "itemAtCell", Q_RETURN_ARG(QQuickItem *, held),
+                                  Q_ARG(QPoint, QPoint(0, row)));
+        return held;
+    };
+    ASSERT_EQ(cellAt(2), third);
+    // As for a list: rows leave as the table shrinks, and their cells wait in the pool.
+    table->setProperty("height", 40);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return cellAt(2) == nullptr; }));
+    ASSERT_EQ(named(QStringLiteral("cell-2")), third);
+    EXPECT_EQ(ObjectTree::hiddenReason(third), QStringLiteral("released by its view"));
+    EXPECT_TRUE(ObjectTree::hiddenReason(cellAt(0)).isEmpty());
+}
+
+TEST_F(ReleasedDelegateTest, ADelegateReadingItsRoleFromTheContextIsReleasedToo)
+{
+    // Without required properties, the delegate's model item is in its context, with its
+    // index: the case the field test met.
+    ASSERT_TRUE(open(R"(
+        import QtQuick
+        Window {
+            width: 200; height: 200; visible: true
+            function removeFirst() { rowsModel.remove(0) }
+            ListView {
+                objectName: "rows"; anchors.fill: parent; reuseItems: true
+                model: ListModel { id: rowsModel; ListElement { name: "c0" } ListElement { name: "c1" } }
+                delegate: Rectangle { objectName: name; width: 200; height: 30 }
+            }
+        }
+    )"));
+    QObject *view = named(QStringLiteral("rows"));
+    const QQuickItem *c0 = named(QStringLiteral("c0"));
+    QQuickItem *c1 = named(QStringLiteral("c1"));
+    ASSERT_TRUE(view && c0 && c1);
+    QMetaObject::invokeMethod(scene.get(), "removeFirst");
+    ASSERT_TRUE(QTest::qWaitFor([&] { return heldAt(view, 0) == c1; }));
+    EXPECT_EQ(ObjectTree::hiddenReason(c0), QStringLiteral("released by its view"));
+    EXPECT_TRUE(ObjectTree::hiddenReason(c1).isEmpty());
+}

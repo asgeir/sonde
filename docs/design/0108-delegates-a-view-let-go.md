@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
+| **Implemented in** | "Tell the rows a Qt Quick view let go from live ones (0108)" (2026-12-14) |
 | **Updates** | [0003](0003-object-tree.md) (what `object_tree` lists) |
 | **Related** | [0100](0100-reading-values.md) (`visibleOnly` and the hidden-subtree note), [0092](0092-tools-that-do-what-they-say.md) (input that does what it says) |
 
@@ -37,7 +38,8 @@ losing its first row:
 | With `reuseItems: true` | `r0` listed like `r1` and `r2`, its `index` -1, `visible` true, at `y` 0, where `r1` now is |
 
 `input_click {"object": "reuse-r0"}` then said "Clicked ... on ... text=\"r1\"": the
-agent asked for one row and clicked another, with nothing to say so.
+agent asked for one row and clicked another. Its delivery note said the press didn't
+reach `r0`, but not why, and the click had happened.
 
 A second case doesn't involve removal at all. A 50-row list with `reuseItems`, scrolled
 by 400 pixels, kept `row-0` in its pool: listed first, named `row-0`, its `index` still 0,
@@ -157,6 +159,33 @@ are untouched.
 
 - A `PathView` or a `Repeater` destroys what it removes, so neither needs this; a view
   of another kind that pools items would need its own lookup.
+
+## Implementation notes
+
+- **A delegate with required properties has no model item in its context.** Qt clears
+  the context object when it sets a delegate's required properties
+  (qqmldelegatemodel.cpp), so the index D1 reads from the model item isn't there. The
+  index comes from the model item when the context has one, else from the delegate's
+  own `index` (or `row` and `column`) properties, which a required-property delegate
+  declares; with neither, Sonde asks the view what it holds at the delegate's centre
+  (`itemAt()`, or `cellAtPosition()` and `itemAtCell()`), and leaves an item with no
+  size alone, since it can't be told from a neighbour there.
+- **Which children of the content item are delegates.** A ListView's header, footer
+  and highlight, and its section delegates, are children of its content item too, with
+  no index. Sonde leaves out the view's `headerItem`, `footerItem` and `highlightItem`,
+  an item made in a context with a `section` property, and anything without the view's
+  attached object (`ListView.view`, found through `qmlAttachedPropertiesFunction()`,
+  none created). A TableView makes its attached object only when the delegate uses it,
+  so for a table its absence rules nothing out.
+- **The note is `layout_explain`'s, not `object_inspect`'s.** `itemNotes()` belongs to
+  `layout_explain`; `object_inspect` shows the reason on its first line, through
+  `describe()`, as it shows "(hidden)".
+- **The motivation said `input_click` gave no sign.** It did: its delivery note said the
+  press didn't reach `r0`; the output had been cut short when it was read. The
+  sentence is corrected; the click still happened, which is what D3 changes.
+- **`isShown()` in spec matching uses the providers too,** so a spec matching a pooled
+  delegate and a live one picks the live one, and the several-matches note marks the
+  other with its reason.
 
 ## References
 

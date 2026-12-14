@@ -12,6 +12,13 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-14: `sonde layout_explain` prints its notes twice.** Checking 0108,
+  `sonde call layout_explain` on a pooled delegate printed the two notes as its message,
+  then again in the JSON below as `"notes": [...]`: design
+  [0106](design/0106-fields-that-repeat-the-message.md) leaves out a string the message
+  repeats, not an array of them. A fix: leave out an array whose strings the message
+  all contains, as 0106 does for one string.
+
 - **2026-12-13: the TSan run can't start on Apple silicon.** Checking a TSan failure on
   [#89](https://github.com/asgeir/sonde/pull/89) with `python3 tests/tsan/run.py --tests
   'SlotsTest'` on an M-series Mac, `docker pull` said "no matching manifest for
@@ -77,10 +84,6 @@ the entry links to it.
   the agents' choice, on too few runs to say more, not a slower Sonde. Nothing to fix in
   the connection; whether agents use Sonde once it is up is the skill's question above.
 
-- **2026-12-11: a deleted delegate lingers in `object_tree`.** In KClock a removed
-  row's delegate stays listed as "(disabled)" until it is destroyed. A fix: mark
-  delegates being removed, or leave them out with `visibleOnly`.
-
 - **2026-12-10: `sonde view`'s windows can't be seen over an application with windows of
   its own.** Checking design [0071](design/0071-windows-for-a-process-without-any.md)'s
   phase 2 on ticket-triage's `chores`, a widgets application without Qt Quick: the viewer
@@ -101,6 +104,15 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-11: a deleted delegate lingers in `object_tree`.** In KClock a removed
+  row's delegate stays listed as "(disabled)" until it is destroyed. A fix: mark
+  delegates being removed, or leave them out with `visibleOnly`.
+  Fixed in "Tell the rows a Qt Quick view let go from live ones (0108)": a delegate
+  pooled for reuse, or in its remove transition, is culled but still visible, and
+  `input_click` on one clicked the row in its place; `object_tree` now leaves it out
+  and names it "(released by its view)", and the input tools refuse it
+  ([0108](design/0108-delegates-a-view-let-go.md)).
 
 - **2026-12-11: a stale instance keeps the local socket and nothing says so.** A
   Dolphin left running held `kde-mcp`; the next one started without Sonde and a fixer

@@ -40,15 +40,13 @@ namespace {
 /// @brief Most arguments object_invoke passes (QMetaMethod::invoke's limit).
 constexpr qsizetype kMaxInvokeArguments = 10;
 
-/// @brief Whether @p o has a false "visible" property. An object of another thread isn't
-///        read from this one (design 0059).
+/// @brief Whether @p o isn't shown: a false "visible" property, or a hidden provider's
+///        reason (design 0108). An object of another thread isn't read from this one (0059).
 bool isHidden(const QObject *o)
 {
-    if (o->thread() != QThread::currentThread())
-        return false;
-    // property() reads a declared property and a stand-in's dynamic one alike (design 0092).
-    const QVariant visible = o->property("visible");
-    return visible.isValid() && !visible.toBool();
+    // The visible property, or a provider's reason, such as a Qt Quick view's released
+    // delegate (designs 0092, 0108).
+    return !hiddenReason(o).isEmpty();
 }
 
 /// @brief "thread NAME", or "an unnamed thread", for a message about @p thread (threadOf()).

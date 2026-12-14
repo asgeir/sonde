@@ -61,6 +61,20 @@ SONDE_CORE_EXPORT void removeInspectProvider(const QString &key);
 /// @brief The extra lines every inspect provider gives for @p object.
 SONDE_CORE_EXPORT QStringList inspectLines(const QObject *object);
 
+/// @brief Returns why @p object isn't shown though its `visible` property says it is (e.g.
+///        "released by its view" for a delegate a Qt Quick view let go, design 0108), or an
+///        empty string. Called only for objects of the GUI thread.
+using HiddenProvider = std::function<QString(const QObject *)>;
+/// @brief Registers (or, for an existing @p key, replaces) a hidden provider (design 0108).
+///        An empty @p provider removes the one under @p key.
+SONDE_CORE_EXPORT void addHiddenProvider(const QString &key, HiddenProvider provider);
+/// @brief Removes the hidden provider under @p key, if there is one (design 0108).
+SONDE_CORE_EXPORT void removeHiddenProvider(const QString &key);
+/// @brief Why @p object isn't shown: "hidden" when its `visible` property is false, else
+///        the first hidden provider's reason; empty when it is shown, or isn't the calling
+///        thread's (design 0108).
+SONDE_CORE_EXPORT QString hiddenReason(const QObject *object);
+
 /// @brief All roots, without duplicates; always includes the application object.
 SONDE_CORE_EXPORT QObjectList roots();
 /// @brief The children of @p object according to the providers.
