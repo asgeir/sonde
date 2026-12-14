@@ -243,7 +243,11 @@ build/sonde input_click '{"object": "saveButton"}'
 It finds the application by itself: `sonde start` writes this checkout's
 endpoints to `.sonde/state/endpoint.json`, and every later `sonde` call
 reads the one in its project: the project `--config` names, or the nearest
-`.sonde/config.json` here or above. `SONDE_URL` or `--url` take precedence.
+`.sonde/config.json` here or above. It uses the file's URL, or, for a project
+whose configuration names only `"local"`, its socket; either way it checks
+that the copy there is this checkout's build
+([0109](../design/0109-a-project-with-only-a-socket.md)). `SONDE_URL` or
+`--url`, and `SONDE_LOCAL` or `--local`, take precedence.
 `sonde` refuses a file that names a URL on another machine, or (on Linux
 and macOS) one another user owns: `sonde` writes neither, and `SONDE_TOKEN`
 goes to that URL ([0069](../design/0069-trusting-the-endpoint-file.md)).

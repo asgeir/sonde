@@ -121,6 +121,16 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
               (QStringList{ QStringLiteral("count"), QStringLiteral("met"),
                             QStringLiteral("window") }));
 
+    // layout_explain: the notes are its message's lines; a list with one other is kept.
+    const QJsonObject layout{
+        { QStringLiteral("$message"), QStringLiteral("hidden\nhas no size") },
+        { QStringLiteral("notes"),
+          QJsonArray{ QStringLiteral("hidden"), QStringLiteral("has no size") } },
+        { QStringLiteral("itemsAbove"),
+          QJsonArray{ QStringLiteral("hidden"), QStringLiteral("@0x3") } },
+    };
+    EXPECT_EQ(fieldsToPrint(layout).keys(), QStringList{ QStringLiteral("itemsAbove") });
+
     // Without a message, every field prints, empty ones too.
     const QJsonObject info{ { QStringLiteral("pid"), 7 },
                             { QStringLiteral("arguments"), QJsonArray{ } } };
@@ -1358,4 +1368,123 @@ TEST(LocalCalls, OptionsBeforeTheCommand)
                   static_cast<void>(clientFrom(secure).request(QStringLiteral("tools/list"), { }));
               }),
               QStringLiteral("https://127.0.0.1:1/mcp: only http:// URLs are supported"));
+}
+
+// --- A project with only a socket (design 0109) --------------------------------------------
+
+namespace {
+
+/// @brief Runs @p f in project directory @p dir, with neither SONDE_URL nor SONDE_LOCAL set,
+///        as `sonde` runs with no option naming a server.
+template <typename F>
+void inProject(const QString &dir, F f)
+{
+    const EnvironmentVariable url("SONDE_URL", QByteArray());
+    const EnvironmentVariable local("SONDE_LOCAL", QByteArray());
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(dir);
+    try {
+        f();
+    } catch (...) {
+        QDir::setCurrent(before);
+        throw;
+    }
+    QDir::setCurrent(before);
+}
+
+/// @brief Writes a project in @p tmp whose endpoint.json holds @p record. @return Its root.
+QString projectWith(const QTemporaryDir &tmp, const QByteArray &record)
+{
+    const QString project = tmp.filePath(QStringLiteral("app"));
+    writeFile(project + QStringLiteral("/.sonde/config.json"), R"({"run": ["app"]})");
+    writeFile(project + QStringLiteral("/.sonde/state/endpoint.json"), record);
+    return project;
+}
+
+/// @brief The endpoint.json of a copy listening on local socket @p name only, built as
+///        @p executable.
+QByteArray socketRecord(const QString &name, const QString &executable)
+{
+    return QJsonDocument(QJsonObject{ { QStringLiteral("executable"), executable },
+                                      { QStringLiteral("local"), name } })
+            .toJson();
+}
+
+/// @brief Gives @p server an app_info whose executable is @p executable, as the GUI
+///        library's is.
+void giveAppInfo(Sonde::Server &server, const QString &executable)
+{
+    Sonde::ToolDefinition info;
+    info.name = QStringLiteral("app_info");
+    info.description = QStringLiteral("Says which build this is.");
+    server.addTool(info, [executable](const QJsonObject &) {
+        return Sonde::ToolResult::structured(
+                QJsonObject{ { QStringLiteral("executable"), executable } });
+    });
+}
+
+} // namespace
+
+TEST(ProjectSocket, AProjectWithOnlyASocketIsReachedThroughIt)
+{
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-project-socket"));
+    ASSERT_TRUE(listenWithATool(server, name));
+    giveAppInfo(server, QStringLiteral("/builds/app"));
+    const QTemporaryDir tmp;
+    const QString project = projectWith(tmp, socketRecord(name, QStringLiteral("/builds/app")));
+    std::string out;
+    inProject(project, [&] {
+        out = printed([&] {
+            toolsCommand(Options{ }, QStringLiteral("call"),
+                         { QStringLiteral("test_echo"), QStringLiteral(R"({"word": "here"})"),
+                           QStringLiteral("--json") });
+        });
+    });
+    EXPECT_EQ(out, "{\"word\":\"here\"}\n");
+}
+
+TEST(ProjectSocket, AProjectWithBothKeepsItsUrl)
+{
+    const QTemporaryDir tmp;
+    const QString project = projectWith(
+            tmp, R"({"local": "app-mcp", "url": "http://127.0.0.1:9318/mcp", "executable": null})");
+    EXPECT_EQ(urlChosenIn(project), QStringLiteral("http://127.0.0.1:9318/mcp"));
+}
+
+TEST(ProjectSocket, AnotherBuildsCopyOnTheSocketIsRefused)
+{
+    // A fixed name another checkout's copy holds (designs 0105, 0109).
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-project-other"));
+    ASSERT_TRUE(listenWithATool(server, name));
+    giveAppInfo(server, QStringLiteral("/other/checkout/app"));
+    const QTemporaryDir tmp;
+    const QString project = projectWith(tmp, socketRecord(name, QStringLiteral("/builds/app")));
+    QString failed;
+    inProject(project, [&] {
+        failed = failure([] { toolsCommand(Options{ }, QStringLiteral("tools"), { }); });
+    });
+    const QString shown = QDir::toNativeSeparators(QStringLiteral(".sonde/state/endpoint.json"));
+    EXPECT_EQ(failed,
+              QStringLiteral("the local socket '%1' (this project's, from %2) is "
+                             "/other/checkout/app, not this checkout's /builds/app. Run `sonde "
+                             "endpoint` to find this checkout's copy.")
+                      .arg(name, shown));
+}
+
+TEST(ProjectSocket, NothingAtTheProjectsSocketSaysWhereItsNameCameFrom)
+{
+    const QTemporaryDir tmp;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-project-none"));
+    const QString project = projectWith(tmp, socketRecord(name, QStringLiteral("/builds/app")));
+    QString failed;
+    inProject(project, [&] {
+        failed = failure([] { toolsCommand(Options{ }, QStringLiteral("tools"), { }); });
+    });
+    const QString shown = QDir::toNativeSeparators(QStringLiteral(".sonde/state/endpoint.json"));
+    EXPECT_EQ(failed,
+              QStringLiteral("nothing is listening at the local socket '%1' (this project's, "
+                             "from %2); `sonde status` says whether it is running")
+                      .arg(name, shown));
 }
