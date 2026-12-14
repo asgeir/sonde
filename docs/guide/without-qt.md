@@ -247,6 +247,13 @@ options (`--docker`, `--hold`, `--answer-after`, `--profile`):
   Their windows open in the viewer, a Qt Quick program (`sonde-viewer`) beside `sonde`. An
   application that lists `ui_open` already gets nothing added, so a project can use
   `sonde view` for every application it has.
+- **Beside an application's own windows,** as in a widgets application without Qt Quick,
+  which has `window_list` and `window_screenshot` but not `ui_open`: those two show the
+  viewer's windows too. `window_list` lists the application's windows, then the viewer's,
+  each with `"viewer": true`; `window_screenshot` of a viewer's window, by its id or its
+  exact title, is taken by the viewer, and of any other by the application
+  ([0114](../design/0114-the-viewers-windows-beside-the-applications.md)). `object_tree`
+  and the other tools are always the application's.
 - **Objects are mirrors.** `ui_open`'s `objects` are found in the application, as specs
   always are. The window gets a copy of each, which QML reads as it would the object:
   `target.applied`, `target.geometry.width`. The viewer reads them with `object_inspect`

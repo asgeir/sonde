@@ -43,6 +43,24 @@ const QStringList &addable()
     return names;
 }
 
+/// @brief The window tools the viewer answers for its own windows even when the application
+///        has them: it adds ui_open, so its windows exist (design 0114).
+const QStringList &answeredBeside()
+{
+    static const QStringList names{ QStringLiteral("window_list"),
+                                    QStringLiteral("window_screenshot") };
+    return names;
+}
+
+/// @brief What Sonde::Quick's ui_open says works on its window.
+constexpr QLatin1StringView kQuickWorksOn{ "window_screenshot and object_tree work on it too." };
+/// @brief What the viewer says instead: there, object_tree and the rest are the
+///        application's (design 0114).
+constexpr QLatin1StringView kViewerWorksOn{
+    "window_screenshot and window_list show it; object_tree and the other tools are the "
+    "application's."
+};
+
 /// @brief How long start() waits for the viewer's own server.
 constexpr int kStartTimeoutMs = 10000;
 /// @brief Most events one event_read copies.
@@ -125,6 +143,7 @@ void replaceId(QString &text, const QString &id, const QString &with)
 QJsonObject namingTheApplication(const QJsonObject &result, const QList<Mirror *> &held)
 {
     QString json = QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
+    json.replace(kQuickWorksOn, kViewerWorksOn);
     for (const Mirror *m : held) {
         const QString name = m->objectName().isEmpty() ? QString() : u'#' + m->objectName();
         // "@0x... Sonde::Viewer::Mirror#name" first (only this mirror's id starts it), then
@@ -212,13 +231,20 @@ QJsonArray ViewerExtension::toolsToAdd(const QJsonArray &tools)
     for (const auto &t : tools)
         names.insert(t.toObject().value(QStringLiteral("name")).toString());
     m_added.clear();
+    m_answered.clear();
     // A GUI application has windows of its own: the viewer is only a bridge then.
     if (names.contains(QStringLiteral("ui_open")))
         return { };
     QJsonArray out;
     for (const QString &name : addable()) {
-        if (names.contains(name) || !m_ownTools.contains(name))
+        if (!m_ownTools.contains(name))
             continue;
+        if (names.contains(name)) {
+            // Listed once, as the application's; answered for both (design 0114).
+            if (answeredBeside().contains(name))
+                m_answered << name;
+            continue;
+        }
         m_added << name;
         out.append(m_ownTools.value(name));
     }
@@ -229,9 +255,22 @@ bool ViewerExtension::call(const QJsonObject &params,
                            std::function<void(const QJsonObject &result)> answer)
 {
     const QString name = params.value(QStringLiteral("name")).toString();
+    const QJsonObject args = params.value(QStringLiteral("arguments")).toObject();
+    if (m_answered.contains(name)) {
+        if (name == QLatin1StringView("window_list")) {
+            listBoth(args, std::move(answer));
+            return true;
+        }
+        // A screenshot of one of the viewer's windows; any other goes to the application.
+        if (!isOwnWindow(args.value(QStringLiteral("window")).toString()))
+            return false;
+        callOwn(name, args, [answer = std::move(answer)](const QJsonObject &response) {
+            answer(resultOf(response));
+        });
+        return true;
+    }
     if (!m_added.contains(name))
         return false;
-    const QJsonObject args = params.value(QStringLiteral("arguments")).toObject();
     if (name == QLatin1StringView("ui_open")) {
         open(args, std::move(answer));
         return true;
@@ -472,6 +511,75 @@ void ViewerExtension::openHere(const QJsonObject &args, int intervalMs,
                 if (!windows.isEmpty())
                     followEvents();
                 answer(result);
+            });
+}
+
+bool ViewerExtension::isOwnWindow(const QString &spec)
+{
+    const QString wanted = spec.trimmed();
+    if (wanted.isEmpty())
+        return false; // the application's default window, as without the viewer
+    const QList<QObject *> windows = ownWindows();
+    return std::any_of(windows.cbegin(), windows.cend(), [&wanted](const QObject *w) {
+        return ObjectTree::idFor(w) == wanted
+                || (qobject_cast<const QWindow *>(w)
+                    && qobject_cast<const QWindow *>(w)->title() == wanted);
+    });
+}
+
+void ViewerExtension::listBoth(const QJsonObject &args,
+                               std::function<void(const QJsonObject &)> answer)
+{
+    callOwn(QStringLiteral("window_list"), args,
+            [this, args, answer = std::move(answer)](const QJsonObject &own) {
+                QJsonArray mine;
+                const QJsonArray listed = resultOf(own)
+                                                  .value(QStringLiteral("structuredContent"))
+                                                  .toObject()
+                                                  .value(QStringLiteral("windows"))
+                                                  .toArray();
+                for (const auto &w : listed) {
+                    QJsonObject window = w.toObject();
+                    window.insert(QStringLiteral("viewer"), true);
+                    mine.append(window);
+                }
+                const auto finish = [mine, answer](const QJsonObject &application) {
+                    const QJsonObject result = resultOf(application);
+                    QJsonObject content;
+                    QJsonArray windows;
+                    if (result.value(QStringLiteral("isError")).toBool()) {
+                        const QJsonArray parts = result.value(QStringLiteral("content")).toArray();
+                        content.insert(QStringLiteral("note"),
+                                       QStringLiteral("The application's windows aren't listed: %1")
+                                               .arg(parts.isEmpty()
+                                                            ? QString()
+                                                            : parts.at(0)
+                                                                      .toObject()
+                                                                      .value(QStringLiteral("text"))
+                                                                      .toString()));
+                    } else {
+                        windows = result.value(QStringLiteral("structuredContent"))
+                                          .toObject()
+                                          .value(QStringLiteral("windows"))
+                                          .toArray();
+                    }
+                    for (const auto &w : mine)
+                        windows.append(w);
+                    content.insert(QStringLiteral("windows"), windows);
+                    const QString text = QString::fromUtf8(
+                            QJsonDocument(content).toJson(QJsonDocument::Compact));
+                    answer(QJsonObject{
+                            { QStringLiteral("content"),
+                              QJsonArray{ QJsonObject{
+                                      { QStringLiteral("type"), QStringLiteral("text") },
+                                      { QStringLiteral("text"), text } } } },
+                            { QStringLiteral("structuredContent"), content } });
+                };
+                if (!m_daemon) {
+                    finish(QJsonObject{ });
+                    return;
+                }
+                m_daemon->callTool(QStringLiteral("window_list"), args, finish);
             });
 }
 

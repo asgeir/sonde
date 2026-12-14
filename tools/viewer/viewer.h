@@ -81,6 +81,11 @@ private:
     /// @brief Opens the window, its objects the mirrors already named in @p args.
     void openHere(const QJsonObject &args, int intervalMs, const QList<Mirror *> &mirrors,
                   std::function<void(const QJsonObject &)> answer);
+    /// @brief window_list for the application's windows and the viewer's (design 0114).
+    void listBoth(const QJsonObject &args, std::function<void(const QJsonObject &)> answer);
+    /// @brief Whether @p spec, a window argument, names one of the viewer's windows: by its
+    ///        id or its exact title (design 0114).
+    bool isOwnWindow(const QString &spec);
     /// @brief A tool of the viewer's own server.
     void callOwn(const QString &name, const QJsonObject &args,
                  std::function<void(const QJsonObject &response)> reply);
@@ -108,6 +113,9 @@ private:
     std::unique_ptr<Mirrors> m_mirrors; ///< The application's objects, as the windows see them.
     QHash<QString, QJsonObject> m_ownTools; ///< The tools the viewer may add, by name.
     QStringList m_added; ///< The tools it added to the application's list last time.
+    /// @brief The window tools the application has that the viewer answers too, for its own
+    ///        windows beside the application's (design 0114).
+    QStringList m_answered;
     QPointer<EventSource> m_own; ///< The viewer's own event source, made when first needed.
     QHash<QString, QPointer<EventSource>> m_sources; ///< Copies of the application's sources.
     QStringList m_subscribed; ///< events:// resources subscribed to.

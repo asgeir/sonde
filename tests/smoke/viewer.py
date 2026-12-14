@@ -141,3 +141,49 @@ def run_viewer(env):
             if p is not None:
                 p.terminate()
                 p.wait(5)
+
+
+CHORES = "examples/ticket-triage/app/chores"
+
+
+def run_viewer_beside_windows(env):
+    """`sonde view` on a widgets application without Qt Quick (design 0114): it has
+    window_list and window_screenshot but not ui_open. The viewer's window is listed after
+    the application's, and captured by the viewer; the application's by the application."""
+    print("sonde view beside an application's windows (design 0114)")
+    if not os.path.isfile(os.path.join(BUILD, CHORES) + EXE) or not os.path.isfile(program("sonde-viewer")):
+        print("  skipped: chores or sonde-viewer isn't built")
+        return
+    app_name = f"{LOCAL}-viewer-chores"
+    app = subprocess.Popen([program(CHORES)], env={**env, "SONDE_LOCAL": app_name},
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    viewer = None
+    try:
+        check(wait_until(lambda: local_listening(app_name)), "sonde view beside: chores listens")
+        viewer = StdioClient([program("sonde"), "--local", app_name, "view"], env=env,
+                             stderr=subprocess.DEVNULL)
+        viewer.send(initialize("smoke"))
+        viewer.wait(1)
+        viewer.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        viewer.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        names = [t["name"] for t in (viewer.wait(2) or {}).get("result", {}).get("tools", [])]
+        check("ui_open" in names and names.count("window_list") == 1,
+              f"sonde view beside: ui_open added, window_list listed once ({names})")
+        r = viewer.call("ui_open", {"template": "model-table", "objects": ["choreList"]}) or {}
+        check(not r.get("isError") and "object_tree and the other tools are the application's" in text_of(r),
+              f"sonde view beside: ui_open says what works on its window ({text_of(r)[:300]})")
+        listed = (viewer.call("window_list") or {}).get("structuredContent", {}).get("windows", [])
+        mine = [w for w in listed if w.get("viewer")]
+        theirs = [w for w in listed if not w.get("viewer")]
+        check([w["title"] for w in mine] == ["Model: choreList"] and [w["title"] for w in theirs] == ["Chores"],
+              f"sonde view beside: both windows listed ({[(w['title'], w.get('viewer')) for w in listed]})")
+        for window, what in (("Model: choreList", "Model: choreList"), ("Chores", "\"Chores\"")):
+            r = viewer.call("window_screenshot", {"window": window}) or {}
+            images = [c for c in r.get("content", []) if c.get("type") == "image"]
+            check(len(images) == 1 and what in text_of(r),
+                  f"sonde view beside: a screenshot of {window} ({text_of(r)[:200]})")
+    finally:
+        if viewer is not None:
+            viewer.close(5)
+        app.terminate()
+        app.wait(5)

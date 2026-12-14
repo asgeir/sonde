@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
+| **Implemented in** | "Answer window_list and window_screenshot beside the application's (0114)" (2026-12-14) |
 | **Updates** | [0071](0071-windows-for-a-process-without-any.md) (the tools `sonde view` adds: `window_list` and `window_screenshot`) |
 | **Related** | [0011](0011-qml-windows.md) (`ui_open`), [0038](0038-bridge-before-the-application.md) (the bridge), [0027](0027-tool-names-and-token-cost.md) (what the tool list costs) |
 
@@ -138,6 +139,23 @@ may in principle be equal, and titles may be.
   `chores` as in the reproduction.
 - **Docs:** the viewer's section in `tools.md` and `using.md` where they say what it adds;
   0071's "The tools it adds"; the changelog (Fixed); the rough edge to Fixed.
+
+## Implementation notes
+
+All in "Answer window_list and window_screenshot beside the application's (0114)"
+(2026-12-14).
+
+- **A screenshot of the application's window is relayed unchanged,** through the agent's
+  own session, as before: the viewer takes the call only when `window` names one of its
+  windows. `window_list` asks the application through the viewer's own session, since it
+  has to put the two lists together.
+- **The viewer's own list is unchanged for a daemon:** its windows there have no
+  `"viewer": true`, since there is nothing to tell them from.
+- **0071's text isn't edited;** its header links here.
+- **Checked with Sonde:** through `sonde view` on ticket-triage's `chores`, `window_list`
+  listed "Chores" and then "Model: choreList", a screenshot by the viewer window's title
+  and by its id was the viewer's, and one of "Chores", or with no window, the
+  application's. The smoke test does the same (`run_viewer_beside_windows`).
 
 ## References
 
