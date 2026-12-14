@@ -59,18 +59,40 @@ SONDE_CORE_EXPORT DeclarativeSignalEmitted *declarativeSignalEmitted();
 ///        (qobject_p.h), as far as Sonde reads it: the same in Qt 6.8 to 6.12 (design
 ///        0103, spike 3), with more after it in some versions. Checked against
 ///        the private header where it is installed, and at run time before it is relied on.
+///
+/// Only a map of where the fields are: a QMetaCallEvent is never read through it, since a
+/// cast to a class it isn't is undefined, and UBSan reports it. readMetaCall() copies the
+/// fields out at the places this gives them.
 struct MetaCallEventLayout : QEvent
 {
-    int signalId; ///< The signal's index, as the signal-spy callbacks give it.
-    const QObject *sender; ///< The sender; nullptr for a call not made by a signal.
-    void *latch; ///< Non-null for a blocking-queued call (QSemaphore or QLatch).
-    void *slotObj; ///< The slot object, for a functor; nullptr for a method.
-    void **args; ///< The arguments.
-    void *callFunction; ///< The receiver's static metacall, for a method.
-    int nargs; ///< How many arguments.
-    ushort methodOffset; ///< The method's class's offset.
-    ushort methodRelative; ///< The method's index within its class.
+    MetaCallEventLayout() : QEvent(QEvent::None) { }
+    int signalId = 0; ///< The signal's index, as the signal-spy callbacks give it.
+    const QObject *sender = nullptr; ///< The sender; nullptr for a call not made by a signal.
+    void *latch = nullptr; ///< Non-null for a blocking-queued call (QSemaphore or QLatch).
+    void *slotObj = nullptr; ///< The slot object, for a functor; nullptr for a method.
+    void **args = nullptr; ///< The arguments.
+    void *callFunction = nullptr; ///< The receiver's static metacall, for a method.
+    int nargs = 0; ///< How many arguments.
+    ushort methodOffset = 0; ///< The method's class's offset.
+    ushort methodRelative = 0; ///< The method's index within its class.
 };
+
+/// @brief What Sonde reads of a queued call: MetaCallEventLayout's fields, as values.
+struct MetaCallFields
+{
+    int signalId = 0; ///< The signal's index, as the signal-spy callbacks give it.
+    const QObject *sender = nullptr; ///< The sender; nullptr for a call not made by a signal.
+    void *latch = nullptr; ///< Non-null for a blocking-queued call.
+    void *slotObj = nullptr; ///< The slot object, for a functor; nullptr for a method.
+    void **args = nullptr; ///< The arguments.
+    void *callFunction = nullptr; ///< The receiver's static metacall, for a method.
+    ushort methodOffset = 0; ///< The method's class's offset.
+    ushort methodRelative = 0; ///< The method's index within its class.
+};
+
+/// @brief Copies the fields Sonde reads out of @p event, a QEvent::MetaCall event, byte by
+///        byte from where MetaCallEventLayout puts them.
+SONDE_CORE_EXPORT MetaCallFields readMetaCall(const QEvent *event);
 
 /// @brief The start of QtPrivate::QSlotObjectBase: a reference count and the function that
 ///        calls the slot.

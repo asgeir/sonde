@@ -43,7 +43,8 @@ namespace Sonde {
 using namespace ObjectTree;
 using Detail::declarativeSignalEmitted;
 using Detail::DeclarativeSignalEmitted;
-using Detail::MetaCallEventLayout;
+using Detail::MetaCallFields;
+using Detail::readMetaCall;
 using Detail::SignalSpyCallbacks;
 using Detail::signalSpyCallbackSet;
 using Detail::SlotObjectLayout;
@@ -2341,14 +2342,14 @@ std::atomic<bool> &layoutChecked()
 ///        the call.
 bool probeLayout(LayoutProbe &probe, const QEvent *event, bool *result)
 {
-    const auto *call = static_cast<const MetaCallEventLayout *>(event);
+    const MetaCallFields call = readMetaCall(event);
     ++probe.seen;
-    bool ok = call->sender == probe.sender && call->signalId == probe.signalIndex
-            && call->latch == nullptr;
-    if (call->slotObj) {
-        ok = ok && static_cast<const SlotObjectLayout *>(call->slotObj)->impl != nullptr;
+    bool ok = call.sender == probe.sender && call.signalId == probe.signalIndex
+            && call.latch == nullptr;
+    if (call.slotObj) {
+        ok = ok && static_cast<const SlotObjectLayout *>(call.slotObj)->impl != nullptr;
     } else {
-        ok = ok && call->methodOffset + call->methodRelative == probe.method;
+        ok = ok && call.methodOffset + call.methodRelative == probe.method;
     }
     if (ok)
         ++probe.matched;
@@ -2430,12 +2431,12 @@ QJsonValue functionName(quintptr impl)
 /// @return Whether it did; false lets Qt deliver it.
 bool deliverRecorded(QObject *receiver, QEvent *event, bool *result)
 {
-    const auto *call = static_cast<const MetaCallEventLayout *>(event);
+    const MetaCallFields call = readMetaCall(event);
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): only a key
-    auto *sender = const_cast<QObject *>(call->sender);
+    auto *sender = const_cast<QObject *>(call.sender);
     if (!sender || SignalCapture::recording())
         return false;
-    const int signalIndex = call->signalId;
+    const int signalIndex = call.signalId;
     SpyRegistry &registry = SpyRegistry::get();
     QVarLengthArray<std::pair<std::shared_ptr<TraceCounter>, SpyTarget::Kind>, 2> hits;
     {
@@ -2455,24 +2456,23 @@ bool deliverRecorded(QObject *receiver, QEvent *event, bool *result)
     const quint64 epoch = registry.epoch.load(std::memory_order_acquire);
     std::vector<SpyFrame> &stack = spyStack();
     const std::size_t at = stack.size();
-    const quintptr slot = call->slotObj
-            ? reinterpret_cast<quintptr>(call->slotObj)
-            : static_cast<quintptr>(call->methodOffset + call->methodRelative);
+    const quintptr slot = call.slotObj
+            ? reinterpret_cast<quintptr>(call.slotObj)
+            : static_cast<quintptr>(call.methodOffset + call.methodRelative);
     SpyFrame frame{ FrameKind::Delivery, receiver, -1, epoch, { }, currentLoopLevel() };
     DeliveryStart common;
     common.signal = { sender, signalIndex };
     common.objectId = idFor(receiver);
     common.description = describeAnywhere(receiver);
-    if (call->slotObj) {
+    if (call.slotObj) {
         common.function = functionName(reinterpret_cast<quintptr>(
-                static_cast<const SlotObjectLayout *>(call->slotObj)->impl));
+                static_cast<const SlotObjectLayout *>(call.slotObj)->impl));
     } else {
-        common.slot =
-                QString::fromLatin1(receiver->metaObject()
-                                            ->method(call->methodOffset + call->methodRelative)
-                                            .methodSignature());
+        common.slot = QString::fromLatin1(receiver->metaObject()
+                                                  ->method(call.methodOffset + call.methodRelative)
+                                                  .methodSignature());
     }
-    common.connection = call->latch ? QStringLiteral("blocking") : QStringLiteral("queued");
+    common.connection = call.latch ? QStringLiteral("blocking") : QStringLiteral("queued");
     common.thread = currentThreadName();
     for (const auto &[counter, kind] : hits) {
         SlotLog *log = counter->slotLog.get();

@@ -64,8 +64,7 @@ TEST(SignalSpyLayout, AMethodsQueuedCallReadsBack)
     const QObject sender;
     std::array<void *, 1> args{ nullptr };
     const QMetaCallEvent event(3, 5, &callFunction, &sender, 7, args.data(), nullptr);
-    const auto &view = reinterpret_cast<const Sonde::Detail::MetaCallEventLayout &>(event);
-    EXPECT_EQ(view.type(), QEvent::MetaCall);
+    const Sonde::Detail::MetaCallFields view = Sonde::Detail::readMetaCall(&event);
     EXPECT_EQ(view.sender, event.sender());
     EXPECT_EQ(view.signalId, event.signalId());
     EXPECT_EQ(view.methodOffset + view.methodRelative, event.id());
@@ -85,7 +84,7 @@ TEST(SignalSpyLayout, AFunctorsQueuedCallReadsBack)
     auto *slot = new QtPrivate::QCallableObject<decltype(lambda), QtPrivate::List<>, void>(lambda);
     {
         const QMetaCallEvent event(slot, &sender, 9, args.data(), nullptr);
-        const auto &view = reinterpret_cast<const Sonde::Detail::MetaCallEventLayout &>(event);
+        const Sonde::Detail::MetaCallFields view = Sonde::Detail::readMetaCall(&event);
         EXPECT_EQ(view.sender, &sender);
         EXPECT_EQ(view.signalId, 9);
         EXPECT_EQ(view.slotObj, static_cast<void *>(slot));

@@ -4,6 +4,8 @@
 
 #include "signalspy_p.h"
 
+#include <cstring>
+
 #if defined(Q_OS_WIN)
 #  include <qt_windows.h>
 #else
@@ -55,6 +57,46 @@ DeclarativeSignalEmitted *declarativeSignalEmitted()
             lookUp("?signalEmitted@QAbstractDeclarativeData@@2P6AXPEAV1@PEAVQObject@@HPEAPEAX@ZEA",
                    "_ZN24QAbstractDeclarativeData13signalEmittedE"));
     return found;
+}
+
+namespace {
+
+/// @brief The MetaCallEventLayout whose fields' addresses give their offsets.
+const MetaCallEventLayout &layoutMap()
+{
+    static const MetaCallEventLayout map;
+    return map;
+}
+
+/// @brief Copies the field @p member of MetaCallEventLayout out of @p event.
+template <typename T>
+T fieldOf(const QEvent *event, T MetaCallEventLayout::*member)
+{
+    const MetaCallEventLayout &map = layoutMap();
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-bounds-pointer-arithmetic): QtCore's private layout, read as bytes
+    const quintptr offset = reinterpret_cast<quintptr>(&(map.*member))
+            - reinterpret_cast<quintptr>(static_cast<const QEvent *>(&map));
+    T value{ };
+    std::memcpy(static_cast<void *>(&value), reinterpret_cast<const char *>(event) + offset,
+                sizeof(T));
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast,cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    return value;
+}
+
+} // namespace
+
+MetaCallFields readMetaCall(const QEvent *event)
+{
+    MetaCallFields fields;
+    fields.signalId = fieldOf(event, &MetaCallEventLayout::signalId);
+    fields.sender = fieldOf(event, &MetaCallEventLayout::sender);
+    fields.latch = fieldOf(event, &MetaCallEventLayout::latch);
+    fields.slotObj = fieldOf(event, &MetaCallEventLayout::slotObj);
+    fields.args = fieldOf(event, &MetaCallEventLayout::args);
+    fields.callFunction = fieldOf(event, &MetaCallEventLayout::callFunction);
+    fields.methodOffset = fieldOf(event, &MetaCallEventLayout::methodOffset);
+    fields.methodRelative = fieldOf(event, &MetaCallEventLayout::methodRelative);
+    return fields;
 }
 
 } // namespace Sonde::Detail
