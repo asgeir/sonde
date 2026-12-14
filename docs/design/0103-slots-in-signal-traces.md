@@ -7,7 +7,7 @@
 | **Updated** | 2026-12-14 |
 | **Implemented in** | "Record the slots each signal ran (0103)" (2026-12-13) |
 | **Updates** | [0009](0009-signal-watches.md) (signal watches: `slots`), [0021](0021-signal-traces.md) (signal traces: `slots`), [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began: its non-goal, timing slots, and its order lines) |
-| **Updated by** | [0107](0107-counting-connections-safely.md) (section 8: counting connections safely) |
+| **Updated by** | [0107](0107-counting-connections-safely.md) (section 8: counting connections safely), [0113](0113-naming-a-member-function-slot.md) (section 3: naming a member-function slot) |
 | **Related** | [0095](0095-qml-inside-its-signal.md) (QML inside its signal), [0059](0059-objects-on-worker-threads.md) (worker threads), [0060](0060-every-tool-on-worker-threads.md) (the tool sweep), [0042](0042-a-focused-set-of-tool-changes.md) (the per-signal limit), [0016](0016-main-thread-stack-samples.md) (stack samples), [0075](0075-the-events-extension.md) (the Events extension) |
 
 ## Summary

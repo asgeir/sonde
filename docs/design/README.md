@@ -125,6 +125,7 @@ supersedes it.
 | [0110](0110-a-calls-log-before-its-reply.md) | A call's log before its reply | Implemented | |
 | [0111](0111-resource-templates.md) | Resource templates | Implemented | |
 | [0112](0112-resources-from-the-command-line.md) | Resources from the command line | Implemented | |
+| [0113](0113-naming-a-member-function-slot.md) | Naming a member-function slot | Accepted | |
 | [0114](0114-the-viewers-windows-beside-the-applications.md) | The viewer's windows beside the application's | Implemented | |
 
 "Implemented" is the date of the main commit; each document's header names
