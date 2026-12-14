@@ -475,8 +475,8 @@ const QList<GlobalOptionDoc> &globalOptions()
           Completion::Path },
         { QStringLiteral("--url"), QStringLiteral("URL"),
           QStringLiteral("server for tools/describe/call (default: $SONDE_URL, else "
-                         "$SONDE_LOCAL as --local, else this checkout's endpoint, else "
-                         "http://127.0.0.1:8765/mcp)"),
+                         "$SONDE_LOCAL as --local, else this checkout's endpoint, its URL "
+                         "or else its socket, else http://127.0.0.1:8765/mcp)"),
           Completion::None },
         { QStringLiteral("--local"), QStringLiteral("NAME"),
           QStringLiteral("instead of --url: the server's local socket, spoken to directly; "

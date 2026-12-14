@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
+| **Implemented in** | "Reach a project's socket when it has no URL (0109)" (2026-12-14) |
 | **Updates** | [0018](0018-endpoints-per-checkout.md) (which server `sonde` reaches), [0069](0069-trusting-the-endpoint-file.md) (what it reads from `endpoint.json`) |
 | **Related** | [0105](0105-a-name-another-copy-holds.md) (a name another copy holds) |
 
@@ -133,6 +134,15 @@ differs is refused; and the message for a socket nothing listens at names the fi
 - `--local` with no name could mean "this project's socket". An option with an optional
   value is ambiguous before a tool's name (`sonde call --local input_click`), so this
   design leaves `--local` as it is.
+
+## Implementation notes
+
+Implemented as designed: `endpointRecord()` returns an `EndpointRecord` with the file's
+socket; `StreamTarget` carries the expected executable and where the name came from;
+`Stream::checkExecutable()` makes the `app_info` check after `initialize`, and, like the
+HTTP check, passes a server whose `app_info` gives no executable. Tested by the
+`ProjectSocket` tests in `tests/cli/test_cli.cpp`, and by hand on acme-orders in a project
+with only `"local"`.
 
 ## References
 

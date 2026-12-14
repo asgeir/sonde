@@ -93,14 +93,22 @@ bool onThisMachine(const QUrl &url)
             || QHostAddress(host).isLoopback();
 }
 
-/// @brief The "url" and "executable" in the endpoint.json of the project @p explicitConfig
-///        names, or the one here or above (design 0069): `sonde` writes it with this
-///        checkout's endpoints, so with several checkouts each reaches its own copy.
-///        Nothing if there is no project, or no file with a URL. Fails for a file another
-///        user owns, or one with a URL that isn't on this machine: `sonde` writes neither,
-///        and SONDE_TOKEN goes to that URL.
-std::optional<std::pair<QString, std::optional<QString>>>
-endpointRecord(const QString &explicitConfig)
+/// @brief What endpoint.json says about this checkout's copy (designs 0069, 0109).
+struct EndpointRecord
+{
+    QString url; ///< Its URL, or empty.
+    QString local; ///< Its local socket, or empty.
+    std::optional<QString> executable; ///< Its executable, if the file names one.
+    QString path; ///< The file, as messages show it.
+};
+
+/// @brief The "url", "local" and "executable" in the endpoint.json of the project
+///        @p explicitConfig names, or the one here or above (design 0069): `sonde` writes
+///        it with this checkout's endpoints, so with several checkouts each reaches its own
+///        copy. Nothing if there is no project, or no file with a URL or a socket (0109).
+///        Fails for a file another user owns, or one with a URL that isn't on this machine:
+///        `sonde` writes neither, and SONDE_TOKEN goes to that URL.
+std::optional<EndpointRecord> endpointRecord(const QString &explicitConfig)
 {
     const std::optional<Project> project = projectHere(explicitConfig);
     if (!project)
@@ -119,16 +127,19 @@ endpointRecord(const QString &explicitConfig)
 #endif
     const QJsonObject record = QJsonDocument::fromJson(f.readAll()).object();
     const QString url = record.value(QStringLiteral("url")).toString();
-    if (url.isEmpty())
+    const QString local = record.value(QStringLiteral("local")).toString();
+    if (url.isEmpty() && local.isEmpty())
         return std::nullopt;
-    if (!onThisMachine(QUrl(url))) {
+    if (!url.isEmpty() && !onThisMachine(QUrl(url))) {
         fail(QStringLiteral("%1 names %2, which isn't on this machine: sonde writes only "
                             "127.0.0.1 there. Delete the file, or give --url.")
                      .arg(shown, url));
     }
     const QJsonValue executable = record.value(QStringLiteral("executable"));
-    return std::pair(url,
-                     executable.isString() ? std::optional(executable.toString()) : std::nullopt);
+    return EndpointRecord{ url, local,
+                           executable.isString() ? std::optional(executable.toString())
+                                                 : std::nullopt,
+                           shown };
 }
 
 /// @brief A file name in @p dir (the working directory if empty) for an image no earlier
@@ -232,7 +243,15 @@ QJsonObject fieldsToPrint(QJsonObject fields)
         const bool empty = value.isNull() || (value.isArray() && value.toArray().isEmpty())
                 || (value.isObject() && value.toObject().isEmpty())
                 || (value.isString() && value.toString().isEmpty());
-        const bool repeated = value.isString() && message.contains(value.toString());
+        // A string the message contains, or a list of strings it contains each of, such as
+        // layout_explain's notes.
+        const auto inMessage = [&message](const QJsonValue &v) {
+            return v.isString() && message.contains(v.toString());
+        };
+        const QJsonArray list = value.toArray();
+        const bool repeated = inMessage(value)
+                || (value.isArray() && !list.isEmpty()
+                    && std::all_of(list.begin(), list.end(), inMessage));
         if (empty || repeated) {
             it = fields.erase(it);
         } else {
@@ -489,7 +508,7 @@ Client clientFrom(const Options &options)
         fail(QStringLiteral("--user goes with --docker"));
     const int wait = options.wait.value_or(0);
     if (options.local)
-        return Client(StreamTarget{ *options.local, { }, { }, { }, wait });
+        return Client(StreamTarget{ *options.local, { }, { }, { }, wait, std::nullopt, { } });
     if (options.docker) {
         QString socket = options.dockerSocket;
         if (socket.isEmpty()) {
@@ -500,7 +519,8 @@ Client clientFrom(const Options &options)
                                     "\"local\" in the configuration"));
             }
         }
-        return Client(StreamTarget{ { }, *options.docker, socket, options.user, wait });
+        return Client(StreamTarget{
+                { }, *options.docker, socket, options.user, wait, std::nullopt, { } });
     }
     QString url = options.url.value_or(QString());
     if (url.isEmpty())
@@ -508,13 +528,18 @@ Client clientFrom(const Options &options)
     // Set in the environment, as SONDE_URL is, it is meant before this checkout's endpoint.
     if (const QString local = qEnvironmentVariable("SONDE_LOCAL").trimmed();
         url.isEmpty() && !local.isEmpty()) {
-        return Client(StreamTarget{ local, { }, { }, { }, wait });
+        return Client(StreamTarget{ local, { }, { }, { }, wait, std::nullopt, { } });
     }
     std::optional<QString> expected;
     if (url.isEmpty()) {
         if (const auto record = endpointRecord(options.config)) {
-            url = record->first;
-            expected = record->second;
+            // The URL when there is one, as before; else the socket (design 0109).
+            if (record->url.isEmpty()) {
+                return Client(StreamTarget{
+                        record->local, { }, { }, { }, wait, record->executable, record->path });
+            }
+            url = record->url;
+            expected = record->executable;
         } else {
             url = kDefaultUrl;
         }
