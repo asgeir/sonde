@@ -139,8 +139,11 @@ protected:
         if (beforeBlock)
             beforeBlock();
         sondeTestBlockTheMainThread(ms, until);
+        // The stall once it ended: a block @p until keeps going past the source's
+        // ongoingAfter (2 s, as under TSan) also brings a "still is" event first.
         const auto isTheStall = [ms](const Event &e) {
-            return e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
+            return !e.data.value(QStringLiteral("ongoing")).toBool()
+                    && e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
         };
         waitUntil([&] { return std::any_of(events.cbegin(), events.cend(), isTheStall); }, waitMs);
         const auto it = std::find_if(events.cbegin(), events.cend(), isTheStall);
