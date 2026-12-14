@@ -11,6 +11,7 @@
 #include "endpoints.h"
 #include "manpage.h"
 #include "record.h"
+#include "resources.h"
 #include "types.h"
 #include "instance_p.h"
 #include "migrate.h"
@@ -1321,6 +1322,206 @@ TEST(LocalCalls, AResultWithoutImagesNeedsNoImageDirectory)
     EXPECT_EQ(output.text, QStringLiteral("hello"));
     EXPECT_TRUE(output.images.isEmpty());
     EXPECT_FALSE(QFileInfo::exists(options.imageDir));
+}
+
+// --- sonde resources and sonde read (design 0112) ----------------------------------------
+
+namespace {
+
+/// @brief Makes @p server listen on local socket @p name, with a text resource, a binary
+///        one and a template.
+bool listenWithResources(Sonde::Server &server, const QString &name)
+{
+    Sonde::ResourceDefinition text;
+    text.uri = QStringLiteral("test://notes");
+    text.title = QStringLiteral("Notes");
+    text.mimeType = QStringLiteral("text/plain");
+    server.addResource(text, [](const QString &) {
+        return Sonde::ResourceContents::fromText(QStringLiteral("first line\nsecond line\n"));
+    });
+    Sonde::ResourceDefinition binary;
+    binary.uri = QStringLiteral("test://logo");
+    binary.name = QStringLiteral("logo");
+    binary.mimeType = QStringLiteral("image/png");
+    server.addResource(binary, [](const QString &) {
+        return Sonde::ResourceContents::fromBlob(QByteArray("\x89PNG", 4),
+                                                 QStringLiteral("image/png"));
+    });
+    Sonde::ResourceTemplateDefinition orders;
+    orders.uriTemplate = QStringLiteral("test://orders/{id}");
+    orders.title = QStringLiteral("Order");
+    orders.mimeType = QStringLiteral("application/json");
+    server.addResourceTemplate(
+            orders,
+            [](const QString &,
+               const QHash<QString, QString> &values) -> Sonde::Expected<Sonde::ResourceContents> {
+                if (values.value(QStringLiteral("id")) == QLatin1StringView("0"))
+                    return Sonde::failure(QStringLiteral("no order 0"));
+                return Sonde::ResourceContents::fromText(
+                        QStringLiteral("order %1").arg(values.value(QStringLiteral("id"))),
+                        QStringLiteral("application/json"));
+            });
+    return server.listenLocal(name);
+}
+
+} // namespace
+
+TEST(Resources, ListsResourcesThenTemplates)
+{
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-resources"));
+    ASSERT_TRUE(listenWithResources(server, name));
+    const QString out = QString::fromStdString(printed(
+            [&] { resourcesCommand(localOptions(name), QStringLiteral("resources"), { }); }));
+    const QStringList lines = out.split(u'\n');
+    // Each URI with its title or name and its type, in columns as wide as the longest URI.
+    EXPECT_TRUE(lines.contains(
+            QStringLiteral("test://notes       Notes                         text/plain")))
+            << out.toStdString();
+    EXPECT_TRUE(lines.contains(
+            QStringLiteral("test://logo        logo                          image/png")))
+            << out.toStdString();
+    const auto templates = lines.indexOf(QStringLiteral("Templates:"));
+    ASSERT_GT(templates, 0) << out.toStdString();
+    EXPECT_EQ(lines.value(templates + 1),
+              QStringLiteral("test://orders/{id} Order                         application/json"));
+
+    // --json: both lists, as the server gives them; the options may follow the command.
+    const QString json = QString::fromStdString(printed([&] {
+        resourcesCommand(Options(), QStringLiteral("resources"),
+                         { QStringLiteral("--json"), QStringLiteral("--local"), name });
+    }));
+    const QJsonObject both = QJsonDocument::fromJson(json.toUtf8()).object();
+    EXPECT_EQ(both.value(QStringLiteral("resources")).toArray().size(), 2) << json.toStdString();
+    EXPECT_EQ(both.value(QStringLiteral("resourceTemplates"))
+                      .toArray()
+                      .first()
+                      .toObject()
+                      .value(QStringLiteral("uriTemplate"))
+                      .toString(),
+              QStringLiteral("test://orders/{id}"));
+}
+
+TEST(Resources, ReadPrintsTextAndSavesBinaryContents)
+{
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-read"));
+    ASSERT_TRUE(listenWithResources(server, name));
+    const auto read = [&](const QStringList &words) {
+        return printed(
+                [&] { resourcesCommand(localOptions(name), QStringLiteral("read"), words); });
+    };
+    // Text as it is, without a blank line after it.
+    EXPECT_EQ(read({ QStringLiteral("test://notes") }), "first line\nsecond line\n");
+    // A template's URI, read by its reader; a reason it gives is the error.
+    EXPECT_EQ(read({ QStringLiteral("test://orders/7") }), "order 7\n");
+    EXPECT_EQ(failure([&] {
+                  resourcesCommand(localOptions(name), QStringLiteral("read"),
+                                   { QStringLiteral("test://orders/0") });
+              }),
+              QStringLiteral("Resource not found: no order 0"));
+
+    // Binary contents go to a file, named as images are, with their type's extension.
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const std::string saved =
+            read({ QStringLiteral("test://logo"), QStringLiteral("--image-dir"), dir.path() });
+    const QString file = QFileInfo(dir.filePath(QStringLiteral("sonde-1.png"))).absoluteFilePath();
+    EXPECT_EQ(saved.rfind("[image/png saved to " + file.toStdString() + " at ", 0), 0) << saved;
+    QFile png(file);
+    ASSERT_TRUE(png.open(QIODevice::ReadOnly));
+    EXPECT_EQ(png.readAll(), QByteArray("\x89PNG", 4));
+
+    // --json: the result as the server sent it, the blob as base64.
+    const QJsonObject result =
+            QJsonDocument::fromJson(QByteArray::fromStdString(read({ QStringLiteral("test://logo"),
+                                                                     QStringLiteral("--json") })))
+                    .object();
+    EXPECT_EQ(result.value(QStringLiteral("contents"))
+                      .toArray()
+                      .first()
+                      .toObject()
+                      .value(QStringLiteral("blob"))
+                      .toString(),
+              QStringLiteral("iVBORw=="));
+}
+
+TEST(Resources, SeveralItemsAreEachIntroduced)
+{
+    const QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QJsonObject result{
+        { QStringLiteral("contents"),
+          QJsonArray{ QJsonObject{ { QStringLiteral("uri"), QStringLiteral("a://1") },
+                                   { QStringLiteral("mimeType"), QStringLiteral("text/plain") },
+                                   { QStringLiteral("text"), QStringLiteral("one") } },
+                      QJsonObject{ { QStringLiteral("uri"), QStringLiteral("a://2") },
+                                   { QStringLiteral("mimeType"),
+                                     QStringLiteral("application/x-sonde-unknown") },
+                                   { QStringLiteral("blob"), QStringLiteral("AAAA") } } } }
+    };
+    const ResourceOutput output =
+            saveResourceContents(result, QString(), [&] { return dir.path(); });
+    ASSERT_EQ(output.lines.size(), 4);
+    EXPECT_EQ(output.lines.at(0), QStringLiteral("[a://1, text/plain]"));
+    EXPECT_EQ(output.lines.at(1), QStringLiteral("one"));
+    EXPECT_EQ(output.lines.at(2), QStringLiteral("[a://2, application/x-sonde-unknown]"));
+    // A type with no known extension is saved as .bin.
+    ASSERT_EQ(output.files.size(), 1);
+    EXPECT_TRUE(output.files.first().endsWith(QLatin1StringView("sonde-1.bin")))
+            << output.files.first().toStdString();
+    EXPECT_EQ(extensionFor(QStringLiteral("image/jpeg")), QStringLiteral("jpg"));
+    EXPECT_EQ(extensionFor(QString()), QStringLiteral("bin"));
+}
+
+TEST(Resources, BashCompletesAUriAcrossItsColon)
+{
+#ifdef Q_OS_WIN
+    GTEST_SKIP() << "no bash to run the script";
+#else
+    const QString bash = QStandardPaths::findExecutable(QStringLiteral("bash"));
+    if (bash.isEmpty())
+        GTEST_SKIP() << "no bash on PATH";
+    const QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    QFile fake(tmp.filePath(QStringLiteral("sonde")));
+    ASSERT_TRUE(fake.open(QIODevice::WriteOnly));
+    fake.write("#!/bin/sh\nprintf '%s\\n' events://signals events://log app://orders\n");
+    fake.close();
+    fake.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QFile script(tmp.filePath(QStringLiteral("completion.bash")));
+    ASSERT_TRUE(script.open(QIODevice::WriteOnly));
+    script.write(Sonde::Cli::completionScript(QStringLiteral("bash")).value_or(QString()).toUtf8());
+    script.close();
+
+    // Completes the line `sonde read <typed>` as bash splits it, at the colons too, and
+    // prints what is offered for the word after the last one.
+    const auto offered = [&](const QString &typed) {
+        QProcess shell;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("PATH"), tmp.path() + u':' + env.value(QStringLiteral("PATH")));
+        env.insert(QStringLiteral("TYPED"), typed);
+        shell.setProcessEnvironment(env);
+        shell.start(bash,
+                    { QStringLiteral("--norc"), QStringLiteral("-c"),
+                      QStringLiteral("source \"$1\"; COMP_LINE=\"sonde read $TYPED\"; "
+                                     "COMP_POINT=${#COMP_LINE}; COMP_WORDS=(sonde read); "
+                                     "rest=$TYPED; while [[ $rest == *:* ]]; do "
+                                     "COMP_WORDS+=(\"${rest%%:*}\" :); rest=${rest#*:}; done; "
+                                     "COMP_WORDS+=(\"$rest\"); COMP_CWORD=$(( ${#COMP_WORDS[@]} - "
+                                     "1 )); _sonde; printf '%s\\n' \"${COMPREPLY[@]}\""),
+                      QStringLiteral("bash"), script.fileName() });
+        EXPECT_TRUE(shell.waitForFinished(10000));
+        return QString::fromUtf8(shell.readAllStandardOutput()).split(u'\n', Qt::SkipEmptyParts);
+    };
+    EXPECT_EQ(offered(QStringLiteral("ev")),
+              (QStringList{ QStringLiteral("events://signals"), QStringLiteral("events://log") }));
+    // After the colon, bash replaces only what follows it.
+    EXPECT_EQ(offered(QStringLiteral("events:")),
+              (QStringList{ QStringLiteral("//signals"), QStringLiteral("//log") }));
+    EXPECT_EQ(offered(QStringLiteral("events://s")), QStringList{ QStringLiteral("//signals") });
+    EXPECT_EQ(offered(QString()).size(), 3);
+#endif
 }
 
 TEST(LocalCalls, OptionsBeforeTheCommand)

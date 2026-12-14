@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
+| **Implemented in** | "List and read resources from the command line (0112)" (2026-12-14) |
 | **Related** | [0111](0111-resource-templates.md) (the templates it can't check from the shell), [0036](0036-man-pages-and-completions.md) (the command catalogue, man pages and completion), [0067](0067-where-sonde-saves-images.md) (where `sonde` saves images, and options after the command), [0040](0040-what-the-model-sees.md) (how `sonde call` prints) |
 
 ## Summary
@@ -169,6 +170,29 @@ so B shadows one name fewer. None are known; the changelog says so.
   scripts have them; `sonde read` completes with `Completion::Resource` (D4).
 - **Docs:** `docs/guide/reference.md` (the commands), `docs/guide/extending.md` (try a
   resource or template with them), `docs/guide/features.md`, the changelog.
+
+## Implementation notes
+
+All in "List and read resources from the command line (0112)" (2026-12-14).
+
+- **The columns are as wide as the longest URI,** up to 48 characters, rather than fixed
+  as `sonde tools`'s are: on the conformance fixture, `test://template/{id}/data` ran
+  into its title.
+- **Binary contents share the images' numbering:** `freeImagePath()` now counts a
+  `sonde-N` file of any extension, so a `.bin` and a `.png` never take the same N.
+- **Bash splits a URI at its colons** (`COMP_WORDBREAKS`), so `sonde read`'s completion
+  reads the word from `COMP_LINE` and leaves out of each offer what comes before its last
+  colon, as bash-completion's `__ltrim_colon_completions` does. `__complete resources`
+  allows `/`, `:`, `%` and `~` besides the characters a tool's name may have; still
+  nothing a shell would run.
+- **A server without resources** answers `resources/list` with its own error, which
+  `sonde resources` prints and exits 1 on; Sonde always has resources (its `events://`
+  ones). One that lists none prints "The application lists no resources."
+- **`--help`'s group** is now "Call tools and read resources from the command line".
+- **Checked with Sonde:** `build/sonde` against the conformance fixture over HTTP listed
+  its three resources and its template, printed the text resource, saved the binary one
+  as `sonde-2.png` beside an earlier `sonde-1.png`, read `test://template/42/data`
+  through the template, exited 1 on a missing URI, and completed the three URIs.
 
 ## References
 

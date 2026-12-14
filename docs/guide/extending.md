@@ -194,6 +194,10 @@ into a file path, check that the path stays where it should.
 `notifyResourceUpdated()` works for a URI read through a template, as for any
 other: clients that subscribed to that URI are told.
 
+To see what a client will get, list your resources and templates with
+`sonde resources`, and read one with `sonde read app://orders/1042`
+([trying it by hand](using.md#trying-it-by-hand)).
+
 Many AI clients use tools much more than resources. If you want an agent to
 read some data, a read-only tool is often the more reliable choice.
 

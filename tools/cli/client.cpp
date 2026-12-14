@@ -142,12 +142,11 @@ std::optional<EndpointRecord> endpointRecord(const QString &explicitConfig)
                            shown };
 }
 
-/// @brief A file name in @p dir (the working directory if empty) for an image no earlier
-///        call saved there: sonde-N.@p ext with N one more than the highest there. Reusing a
-///        name would let a viewer that caches by path show an old image (design 0067).
+} // namespace
+
 QString freeImagePath(const QString &dir, const QString &ext)
 {
-    static const QRegularExpression name(QStringLiteral(R"(^sonde-(\d+)\.(png|jpg)$)"));
+    static const QRegularExpression name(QStringLiteral(R"(^sonde-(\d+)\.\w+$)"));
     const QDir directory(dir.isEmpty() ? QStringLiteral(".") : dir);
     int highest = 0;
     const QStringList files = directory.entryList({ QStringLiteral("sonde-*") }, QDir::Files);
@@ -159,8 +158,6 @@ QString freeImagePath(const QString &dir, const QString &ext)
     return dir.isEmpty() ? file : directory.filePath(file);
 }
 
-/// @brief @p path as the reply shows it: relative to the working directory when the file
-///        is below it, absolute otherwise (design 0067).
 QString shownPath(const QString &path)
 {
     if (QDir::isRelativePath(path) && !path.startsWith(QLatin1StringView("..")))
@@ -169,6 +166,8 @@ QString shownPath(const QString &path)
     return relative.startsWith(QLatin1StringView("..")) ? QFileInfo(path).absoluteFilePath()
                                                         : relative;
 }
+
+namespace {
 
 /// @brief saveToolOutput(), with the directory for images from @p imageDir, asked only
 ///        if the result has an image to save there.
