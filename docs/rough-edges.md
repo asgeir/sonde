@@ -12,13 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-14: `sonde layout_explain` prints its notes twice.** Checking 0108,
-  `sonde call layout_explain` on a pooled delegate printed the two notes as its message,
-  then again in the JSON below as `"notes": [...]`: design
-  [0106](design/0106-fields-that-repeat-the-message.md) leaves out a string the message
-  repeats, not an array of them. A fix: leave out an array whose strings the message
-  all contains, as 0106 does for one string.
-
 - **2026-12-13: the TSan run can't start on Apple silicon.** Checking a TSan failure on
   [#89](https://github.com/asgeir/sonde/pull/89) with `python3 tests/tsan/run.py --tests
   'SlotsTest'` on an M-series Mac, `docker pull` said "no matching manifest for
@@ -27,16 +20,6 @@ the entry links to it.
   `tsan-reports` artifact. A fix: build the image for arm64 as well in
   `tsan-image.yml`, or say in developing.md that the local run needs an amd64 Linux
   host.
-
-- **2026-12-13: `sonde call` doesn't use a project's local socket.** Checking 0099 on
-  acme-orders in a project whose configuration names only `"local"`, `sonde start` said
-  "ready: local socket acme-0099", and `sonde call input_keys` then said "nothing is
-  listening at http://127.0.0.1:8765/mcp": without `"http"`, the command falls back to the
-  default port, not to the configuration's socket. `--local` needs the name given again
-  (`sonde call --local input_click` took the tool's name as the socket's). A fix: with no
-  `"http"` and no `--url`, `SONDE_URL` or `SONDE_LOCAL`, use the configuration's
-  `"local"`, as `--local` would; a change to how `sonde` picks its server, so a design of
-  its own.
 
 - **2026-12-13: a queued member-function slot is named by its class only.** Checking 0103
   on stream-player, `signal_watch` with `slots` on `s1.video.3.scale` recorded each
@@ -70,20 +53,6 @@ the entry links to it.
   the screenshot and what it misses ([0098](design/0098-checking-through-sonde.md)).
   Whether that is enough is for its four measuring runs.
 
-- **2026-12-12: agents that start before Sonde connects may never use it.** In the same
-  rerun three of the four agents that didn't use Sonde said its server was still
-  connecting when they started, and they had reproduced the bug with xdotool by the time
-  it came up. Three of seven runs used Sonde, against seven of eight in the rerun the day
-  before with the same bugs.
-  Measured from the transcripts of all 53 KDE runs that had Sonde: the connection was not
-  slower. In each group Sonde's waiting text arrived 4 to 9 s after the session started,
-  and the application's tools a median 9 to 10 s after the agent ran `./kde start`, of
-  which the start script itself sleeps 5 s (median 33 s from the start of the session in
-  the field test, 37 s in both reruns). The tools come when the application runs, and the
-  agent starts it; "still connecting" is what an agent sees before that. So the drop is
-  the agents' choice, on too few runs to say more, not a slower Sonde. Nothing to fix in
-  the connection; whether agents use Sonde once it is up is the skill's question above.
-
 - **2026-12-10: `sonde view`'s windows can't be seen over an application with windows of
   its own.** Checking design [0071](design/0071-windows-for-a-process-without-any.md)'s
   phase 2 on ticket-triage's `chores`, a widgets application without Qt Quick: the viewer
@@ -116,6 +85,47 @@ the entry links to it.
   [0110](design/0110-a-calls-log-before-its-reply.md).
   Fixed in "Record a call's log before its reply (0110)": the main thread records the
   queued lines just before each reply it sends.
+
+- **2026-12-14: `sonde layout_explain` prints its notes twice.** Checking 0108,
+  `sonde call layout_explain` on a pooled delegate printed the two notes as its message,
+  then again in the JSON below as `"notes": [...]`: design
+  [0106](design/0106-fields-that-repeat-the-message.md) leaves out a string the message
+  repeats, not an array of them. A fix: leave out an array whose strings the message
+  all contains, as 0106 does for one string.
+  Fixed in "Reach a project's socket when it has no URL (0109)": `sonde TOOL` leaves out a
+  list of strings the message contains each of, as it leaves out one string (an
+  implementation note in [0106](design/0106-fields-that-repeat-the-message.md)).
+
+- **2026-12-13: `sonde call` doesn't use a project's local socket.** Checking 0099 on
+  acme-orders in a project whose configuration names only `"local"`, `sonde start` said
+  "ready: local socket acme-0099", and `sonde call input_keys` then said "nothing is
+  listening at http://127.0.0.1:8765/mcp": without `"http"`, the command falls back to the
+  default port, not to the configuration's socket. `--local` needs the name given again
+  (`sonde call --local input_click` took the tool's name as the socket's). A fix: with no
+  `"http"` and no `--url`, `SONDE_URL` or `SONDE_LOCAL`, use the configuration's
+  `"local"`, as `--local` would; a change to how `sonde` picks its server, so a design of
+  its own.
+  Fixed in "Reach a project's socket when it has no URL (0109)": with no URL in
+  `endpoint.json`, `sonde` reaches its socket, checks that it is this checkout's build, and
+  says where the name came from when nothing listens
+  ([0109](design/0109-a-project-with-only-a-socket.md)).
+
+- **2026-12-12: agents that start before Sonde connects may never use it.** In the same
+  rerun three of the four agents that didn't use Sonde said its server was still
+  connecting when they started, and they had reproduced the bug with xdotool by the time
+  it came up. Three of seven runs used Sonde, against seven of eight in the rerun the day
+  before with the same bugs.
+  Measured from the transcripts of all 53 KDE runs that had Sonde: the connection was not
+  slower. In each group Sonde's waiting text arrived 4 to 9 s after the session started,
+  and the application's tools a median 9 to 10 s after the agent ran `./kde start`, of
+  which the start script itself sleeps 5 s (median 33 s from the start of the session in
+  the field test, 37 s in both reruns). The tools come when the application runs, and the
+  agent starts it; "still connecting" is what an agent sees before that. So the drop is
+  the agents' choice, on too few runs to say more, not a slower Sonde. Nothing to fix in
+  the connection; whether agents use Sonde once it is up is the skill's question (in Open).
+  Closed (2026-12-14) with nothing to fix in Sonde: the measurement above found the
+  connection no slower, and whether agents use Sonde once it is up is the skill entry's
+  question.
 
 - **2026-12-11: a deleted delegate lingers in `object_tree`.** In KClock a removed
   row's delegate stays listed as "(disabled)" until it is destroyed. A fix: mark

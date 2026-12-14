@@ -77,6 +77,10 @@ Stream::~Stream()
 
 QString Stream::describe() const
 {
+    if (!m_target.local.isEmpty() && !m_target.origin.isEmpty()) {
+        return QStringLiteral("the local socket '%1' (this project's, from %2)")
+                .arg(m_target.local, m_target.origin);
+    }
     if (!m_target.local.isEmpty())
         return QStringLiteral("the local socket '%1'").arg(m_target.local);
     return QStringLiteral("sonde-bridge in container %1")
@@ -121,11 +125,16 @@ void Stream::connectLocal()
         if (!transient)
             fail(QStringLiteral("cannot connect to %1: %2").arg(describe(), reason), 1);
         if (deadline.hasExpired()) {
+            // A name sonde found itself: say how to tell whether its application runs.
+            const QString status = m_target.origin.isEmpty()
+                    ? QString()
+                    : QStringLiteral("; `sonde status` says whether it is running");
             if (m_target.waitSeconds == 0)
-                fail(QStringLiteral("nothing is listening at %1").arg(describe()), 1);
-            fail(QStringLiteral("nothing is listening at %1 (waited %2 s)")
+                fail(QStringLiteral("nothing is listening at %1%2").arg(describe(), status), 1);
+            fail(QStringLiteral("nothing is listening at %1 (waited %2 s)%3")
                          .arg(describe())
-                         .arg(m_target.waitSeconds),
+                         .arg(m_target.waitSeconds)
+                         .arg(status),
                  1);
         }
         if (!announced) {
@@ -261,6 +270,32 @@ void Stream::ensureSession(int timeoutMs)
     send({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
            { QStringLiteral("method"), QStringLiteral("notifications/initialized") } });
     m_initialized = true;
+    if (m_target.expectedExecutable && !m_target.expectedExecutable->isEmpty())
+        checkExecutable(timeoutMs);
+}
+
+void Stream::checkExecutable(int timeoutMs)
+{
+    // As Client::checkExecutable() does over HTTP: a fixed name may be another checkout's
+    // copy's (designs 0069, 0109).
+    const QJsonObject params{ { QStringLiteral("name"), QStringLiteral("app_info") },
+                              { QStringLiteral("arguments"), QJsonObject() } };
+    const int id = m_nextId++;
+    send(rpc(id, QStringLiteral("tools/call"), params));
+    const QJsonObject reply = answer(id, QDeadlineTimer(timeoutMs));
+    const QString found = reply.value(QStringLiteral("result"))
+                                  .toObject()
+                                  .value(QStringLiteral("structuredContent"))
+                                  .toObject()
+                                  .value(QStringLiteral("executable"))
+                                  .toString();
+    const QString expected = m_target.expectedExecutable.value_or(QString());
+    if (!found.isEmpty() && found != expected) {
+        fail(QStringLiteral("%1 is %2, not this checkout's %3. Run `sonde endpoint` to find "
+                            "this checkout's copy.")
+                     .arg(describe(), found, expected),
+             1);
+    }
 }
 
 QJsonObject Stream::request(const QString &method, const QJsonObject &params, int timeoutMs)

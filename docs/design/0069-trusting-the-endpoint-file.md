@@ -6,6 +6,7 @@
 | **Implemented in** | "Fix the security findings of the full review, and trust endpoint.json less" (2026-12-07) |
 | **Created** | 2026-12-07 |
 | **Updated** | 2026-12-13 |
+| **Updated by** | [0109](0109-a-project-with-only-a-socket.md) (the file's socket) |
 | **Related** | [0018](0018-endpoints-per-checkout.md) (endpoints per checkout), [0028](0028-one-command-and-one-directory.md) (one command, one project directory), [0030](0030-sonde-command-in-cpp.md) (the command in C++) |
 
 ## Summary

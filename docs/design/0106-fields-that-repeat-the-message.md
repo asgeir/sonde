@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-13 |
-| **Updated** | 2026-12-13 |
+| **Updated** | 2026-12-14 |
 | **Implemented in** | "Leave out fields that repeat the message (0106)" (2026-12-13) |
 | **Updates** | [0040](0040-what-the-model-sees.md) (decision 7: what `sonde TOOL` prints) |
 | **Related** | [0099](0099-what-input-did.md) (the focus report and `scrolled`) |
@@ -114,6 +114,12 @@ Implemented in "Leave out fields that repeat the message (0106)" (2026-12-13), a
 `input_text` and `input_keys` output had the JSON block; its screenshots came out the same.
 The same commit fixes the walkthrough's step 8, whose diff showed two places in
 `main.cpp` as one, the other leftover of 0099.
+
+- **A list of strings the message has.** `layout_explain` gives its notes both as its
+  message's lines and as `notes`, so `sonde layout_explain` printed them twice. In
+  "Reach a project's socket when it has no URL (0109)" (2026-12-14), `fieldsToPrint()`
+  also leaves out a non-empty list whose every item is a string the message contains; a
+  list with one other item is kept whole.
 
 ## References
 

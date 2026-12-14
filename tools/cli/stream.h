@@ -26,6 +26,12 @@ struct StreamTarget
     QString socket; ///< With a container: the socket's name or path inside it.
     QString user; ///< With a container: the user to run sonde-bridge as, or empty.
     int waitSeconds = 0; ///< How long to wait for the server (and the container); 0: not at all.
+    /// @brief The executable the server must be, checked against `app_info`'s when the
+    ///        session begins (designs 0069, 0109); none or empty: not checked.
+    std::optional<QString> expectedExecutable;
+    /// @brief Where the local socket's name came from, for messages, such as
+    ///        ".sonde/state/endpoint.json"; empty when it was given.
+    QString origin;
 };
 
 /// @brief An MCP session of its own over a local socket or a container's sonde-bridge: it
@@ -59,6 +65,9 @@ public:
 private:
     /// @brief Connects and initializes, if not connected now.
     void ensureSession(int timeoutMs);
+    /// @brief Fails if the server's `app_info` names another executable than the target's
+    ///        expected one; waits at most @p timeoutMs.
+    void checkExecutable(int timeoutMs);
     /// @brief Connects to the local socket, waiting as the target says.
     void connectLocal();
     /// @brief Starts sonde-bridge in the container, waiting for it as the target says.
