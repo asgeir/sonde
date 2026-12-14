@@ -2,6 +2,7 @@
 /// @brief ToolCall and ToolCallPrivate: one tool call, its result, progress and cancellation.
 
 #include "server_p.h"
+#include "log_p.h"
 
 namespace Sonde {
 
@@ -136,6 +137,8 @@ bool ToolCallPrivate::complete(const ToolResult &result, bool onlyIfNotStarted)
         withNotes.addText(notes.join(QLatin1Char('\n')));
     const QJsonObject response =
             send ? JsonRpc::result(requestId, withNotes.toJson()) : QJsonObject();
+    // What the call logged on the main thread goes in the buffer before its reply (0110).
+    Detail::deliverQueuedLogLines();
     if (link) {
         // A cancelled call is delivered too, as an empty response: the transport must know
         // it is done, to free an HTTP POST or finish a batch (design 0074).

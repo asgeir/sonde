@@ -33,4 +33,10 @@ std::vector<LogLine> takeLogLines();
 ///        must keep nothing that can go: find the reader under the reader's own lock.
 void setLogWake(std::function<void()> wake);
 
+/// @brief Records now the log lines the active LogEventSource queued on its own thread (a
+///        qDebug() there, or Sonde::log()), so a reply sent next comes after them (design
+///        0110). Does nothing on another thread, whose lines are recorded as they come.
+///        Defined in logeventsource.cpp.
+void deliverQueuedLogLines();
+
 } // namespace Sonde::Detail

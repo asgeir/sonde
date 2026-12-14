@@ -6,6 +6,7 @@
 #include "log_p.h"
 #include "eventsource_p.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QHash>
 #include <QtCore/QLoggingCategory>
 #include <QtCore/QMutex>
@@ -420,6 +421,19 @@ void LogEventSource::captureCategory(const QByteArray &category, QtMsgType lowes
         capture().any = true;
     }
     applyCaptureFilter();
+}
+
+void Detail::deliverQueuedLogLines()
+{
+    QPointer<LogEventSource> source;
+    {
+        const QMutexLocker lock(&state().mutex);
+        source = state().instance;
+    }
+    // Only on the source's thread, where it is deleted too: it can't go before this ends.
+    // Outside the lock: the emissions run receivers, and one that logs would take it again.
+    if (source && QThread::currentThread() == source->thread())
+        QCoreApplication::sendPostedEvents(source, QEvent::MetaCall);
 }
 
 } // namespace Sonde

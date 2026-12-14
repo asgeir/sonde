@@ -45,6 +45,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Rows a Qt Quick view let go no longer pass for live ones**
+  ([rows a view let go](docs/guide/tools.md#rows-a-view-let-go), design
+  [0108](docs/design/0108-delegates-a-view-let-go.md)). A `ListView`, `GridView` or
+  `TableView` delegate waiting in the reuse pool, or in its remove transition, was
+  listed by `object_tree` like a row, and `input_click` on it clicked the row now in its
+  place. `object_tree` now leaves it out and names it "(released by its view)", and the
+  input tools refuse it.
 - **`sonde` reaches a project that has only a socket**
   ([choose how the agent connects](docs/guide/agent-loop.md#3-choose-how-the-agent-connects),
   design [0109](docs/design/0109-a-project-with-only-a-socket.md)). In a project whose
@@ -55,6 +62,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **`sonde layout_explain` no longer prints its notes twice**
   ([what a result looks like](docs/guide/tools.md#what-a-result-looks-like)): `sonde TOOL`
   leaves out a list of strings the message already has, as it leaves out one.
+- **`event_read` finds what the last call logged, with a server thread too**
+  ([the application log and other events](docs/guide/tools.md#the-application-log-and-other-events),
+  design [0110](docs/design/0110-a-calls-log-before-its-reply.md)). With
+  `ServerThreading::WorkerThread` or `SONDE_THREADED=1`, a line a tool call or resource
+  read logged on the main thread could reach the buffer after the reply, so an
+  `event_read` straight after missed it. The main thread now records those lines before
+  it sends the reply.
 
 ### For contributors
 
@@ -189,14 +203,6 @@ documents in [docs/design/](docs/design/README.md) say why.
   [for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 
 ### Fixed
-
-- **Rows a Qt Quick view let go no longer pass for live ones**
-  ([rows a view let go](docs/guide/tools.md#rows-a-view-let-go), design
-  [0108](docs/design/0108-delegates-a-view-let-go.md)). A `ListView`, `GridView` or
-  `TableView` delegate waiting in the reuse pool, or in its remove transition, was
-  listed by `object_tree` like a row, and `input_click` on it clicked the row now in its
-  place. `object_tree` now leaves it out and names it "(released by its view)", and the
-  input tools refuse it.
 
 - **A waiting bridge that fails before the client speaks tells it why**
   ([containers](docs/guide/containers.md)). `sonde bridge --docker` and
