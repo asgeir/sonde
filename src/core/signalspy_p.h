@@ -102,4 +102,31 @@ struct SlotObjectLayout
     void (*impl)(); ///< The function, as it is in the module that made the connection.
 };
 
+/// @brief The start of a member-function pointer (design 0113). Itanium: the function's
+///        address, or 1 plus a v-table offset, and the adjustment of `this` (on ARM, twice it,
+///        plus 1 for a virtual function). MSVC: a code address, then adjustments only for
+///        multiple or virtual inheritance, so only `ptr` is read there.
+struct MemberFunctionWords
+{
+    quintptr ptr = 0; ///< The function's address, or what stands for a virtual one.
+    quintptr adj = 0; ///< The adjustment, read only where it says whether it's virtual.
+};
+
+/// @brief A QtPrivate::QCallableObject of a member-function pointer: the header, then the
+///        pointer, which QtPrivate::CompactStorage stores as a member, at its alignment. Only
+///        a map of where the pointer is; the layout check (design 0113) confirms it.
+struct MemberSlotLayout
+{
+    SlotObjectLayout header{ }; ///< QtPrivate::QSlotObjectBase.
+    MemberFunctionWords function; ///< The member-function pointer.
+};
+
+/// @brief Copies the member-function pointer out of @p slotObject, a QCallableObject of a
+///        member-function pointer, byte by byte from where MemberSlotLayout puts it.
+SONDE_CORE_EXPORT MemberFunctionWords readMemberFunction(const void *slotObject);
+
+/// @brief Whether @p words stand for a virtual function, by the ABI's bit; never on MSVC,
+///        whose pointer to a virtual function is a thunk's address.
+SONDE_CORE_EXPORT bool isVirtualMemberFunction(const MemberFunctionWords &words);
+
 } // namespace Sonde::Detail

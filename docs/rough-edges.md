@@ -12,15 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-13: a queued member-function slot is named by its class only.** Checking 0103
-  on stream-player, `signal_watch` with `slots` on `s1.video.3.scale` recorded each
-  delivery to the video buffer as "-> @… Player::VideoBuffer#s1.video.4.buffer (a member
-  function of Player::Stage) queued from #1". The slot object's function is one per
-  member-function type, so its name says `Stage`, not `input`. A fix: read the member
-  function pointer stored after the slot object's header (the Itanium ABI's pair of
-  function address and adjustment) and name its address as stack samples do. It needs
-  the slot object's layout checked as `QMetaCallEvent`'s is, so it is for a later change.
-
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on
@@ -59,6 +50,17 @@ the entry links to it.
   Fixed in "Answer window_list and window_screenshot beside the application's (0114)": the
   viewer lists and captures its own windows beside the application's
   ([0114](design/0114-the-viewers-windows-beside-the-applications.md)).
+
+- **2026-12-13: a queued member-function slot is named by its class only.** Checking 0103
+  on stream-player, `signal_watch` with `slots` on `s1.video.3.scale` recorded each
+  delivery to the video buffer as "-> @… Player::VideoBuffer#s1.video.4.buffer (a member
+  function of Player::Stage) queued from #1". The slot object's function is one per
+  member-function type, so its name says `Stage`, not `input`. A fix: read the member
+  function pointer stored after the slot object's header (the Itanium ABI's pair of
+  function address and adjustment) and name its address as stack samples do. It needs
+  the slot object's layout checked as `QMetaCallEvent`'s is, so it is for a later change.
+  Fixed in "Name a queued member-function slot (0113)": the delivery reads "Player::Stage::input(Player::Media const&)"
+  ([0113](design/0113-naming-a-member-function-slot.md)).
 
 - **2026-12-14: `sonde` can't list or read resources.** Checking design
   [0111](design/0111-resource-templates.md)'s templates through Sonde, as with any other

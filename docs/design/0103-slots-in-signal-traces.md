@@ -828,6 +828,11 @@ Implemented in "Record the slots each signal ran (0103)" (2026-12-13), as design
   layout, a class the event isn't, and UBSan's `vptr` check reports that as undefined.
   "Read a queued call's fields as bytes, not through a cast" (2026-12-14) copies each
   field out with `memcpy`, at the offset the copy gives it; the copy is now only a map.
+- **A member-function slot's name.** Design
+  [0113](0113-naming-a-member-function-slot.md) ("Name a queued member-function slot
+  (0113)", 2026-12-14) names the member function behind a queued delivery to a
+  member-function pointer, rather than its class, reading the pointer from the slot object
+  after the layout check has read one back.
 
 ## References
 

@@ -46,6 +46,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **A queued delivery to a member-function pointer names the member function**
+  ([which slots ran](docs/guide/tools.md#which-slots-ran-slots), design
+  [0113](docs/design/0113-naming-a-member-function-slot.md)): with `slots`, a delivery to
+  `&Stage::input` says "Player::Stage::input(Player::Media const&)", not "a member function of
+  Player::Stage". A virtual one says "a virtual member function of Player::Stage". Sonde reads the
+  pointer from Qt's slot object only after a check at start-up has read one back. On Linux,
+  where these functions have no name, nothing changes.
 - **`sonde TOOL` no longer repeats the message as JSON** ([what a result looks like](docs/guide/tools.md#what-a-result-looks-like),
   design [0106](docs/design/0106-fields-that-repeat-the-message.md)): after a result's
   message, it leaves out the fields that are empty or that the message already gives,

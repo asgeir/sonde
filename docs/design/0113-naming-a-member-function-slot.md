@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
+| **Implemented in** | "Name a queued member-function slot (0113)" (2026-12-14) |
 | **Updates** | [0103](0103-slots-in-signal-traces.md) (section 3: what a queued delivery to a slot object is called) |
 | **Related** | [0086](0086-traces-in-the-order-signals-began.md) (copying a private layout, checked by a test), [0016](0016-main-thread-stack-samples.md) (naming an address as a stack sample does) |
 
@@ -144,6 +145,29 @@ Windows), it is `{module, offset}`.
   connection checks the name a watch records.
 - **Docs:** `tools.md`'s "which slots ran?", the changelog (Changed), the rough edge to
   Fixed, and a line in 0103's implementation notes pointing here.
+
+## Implementation notes
+
+All in "Name a queued member-function slot (0113)" (2026-12-14).
+
+- **The check's own receiver:** the pointer is read only from the third call, which goes
+  to a receiver of its own. The lambda's slot object stores nothing after its header, so
+  reading there would read past it. The check's message now counts "of 3".
+- **Only the first word is read on MSVC,** where a pointer to a member of a class with
+  single inheritance is one word; the second is read only on ARM, where it says whether
+  the function is virtual.
+- **Anonymous namespaces:** the pattern that finds the class in the slot object's type
+  missed `(anonymous namespace)::Receiver` (and MSVC's `` `anonymous namespace' ``), so
+  such a slot was shown as its raw type. It now matches both, and MSVC's calling
+  convention (`__cdecl`).
+- **Windows is not checked by hand.** The tests that read names run on macOS and Windows;
+  the virtual one assumes DbgHelp names MSVC's thunk with "vcall". If CI says otherwise,
+  the test says what it is named.
+- **Linux is unchanged,** as the design says: the slot object's function has no name
+  there, so nothing says it is a member-function pointer.
+- **Checked with Sonde:** a `slots` watch and trace on stream-player's
+  `s1.video.3.scale` named each delivery
+  "Player::Stage::input(Player::Media const&)"; the guide's output was run again.
 
 ## References
 

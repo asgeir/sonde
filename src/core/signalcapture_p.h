@@ -113,6 +113,9 @@ QString directGap();
 /// @brief Tests only: makes the check of QMetaCallEvent's layout report @p problem, as if it
 ///        had failed; an empty one checks again.
 SONDE_CORE_EXPORT void forceLayoutProblemForTest(const QString &problem);
+/// @brief Tests only: makes the layout check report that it can't read a slot object's
+///        member-function pointer (design 0113) when @p problem, as if it had failed.
+SONDE_CORE_EXPORT void forceMemberSlotProblemForTest(bool problem);
 /// @brief Registers the event-notify callback (design 0103, decision 3), once.
 void registerEventNotify();
 
