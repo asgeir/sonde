@@ -116,6 +116,11 @@ def main():
               "    sudo sysctl vm.mmap_rnd_bits=28")
         return 1
     if not args.no_pull and subprocess.run(["docker", "pull", "-q", args.image]).returncode != 0:
+        # "no matching manifest": the image has no build for this machine's architecture.
+        print(f"run.py: couldn't pull {args.image}. If Docker found no build of it for this "
+              "machine, build one (about 40 minutes) and use it:\n"
+              "    docker build -t sonde-tsan-qt:local tests/tsan\n"
+              "    python3 tests/tsan/run.py --image sonde-tsan-qt:local --no-pull ...")
         return 1
 
     out = os.path.join(ROOT, "build-tsan-out")

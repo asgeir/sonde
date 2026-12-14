@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-01 |
-| **Updated** | 2026-12-02 |
+| **Updated** | 2026-12-14 |
 | **Implemented in** | "Run ThreadSanitizer weekly, against a Qt built with it" (2026-12-01), "Match the Qt Widgets race's suppression anywhere on the stack, as x64 needs" (2026-12-01) |
 | **Updates** | [0024](0024-continuous-integration.md) (sanitizers stay out of CI), [0029](0029-randomised-tests.md) (ThreadSanitizer is by hand only) |
 | **Updated by** | [0060](0060-every-tool-on-worker-threads.md) (on every push, with the chaos test) |
@@ -279,6 +279,17 @@ Where it differs from the design above, and what it found:
   spelling. Only macOS and Windows report a path as the disk spells it, so
   the check now runs only there, in "Run the disk's-spelling smoke check only
   where the system reports the disk's spelling" (2026-12-01).
+- **An image for arm64 too.** tsan-image.yml built the image on x64 runners only,
+  so `run.py` couldn't pull it on an Apple silicon Mac ("no matching manifest for
+  linux/arm64"), though the image was first built there. In "Build the TSan image for
+  arm64 too" (2026-12-14) each architecture is built on a runner of its own kind
+  (`ubuntu-24.04-arm` for arm64), not under QEMU: Qt's instrumented tools run while it
+  builds, and TSan can't run under emulation. Each has its own build cache, and a last
+  job joins the two under the one tag. Built locally in Docker Desktop on an M-series
+  Mac with 6 jobs, the image took 33 minutes (qtbase 13) and came to 1.9 GB; in it, the
+  `Threading`, `StackSamplesTest` and `SlotsTest` tests passed in both threading modes
+  with no reports. When the pull fails, `run.py` now says how to build the image and use
+  it with `--image ... --no-pull`.
 
 ## Open questions
 

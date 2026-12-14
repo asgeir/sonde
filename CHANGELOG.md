@@ -72,6 +72,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### For contributors
 
+- **The TSan image runs on Apple silicon**
+  ([ThreadSanitizer on every pull request](docs/guide/developing.md#threadsanitizer-on-every-pull-request)):
+  `ghcr.io/asgeir/sonde-tsan-qt:6.8.5` is built for arm64 as well as amd64, so
+  `python3 tests/tsan/run.py` works on an M-series Mac. Where the image has no build for
+  the machine, `run.py` says how to build one.
+
 - **[How Sonde is made](docs/guide/how-sonde-is-made.md):** a page on how Sonde is
   built with coding agents, and why: design decisions settled one at a time, rules that
   say how they are enforced, using Sonde on Sonde, field tests, and what isn't known yet.

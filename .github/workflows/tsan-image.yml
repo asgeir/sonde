@@ -3,8 +3,12 @@
 # the image changes on master. From master it is tagged with the Qt version (what the weekly
 # TSan workflow uses); from another branch, with the branch's name after it.
 #
-# Two jobs, each within a hosted runner's 6 hours: qtbase, then the rest from a registry
-# cache of the first. A rerun of a failed second job starts from that cache.
+# One image for each of amd64 and arm64 (Apple silicon, for tests/tsan/run.py on a Mac), each
+# built on a runner of its own architecture: TSan can't run under emulation, and Qt's own
+# tools, instrumented, run while it builds. Two jobs each, within a hosted runner's 6 hours:
+# qtbase, then the rest from a registry cache of the first. A rerun of a failed second job
+# starts from that cache. The last job joins the two under the one tag, so `docker pull`
+# takes the one for its machine.
 
 name: TSan image
 
@@ -27,16 +31,13 @@ env:
   QT_VERSION: "6.8.5"
 
 jobs:
-  qtbase:
+  names:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
     outputs:
       image: ${{ steps.names.outputs.image }}
       tag: ${{ steps.names.outputs.tag }}
       cache: ${{ steps.names.outputs.cache }}
     steps:
-      - uses: actions/checkout@v7
-
       - name: Name the image
         id: names
         shell: bash
@@ -50,6 +51,17 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "tag=$image:$QT_VERSION$suffix" >> "$GITHUB_OUTPUT"
           echo "cache=$image:buildcache$suffix" >> "$GITHUB_OUTPUT"
+
+  qtbase:
+    needs: names
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
 
       # A standard runner guarantees 14 GB; Qt's build trees need more at their peak.
       - name: Free disk space
@@ -73,6 +85,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Each architecture keeps its own cache. Both also read the one from before there were
+      # two (":buildcache"), which only amd64 finds anything in.
       - name: Build qtbase
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
@@ -82,17 +96,22 @@ jobs:
           build-args: QT_VERSION=${{ env.QT_VERSION }}
           push: false
           cache-from: |
-            type=registry,ref=${{ steps.names.outputs.cache }}
-            type=registry,ref=${{ steps.names.outputs.image }}:buildcache
-          cache-to: type=registry,ref=${{ steps.names.outputs.cache }},mode=max
+            type=registry,ref=${{ needs.names.outputs.cache }}-${{ matrix.arch }}
+            type=registry,ref=${{ needs.names.outputs.image }}:buildcache-${{ matrix.arch }}
+            type=registry,ref=${{ needs.names.outputs.image }}:buildcache
+          cache-to: type=registry,ref=${{ needs.names.outputs.cache }}-${{ matrix.arch }},mode=max
 
       - name: Disk space left
         if: always()
         run: df -h /
 
   image:
-    needs: qtbase
-    runs-on: ubuntu-24.04
+    needs: [names, qtbase]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v7
@@ -115,19 +134,42 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build qtshadertools and qtdeclarative, and publish ${{ needs.qtbase.outputs.tag }}
+      # Pushed with the architecture after the tag; the last job joins the two. Without the
+      # provenance attestation, each is a plain image, as the joined index expects.
+      - name: Build qtshadertools and qtdeclarative, and publish ${{ needs.names.outputs.tag }}-${{ matrix.arch }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: tests/tsan
           file: tests/tsan/Dockerfile
           build-args: QT_VERSION=${{ env.QT_VERSION }}
           push: true
-          tags: ${{ needs.qtbase.outputs.tag }}
+          provenance: false
+          tags: ${{ needs.names.outputs.tag }}-${{ matrix.arch }}
           cache-from: |
-            type=registry,ref=${{ needs.qtbase.outputs.cache }}
-            type=registry,ref=${{ needs.qtbase.outputs.image }}:buildcache
-          cache-to: type=registry,ref=${{ needs.qtbase.outputs.cache }},mode=max
+            type=registry,ref=${{ needs.names.outputs.cache }}-${{ matrix.arch }}
+            type=registry,ref=${{ needs.names.outputs.image }}:buildcache-${{ matrix.arch }}
+            type=registry,ref=${{ needs.names.outputs.image }}:buildcache
+          cache-to: type=registry,ref=${{ needs.names.outputs.cache }}-${{ matrix.arch }},mode=max
 
       - name: Disk space left
         if: always()
         run: df -h /
+
+  publish:
+    needs: [names, image]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish ${{ needs.names.outputs.tag }} for both architectures
+        env:
+          TAG: ${{ needs.names.outputs.tag }}
+        run: |
+          docker buildx imagetools create -t "$TAG" "$TAG-amd64" "$TAG-arm64"
+          docker buildx imagetools inspect "$TAG"
