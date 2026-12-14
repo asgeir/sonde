@@ -345,6 +345,31 @@ Two panes of the same class are told apart by the ancestor's id. With
 `(6 hidden subtree(s) left out.)`; when `visibleOnly` is on by default, they
 are listed, since you may not know they were left out.
 
+### Rows a view let go
+
+A Qt Quick `ListView`, `GridView` or `TableView` keeps some delegates it no
+longer shows. With `reuseItems`, a delegate whose row was removed, or that
+scrolled out of view, waits in a pool, still visible to Qt but not drawn; a
+removed row's delegate stays while its remove transition runs. `object_tree`
+treats each as hidden: it is left out, and named in the note with
+"(released by its view)" (design
+[0108](../design/0108-delegates-a-view-let-go.md)):
+
+```text
+(1 hidden subtree(s) omitted: @0x814b28e00 ItemDelegate_QMLTYPE_49#reuse-r0 text="r0" (released by its view): 3 object(s). Pass visibleOnly=false, or root=<id>, to include them)
+```
+
+The input tools refuse such a delegate, and anything inside it, and
+`object_at` passes over it to the row now in its place:
+
+```text
+@0x814b28e00 ItemDelegate_QMLTYPE_49#reuse-r0 was released by its view (pooled for reuse, or being removed): it isn't one of the view's rows now
+```
+
+`object_inspect` says so on its first line, and `layout_explain` in its notes.
+Sonde asks the view whether it still holds the delegate, through its
+`itemAtIndex()` or `itemAtCell()`.
+
 ## Coordinates and screenshots
 
 - Mouse tools take **window coordinates** in logical pixels, measured from the

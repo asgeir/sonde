@@ -120,7 +120,7 @@ supersedes it.
 | [0105](0105-a-name-another-copy-holds.md) | A name another copy holds | Implemented | |
 | [0106](0106-fields-that-repeat-the-message.md) | Fields that repeat the message | Implemented | |
 | [0107](0107-counting-connections-safely.md) | Counting connections safely | Implemented | |
-| [0108](0108-delegates-a-view-let-go.md) | Delegates a view let go | Accepted | |
+| [0108](0108-delegates-a-view-let-go.md) | Delegates a view let go | Implemented | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

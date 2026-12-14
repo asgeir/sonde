@@ -22,6 +22,9 @@ for [the tour](using.md#the-tour).
   root, depth, class and visibility, naming the hidden parts it skips, and
   where each object of a class it looked for is
   (`object_tree`; [object specs](tools.md#object-specs))
+- **Rows a Qt Quick view let go,** pooled for reuse or being removed, told
+  apart from live ones and refused as targets
+  ([rows a view let go](tools.md#rows-a-view-let-go))
 - **An object's state:** properties, signals, slots and invokables, which
   properties are bound, and where a QML object is declared
   (`object_inspect`; [which tool](tools.md#which-tool-answers-my-question))
@@ -288,7 +291,8 @@ for [the tour](using.md#the-tour).
 - **Sonde's helpers** in your own tools, and results that are a value or an
   error ([helpers](extending.md#using-sondes-helpers-and-toolkits-of-your-own))
 - **A toolkit of your own** the built-in tools understand
-  ([toolkits](extending.md#teaching-the-tools-a-toolkit-of-your-own))
+  ([toolkits](extending.md#teaching-the-tools-a-toolkit-of-your-own)), and why
+  something of it isn't shown (`ObjectTree::addHiddenProvider()`)
 - **Only the tool groups you want,** and what each costs an agent
   ([groups](tools.md#groups-and-what-they-cost))
 - **Code that isn't Qt:** Sonde in a process with no Qt of its own, such as a

@@ -851,7 +851,10 @@ A new toolkit integration should implement them where it can.
 `object_inspect` also has an extension point,
 `ObjectTree::addInspectProvider()`: providers add lines to its output. The
 Quick integration uses it to say which QML file, and which id, an object
-comes from.
+comes from. `ObjectTree::addHiddenProvider()` says why an object isn't shown
+though its `visible` property says it is: `object_tree` leaves it out, and spec
+matching prefers another. The Quick integration uses it for the delegates a
+view let go (design 0108).
 
 ### Screenshots (`windowtools.cpp`)
 
