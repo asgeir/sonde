@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-13 |
-| **Updated** | 2026-12-13 |
+| **Updated** | 2026-12-14 |
 | **Implemented in** | "Record the slots each signal ran (0103)" (2026-12-13) |
 | **Updates** | [0009](0009-signal-watches.md) (signal watches: `slots`), [0021](0021-signal-traces.md) (signal traces: `slots`), [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began: its non-goal, timing slots, and its order lines) |
 | **Updated by** | [0107](0107-counting-connections-safely.md) (section 8: counting connections safely) |
@@ -823,6 +823,11 @@ Implemented in "Record the slots each signal ran (0103)" (2026-12-13), as design
   container. CI's TSan job runs the unit tests and the smoke test, whose sweep calls both
   tools with `slots`; the chaos test draws `slots` at random, as it does every boolean
   argument, in both its CI runs.
+- **Read as bytes, not through a cast.** The nightly chaos test, with UBSan, failed every
+  seed from the day this merged: Sonde cast a `QMetaCallEvent` to its copy of the
+  layout, a class the event isn't, and UBSan's `vptr` check reports that as undefined.
+  "Read a queued call's fields as bytes, not through a cast" (2026-12-14) copies each
+  field out with `memcpy`, at the offset the copy gives it; the copy is now only a map.
 
 ## References
 
