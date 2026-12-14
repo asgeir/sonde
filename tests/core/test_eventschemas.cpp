@@ -64,6 +64,7 @@ QSet<QString> fieldsOf(const QList<Event> &events)
 }
 
 /// @brief Collects every event of @p source in @p events, on the thread that emits it.
+///        @p events and @p mutex must outlive @p source, which may emit as it goes.
 void collect(const EventSource *source, QList<Event> &events, QMutex &mutex)
 {
     QObject::connect(
@@ -211,10 +212,11 @@ TEST(EventSchemas, TheCheckerFindsWhatIsWrong)
 
 TEST(EventSchemas, Log)
 {
-    LogEventSource source;
-    ASSERT_TRUE(source.isActive());
+    // Before the source, so they outlive it (see collect()).
     QMutex mutex;
     QList<Event> events;
+    LogEventSource source;
+    ASSERT_TRUE(source.isActive());
     collect(&source, events, mutex);
     const auto seen = [&](const QString &text) {
         return waitUntil([&] {
@@ -247,10 +249,11 @@ TEST(EventSchemas, Log)
 TEST(EventSchemas, StallsThatEndedInTheBackground)
 {
     // Without a server, nothing is sampled: blockedMs, beganAt and background only.
-    StallEventSource source(150ms);
-    source.setBackgroundCheck([] { return true; });
+    // Before the source, so they outlive it (see collect()).
     QMutex mutex;
     QList<Event> events;
+    StallEventSource source(150ms);
+    source.setBackgroundCheck([] { return true; });
     collect(&source, events, mutex);
     spin(150);
     blockTheMainThread(400);
@@ -264,12 +267,13 @@ TEST(EventSchemas, StallsWhileTheyLastWithSamplesAndACause)
 {
     // app_freeze blocks the main thread on purpose, past ongoingAfter: the event while it
     // lasts (samples, every other thread) and the one that ends it (reportedAt), with a cause.
+    // Before the server, so they outlive the source it destroys (see collect()).
+    QMutex mutex;
+    QList<Event> events;
     Server server;
     installIntrospectionTools(server);
     auto *stalls = new StallEventSource(300ms);
     stalls->setOngoingAfter(600ms);
-    QMutex mutex;
-    QList<Event> events;
     collect(stalls, events, mutex);
     server.addEventSource(stalls);
     const QString name = uniqueName(QStringLiteral("schemas"));
@@ -314,14 +318,15 @@ TEST(EventSchemas, StallsWithTheCallsAnsweredDuringThem)
 {
     // A tool that blocks the main thread is answered from the worker thread; once it
     // finishes, the stall's event reports it (design 0058).
+    // Before the server, so they outlive the source it destroys (see collect()).
+    QMutex mutex;
+    QList<Event> events;
     Server server(ServerThreading::WorkerThread);
     ServerLimits limits;
     limits.guiResponseTimeout = 300ms;
     limits.blockedCallTimeout = 300ms;
     server.setLimits(limits);
     auto *stalls = new StallEventSource(100ms);
-    QMutex mutex;
-    QList<Event> events;
     collect(stalls, events, mutex);
     server.addEventSource(stalls);
     QSemaphore release;
@@ -342,6 +347,9 @@ TEST(EventSchemas, StallsWithTheCallsAnsweredDuringThem)
 
 TEST(EventSchemas, Signals)
 {
+    // Before the server, so they outlive the source it destroys (see collect()).
+    QMutex mutex;
+    QList<Event> events;
     Server server;
     installIntrospectionTools(server);
     const QString name = uniqueName(QStringLiteral("schemas"));
@@ -352,8 +360,6 @@ TEST(EventSchemas, Signals)
             source = s;
     }
     ASSERT_TRUE(source);
-    QMutex mutex;
-    QList<Event> events;
     collect(source, events, mutex);
     const auto object = std::make_unique<TestObject>(QCoreApplication::instance(),
                                                      QStringLiteral("schemaEmitter"));
