@@ -8,6 +8,7 @@
 #include "latecalls_p.h"
 #include "stacksampler_p.h"
 #include "trace_p.h"
+#include "uritemplate_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/expected.h>
@@ -31,6 +32,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 QT_BEGIN_NAMESPACE
 class QLocalServer;
@@ -528,6 +530,7 @@ struct Catalog
     /// @brief Handlers of the tools that run on the sessions' thread (see ServerPrivate::addThreadSafeTool()).
     QHash<QString, AsyncToolHandler> threadSafeHandlers;
     QJsonArray resourcesList; ///< resources/list entries, by URI.
+    QJsonArray resourceTemplatesList; ///< resources/templates/list entries (design 0111).
     /// @brief The resources read on the sessions' thread (see ServerPrivate::addThreadSafeResource()).
     QHash<QString, std::pair<ResourceDefinition, ResourceReader>> threadSafeResources;
     /// @brief The names of Sonde's own JSON-RPC methods (see ServerPrivate::addMethod()).
@@ -707,6 +710,16 @@ public:
     /// @brief Adds or replaces the tool @p entry; a replaced tool keeps its place in the list.
     void insertTool(ToolEntry entry);
     QMap<QString, ResourceEntry> resources; ///< Resources by URI.
+    /// @brief A registered resource template (design 0111).
+    struct ResourceTemplateEntry
+    {
+        ResourceTemplateDefinition definition; ///< Advertised definition.
+        ResourceTemplateReader reader; ///< Produces the contents.
+        Detail::UriTemplate pattern; ///< Matches a URI and takes its values.
+    };
+    /// @brief Resource templates, in the order they were first added: the first that
+    ///        matches a URI answers it (design 0111, D3).
+    std::vector<ResourceTemplateEntry> resourceTemplates;
     QHash<QString, MethodHandler> ownMethods; ///< Sonde's own methods by name (see addMethod()).
 
     QHash<QString, SessionPtr> sessions; ///< Live sessions by id.

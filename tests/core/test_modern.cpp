@@ -163,6 +163,29 @@ TEST_F(ModernTest, RequestsNeedNoHandshake)
               QStringLiteral("modern-gtest"));
 }
 
+TEST_F(ModernTest, AResourceATemplateHasNotIsInvalidParams)
+{
+    ResourceTemplateDefinition orders;
+    orders.uriTemplate = QStringLiteral("app://orders/{id}");
+    ASSERT_TRUE(server.addResourceTemplate(
+            orders,
+            [](const QString &, const QHash<QString, QString> &) -> Expected<ResourceContents> {
+                return failure(QStringLiteral("no such order"));
+            }));
+    LocalClient c(name);
+    const QJsonObject r =
+            c.request(QStringLiteral("resources/read"),
+                      withMeta({ { QStringLiteral("uri"), QStringLiteral("app://orders/7") } }));
+    EXPECT_EQ(errorCode(r), -32602); // as any missing resource (SEP-2164)
+    EXPECT_EQ(r.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")),
+              QStringLiteral("Resource not found: no such order"));
+    const QJsonObject list = c.request(QStringLiteral("resources/templates/list"), withMeta())
+                                     .value(QStringLiteral("result"))
+                                     .toObject();
+    EXPECT_EQ(list.value(QStringLiteral("resourceTemplates")).toArray().size(), 1);
+    EXPECT_EQ(list.value(QStringLiteral("ttlMs")).toInt(-1), 0);
+}
+
 TEST_F(ModernTest, AMissingResourceIsInvalidParams)
 {
     LocalClient c(name);

@@ -144,6 +144,56 @@ The five fields of `ResourceDefinition` are, in order: `uri`, `name`,
 `title`, `description` and `mimeType`. Use `ResourceContents::fromBlob()` for
 binary data.
 
+### Resource templates
+
+A template stands for many resources, one per value of its variables: a client
+reads `app://orders/1042` from the template `app://orders/{id}`. Use one when
+your data is keyed, rather than registering a resource per key
+(design [0111](../design/0111-resource-templates.md)):
+
+```cpp
+mcp.addResourceTemplate({QStringLiteral("app://orders/{id}"), QStringLiteral("order"), {},
+                         QStringLiteral("One order, by id; order_list names them"),
+                         QStringLiteral("application/json")},
+                        [](const QString &, const QHash<QString, QString> &values)
+                                -> Sonde::Expected<Sonde::ResourceContents> {
+                            const Order *order = findOrder(values.value(QStringLiteral("id")));
+                            if (!order)
+                                return Sonde::failure(QStringLiteral("no order with that id"));
+                            return Sonde::ResourceContents::fromText(order->toJson(),
+                                                                     QStringLiteral("application/json"));
+                        });
+```
+
+Clients find templates with `resources/templates/list`. The reader gets the
+URI that was read and its variables' values, percent-decoded. Return an error
+for a resource that doesn't exist: the client gets "Resource not found" with
+your message, so say why.
+
+Only two forms of RFC 6570 work:
+
+- `{name}` matches one or more characters up to the next `/`, `?` or `#`:
+  `app://orders/{id}` matches `app://orders/1042`, not `app://orders/10/items`.
+- `{+name}` matches one or more of any character, slashes included:
+  `app://files/{+path}` matches `app://files/docs/intro.md`.
+
+A template needs at least one variable, at most one `{+name}`, literal text
+between two variables, and each name once. `addResourceTemplate()` refuses any
+other template, returns `false` and logs why.
+
+A resource added with `addResource()` answers its own URI first. Then the
+templates are tried in the order they were first added, and the first that
+matches answers, even when its reader says there is no such resource. Adding a
+template with the same `uriTemplate` again replaces it in its place;
+`removeResourceTemplate()` removes it. Readers run on the server's thread, as
+resource readers do.
+
+The values are not checked for `..` or absolute paths. If a reader turns one
+into a file path, check that the path stays where it should.
+
+`notifyResourceUpdated()` works for a URI read through a template, as for any
+other: clients that subscribed to that URI are told.
+
 Many AI clients use tools much more than resources. If you want an agent to
 read some data, a read-only tool is often the more reliable choice.
 

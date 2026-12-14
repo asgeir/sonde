@@ -13,6 +13,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDataStream>
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QTextStream>
 #include <QtCore/QTimer>
@@ -238,6 +239,19 @@ void addResources(Server &server)
     server.addResource(watched, [](const QString &) {
         return ResourceContents::fromText(QStringLiteral("Watched resource content."),
                                           QStringLiteral("text/plain"));
+    });
+    ResourceTemplateDefinition data;
+    data.uriTemplate = QStringLiteral("test://template/{id}/data");
+    data.name = QStringLiteral("Template data");
+    data.mimeType = QStringLiteral("application/json");
+    server.addResourceTemplate(data, [](const QString &, const QHash<QString, QString> &values) {
+        const QString id = values.value(QStringLiteral("id"));
+        const QJsonObject o{ { QStringLiteral("id"), id },
+                             { QStringLiteral("templateTest"), true },
+                             { QStringLiteral("data"), QStringLiteral("Data for ID: ") + id } };
+        return Expected<ResourceContents>(ResourceContents::fromText(
+                QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)),
+                QStringLiteral("application/json")));
     });
 }
 

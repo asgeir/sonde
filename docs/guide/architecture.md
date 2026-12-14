@@ -55,7 +55,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 
 | File | What it contains |
 |------|------------------|
-| `src/core/sonde/types.h`, `types.cpp` | Value types: `ToolDefinition`, `ToolResult`, `ToolCall`, `ResourceDefinition`, `ResourceContents`, `Event`, `LogLevel` |
+| `src/core/sonde/types.h`, `types.cpp` | Value types: `ToolDefinition`, `ToolResult`, `ToolCall`, `ResourceDefinition`, `ResourceTemplateDefinition`, `ResourceContents`, `Event`, `LogLevel` |
+| `src/core/uritemplate.cpp`, `uritemplate_p.h` | `UriTemplate`: a resource template's `{name}` and `{+name}`, matched against a URI (design 0111) |
 | `src/core/sonde/server.h` | The public `Server` class |
 | `src/core/server_p.h` | Internal declarations shared by the core `.cpp` files: `ServerPrivate`, `Session`, `ToolCallPrivate`, `EventFilter`, `HttpTransport`, `LocalTransport`, `JsonRpc` helpers |
 | `src/core/server.cpp` | `Server` methods, and `ServerPrivate`'s worker thread, sessions and notifications |

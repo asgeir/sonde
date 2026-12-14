@@ -16,5 +16,3 @@ server:
   - tools-call-elicitation
   - elicitation-sep1034-defaults
   - elicitation-sep1330-enums
-  # API gap: Server can't register a resource template (test://template/{id}/data).
-  - resources-templates-read

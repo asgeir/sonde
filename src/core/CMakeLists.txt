@@ -66,6 +66,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     modern.cpp
     toolcall.cpp
     types.cpp
+    uritemplate_p.h
+    uritemplate.cpp
     events.cpp
     eventsource_p.h
     eventsource.cpp

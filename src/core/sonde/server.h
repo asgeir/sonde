@@ -240,6 +240,20 @@ public:
     void addResource(const ResourceDefinition &definition, ResourceReader reader);
     /// @brief Unregisters a resource. @return Whether it existed.
     bool removeResource(const QString &uri);
+    /// @brief Registers (or replaces) a resource template (design 0111).
+    ///
+    /// A client reads `app://orders/1042` from the template `app://orders/{id}`; @p reader
+    /// gets the URI and `{"id": "1042"}`. A resource added with addResource() answers its
+    /// URI first; then the templates, in the order they were first added, and the first
+    /// that matches answers. Adding a template with the same uriTemplate replaces it.
+    ///
+    /// @return false, with a warning saying why, for a template that uses more of RFC 6570
+    ///         than `{name}` and `{+name}` (see ResourceTemplateDefinition); nothing is
+    ///         registered then.
+    bool addResourceTemplate(const ResourceTemplateDefinition &definition,
+                             ResourceTemplateReader reader);
+    /// @brief Unregisters a resource template. @return Whether it existed.
+    bool removeResourceTemplate(const QString &uriTemplate);
     /// @brief Sends notifications/resources/updated to clients subscribed to @p uri.
     void notifyResourceUpdated(const QString &uri);
 
