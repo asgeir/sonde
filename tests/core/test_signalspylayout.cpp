@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstring>
 
 #include <gtest/gtest.h>
 
@@ -95,3 +96,30 @@ TEST(SignalSpyLayout, AFunctorsQueuedCallReadsBack)
     }
     slot->destroyIfLastRef();
 }
+
+// Design 0113: the member-function pointer a slot object stores, read back from real ones.
+TEST(SignalSpyLayout, AMemberFunctionPointerReadsBack)
+{
+    const auto member = &QObject::deleteLater;
+    auto *slot = new QtPrivate::QCallableObject<decltype(member), QtPrivate::List<>, void>(member);
+    quintptr expected = 0;
+    std::memcpy(&expected, &member, sizeof(expected));
+    const Sonde::Detail::MemberFunctionWords words = Sonde::Detail::readMemberFunction(slot);
+    EXPECT_EQ(words.ptr, expected);
+    EXPECT_FALSE(Sonde::Detail::isVirtualMemberFunction(words));
+    slot->destroyIfLastRef();
+}
+
+#if !defined(_MSC_VER)
+// Itanium's pointer is two words; on ARM the second says whether the function is virtual.
+static_assert(sizeof(void (QObject::*)()) == sizeof(Sonde::Detail::MemberFunctionWords));
+
+TEST(SignalSpyLayout, AVirtualMemberFunctionIsToldApart)
+{
+    const auto member = &QObject::event;
+    auto *slot = new QtPrivate::QCallableObject<decltype(member), QtPrivate::List<QEvent *>, bool>(
+            member);
+    EXPECT_TRUE(Sonde::Detail::isVirtualMemberFunction(Sonde::Detail::readMemberFunction(slot)));
+    slot->destroyIfLastRef();
+}
+#endif

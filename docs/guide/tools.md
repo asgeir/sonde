@@ -1529,10 +1529,10 @@ sonde signal_trace_stop '{"trace": 1}'
 
 ```text
 By cause, each under what caused it:
-  #1 @0xc0300c980 Player::Stage#s1.video.3.scale output("<Player::Media: no text form>")  Thread (pooled)   14.124
-    #2 -> @0xc03046a80 Player::VideoBuffer#s1.video.4.buffer (a member function of Player::Stage) queued from #1  s1-video-buffer   15.104  0.00 ms
-  #3 @0xc0300c980 Player::Stage#s1.video.3.scale output("<Player::Media: no text form>")  Thread (pooled)   39.680
-    #4 -> @0xc03046a80 Player::VideoBuffer#s1.video.4.buffer (a member function of Player::Stage) queued from #3  s1-video-buffer   39.702  0.00 ms
+  #1 @0xb87101d80 Player::Stage#s1.video.3.scale output("<Player::Media: no text form>")  Thread (pooled)    1.928
+    #2 -> @0xb86c3cf80 Player::VideoBuffer#s1.video.4.buffer (Player::Stage::input(Player::Media const&)) queued from #1  s1-video-buffer    3.401  0.00 ms
+  #3 @0xb87101d80 Player::Stage#s1.video.3.scale output("<Player::Media: no text form>")  Thread (pooled)   45.051
+    #4 -> @0xb86c3cf80 Player::VideoBuffer#s1.video.4.buffer (Player::Stage::input(Player::Media const&)) queued from #3  s1-video-buffer   45.082  0.00 ms
   ...
 ```
 
@@ -1552,9 +1552,12 @@ slot with its count, and each signal's row says how many connections it had
   over 10 emission(s)".
 - **Naming.** A slot with a name in the meta-object is named
   (`onPoked()`). Otherwise the delivery has `function`: on macOS its
-  demangled name, shortened ("lambda in MainWindow::setUp()", "a member
-  function of Player::Stage"); on Linux, where a function's name is often
-  not exported, a module and an offset, as stack samples give.
+  demangled name, shortened ("lambda in MainWindow::setUp()"), and for a
+  member-function pointer the member function's
+  ("Player::Stage::input(Player::Media const&)"; a virtual one is "a virtual
+  member function of Player::Stage", [0113](../design/0113-naming-a-member-function-slot.md));
+  on Linux, where a function's name is often not exported, a module and an
+  offset, as stack samples give.
 - **Across threads.** What a queued slot emits is followed, even when its
   object isn't traced, up to 3 queued hops from a traced signal, and up to
   200 such records a trace; the rest are counted. A followed signal's row

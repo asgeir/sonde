@@ -43,7 +43,10 @@ namespace Sonde {
 using namespace ObjectTree;
 using Detail::declarativeSignalEmitted;
 using Detail::DeclarativeSignalEmitted;
+using Detail::isVirtualMemberFunction;
+using Detail::MemberFunctionWords;
 using Detail::MetaCallFields;
+using Detail::readMemberFunction;
 using Detail::readMetaCall;
 using Detail::SignalSpyCallbacks;
 using Detail::signalSpyCallbackSet;
@@ -2310,11 +2313,14 @@ SignalSpyCallbacks *inertCallbacks()
 struct LayoutProbe
 {
     const QObject *sender = nullptr; ///< The sender of both calls.
-    const QObject *receiver = nullptr; ///< Their receiver.
+    const QObject *receiver = nullptr; ///< The receiver of the method and the lambda.
+    const QObject *memberReceiver = nullptr; ///< The receiver of &QObject::deleteLater.
+    quintptr member = 0; ///< &QObject::deleteLater's first word (design 0113).
     int signalIndex = -1; ///< objectNameChanged()'s index.
     int method = -1; ///< deleteLater()'s method index.
     int seen = 0; ///< Calls the callback saw.
     int matched = 0; ///< Calls it read back as expected.
+    bool memberMatched = false; ///< Whether the member-function pointer read back.
 };
 
 /// @brief This thread's layout check, while it runs.
@@ -2338,9 +2344,17 @@ std::atomic<bool> &layoutChecked()
     return checked;
 }
 
+/// @brief Whether the layout check read a slot object's member-function pointer back
+///        (design 0113): until it has, a member-function slot is named by its class.
+std::atomic<bool> &memberSlotsReadable()
+{
+    static std::atomic<bool> readable{ false };
+    return readable;
+}
+
 /// @brief The layout check's part of the callback: reads back what it knows, and swallows
 ///        the call.
-bool probeLayout(LayoutProbe &probe, const QEvent *event, bool *result)
+bool probeLayout(LayoutProbe &probe, const QObject *receiver, const QEvent *event, bool *result)
 {
     const MetaCallFields call = readMetaCall(event);
     ++probe.seen;
@@ -2348,6 +2362,10 @@ bool probeLayout(LayoutProbe &probe, const QEvent *event, bool *result)
             && call.latch == nullptr;
     if (call.slotObj) {
         ok = ok && static_cast<const SlotObjectLayout *>(call.slotObj)->impl != nullptr;
+        if (ok && receiver == probe.memberReceiver) {
+            const MemberFunctionWords words = readMemberFunction(call.slotObj);
+            probe.memberMatched = words.ptr == probe.member && !isVirtualMemberFunction(words);
+        }
     } else {
         ok = ok && call.methodOffset + call.methodRelative == probe.method;
     }
@@ -2384,7 +2402,11 @@ QString shortFunctionName(QString n)
     }
     static const QRegularExpression lambda(
             QStringLiteral("^(.*)::(\\$_\\d+|\\{lambda\\(.*\\)#\\d+\\}|'lambda.*')$"));
-    static const QRegularExpression member(QStringLiteral("\\(([\\w:<>]+)::\\*\\)"));
+    // MSVC names the calling convention, "void (__cdecl Player::Stage::*)(…)", and each
+    // names an anonymous namespace its own way.
+    static const QRegularExpression member(
+            QStringLiteral("\\((?:__\\w+\\s+)?((?:\\(anonymous namespace\\)|`anonymous "
+                           "namespace'|[\\w:<>])+)::\\*\\)"));
     if (const QRegularExpressionMatch m = lambda.match(n); m.hasMatch()) {
         n = QStringLiteral("lambda in %1").arg(m.captured(1));
     } else if (const QRegularExpressionMatch m2 = member.match(n); m2.hasMatch()) {
@@ -2426,6 +2448,33 @@ QJsonValue functionName(quintptr impl)
     return name;
 }
 
+/// @brief The name of slot object @p slotObject's function, and for a member-function
+///        pointer the member function's, where the layout check read one back (design 0113):
+///        "Player::Stage::input(QVideoFrame const&)"; else "a member function of X", or "a
+///        virtual member function of X".
+QJsonValue slotFunctionName(const void *slotObject)
+{
+    QJsonValue name = functionName(
+            reinterpret_cast<quintptr>(static_cast<const SlotObjectLayout *>(slotObject)->impl));
+    static const QString memberOf = QStringLiteral("a member function of ");
+    if (!memberSlotsReadable().load(std::memory_order_relaxed) || !name.isString()
+        || !name.toString().startsWith(memberOf)) {
+        return name;
+    }
+    const QString owner = name.toString().mid(memberOf.size());
+    const QString virtualOne = QStringLiteral("a virtual member function of %1").arg(owner);
+    const MemberFunctionWords words = readMemberFunction(slotObject);
+    if (isVirtualMemberFunction(words))
+        return virtualOne;
+    QJsonValue member = functionName(words.ptr);
+    if (!member.isString())
+        return name; // no name: the class says more than a module and an offset
+    // MSVC's pointer to a virtual function is a "vcall" thunk's address.
+    if (member.toString().contains(QLatin1String("vcall")))
+        return virtualOne;
+    return member;
+}
+
 /// @brief Delivers a queued call of a sender a trace or watch records slots of, itself,
 ///        between the frame and the record of the delivery (design 0103, section 3).
 /// @return Whether it did; false lets Qt deliver it.
@@ -2465,8 +2514,7 @@ bool deliverRecorded(QObject *receiver, QEvent *event, bool *result)
     common.objectId = idFor(receiver);
     common.description = describeAnywhere(receiver);
     if (call.slotObj) {
-        common.function = functionName(reinterpret_cast<quintptr>(
-                static_cast<const SlotObjectLayout *>(call.slotObj)->impl));
+        common.function = slotFunctionName(call.slotObj);
     } else {
         common.slot = QString::fromLatin1(receiver->metaObject()
                                                   ->method(call.methodOffset + call.methodRelative)
@@ -2517,8 +2565,11 @@ bool eventNotify(void **data) // NOLINT(misc-const-correctness)
 {
     if (LayoutProbe *probe = layoutProbe()) {
         const auto *event = static_cast<const QEvent *>(data[1]);
-        if (event->type() == QEvent::MetaCall && data[0] == probe->receiver)
-            return probeLayout(*probe, event, static_cast<bool *>(data[2]));
+        const auto *target = static_cast<const QObject *>(data[0]);
+        if (event->type() == QEvent::MetaCall
+            && (target == probe->receiver || target == probe->memberReceiver)) {
+            return probeLayout(*probe, target, event, static_cast<bool *>(data[2]));
+        }
         return false;
     }
     if (slotRecorders().load(std::memory_order_relaxed) == 0)
@@ -2548,6 +2599,20 @@ QString &forcedLayoutProblem()
     return forced;
 }
 
+/// @brief Whether a test has said the member-function pointer can't be read (design 0113).
+std::atomic<bool> &forcedMemberProblem()
+{
+    static std::atomic<bool> forced{ false };
+    return forced;
+}
+
+/// @brief Whether the layout check, which runs once, read the member-function pointer back.
+bool &memberLayoutRead()
+{
+    static bool read = false;
+    return read;
+}
+
 QString metaCallLayoutProblem()
 {
     if (!forcedLayoutProblem().isEmpty())
@@ -2557,9 +2622,14 @@ QString metaCallLayoutProblem()
             return QStringLiteral("the event-notify callback isn't registered");
         QObject sender;
         QObject receiver;
+        QObject memberReceiver;
         LayoutProbe probe;
         probe.sender = &sender;
         probe.receiver = &receiver;
+        probe.memberReceiver = &memberReceiver;
+        const auto member = &QObject::deleteLater;
+        static_assert(sizeof(member) >= sizeof(probe.member));
+        std::memcpy(&probe.member, &member, sizeof(probe.member));
         probe.signalIndex = signalIndexOf(QMetaMethod::fromSignal(&QObject::objectNameChanged));
         probe.method = QObject::staticMetaObject.indexOfSlot("deleteLater()");
         QObject::connect(&sender, SIGNAL(objectNameChanged(QString)), &receiver,
@@ -2567,18 +2637,24 @@ QString metaCallLayoutProblem()
         QObject::connect(
                 &sender, &QObject::objectNameChanged, &receiver, [](const QString &) { },
                 Qt::QueuedConnection);
+        QObject::connect(&sender, &QObject::objectNameChanged, &memberReceiver, member,
+                         Qt::QueuedConnection);
         layoutProbe() = &probe;
         sender.setObjectName(QStringLiteral("sonde-layout-check"));
         QCoreApplication::sendPostedEvents(&receiver, QEvent::MetaCall);
+        QCoreApplication::sendPostedEvents(&memberReceiver, QEvent::MetaCall);
         layoutProbe() = nullptr;
-        if (probe.seen != 2 || probe.matched != 2) {
+        if (probe.seen != 3 || probe.matched != 3) {
             return QStringLiteral("this Qt's queued calls aren't laid out as Sonde expects "
-                                  "(read back %1 of 2)")
+                                  "(read back %1 of 3)")
                     .arg(probe.matched);
         }
+        memberLayoutRead() = probe.memberMatched;
         return { };
     }();
     layoutChecked().store(problem.isEmpty());
+    memberSlotsReadable().store(problem.isEmpty() && memberLayoutRead()
+                                && !forcedMemberProblem().load());
     return problem;
 }
 
@@ -3154,8 +3230,16 @@ void forceLayoutProblemForTest(const QString &problem)
 {
     forcedLayoutProblem() = problem;
     layoutChecked().store(false);
+    memberSlotsReadable().store(false);
     if (problem.isEmpty())
         metaCallLayoutProblem();
+}
+
+void forceMemberSlotProblemForTest(bool problem)
+{
+    forcedMemberProblem().store(problem);
+    memberSlotsReadable().store(false);
+    metaCallLayoutProblem();
 }
 
 void registerEventNotify()

@@ -58,6 +58,8 @@ public Q_SLOTS:
     }
     /// @brief Connected by connectSlotsByName() to an object called "emitter".
     void on_emitter_poked() { ++calls; }
+    /// @brief A virtual slot, for its name (design 0113).
+    virtual void onPokedVirtually() { calls += 2; }
 
 Q_SIGNALS:
     /// @brief Emitted by tests' slots, to be followed.
@@ -582,6 +584,50 @@ TEST_F(SlotsTest, AWrongLayoutLeavesQueuedSlotsOutSafely)
     ASSERT_EQ(runs.size(), 1) << dump(runs);
     EXPECT_EQ(runs.at(0).value(QStringLiteral("connection")).toString(), QStringLiteral("direct"));
 }
+
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
+// Design 0113. Only macOS and Windows name this program's functions.
+TEST_F(SlotsTest, AQueuedMemberFunctionIsNamed)
+{
+    // NOLINTNEXTLINE(misc-const-correctness): its slots count
+    Receiver receiver(QStringLiteral("receiver"));
+    QObject::connect(emitter, &TestObject::poked, &receiver, &Receiver::onPoked,
+                     Qt::QueuedConnection);
+    QObject::connect(emitter, &TestObject::poked, &receiver, &Receiver::onPokedVirtually,
+                     Qt::QueuedConnection);
+    const QJsonObject started = start();
+    emitter->poke();
+    stop(started);
+    EXPECT_EQ(receiver.calls, 3);
+    const QList<QJsonObject> runs = deliveries(events(started));
+    ASSERT_EQ(runs.size(), 2) << dump(runs);
+    const QString named = runs.at(0).value(QStringLiteral("function")).toString();
+    EXPECT_TRUE(named.contains(QStringLiteral("Receiver::onPoked"))) << named.toStdString();
+    const QString virtualOne = runs.at(1).value(QStringLiteral("function")).toString();
+    EXPECT_TRUE(virtualOne.startsWith(QStringLiteral("a virtual member function of ")))
+            << virtualOne.toStdString();
+    EXPECT_TRUE(virtualOne.endsWith(QStringLiteral("Receiver"))) << virtualOne.toStdString();
+}
+
+TEST_F(SlotsTest, AMemberFunctionPointerNotReadBackLeavesItsClass)
+{
+    SlotRecording::forceMemberSlotProblemForTest(true);
+    const auto restore = qScopeGuard([] { SlotRecording::forceMemberSlotProblemForTest(false); });
+    // NOLINTNEXTLINE(misc-const-correctness): its slots count
+    Receiver receiver(QStringLiteral("receiver"));
+    QObject::connect(emitter, &TestObject::poked, &receiver, &Receiver::onPoked,
+                     Qt::QueuedConnection);
+    const QJsonObject started = start();
+    emitter->poke();
+    stop(started);
+    EXPECT_EQ(receiver.calls, 1);
+    const QList<QJsonObject> runs = deliveries(events(started));
+    ASSERT_EQ(runs.size(), 1) << dump(runs);
+    const QString named = runs.at(0).value(QStringLiteral("function")).toString();
+    EXPECT_TRUE(named.startsWith(QStringLiteral("a member function of "))) << named.toStdString();
+    EXPECT_TRUE(named.endsWith(QStringLiteral("Receiver"))) << named.toStdString();
+}
+#endif
 
 TEST_F(SlotsTest, CountingConnectionsFromTheBeginCallbackDoesntDeadlock)
 {

@@ -4,6 +4,7 @@
 
 #include "signalspy_p.h"
 
+#include <cstddef>
 #include <cstring>
 
 #if defined(Q_OS_WIN)
@@ -97,6 +98,32 @@ MetaCallFields readMetaCall(const QEvent *event)
     fields.methodOffset = fieldOf(event, &MetaCallEventLayout::methodOffset);
     fields.methodRelative = fieldOf(event, &MetaCallEventLayout::methodRelative);
     return fields;
+}
+
+MemberFunctionWords readMemberFunction(const void *slotObject)
+{
+    MemberFunctionWords words;
+    const auto *bytes = static_cast<const char *>(slotObject);
+    // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): QtCore's layout, read as bytes
+    std::memcpy(&words.ptr, bytes + offsetof(MemberSlotLayout, function), sizeof(words.ptr));
+#if !defined(_MSC_VER) && defined(Q_PROCESSOR_ARM)
+    std::memcpy(&words.adj, bytes + offsetof(MemberSlotLayout, function) + sizeof(words.ptr),
+                sizeof(words.adj));
+#endif
+    // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    return words;
+}
+
+bool isVirtualMemberFunction(const MemberFunctionWords &words)
+{
+#if defined(_MSC_VER)
+    Q_UNUSED(words);
+    return false;
+#elif defined(Q_PROCESSOR_ARM)
+    return (words.adj & 1U) != 0;
+#else
+    return (words.ptr & 1U) != 0;
+#endif
 }
 
 } // namespace Sonde::Detail
