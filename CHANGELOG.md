@@ -43,6 +43,19 @@ documents in [docs/design/](docs/design/README.md) say why.
   description no longer gives an example, and `signal_unwatch`'s and
   `signal_trace_stop`'s ids say "From signal_watch." and "From signal_trace_start.".
 
+### Fixed
+
+- **`sonde` reaches a project that has only a socket**
+  ([choose how the agent connects](docs/guide/agent-loop.md#3-choose-how-the-agent-connects),
+  design [0109](docs/design/0109-a-project-with-only-a-socket.md)). In a project whose
+  configuration names only `"local"`, `sonde tools`, `describe`, `call` and `sonde TOOL`
+  tried `http://127.0.0.1:8765/mcp`, where nothing listens. They now reach the project's
+  socket, check that the copy there is this checkout's build, as they do for its URL, and
+  say where the socket's name came from when nothing listens at it.
+- **`sonde layout_explain` no longer prints its notes twice**
+  ([what a result looks like](docs/guide/tools.md#what-a-result-looks-like)): `sonde TOOL`
+  leaves out a list of strings the message already has, as it leaves out one.
+
 ### For contributors
 
 - **[How Sonde is made](docs/guide/how-sonde-is-made.md):** a page on how Sonde is
@@ -176,17 +189,6 @@ documents in [docs/design/](docs/design/README.md) say why.
   [for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 
 ### Fixed
-
-- **`sonde` reaches a project that has only a socket**
-  ([choose how the agent connects](docs/guide/agent-loop.md#3-choose-how-the-agent-connects),
-  design [0109](docs/design/0109-a-project-with-only-a-socket.md)). In a project whose
-  configuration names only `"local"`, `sonde tools`, `describe`, `call` and `sonde TOOL`
-  tried `http://127.0.0.1:8765/mcp`, where nothing listens. They now reach the project's
-  socket, check that the copy there is this checkout's build, as they do for its URL, and
-  say where the socket's name came from when nothing listens at it.
-- **`sonde layout_explain` no longer prints its notes twice**
-  ([what a result looks like](docs/guide/tools.md#what-a-result-looks-like)): `sonde TOOL`
-  leaves out a list of strings the message already has, as it leaves out one.
 
 - **Rows a Qt Quick view let go no longer pass for live ones**
   ([rows a view let go](docs/guide/tools.md#rows-a-view-let-go), design
