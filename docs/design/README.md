@@ -125,6 +125,7 @@ supersedes it.
 | [0110](0110-a-calls-log-before-its-reply.md) | A call's log before its reply | Implemented | |
 | [0111](0111-resource-templates.md) | Resource templates | Implemented | |
 | [0112](0112-resources-from-the-command-line.md) | Resources from the command line | Implemented | |
+| [0114](0114-the-viewers-windows-beside-the-applications.md) | The viewer's windows beside the application's | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
