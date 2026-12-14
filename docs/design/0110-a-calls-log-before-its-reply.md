@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
+| **Implemented in** | "Record a call's log before its reply (0110)" (2026-12-14) |
 | **Updates** | [0015](0015-threaded-transport.md) (phase 5: when a main-thread log line reaches the buffer) |
 | **Related** | [0005](0005-events.md) (events), [0102](0102-what-the-non-qt-api-lacks.md) (`Sonde::log()`) |
 
@@ -143,6 +144,18 @@ Checked against revision 2026-07-28, the one modelcontextprotocol.io presents.
   too? They are recorded as they come, so they are in the buffer already, unless the
   other thread is still working when the call returns. That is ordinary concurrency, and
   not this design's concern.
+
+## Implementation notes
+
+Implemented as designed, in "Record a call's log before its reply (0110)" (2026-12-14):
+`Detail::deliverQueuedLogLines()` in `src/core/logeventsource.cpp`, declared in
+`log_p.h`, and called in `ToolCallPrivate::complete()`, `startMethod()` and
+`startResourceRead()`. It stays outside the state mutex because the emissions run
+receivers, and one that logs would take that mutex again, which isn't recursive. Tested
+by `Threading.ACallsLogIsInTheBufferByItsReply` and
+`Threading.AResourceReadsLogIsInTheBufferByItsReply`, which fail 3 of 3 with the drain
+turned off. The same commit moves 0108's changelog entry out of 1.16.0, where it had
+gone under the first "Fixed" heading in the file.
 
 ## References
 

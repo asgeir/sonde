@@ -820,6 +820,76 @@ TEST(Threading, ManyThreadsRecordingWhileClientsReadKeepsEveryEvent)
 
 namespace {
 
+namespace {
+
+/// @brief Queues 500 ms of other work on the main thread, then logs @p line there: the
+///        line's queued delivery waits behind that work.
+void logBehindOtherWork(const char *line)
+{
+    QMetaObject::invokeMethod(
+            QCoreApplication::instance(), [] { QThread::msleep(500); }, Qt::QueuedConnection);
+    qWarning("%s", line);
+}
+
+/// @brief Runs @p call (a tools/call or resources/read) with a client on another thread
+///        while the main thread runs its loop, then an event_read for @p word at once.
+/// @return The read's text.
+QString readRightAfter(const QString &name, const QString &method, const QJsonObject &params,
+                       const QString &word)
+{
+    std::atomic<bool> done = false;
+    QString text;
+    std::thread client([&] {
+        ThreadClient c(name);
+        c.request(1, QStringLiteral("initialize"), initializeParams());
+        c.request(2, method, params);
+        text = responseText(c.request(3, QStringLiteral("tools/call"),
+                                      callParams(QStringLiteral("event_read"),
+                                                 { { QStringLiteral("contains"), word } })));
+        done = true;
+    });
+    while (!done)
+        spin(20);
+    client.join();
+    return text;
+}
+
+} // namespace
+
+TEST(Threading, ACallsLogIsInTheBufferByItsReply)
+{
+    // The threaded smoke test on Windows CI, 2026-12-14: object_set's qCDebug line wasn't
+    // there for the event_read right after it (design 0110).
+    EventServer t;
+    ASSERT_TRUE(t.listening);
+    ToolDefinition def;
+    def.name = QStringLiteral("logs");
+    t.s.addTool(def, [](const QJsonObject &) {
+        logBehindOtherWork("logged by the call 4711");
+        return ToolResult::text(QStringLiteral("done"));
+    });
+    const QString text = readRightAfter(t.name, QStringLiteral("tools/call"),
+                                        callParams(QStringLiteral("logs")), QStringLiteral("4711"));
+    EXPECT_TRUE(text.contains(QStringLiteral("logged by the call 4711"))) << text.toStdString();
+}
+
+TEST(Threading, AResourceReadsLogIsInTheBufferByItsReply)
+{
+    EventServer t;
+    ASSERT_TRUE(t.listening);
+    ResourceDefinition res;
+    res.uri = QStringLiteral("test://logs");
+    res.name = QStringLiteral("logs");
+    t.s.addResource(res, [](const QString &) {
+        logBehindOtherWork("logged by the read 4712");
+        return ResourceContents::fromText(QStringLiteral("read"));
+    });
+    const QString text =
+            readRightAfter(t.name, QStringLiteral("resources/read"),
+                           { { QStringLiteral("uri"), res.uri } }, QStringLiteral("4712"));
+    EXPECT_TRUE(text.contains(QStringLiteral("logged by the read 4712"))) << text.toStdString();
+}
+
 /// @brief A WorkerThread server with short limits, a stalls source whose events are kept,
 ///        and a tool and a resource that block the main thread until released.
 struct BlockingServer

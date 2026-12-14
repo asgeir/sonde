@@ -2,6 +2,7 @@
 /// @brief ServerPrivate's JSON-RPC dispatch: requests and notifications, initialize, tools/call with argument validation, resources, and the published catalog.
 
 #include "server_p.h"
+#include "log_p.h"
 
 #include "objectspec_p.h"
 
@@ -348,6 +349,7 @@ void ServerPrivate::startMethod(const QString &method, const QJsonValue &id,
                               ? JsonRpc::result(id, *result)
                               : JsonRpc::error(id, JsonRpc::InvalidParams, result.error().message);
                   }();
+        Detail::deliverQueuedLogLines(); // its log before its reply (design 0110)
         io->run([reply, response] { reply(response); });
     });
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
@@ -384,6 +386,7 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
         const QJsonObject response = handleResourcesRead(id, params);
         int reading = 1;
         if (state->compare_exchange_strong(reading, 4)) {
+            Detail::deliverQueuedLogLines(); // its log before its reply (design 0110)
             io->run([reply, response] { reply(response); });
             return;
         }

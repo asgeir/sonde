@@ -43,6 +43,23 @@ documents in [docs/design/](docs/design/README.md) say why.
   description no longer gives an example, and `signal_unwatch`'s and
   `signal_trace_stop`'s ids say "From signal_watch." and "From signal_trace_start.".
 
+### Fixed
+
+- **Rows a Qt Quick view let go no longer pass for live ones**
+  ([rows a view let go](docs/guide/tools.md#rows-a-view-let-go), design
+  [0108](docs/design/0108-delegates-a-view-let-go.md)). A `ListView`, `GridView` or
+  `TableView` delegate waiting in the reuse pool, or in its remove transition, was
+  listed by `object_tree` like a row, and `input_click` on it clicked the row now in its
+  place. `object_tree` now leaves it out and names it "(released by its view)", and the
+  input tools refuse it.
+- **`event_read` finds what the last call logged, with a server thread too**
+  ([the application log and other events](docs/guide/tools.md#the-application-log-and-other-events),
+  design [0110](docs/design/0110-a-calls-log-before-its-reply.md)). With
+  `ServerThreading::WorkerThread` or `SONDE_THREADED=1`, a line a tool call or resource
+  read logged on the main thread could reach the buffer after the reply, so an
+  `event_read` straight after missed it. The main thread now records those lines before
+  it sends the reply.
+
 ### For contributors
 
 - **[How Sonde is made](docs/guide/how-sonde-is-made.md):** a page on how Sonde is
@@ -176,14 +193,6 @@ documents in [docs/design/](docs/design/README.md) say why.
   [for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it)).
 
 ### Fixed
-
-- **Rows a Qt Quick view let go no longer pass for live ones**
-  ([rows a view let go](docs/guide/tools.md#rows-a-view-let-go), design
-  [0108](docs/design/0108-delegates-a-view-let-go.md)). A `ListView`, `GridView` or
-  `TableView` delegate waiting in the reuse pool, or in its remove transition, was
-  listed by `object_tree` like a row, and `input_click` on it clicked the row now in its
-  place. `object_tree` now leaves it out and names it "(released by its view)", and the
-  input tools refuse it.
 
 - **A waiting bridge that fails before the client speaks tells it why**
   ([containers](docs/guide/containers.md)). `sonde bridge --docker` and

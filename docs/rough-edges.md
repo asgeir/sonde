@@ -12,16 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-14: with a server thread, `event_read` can miss what the last call logged.**
-  The Windows job of "Reach a project's socket when it has no URL (0109)" failed the smoke
-  check "debug-level category logging captured" with `SONDE_THREADED=1`: `object_set` on
-  `colorCombo` logs "Color changed to Blue" on the main thread, and the `event_read`
-  straight after found nothing. The log handler queues a main-thread line, the reply
-  doesn't wait for it, and `event_read` is answered on the server thread. A spike test
-  reproduced it every time on macOS. A fix: record the queued lines just before the reply
-  leaves the main thread; a change to threading, so a design of its own,
-  [0110](design/0110-a-calls-log-before-its-reply.md).
-
 - **2026-12-14: `sonde layout_explain` prints its notes twice.** Checking 0108,
   `sonde call layout_explain` on a pooled delegate printed the two notes as its message,
   then again in the JSON below as `"notes": [...]`: design
@@ -114,6 +104,18 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-14: with a server thread, `event_read` can miss what the last call logged.**
+  The Windows job of "Reach a project's socket when it has no URL (0109)" failed the smoke
+  check "debug-level category logging captured" with `SONDE_THREADED=1`: `object_set` on
+  `colorCombo` logs "Color changed to Blue" on the main thread, and the `event_read`
+  straight after found nothing. The log handler queues a main-thread line, the reply
+  doesn't wait for it, and `event_read` is answered on the server thread. A spike test
+  reproduced it every time on macOS. A fix: record the queued lines just before the reply
+  leaves the main thread; a change to threading, so a design of its own,
+  [0110](design/0110-a-calls-log-before-its-reply.md).
+  Fixed in "Record a call's log before its reply (0110)": the main thread records the
+  queued lines just before each reply it sends.
 
 - **2026-12-11: a deleted delegate lingers in `object_tree`.** In KClock a removed
   row's delegate stays listed as "(disabled)" until it is destroyed. A fix: mark

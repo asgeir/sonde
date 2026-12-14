@@ -1669,7 +1669,9 @@ with `setEventBufferCapacity()`) and made available in four ways:
 - the `event_read` and `event_wait` tools, which are what agents normally use.
   Before acting, `event_read {"limit": 0}` gives the buffer's `lastSequence` and no
   events; after acting, `event_wait` with that as `sinceSequence` waits for what the
-  action caused.
+  action caused. What a call logged on the main thread before it returned is in the
+  buffer by the time its reply arrives, with a server thread too, so an `event_read`
+  straight after finds it ([0110](../design/0110-a-calls-log-before-its-reply.md)).
 - MCP log notifications (`notifications/message`), which clients may show.
   Clients that never set a level receive `info` and above. MCP 2026-07-28
   deprecates them, so its clients get none.
