@@ -7,7 +7,7 @@
 | **Updated** | 2026-12-13 |
 | **Implemented in** | "Give each checkout its own endpoint with {instance}" (2026-11-30) |
 | **Updates** | [0010](0010-agent-loop.md) |
-| **Updated by** | [0019](0019-avoiding-port-clashes.md) (taken ports, the default range), [0028](0028-one-command-and-one-directory.md) (`endpoint.json`) |
+| **Updated by** | [0019](0019-avoiding-port-clashes.md) (taken ports, the default range), [0028](0028-one-command-and-one-directory.md) (`endpoint.json`), [0109](0109-a-project-with-only-a-socket.md) (a project with only a socket) |
 | **Related** | [0002](0002-core-server.md), [0006](0006-containers.md) |
 
 ## Summary
