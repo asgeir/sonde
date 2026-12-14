@@ -410,6 +410,204 @@ TEST_F(ServerTest, Resources)
     EXPECT_FALSE(server.removeResource(QStringLiteral("app://blob")));
 }
 
+namespace {
+
+/// @brief A template with @p uriTemplate and @p mimeType.
+ResourceTemplateDefinition templateFor(const QString &uriTemplate,
+                                       const QString &mimeType = QString())
+{
+    ResourceTemplateDefinition t;
+    t.uriTemplate = uriTemplate;
+    t.mimeType = mimeType;
+    return t;
+}
+
+/// @brief A reader that answers with @p tag and the values, as "tag a=1 b=2".
+ResourceTemplateReader tagged(const QString &tag)
+{
+    return [tag](const QString &, const QHash<QString, QString> &values) {
+        QStringList keys = values.keys();
+        keys.sort();
+        QString text = tag;
+        for (const QString &k : std::as_const(keys))
+            text += u' ' + k + u'=' + values.value(k);
+        return Expected<ResourceContents>(ResourceContents::fromText(text, QString()));
+    };
+}
+
+/// @brief The first content entry of reading @p uri, or an empty object.
+QJsonObject readContent(LocalClient &c, const QString &uri)
+{
+    return c.request(QStringLiteral("resources/read"), { { QStringLiteral("uri"), uri } })
+            .value(QStringLiteral("result"))
+            .toObject()
+            .value(QStringLiteral("contents"))
+            .toArray()
+            .at(0)
+            .toObject();
+}
+
+/// @brief The templates resources/templates/list gives.
+QJsonArray templatesListed(LocalClient &c)
+{
+    return c.request(QStringLiteral("resources/templates/list"))
+            .value(QStringLiteral("result"))
+            .toObject()
+            .value(QStringLiteral("resourceTemplates"))
+            .toArray();
+}
+
+} // namespace
+
+TEST_F(ServerTest, ResourceTemplatesAreListedAndRead)
+{
+    ResourceTemplateDefinition orders =
+            templateFor(QStringLiteral("app://orders/{id}"), QStringLiteral("application/json"));
+    orders.name = QStringLiteral("order");
+    orders.description = QStringLiteral("One order; order_list names them");
+    ASSERT_TRUE(server.addResourceTemplate(orders, tagged(QStringLiteral("order"))));
+    ASSERT_TRUE(server.addResourceTemplate(templateFor(QStringLiteral("app://files/{+path}")),
+                                           tagged(QStringLiteral("file"))));
+
+    LocalClient c(name);
+    c.initialize();
+    const QJsonArray listed = templatesListed(c);
+    ASSERT_EQ(listed.size(), 2);
+    const QJsonObject first = listed.at(0).toObject();
+    EXPECT_EQ(first.value(QStringLiteral("uriTemplate")).toString(),
+              QStringLiteral("app://orders/{id}"));
+    EXPECT_EQ(first.value(QStringLiteral("name")).toString(), QStringLiteral("order"));
+    EXPECT_EQ(first.value(QStringLiteral("mimeType")).toString(),
+              QStringLiteral("application/json"));
+    EXPECT_EQ(listed.at(1).toObject().value(QStringLiteral("name")).toString(),
+              QStringLiteral("app://files/{+path}")); // the template, with no name
+    EXPECT_TRUE(c.request(QStringLiteral("resources/list"))
+                        .value(QStringLiteral("result"))
+                        .toObject()
+                        .value(QStringLiteral("resources"))
+                        .toArray()
+                        .isEmpty()); // a template isn't a resource
+
+    // The content names the URI read, and takes the template's MIME type.
+    const QJsonObject content = readContent(c, QStringLiteral("app://orders/10%2042"));
+    EXPECT_EQ(content.value(QStringLiteral("uri")).toString(),
+              QStringLiteral("app://orders/10%2042"));
+    EXPECT_EQ(content.value(QStringLiteral("text")).toString(), QStringLiteral("order id=10 42"));
+    EXPECT_EQ(content.value(QStringLiteral("mimeType")).toString(),
+              QStringLiteral("application/json"));
+    // {name} stops at a slash, and an escaped one is part of the value; {+name} keeps them.
+    EXPECT_TRUE(readContent(c, QStringLiteral("app://orders/10/items")).isEmpty());
+    EXPECT_EQ(readContent(c, QStringLiteral("app://orders/a%2Fb"))
+                      .value(QStringLiteral("text"))
+                      .toString(),
+              QStringLiteral("order id=a/b"));
+    EXPECT_EQ(readContent(c, QStringLiteral("app://files/docs/intro.md"))
+                      .value(QStringLiteral("text"))
+                      .toString(),
+              QStringLiteral("file path=docs/intro.md"));
+    // A variable matches one character or more.
+    EXPECT_TRUE(readContent(c, QStringLiteral("app://orders/")).isEmpty());
+}
+
+TEST_F(ServerTest, AResourceAnswersBeforeATemplateAndTemplatesInTheOrderAdded)
+{
+    ASSERT_TRUE(server.addResourceTemplate(templateFor(QStringLiteral("app://x/{a}")),
+                                           tagged(QStringLiteral("first"))));
+    ASSERT_TRUE(server.addResourceTemplate(templateFor(QStringLiteral("app://x/{b}")),
+                                           tagged(QStringLiteral("second"))));
+    ResourceDefinition fixed;
+    fixed.uri = QStringLiteral("app://x/fixed");
+    server.addResource(fixed, [](const QString &) {
+        return ResourceContents::fromText(QStringLiteral("fixed"), QString());
+    });
+
+    LocalClient c(name);
+    c.initialize();
+    EXPECT_EQ(readContent(c, QStringLiteral("app://x/fixed")).value(QStringLiteral("text")),
+              QStringLiteral("fixed"));
+    EXPECT_EQ(readContent(c, QStringLiteral("app://x/1")).value(QStringLiteral("text")),
+              QStringLiteral("first a=1"));
+
+    // Replacing the first keeps its place.
+    ASSERT_TRUE(server.addResourceTemplate(templateFor(QStringLiteral("app://x/{a}")),
+                                           tagged(QStringLiteral("replaced"))));
+    EXPECT_EQ(readContent(c, QStringLiteral("app://x/1")).value(QStringLiteral("text")),
+              QStringLiteral("replaced a=1"));
+    const QJsonArray listed = templatesListed(c);
+    ASSERT_EQ(listed.size(), 2);
+    EXPECT_EQ(listed.at(0).toObject().value(QStringLiteral("uriTemplate")),
+              QStringLiteral("app://x/{a}"));
+
+    EXPECT_TRUE(server.removeResourceTemplate(QStringLiteral("app://x/{a}")));
+    EXPECT_FALSE(server.removeResourceTemplate(QStringLiteral("app://x/{a}")));
+    EXPECT_EQ(readContent(c, QStringLiteral("app://x/1")).value(QStringLiteral("text")),
+              QStringLiteral("second b=1"));
+    EXPECT_EQ(templatesListed(c).size(), 1);
+}
+
+TEST_F(ServerTest, ATemplatesReaderSaysWhyThereIsNoSuchResource)
+{
+    ASSERT_TRUE(server.addResourceTemplate(
+            templateFor(QStringLiteral("app://orders/{id}")),
+            [](const QString &,
+               const QHash<QString, QString> &values) -> Expected<ResourceContents> {
+                return failure(QStringLiteral("no order %1; the newest is 1041")
+                                       .arg(values.value(QStringLiteral("id"))));
+            }));
+    // A later template that also matches isn't asked: the first one's answer is final.
+    ASSERT_TRUE(server.addResourceTemplate(templateFor(QStringLiteral("app://orders/{n}")),
+                                           tagged(QStringLiteral("later"))));
+
+    LocalClient c(name);
+    c.initialize();
+    const QJsonObject error =
+            errorOf(c.request(QStringLiteral("resources/read"),
+                              { { QStringLiteral("uri"), QStringLiteral("app://orders/1042") } }));
+    EXPECT_EQ(error.value(QStringLiteral("code")).toInt(), -32002);
+    EXPECT_EQ(error.value(QStringLiteral("message")).toString(),
+              QStringLiteral("Resource not found: no order 1042; the newest is 1041"));
+    EXPECT_EQ(error.value(QStringLiteral("data")).toObject().value(QStringLiteral("uri")),
+              QStringLiteral("app://orders/1042"));
+}
+
+TEST_F(ServerTest, TemplatesBeyondNameAndPlusNameAreRefused)
+{
+    const QStringList refused{
+        QStringLiteral("app://fixed"), // no variable: a resource
+        QStringLiteral("app://{a}{b}"), // nothing between them
+        QStringLiteral("app://{+a}/{+b}"), // two that take slashes
+        QStringLiteral("app://{a}/{a}"), // a name twice
+        QStringLiteral("app://x{?q}"), // another operator
+        QStringLiteral("app://{/path*}"),
+        QStringLiteral("app://{a*}"), // explode
+        QStringLiteral("app://{a:3}"), // prefix
+        QStringLiteral("app://{a"), // unclosed
+        QStringLiteral("app://a}"),        QStringLiteral("app://{}"),
+    };
+    for (const QString &t : refused) {
+        EXPECT_FALSE(server.addResourceTemplate(templateFor(t), tagged(QStringLiteral("no"))))
+                << t.toStdString();
+    }
+    LocalClient c(name);
+    c.initialize();
+    EXPECT_TRUE(templatesListed(c).isEmpty());
+}
+
+TEST_F(ServerTest, AddingATemplateSaysTheListChanged)
+{
+    LocalClient c(name);
+    c.initialize();
+    qsizetype from = c.notifications().size();
+    ASSERT_TRUE(server.addResourceTemplate(templateFor(QStringLiteral("app://x/{a}")),
+                                           tagged(QStringLiteral("x"))));
+    EXPECT_TRUE(c.waitForNotification(QStringLiteral("notifications/resources/list_changed"), 2000,
+                                      from));
+    from = c.notifications().size();
+    ASSERT_TRUE(server.removeResourceTemplate(QStringLiteral("app://x/{a}")));
+    EXPECT_TRUE(c.waitForNotification(QStringLiteral("notifications/resources/list_changed"), 2000,
+                                      from));
+}
+
 TEST_F(ServerTest, LoggingLevelFiltersLogMessages)
 {
     LocalClient c(name);

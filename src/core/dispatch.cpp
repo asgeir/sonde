@@ -467,8 +467,9 @@ QJsonObject ServerPrivate::handleRequest(Session &session, const QString &method
                                     d->currentCatalog()->resourcesList } };
           } },
         { QStringLiteral("resources/templates/list"),
-          [](ServerPrivate *, Session &, const QJsonObject &) -> QJsonValue {
-              return QJsonObject{ { QStringLiteral("resourceTemplates"), QJsonArray() } };
+          [](ServerPrivate *d, Session &, const QJsonObject &) -> QJsonValue {
+              return QJsonObject{ { QStringLiteral("resourceTemplates"),
+                                    d->currentCatalog()->resourceTemplatesList } };
           } },
         { QStringLiteral("resources/subscribe"),
           [](ServerPrivate *, Session &s, const QJsonObject &p) -> QJsonValue {
@@ -777,6 +778,8 @@ void ServerPrivate::publishCatalog()
         if (r.threadSafe)
             c->threadSafeResources.insert(r.definition.uri, { r.definition, r.reader });
     }
+    for (const auto &t : resourceTemplates)
+        c->resourceTemplatesList.append(t.definition.toJson());
     for (auto it = ownMethods.cbegin(); it != ownMethods.cend(); ++it)
         c->methods.insert(it.key());
     for (const auto &source : std::as_const(sources)) {
@@ -799,13 +802,29 @@ QJsonObject ServerPrivate::handleResourcesRead(const QJsonValue &id,
                                                const QJsonObject &params) const
 {
     const QString uri = params.value(QStringLiteral("uri")).toString();
-    const auto it = resources.constFind(uri);
-    if (it == resources.cend()) {
-        return JsonRpc::error(id, -32002, QStringLiteral("Resource not found"),
-                              QJsonObject{ { QStringLiteral("uri"), uri } });
+    if (const auto it = resources.constFind(uri); it != resources.cend())
+        return resourceResponse(id, it->definition, it->reader(uri));
+    // Then the templates, in the order they were added: the first that matches answers,
+    // and its "no such resource" is final (design 0111, D3).
+    for (const auto &t : resourceTemplates) {
+        const std::optional<QHash<QString, QString>> values = t.pattern.match(uri);
+        if (!values)
+            continue;
+        const Expected<ResourceContents> contents = t.reader(uri, *values);
+        if (!contents) {
+            const QString why = contents.error().message;
+            return JsonRpc::error(id, -32002,
+                                  why.isEmpty() ? QStringLiteral("Resource not found")
+                                                : QStringLiteral("Resource not found: ") + why,
+                                  QJsonObject{ { QStringLiteral("uri"), uri } });
+        }
+        ResourceDefinition read;
+        read.uri = uri;
+        read.mimeType = t.definition.mimeType;
+        return resourceResponse(id, read, *contents);
     }
-
-    return resourceResponse(id, it->definition, it->reader(uri));
+    return JsonRpc::error(id, -32002, QStringLiteral("Resource not found"),
+                          QJsonObject{ { QStringLiteral("uri"), uri } });
 }
 
 QJsonObject ServerPrivate::resourceResponse(const QJsonValue &id,

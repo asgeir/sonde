@@ -12,6 +12,14 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-14: `sonde` can't list or read resources.** Checking design
+  [0111](design/0111-resource-templates.md)'s templates through Sonde, as with any other
+  change, there was no command for it: `sonde tools`, `describe`, `call` and `sonde TOOL`
+  reach tools only, so neither `resources/list`, `resources/templates/list` nor
+  `resources/read` can be tried from the shell. The check went through the conformance
+  suite instead, a real MCP client. A fix: `sonde resources` to list resources and
+  templates, and `sonde read URI` to print one; new commands, so a design of their own.
+
 - **2026-12-13: a queued member-function slot is named by its class only.** Checking 0103
   on stream-player, `signal_watch` with `slots` on `s1.video.3.scale` recorded each
   delivery to the video buffer as "-> @… Player::VideoBuffer#s1.video.4.buffer (a member
@@ -55,6 +63,8 @@ the entry links to it.
   windows to the application's list; a design of its own, since it changes how a tool the
   application has is answered.
 
+## Fixed
+
 - **2026-12-09: `Server` can't register a resource template.** MCP's conformance suite
   reads `test://template/123/data` from the template `test://template/{id}/data`; Sonde has
   only resources with fixed URIs, so an application can't offer one resource per object
@@ -62,8 +72,9 @@ the entry links to it.
   [0089](design/0089-the-conformance-suite.md); the scenario is an expected failure
   marked "API gap". A fix would be a design of its own: `ResourceTemplate` and
   `Server::addResourceTemplate`.
-
-## Fixed
+  Fixed in "Offer resource templates (0111)": `Server::addResourceTemplate()`, with
+  `{name}` and `{+name}`; the scenario passes
+  ([0111](design/0111-resource-templates.md)).
 
 - **2026-12-13: the TSan run can't start on Apple silicon.** Checking a TSan failure on
   [#89](https://github.com/asgeir/sonde/pull/89) with `python3 tests/tsan/run.py --tests

@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; not implemented |
+| **Status** | Implemented |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
+| **Implemented in** | "Offer resource templates (0111)" (2026-12-14) |
 | **Related** | [0089](0089-the-conformance-suite.md) (the "API gap" it marks), [0073](0073-mcp-without-a-handshake.md) (2026-07-28's error codes and caching hints), [0015](0015-threaded-transport.md) (where readers run) |
 
 ## Summary
@@ -246,6 +247,23 @@ changelog's entry links to the guide; the rough edge moves to "Fixed".
 - Whether a client re-reads `resources/templates/list` on `notifications/resources/list_changed`.
   The specification doesn't say; the conformance suite and a real client (Claude Code)
   will show it during implementation.
+
+## Implementation notes
+
+"Offer resource templates (0111)" (2026-12-14):
+
+- **A regular expression, not a hand-written walk.** The design said `UriTemplate`
+  would match by walking the parts. It builds one anchored `QRegularExpression`
+  instead, `{name}` as `([^/?#]+)` and `{+name}` as `(.+)`: with D1's rules (a literal
+  after every variable, at most one `{+name}`) it is as unambiguous, and shorter.
+- **The reader's reason is in the error's message, not its `data`.** D2 put it in
+  `data`. Clients show an error's `message` and few show its `data`, so the message is
+  "Resource not found: " and the reason; `data` keeps the URI, as for any missing
+  resource.
+- **A template with no variable is refused** as well as the forms D1 lists: it is a
+  fixed URI, and `addResource()` is for that.
+- **Checked against the conformance suite** with both revisions: `resources-templates-read`
+  passes, and is off both files of expected failures.
 
 ## References
 

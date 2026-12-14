@@ -284,7 +284,8 @@ for [the tour](using.md#the-tour).
 
 - **Tools of your own,** synchronous or asynchronous, with argument
   checking ([your own tools](extending.md#adding-your-own-tools))
-- **Resources** ([resources](extending.md#adding-resources))
+- **Resources** ([resources](extending.md#adding-resources)), and resource
+  templates for keyed data ([resource templates](extending.md#resource-templates))
 - **Event sources of your own** ([event sources](extending.md#adding-your-own-event-sources))
 - **Stand-ins** for what isn't a QObject
   ([stand-ins](extending.md#showing-things-that-arent-qobjects))

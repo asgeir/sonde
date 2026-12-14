@@ -30,6 +30,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   `ObjectTree::addHiddenProvider()` says why an object isn't shown though its
   `visible` property says it is, and `ObjectTree::hiddenReason()` gives the reason
   the tools see.
+- **Resource templates** ([resource templates](docs/guide/extending.md#resource-templates),
+  design [0111](docs/design/0111-resource-templates.md)): `Server::addResourceTemplate()`
+  offers many resources under one URI template, such as `app://orders/{id}`, listed in
+  `resources/templates/list`. The reader gets the values from the URI read, and an
+  error it returns reaches the client as "Resource not found" with its message. Templates
+  use `{name}` and `{+name}`.
 
 ### Changed
 

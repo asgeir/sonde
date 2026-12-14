@@ -271,6 +271,19 @@ QJsonObject ResourceDefinition::toJson() const
     return o;
 }
 
+QJsonObject ResourceTemplateDefinition::toJson() const
+{
+    QJsonObject o{ { QStringLiteral("uriTemplate"), uriTemplate },
+                   { QStringLiteral("name"), name.isEmpty() ? uriTemplate : name } };
+    if (!title.isEmpty())
+        o.insert(QStringLiteral("title"), title);
+    if (!description.isEmpty())
+        o.insert(QStringLiteral("description"), description);
+    if (!mimeType.isEmpty())
+        o.insert(QStringLiteral("mimeType"), mimeType);
+    return o;
+}
+
 ResourceContents ResourceContents::fromText(const QString &text, const QString &mimeType)
 {
     ResourceContents c;

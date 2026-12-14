@@ -4,11 +4,13 @@
 /// @brief Value types shared by the Sonde API: tool definitions and results,
 ///        asynchronous tool-call handles, resources, log levels and events.
 
+#include <sonde/expected.h>
 #include <sonde/global.h>
 #include <sonde/log.h>
 
 #include <QtCore/QByteArray>
 #include <QtCore/QDateTime>
+#include <QtCore/QHash>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonValue>
@@ -260,6 +262,34 @@ struct SONDE_CORE_EXPORT ResourceContents
 
 /// @brief Produces a resource's contents when a client reads it.
 using ResourceReader = std::function<ResourceContents(const QString &uri)>;
+
+/// @brief Describes a resource template as advertised in resources/templates/list
+///        (design 0111).
+///
+/// A template stands for many resources, one per value of its variables:
+/// `app://orders/{id}` for `app://orders/1042`. Only two forms of RFC 6570 are supported:
+/// `{name}` matches one or more characters up to the next `/`, `?` or `#`, and `{+name}`
+/// one or more of any, slashes included. A template has at least one variable, at most
+/// one `{+name}`, literal text between two variables, and each name once.
+struct SONDE_CORE_EXPORT ResourceTemplateDefinition
+{
+    QString uriTemplate; ///< The template, e.g. "app://orders/{id}".
+    QString name; ///< Short name; defaults to the template.
+    QString title; ///< Optional human-readable title.
+    QString description; ///< Optional description: say where the values come from.
+    QString mimeType; ///< MIME type of every resource it stands for, if they share one.
+
+    /// @brief The definition as a resources/templates/list entry.
+    QJsonObject toJson() const;
+};
+
+/// @brief Produces the contents of a resource read through a template.
+///
+/// @p uri is the URI read, and @p values its variables' values, percent-decoded, by name.
+/// Return an error for a resource that doesn't exist: the client gets "Resource not found"
+/// with the error's message, so say why ("no order 1042; the newest is 1041").
+using ResourceTemplateReader = std::function<Expected<ResourceContents>(
+        const QString &uri, const QHash<QString, QString> &values)>;
 
 // ---------------------------------------------------------------------------
 // Events

@@ -35,5 +35,3 @@ server:
   # with the 2026-07-28 header, starts a 2025-11-25 session. The check applies to a
   # server that doesn't implement initialize.
   - server-stateless:sep-2575-http-server-method-not-found-404-initialize
-  # API gap: Server can't register a resource template (test://template/{id}/data).
-  - resources-templates-read

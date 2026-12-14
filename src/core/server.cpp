@@ -1188,6 +1188,48 @@ bool Server::removeResource(const QString &uri)
     return true;
 }
 
+bool Server::addResourceTemplate(const ResourceTemplateDefinition &definition,
+                                 ResourceTemplateReader reader)
+{
+    SONDE_CHECK_THREAD(this);
+    QString problem;
+    std::optional<Detail::UriTemplate> pattern =
+            Detail::UriTemplate::parse(definition.uriTemplate, &problem);
+    if (!pattern) {
+        qWarning("Sonde: resource template %s not added: %s",
+                 qUtf8Printable(definition.uriTemplate), qUtf8Printable(problem));
+        return false;
+    }
+    ServerPrivate::ResourceTemplateEntry entry{ definition, std::move(reader),
+                                                std::move(*pattern) };
+    const auto same = std::find_if(d->resourceTemplates.begin(), d->resourceTemplates.end(),
+                                   [&definition](const auto &t) {
+                                       return t.definition.uriTemplate == definition.uriTemplate;
+                                   });
+    if (same != d->resourceTemplates.end()) {
+        *same = std::move(entry); // keeps its place (D3)
+    } else {
+        d->resourceTemplates.push_back(std::move(entry));
+    }
+    d->publishCatalog();
+    d->scheduleListChanged(QStringLiteral("notifications/resources/list_changed"));
+    return true;
+}
+
+bool Server::removeResourceTemplate(const QString &uriTemplate)
+{
+    SONDE_CHECK_THREAD(this);
+    const auto it = std::find_if(
+            d->resourceTemplates.begin(), d->resourceTemplates.end(),
+            [&uriTemplate](const auto &t) { return t.definition.uriTemplate == uriTemplate; });
+    if (it == d->resourceTemplates.end())
+        return false;
+    d->resourceTemplates.erase(it);
+    d->publishCatalog();
+    d->scheduleListChanged(QStringLiteral("notifications/resources/list_changed"));
+    return true;
+}
+
 void Server::notifyResourceUpdated(const QString &uri)
 {
     SONDE_CHECK_THREAD(this);
