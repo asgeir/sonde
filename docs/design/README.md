@@ -123,6 +123,7 @@ supersedes it.
 | [0108](0108-delegates-a-view-let-go.md) | Delegates a view let go | Implemented | |
 | [0109](0109-a-project-with-only-a-socket.md) | A project with only a socket | Implemented | |
 | [0110](0110-a-calls-log-before-its-reply.md) | A call's log before its reply | Implemented | |
+| [0111](0111-resource-templates.md) | Resource templates | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
