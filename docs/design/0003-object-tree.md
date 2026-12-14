@@ -6,7 +6,7 @@
 | **Created** | 2026-11-29 (after the fact) |
 | **Updated** | 2026-11-29 |
 | **Implemented in** | "Add QtMcp: an embeddable MCP server for Qt 6.8+ applications" (2026-11-29); "Convert gadgets to and from JSON, and refuse unknown tool arguments" (2026-11-29), "Make the application's actions discoverable: list_actions and hidden-subtree notes" (2026-11-29), "Add model, wait, snapshot, QML eval and layout tools, and stall events" (2026-11-29) |
-| **Updated by** | [0012](0012-discoverable-actions.md) (hidden-subtree notes, class searches), [0013](0013-models-state-and-layout.md) (inspect providers) |
+| **Updated by** | [0012](0012-discoverable-actions.md) (hidden-subtree notes, class searches), [0013](0013-models-state-and-layout.md) (inspect providers), [0108](0108-delegates-a-view-let-go.md) (delegates a view let go) |
 | **Related** | [0004](0004-gui-integrations-and-input.md) |
 
 ## Summary
