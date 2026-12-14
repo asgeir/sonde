@@ -528,7 +528,9 @@ qtdeclarative built with ThreadSanitizer too, so it sees Qt's own locking and
 event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
 
 - **The image,** `ghcr.io/asgeir/sonde-tsan-qt:6.8.5`, comes from
-  [tests/tsan/Dockerfile](../../tests/tsan/Dockerfile). Building it takes
+  [tests/tsan/Dockerfile](../../tests/tsan/Dockerfile), for amd64 and for arm64
+  (Apple silicon): each is built on a runner of its own kind, since TSan can't run
+  under emulation, and one tag names both. Building it takes
   hours, so [tsan-image.yml](../../.github/workflows/tsan-image.yml) does it
   only by hand and when the Dockerfile changes on master. Run by hand from a
   branch, it publishes `6.8.5-<branch>`, which the TSan workflow can be
@@ -551,7 +553,10 @@ event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
   match, in both threading modes, and neither the smoke test nor the chaos
   test: `python3 tests/tsan/run.py --tests 'TraceTest'`. On a Linux host,
   first `sudo sysctl vm.mmap_rnd_bits=28`: TSan can't start with more address
-  randomisation, and Docker stops it working around that itself.
+  randomisation, and Docker stops it working around that itself. Where the image
+  has no build for your machine, build one (about 40 minutes on an Apple silicon
+  Mac) and use it: `docker build -t sonde-tsan-qt:local tests/tsan`, then
+  `python3 tests/tsan/run.py --image sonde-tsan-qt:local --no-pull`.
 - **Slower tests.** Under TSan the tests run several times slower, so the run
   raises the per-test limit (`-DSONDE_TEST_TIMEOUT`, 60 s by default) and the
   smoke test's (`SONDE_SMOKE_TIMEOUT`, 300 s). A test that fails only under

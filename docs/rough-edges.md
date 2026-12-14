@@ -12,15 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-13: the TSan run can't start on Apple silicon.** Checking a TSan failure on
-  [#89](https://github.com/asgeir/sonde/pull/89) with `python3 tests/tsan/run.py --tests
-  'SlotsTest'` on an M-series Mac, `docker pull` said "no matching manifest for
-  linux/arm64": `ghcr.io/asgeir/sonde-tsan-qt:6.8.5` is built for amd64 only, and TSan
-  under emulation is unlikely to work. The report had to come from the run's
-  `tsan-reports` artifact. A fix: build the image for arm64 as well in
-  `tsan-image.yml`, or say in developing.md that the local run needs an amd64 Linux
-  host.
-
 - **2026-12-13: a queued member-function slot is named by its class only.** Checking 0103
   on stream-player, `signal_watch` with `slots` on `s1.video.3.scale` recorded each
   delivery to the video buffer as "-> @… Player::VideoBuffer#s1.video.4.buffer (a member
@@ -73,6 +64,18 @@ the entry links to it.
   `Server::addResourceTemplate`.
 
 ## Fixed
+
+- **2026-12-13: the TSan run can't start on Apple silicon.** Checking a TSan failure on
+  [#89](https://github.com/asgeir/sonde/pull/89) with `python3 tests/tsan/run.py --tests
+  'SlotsTest'` on an M-series Mac, `docker pull` said "no matching manifest for
+  linux/arm64": `ghcr.io/asgeir/sonde-tsan-qt:6.8.5` is built for amd64 only, and TSan
+  under emulation is unlikely to work. The report had to come from the run's
+  `tsan-reports` artifact. A fix: build the image for arm64 as well in
+  `tsan-image.yml`, or say in developing.md that the local run needs an amd64 Linux
+  host.
+  Fixed in "Build the TSan image for arm64 too": tsan-image.yml builds the image for both
+  architectures, each on a runner of its own kind, under the one tag. The arm64 image is
+  published once the change is on master.
 
 - **2026-12-14: with a server thread, `event_read` can miss what the last call logged.**
   The Windows job of "Reach a project's socket when it has no URL (0109)" failed the smoke
