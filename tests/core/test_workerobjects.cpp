@@ -12,12 +12,14 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <memory>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -296,6 +298,61 @@ TEST(WorkerObjects, AnObjectOnAThreadWithoutAnEventLoopFailsClearly)
     thread.finish();
     thread.wait();
     delete stuck; // its thread has ended, so it can be deleted here, with the request it holds
+}
+
+TEST(WorkerObjects, AWatchStillWaitingForItsThreadOutlivesTheServer)
+{
+    // The watch waits for its object's thread, which never runs the request. The main thread
+    // blocks, so the worker answers the call early, and its context outlives the server, and
+    // the source that was its watchers' parent. The time limit then gives up on them: it
+    // deletes them once, not after the source did (found by the chaos test, under TSan).
+    NoLoopThread thread;
+    thread.setObjectName(QStringLiteral("busy-loop"));
+    thread.start();
+    auto *stuck = new WorkerObject(QStringLiteral("stuck"));
+    stuck->moveToThread(&thread);
+    std::atomic<bool> looked{ false }; // the handler, on this thread, looked the object up
+    ObjectTree::addRootsProvider(provider(), [stuck, &looked] {
+        looked = true;
+        return QObjectList{ stuck };
+    });
+    {
+        auto server = std::make_unique<Server>(ServerThreading::WorkerThread);
+        ServerLimits limits;
+        limits.guiResponseTimeout = std::chrono::milliseconds(1500);
+        limits.blockedCallTimeout = std::chrono::milliseconds(100);
+        server->setLimits(limits);
+        installIntrospectionTools(*server);
+        const QString name = uniqueName(QStringLiteral("noloop-gone"));
+        ASSERT_TRUE(server->listenLocal(name));
+        LocalClient client(name);
+        client.initialize();
+        looked = false;
+        const int id = client.sendRequest(
+                QStringLiteral("tools/call"),
+                { { QStringLiteral("name"), QStringLiteral("signal_watch") },
+                  { QStringLiteral("arguments"),
+                    QJsonObject{ { QStringLiteral("object"), QStringLiteral("stuck") },
+                                 { QStringLiteral("signal"), QStringLiteral("counted") } } } });
+        ASSERT_GT(id, 0);
+        // The watch is made, and waits for busy-loop; then the main thread blocks.
+        // The handler runs on this thread, so once it has looked, it has returned.
+        ASSERT_TRUE(waitUntil([&looked] { return looked.load(); }));
+        QThread::msleep(600); // blocked past blockedCallTimeout, and its 200 ms check
+        const QJsonObject early = client.waitForResponse(id);
+        EXPECT_TRUE(early.value(QStringLiteral("result"))
+                            .toObject()
+                            .value(QStringLiteral("isError"))
+                            .toBool())
+                << QJsonDocument(early).toJson().toStdString();
+        server.reset();
+        spin(1700); // past the time limit, which gives up on the watch
+    }
+
+    ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
+    thread.finish();
+    thread.wait();
+    delete stuck;
 }
 
 TEST(ObjectSpecs, ABareNameWithDotsIsAnObjectName)

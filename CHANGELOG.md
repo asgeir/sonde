@@ -45,6 +45,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A watch of a worker thread's object no longer crashes the application as the server
+  goes** ([applications with worker threads](docs/guide/tools.md#applications-with-worker-threads)).
+  When a `signal_watch` of an object on another thread was still waiting for that thread
+  as the server was destroyed, its call was already answered (the main thread had been
+  blocked), and its time limit ran out after, the watch's watchers were deleted twice.
 - **Rows a Qt Quick view let go no longer pass for live ones**
   ([rows a view let go](docs/guide/tools.md#rows-a-view-let-go), design
   [0108](docs/design/0108-delegates-a-view-let-go.md)). A `ListView`, `GridView` or

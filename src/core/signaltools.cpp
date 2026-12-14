@@ -468,6 +468,9 @@ struct Watches
     std::shared_ptr<Sink> sink = std::make_shared<Sink>(); ///< Shared with the watchers.
     QMap<int, QList<SignalWatcher *>> active; ///< Watchers by watch id.
     QMap<int, QList<SignalWatcher *>> retired; ///< Ended, until their object goes; by id.
+    /// @brief Made, not yet answered: their object's thread hasn't connected them, nor has
+    ///        the time limit given up on it; by id.
+    QMap<int, QList<SignalWatcher *>> pending;
     /// @brief The slot records of the watches with `slots` (design 0103), by id.
     QMap<int, std::shared_ptr<SlotRecording::WatchSlots>> slotRecords;
     int nextId = 1; ///< Id of the next watch.
@@ -475,9 +478,15 @@ struct Watches
     /// @brief Lets every watcher go as the signals source is destroyed: disconnected, and no
     ///        longer the source's child, so it isn't deleted while another thread may be
     ///        emitting into it. Each goes when its object does (the watch's destroyed
-    ///        handler), or with the process.
+    ///        handler), or with the process. A pending watch's watchers are left to whichever
+    ///        of its object's thread and the time limit answers it, which may come after the
+    ///        source: that one deletes them, or connects them.
     void letGo()
     {
+        for (const QList<SignalWatcher *> &watchers : std::as_const(pending)) {
+            for (SignalWatcher *w : watchers)
+                w->setParent(nullptr);
+        }
         for (const auto *map : { &active, &retired }) {
             for (const QList<SignalWatcher *> &watchers : *map) {
                 for (SignalWatcher *w : watchers) {
@@ -615,6 +624,7 @@ struct NewWatch
 void finishWatch(const ToolCall &call, Server &server, const std::shared_ptr<Watches> &watches,
                  const NewWatch &watch)
 {
+    watches->pending.remove(watch.id);
     QList<SignalWatcher *> connected;
     QStringList signatures;
     for (SignalWatcher *w : watch.watchers) {
@@ -727,6 +737,7 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
     }
 
     // Another thread's: connected there, where its signals are emitted, then answered here.
+    watches->pending.insert(watch.id, watch.watchers);
     const auto race = std::make_shared<ConnectRace>();
     QObject *home = watch.watchers.constFirst();
     auto connectThere = [guard = QPointer<QObject>(o), race, watches, watch, home, call, &server] {
@@ -756,7 +767,7 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
     const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
     if (limit <= std::chrono::milliseconds::zero())
         return;
-    QTimer::singleShot(limit, call.context(), [race, watch, call, thread, limit] {
+    QTimer::singleShot(limit, call.context(), [race, watches, watch, call, thread, limit] {
         {
             const std::scoped_lock lock(race->mutex);
             if (race->connected)
@@ -765,6 +776,7 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
         }
         if (watch.slotRecords)
             SlotRecording::stopWatch(*watch.slotRecords);
+        watches->pending.remove(watch.id);
         qDeleteAll(watch.watchers); // never connected
         const QString where = thread == QLatin1String("an unnamed thread")
                 ? thread
