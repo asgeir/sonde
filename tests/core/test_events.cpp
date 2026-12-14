@@ -575,6 +575,11 @@ TEST(LogEventSource, ReadsSondeLogFromAnyThreadAndFromBeforeItStarted)
     // More than the queue keeps, with nothing reading it yet: the last 5 are dropped.
     for (int i = 0; i < 1004; ++i)
         Sonde::log(LogLevel::Debug, "flood", "line");
+    // What the source emits, from any thread, in a receiver connected below. Declared before
+    // the server, so they outlive the source: a line logged while it is destroyed still
+    // reaches the receiver.
+    QStringList seen;
+    QMutex seenMutex;
     Server server;
     server.setEventBufferCapacity(2000);
     const QString n = uniqueName(QStringLiteral("sondelog"));
@@ -622,8 +627,6 @@ TEST(LogEventSource, ReadsSondeLogFromAnyThreadAndFromBeforeItStarted)
 
     // While the source's thread doesn't turn its loop (as a stalled main thread doesn't), a
     // line from another thread still reaches the server, as a qWarning() from there does.
-    QStringList seen;
-    QMutex seenMutex;
     QObject::connect(
             source, &EventSource::eventOccurred, source,
             [&seen, &seenMutex](const Event &e) {
@@ -633,7 +636,9 @@ TEST(LogEventSource, ReadsSondeLogFromAnyThreadAndFromBeforeItStarted)
             Qt::DirectConnection);
     std::thread blocked([] { Sonde::log(LogLevel::Error, "orders.db", "while main is busy"); });
     blocked.join(); // no event is processed here
-    const QMutexLocker lock(&seenMutex);
-    EXPECT_TRUE(seen.contains(QStringLiteral("while main is busy")))
-            << seen.join(u'|').toStdString();
+    {
+        const QMutexLocker lock(&seenMutex);
+        EXPECT_TRUE(seen.contains(QStringLiteral("while main is busy")))
+                << seen.join(u'|').toStdString();
+    }
 }
