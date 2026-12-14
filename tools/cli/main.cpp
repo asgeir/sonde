@@ -17,6 +17,7 @@
 #include "symbolize.h"
 #include "trustcommand.h"
 #include "record.h"
+#include "resources.h"
 #include "replaceprocess.h"
 #include "types.h"
 
@@ -133,6 +134,8 @@ int run(QStringList args)
     } else if (command == QLatin1StringView("run")) {
         runScriptCommand(options, rest);
 #endif
+    } else if (command == QLatin1StringView("resources") || command == QLatin1StringView("read")) {
+        resourcesCommand(options, command, rest);
     } else if (command == QLatin1StringView("record")) {
         recordCommand(options, rest);
     } else if (command == QLatin1StringView("types")) {

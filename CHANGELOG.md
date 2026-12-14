@@ -7,6 +7,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`sonde resources` and `sonde read URI`** ([trying it by hand](docs/guide/using.md#trying-it-by-hand),
+  design [0112](docs/design/0112-resources-from-the-command-line.md)): list an
+  application's resources and resource templates, and read one, from the shell, as
+  `sonde tools` and `sonde call` do for tools. Text is printed; binary contents are
+  saved as images are, with the extension of their type. Both take `--json`, and bash
+  and zsh complete `sonde read`'s URI. The two words are no longer passed on to a
+  `sonde-resources` or `sonde-read` program on `PATH`.
 - **The slots each signal ran** ([which slots ran?](docs/guide/tools.md#which-slots-ran-slots),
   design [0103](docs/design/0103-slots-in-signal-traces.md)): `signal_trace_start` and
   `signal_watch` take `slots`. With it, each delivery of a traced or watched signal is

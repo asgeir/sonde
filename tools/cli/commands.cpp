@@ -103,8 +103,8 @@ void addRunCommands(QList<CommandDoc> &list)
 /// @brief The commands that call the application's tools, appended to @p list.
 void addCallCommands(QList<CommandDoc> &list)
 {
-    const QString tools = QStringLiteral(
-            "Call tools from the command line (HTTP; --local or --docker for a socket)");
+    const QString tools = QStringLiteral("Call tools and read resources from the command line "
+                                         "(HTTP; --local or --docker for a socket)");
     ArgumentSpec describe = bare(QStringLiteral("describe"));
     describe.positional = QStringLiteral("tools");
     describe.positionalHelp = QStringLiteral("the tools to describe; all if none");
@@ -114,6 +114,13 @@ void addCallCommands(QList<CommandDoc> &list)
                                                 "files"));
     call.positional = QStringLiteral("tool");
     call.positionalHelp = QStringLiteral("the tool, then its arguments as JSON");
+    ArgumentSpec read = withFlag(bare(QStringLiteral("read")), QStringLiteral("--json"),
+                                 QStringLiteral("print the result as the server sent it, as "
+                                                "JSON"));
+    read.positional = QStringLiteral("uri");
+    read.positionalOptional = true;
+    read.positionalHelp = QStringLiteral("the resource's URI; for a template, with its variables "
+                                         "filled in");
     const ArgumentSpec session =
             withFlag(bare(QStringLiteral("session")), QStringLiteral("--reset"),
                      QStringLiteral("forget the MCP session and start a new one"));
@@ -154,6 +161,30 @@ void addCallCommands(QList<CommandDoc> &list)
                          "one more than the highest there; sonde start empties it. The line "
                          "that says where gives the time it was saved. The options may also "
                          "follow the command.") });
+    add({ QStringLiteral("resources"),
+          tools,
+          { { QStringLiteral("resources [--json]"),
+              QStringLiteral("the application's resources and resource templates, one line "
+                             "each; with --json, as the server lists them") } },
+          withFlag(bare(QStringLiteral("resources")), QStringLiteral("--json"),
+                   QStringLiteral("print both lists as the server gives them, as JSON")),
+          Completion::None,
+          { },
+          { },
+          { } });
+    add({ QStringLiteral("read"),
+          tools,
+          { { QStringLiteral("read URI [--json]"),
+              QStringLiteral("read a resource: its text, or the file its binary contents are "
+                             "saved to") } },
+          read,
+          Completion::Resource,
+          { },
+          { },
+          QStringLiteral("Binary contents are saved as `sonde call` saves images: --image, or "
+                         "sonde-N in .sonde/state/images/ (--image-dir), with the extension of "
+                         "their MIME type (design 0112). The options may also follow the "
+                         "command.") });
     add({ QStringLiteral("session"),
           tools,
           { { QStringLiteral("session --reset"),

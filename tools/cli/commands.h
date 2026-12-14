@@ -19,6 +19,7 @@ enum class Completion {
     None, ///< Nothing.
     Path, ///< A file or directory.
     Tool, ///< A tool of the running application.
+    Resource, ///< A resource's URI, of the running application (design 0112).
     Template, ///< A template or component in the libraries.
     Container, ///< A running container, `auto`, or a docker ps filter.
     Choices, ///< One of a fixed list (CommandDoc::choices).

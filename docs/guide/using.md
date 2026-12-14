@@ -387,12 +387,19 @@ build/sonde input_click '{"object": "QPushButton[text=OK]"}'
   the structured content as it is, or, for a result without it such as a
   screenshot, `{"text": ..., "images": [the files]}`; `sonde tools --json`
   the tools as the server lists them, with their schemas.
+- **Resources** the application offers, Sonde's `events://` ones and your
+  own, are listed by `sonde resources`, with the templates after them, and
+  read by `sonde read URI`: a template's URI with its variables filled in, such
+  as `sonde read app://orders/1042`. Text is printed as it is; binary contents
+  are saved as images are, with the extension of their type, and the reply
+  says where. `--json` prints the lists, or what was read, as the server sent
+  them ([0112](../design/0112-resources-from-the-command-line.md)).
 - **The session** is kept between calls, one per server URL, in
   `$XDG_RUNTIME_DIR` (or `~/.cache/sonde`), so calls share it as an
   agent's would. `sonde session --reset` forgets it and starts a new one.
 
 `man sonde` describes every command, and `man sonde-bridge` the bridge; bash
-and zsh complete commands, options and tool names
+and zsh complete commands, options, tool names and resource URIs
 ([man pages and completions](reference.md#the-sonde-command-man-pages-and-completions)).
 
 To check that the server is reachable, curl is useful: it shows the raw

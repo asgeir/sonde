@@ -144,6 +144,16 @@ ToolOutput saveToolOutput(const QJsonObject &result, const QString &image, const
 ///        others to imageDirectory(), which is looked up, and made, only if there are any.
 ToolOutput saveToolOutput(const QJsonObject &result, const Options &options);
 
+/// @brief A file name in @p dir (the working directory if empty) for an image, or a
+///        resource's binary contents (design 0112), no earlier call saved there:
+///        sonde-N.@p ext with N one more than the highest there, of any extension. Reusing a
+///        name would let a viewer that caches by path show an old image (design 0067).
+QString freeImagePath(const QString &dir, const QString &ext);
+
+/// @brief @p path as the reply shows it: relative to the working directory when the file
+///        is below it, absolute otherwise (design 0067).
+QString shownPath(const QString &path);
+
 /// @brief Whether tool result @p result says a condition was not met: `"met": false` in its
 ///        structured content (design 0035).
 bool notMet(const QJsonObject &result);

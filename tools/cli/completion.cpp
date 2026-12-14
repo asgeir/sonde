@@ -5,6 +5,7 @@
 
 #include "bridge.h"
 #include "commands.h"
+#include "resources.h"
 #include "common.h"
 
 #include "trust_p.h"
@@ -72,6 +73,15 @@ QString bashComplete(Completion kind, const CommandDoc *c)
     case Completion::Tool:
         return QStringLiteral("_sonde_offer < <(command sonde \"${globals[@]}\" __complete tools "
                               "2>/dev/null); return");
+    case Completion::Resource:
+        // A URI has colons, which bash splits words at: the word is read from the line, and
+        // what comes before its last colon is left out of each offer, as bash-completion's
+        // __ltrim_colon_completions does.
+        return QStringLiteral(
+                "local word=${COMP_LINE:0:COMP_POINT} strip= name; word=${word##* }; [[ $word == "
+                "*:* ]] && strip=${word%\"${word##*:}\"}; while IFS= read -r name; do [[ $name "
+                "== \"$word\"* ]] && COMPREPLY+=(\"${name#\"$strip\"}\"); done < <(command sonde "
+                "\"${globals[@]}\" __complete resources 2>/dev/null); return");
     case Completion::Template:
         return QStringLiteral("local user=; [[ \" ${COMP_WORDS[*]} \" == *\" --user \"* ]] && "
                               "user=--user; _sonde_offer < <(command sonde \"${globals[@]}\" "
@@ -186,6 +196,9 @@ QString zshComplete(Completion kind, const CommandDoc *c)
         return QStringLiteral("_files; return");
     case Completion::Tool:
         return QStringLiteral("compadd -- ${(f)\"$(command sonde $globals __complete tools "
+                              "2>/dev/null)\"}; return");
+    case Completion::Resource:
+        return QStringLiteral("compadd -- ${(f)\"$(command sonde $globals __complete resources "
                               "2>/dev/null)\"}; return");
     case Completion::Template:
         return QStringLiteral("local user=; (( ${words[(I)--user]} )) && user=--user; compadd -- "
@@ -310,6 +323,18 @@ QStringList toolNames(const Options &options)
     }
 }
 
+/// @brief The URIs of the running application's resources; none if nothing answers quickly.
+QStringList resourceUris(const Options &options)
+{
+    try {
+        Client client = clientFrom(options);
+        client.setTimeoutMs(kCompletionTimeoutMs);
+        return Sonde::Cli::resourceUris(client);
+    } catch (const Exit &) {
+        return { }; // nothing listening, too slow, or refused: nothing to offer
+    }
+}
+
 /// @brief The template and component names in the project library, or the user's.
 QStringList templateNames(bool user)
 {
@@ -379,6 +404,14 @@ void completeCommand(const Options &options, const QStringList &args)
     QStringList names;
     if (what == QLatin1StringView("tools")) {
         names = toolNames(options);
+    } else if (what == QLatin1StringView("resources")) {
+        // URIs have more than names do, but nothing a shell would run (design 0112).
+        static const QRegularExpression uri(QStringLiteral("^[A-Za-z0-9_.:=@+/%~-]+$"));
+        QStringList uris = resourceUris(options);
+        uris.removeIf([](const QString &u) { return !uri.match(u).hasMatch(); });
+        if (!uris.isEmpty())
+            print(uris.join(u'\n'));
+        return;
     } else if (what == QLatin1StringView("templates")) {
         names = templateNames(args.contains(QStringLiteral("--user")));
     } else if (what == QLatin1StringView("containers")) {

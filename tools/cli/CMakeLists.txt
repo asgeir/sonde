@@ -33,6 +33,8 @@ add_library(sonde_cli STATIC
     processstop.cpp
     project.h
     project.cpp
+    resources.h
+    resources.cpp
     replaceprocess.h
     replaceprocess.cpp
     run.h
