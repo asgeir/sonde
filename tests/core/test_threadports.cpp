@@ -249,21 +249,29 @@ QString idIn(const QString &tree, const QString &name)
     return { };
 }
 
-/// @brief A server with the introspection tools, limits of @p limitMs, and a client.
+/// @brief A server with the introspection tools, and a client.
 class ThreadPortTest : public ::testing::Test
 {
 protected:
-    /// @brief Listens, with a 300 ms limit for a thread to take a request.
+    /// @brief Listens, with a limit for a thread to answer that only a hang reaches: a test
+    ///        of a call that should be answered mustn't race a slow runner. A test of the
+    ///        limit itself sets a short one (limitTo()).
     void SetUp() override
     {
-        ServerLimits limits;
-        limits.guiResponseTimeout = 300ms;
-        server.setLimits(limits);
+        limitTo(30s);
         installIntrospectionTools(server);
         name = uniqueName(QStringLiteral("ports"));
         ASSERT_TRUE(server.listenLocal(name));
         client = std::make_unique<LocalClient>(name);
         client->initialize();
+    }
+
+    /// @brief Gives a thread @p limit to answer a request.
+    void limitTo(std::chrono::milliseconds limit)
+    {
+        ServerLimits limits;
+        limits.guiResponseTimeout = limit;
+        server.setLimits(limits);
     }
 
     /// @brief Calls @p tool and returns its result.
@@ -373,6 +381,7 @@ TEST_F(ThreadPortTest, AThreadWaitingForWorkIsWokenToPump)
 
 TEST_F(ThreadPortTest, AThreadThatDoesntPumpFailsClearly)
 {
+    limitTo(300ms);
     const PumpedThread thread(false, false);
     const QJsonObject r = call(QStringLiteral("object_inspect"),
                                { { QStringLiteral("object"), QStringLiteral("counter-loop") } });
@@ -383,6 +392,7 @@ TEST_F(ThreadPortTest, AThreadThatDoesntPumpFailsClearly)
 
 TEST_F(ThreadPortTest, ARequestTheCallGaveUpOnNeverRuns)
 {
+    limitTo(300ms);
     PumpedThread thread(false, false);
     thread.count = 2;
     const QJsonObject r = call(QStringLiteral("object_set"),
@@ -398,6 +408,7 @@ TEST_F(ThreadPortTest, ARequestTheCallGaveUpOnNeverRuns)
     // method with side effects, doesn't do it twice. Nor does anything answer the ended call.
     const auto port = Detail::portNamed("pumper");
     ASSERT_NE(port, nullptr);
+    limitTo(30s);
     thread.startPumping();
     ASSERT_TRUE(waitUntil([&] { return port->pending.load() == 0; }));
     QCoreApplication::sendPostedEvents();
