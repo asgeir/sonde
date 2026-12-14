@@ -12,6 +12,7 @@
 #include <sonde/guitools.h>
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
+#include <sonde/schema.h>
 #include <sonde/server.h>
 #include <sonde/session.h>
 
@@ -171,6 +172,98 @@ TEST_F(ViewerTest, AnApplicationWithWindowsGetsNothingAdded)
     EXPECT_TRUE(none.isEmpty());
     EXPECT_FALSE(viewer.call({ { QStringLiteral("name"), QStringLiteral("ui_open") } },
                              [](const QJsonObject &) { }));
+}
+
+TEST_F(ViewerTest, AWidgetsApplicationsWindowToolsReachTheViewersWindowsToo)
+{
+    // Design 0114: an application with window_list and window_screenshot but no ui_open,
+    // as a widgets application without Qt Quick. Its window_list lists one window.
+    ToolDefinition list;
+    list.name = QStringLiteral("window_list");
+    list.description = QStringLiteral("The application's windows.");
+    list.inputSchema = Schema::object({ });
+    daemon.addTool(list, [](const QJsonObject &) {
+        return ToolResult::structured(QJsonObject{
+                { QStringLiteral("windows"),
+                  QJsonArray{ QJsonObject{
+                          { QStringLiteral("id"), QStringLiteral("@0x1") },
+                          { QStringLiteral("title"), QStringLiteral("Chores") } } } } });
+    });
+    const QJsonArray more = viewer.toolsToAdd(QJsonArray{
+            QJsonObject{ { QStringLiteral("name"), QStringLiteral("object_inspect") } },
+            QJsonObject{ { QStringLiteral("name"), QStringLiteral("window_list") } },
+            QJsonObject{ { QStringLiteral("name"), QStringLiteral("window_screenshot") } } });
+    QStringList names;
+    for (const auto &t : more)
+        names << t.toObject().value(QStringLiteral("name")).toString();
+    // Listed once, as the application's.
+    EXPECT_EQ(names,
+              (QStringList{ QStringLiteral("ui_open"), QStringLiteral("ui_close"),
+                            QStringLiteral("ui_template_list"), QStringLiteral("ui_template_save"),
+                            QStringLiteral("ui_template_delete") }));
+
+    const QJsonObject opened =
+            open(QStringLiteral("import QtQuick\nWindow { visible: true; width: 60; height: 40; "
+                                "title: 'Viewer window' }"),
+                 { });
+    ASSERT_FALSE(opened.value(QStringLiteral("isError")).toBool())
+            << QJsonDocument(opened).toJson().toStdString();
+    EXPECT_TRUE(textOf(opened).contains(
+            QStringLiteral("object_tree and the other tools are the application's")))
+            << textOf(opened).toStdString();
+
+    const QJsonArray windows = call(QStringLiteral("window_list"), { })
+                                       .value(QStringLiteral("structuredContent"))
+                                       .toObject()
+                                       .value(QStringLiteral("windows"))
+                                       .toArray();
+    ASSERT_EQ(windows.size(), 2) << QJsonDocument(windows).toJson().toStdString();
+    EXPECT_EQ(windows.at(0).toObject().value(QStringLiteral("title")).toString(),
+              QStringLiteral("Chores"));
+    EXPECT_FALSE(windows.at(0).toObject().contains(QStringLiteral("viewer")));
+    EXPECT_EQ(windows.at(1).toObject().value(QStringLiteral("title")).toString(),
+              QStringLiteral("Viewer window"));
+    EXPECT_TRUE(windows.at(1).toObject().value(QStringLiteral("viewer")).toBool());
+
+    // The viewer's window, by its title and by its id, is the viewer's to capture.
+    for (const QString &spec :
+         { QStringLiteral("Viewer window"),
+           windows.at(1).toObject().value(QStringLiteral("id")).toString() }) {
+        const QJsonObject shot =
+                call(QStringLiteral("window_screenshot"), { { QStringLiteral("window"), spec } });
+        EXPECT_FALSE(shot.value(QStringLiteral("isError")).toBool()) << textOf(shot).toStdString();
+        EXPECT_EQ(shot.value(QStringLiteral("content"))
+                          .toArray()
+                          .at(0)
+                          .toObject()
+                          .value(QStringLiteral("type"))
+                          .toString(),
+                  QStringLiteral("image"))
+                << spec.toStdString();
+    }
+    // Any other window, or none, is the application's.
+    const auto relayed = [this](const QJsonObject &args) {
+        return !viewer.call({ { QStringLiteral("name"), QStringLiteral("window_screenshot") },
+                              { QStringLiteral("arguments"), args } },
+                            [](const QJsonObject &) { });
+    };
+    EXPECT_TRUE(relayed({ { QStringLiteral("window"), QStringLiteral("Chores") } }));
+    EXPECT_TRUE(relayed({ }));
+}
+
+TEST_F(ViewerTest, AWindowListWithoutTheApplicationsSaysWhy)
+{
+    // The application lists window_list but doesn't answer it: the viewer's windows are
+    // still listed, with a note.
+    viewer.toolsToAdd(
+            QJsonArray{ QJsonObject{ { QStringLiteral("name"), QStringLiteral("window_list") } } });
+    const QJsonObject listed = call(QStringLiteral("window_list"), { });
+    const QJsonObject content = listed.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_TRUE(content.value(QStringLiteral("note"))
+                        .toString()
+                        .startsWith(QStringLiteral("The application's windows aren't listed: ")))
+            << QJsonDocument(listed).toJson().toStdString();
+    EXPECT_TRUE(content.value(QStringLiteral("windows")).toArray().isEmpty());
 }
 
 TEST_F(ViewerTest, AWindowShowsTheApplicationsValuesAsTheyChange)

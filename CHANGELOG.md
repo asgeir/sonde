@@ -58,6 +58,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`sonde view`'s windows can be listed and captured beside an application's own**
+  ([watching a daemon](docs/guide/without-qt.md#watching-a-daemon-sonde-view), design
+  [0114](docs/design/0114-the-viewers-windows-beside-the-applications.md)): on a widgets
+  application without Qt Quick, `ui_open` opened a window that `window_list` didn't list and
+  `window_screenshot` couldn't find, since both went to the application. The viewer now
+  answers both for its own windows and the application's. `ui_open`'s reply no longer says
+  `object_tree` works on its window.
 - **A watch of a worker thread's object no longer crashes the application as the server
   goes** ([applications with worker threads](docs/guide/tools.md#applications-with-worker-threads)).
   When a `signal_watch` of an object on another thread was still waiting for that thread

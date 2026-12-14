@@ -16,7 +16,7 @@ from mcptest import report, wait_for_port
 from smoke.common import DEMO, LOCAL, PORT, program
 from smoke.grpcserver import run_grpc_server
 from smoke.plainserver import run_plain_server
-from smoke.viewer import run_viewer
+from smoke.viewer import run_viewer, run_viewer_beside_windows
 from smoke.project import (check_bridge_commands, check_start_failures, run_example_configs, run_instances, run_launcher,
                            run_old_names, run_templates)
 from smoke.scripts import run_repro_example, run_tour
@@ -63,6 +63,7 @@ def main():
     run_plain_server(env)
     run_grpc_server(env)
     run_viewer(env)
+    run_viewer_beside_windows(env)
     return report()
 
 

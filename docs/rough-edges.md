@@ -44,6 +44,8 @@ the entry links to it.
   the screenshot and what it misses ([0098](design/0098-checking-through-sonde.md)).
   Whether that is enough is for its four measuring runs.
 
+## Fixed
+
 - **2026-12-10: `sonde view`'s windows can't be seen over an application with windows of
   its own.** Checking design [0071](design/0071-windows-for-a-process-without-any.md)'s
   phase 2 on ticket-triage's `chores`, a widgets application without Qt Quick: the viewer
@@ -54,8 +56,9 @@ the entry links to it.
   viewer answers `window_list` and `window_screenshot` for its own windows too, adding its
   windows to the application's list; a design of its own, since it changes how a tool the
   application has is answered.
-
-## Fixed
+  Fixed in "Answer window_list and window_screenshot beside the application's (0114)": the
+  viewer lists and captures its own windows beside the application's
+  ([0114](design/0114-the-viewers-windows-beside-the-applications.md)).
 
 - **2026-12-14: `sonde` can't list or read resources.** Checking design
   [0111](design/0111-resource-templates.md)'s templates through Sonde, as with any other
