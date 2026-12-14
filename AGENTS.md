@@ -80,12 +80,15 @@ Each rule below ends with how it is enforced, in italics: a check, or
   ([Before you ask for review](docs/guide/developing.md#before-you-ask-for-review)).
   *Review; CI's docker and lint jobs catch it after the push.*
 - **The chaos test runs only in its disposable Docker container**
-  (`tests/chaos/run.py`), never on the host. *Review.*
+  (`tests/chaos/run.py`), never on the host. *The chaos program refuses to run
+  without its container's `SONDE_CHAOS_CONTAINER=1`; review for `--force`.*
 - **Don't fix the planted bugs** in `examples/acme-orders`,
   `examples/pump-monitor`, `examples/repro-scripts/history/`, the
   ticket-triage application and the tour (behind "Plant the bug"), and leave
   parts-bin's low-stock rule in its widgets: the walkthroughs and tests need
-  them. *Review.*
+  them. *The smoke test (acme-orders, the tour) and `TicketTriage.Example`
+  reproduce theirs; `check.py planted` refuses a change to the other files
+  unless `tools/planted.json` records it again.*
 - **Use Sonde on Sonde.** Check a change in a running example with
   `build/sonde` or the MCP tools, not only with unit tests; reproduce an
   example's CI failure through Sonde; prefer tests that drive the examples

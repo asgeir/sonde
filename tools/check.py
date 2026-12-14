@@ -16,7 +16,11 @@ Commands:
     smoke-threaded  the smoke test with SONDE_THREADED=1 (after a build)
     lint          clang-tidy, Doxygen, the documentation link check and the guide coverage check
     design        the design documents are well formed, link each other both ways, and the
-                  roster lists each with its status (design 0104)
+                  roster lists each with its status (design 0104); none still says
+                  "unreleased" once a release has it
+    planted       the files that keep a planted bug and no test reproduces it are as recorded
+                  in tools/planted.json (design 0104)
+    planted --update  record their digests again, after a change meant to keep the bug
     changelog     a branch that changes what ships changes CHANGELOG.md too, unless one of
                   its commits has the trailer "Changelog: none" (design 0104)
     branch        fail on master (design 0104)
@@ -35,6 +39,7 @@ pre-commit checks what is being committed:
     - staged Python files compile
     - if Markdown is staged, the documentation links resolve
     - if a design document is staged, the design documents are consistent
+    - if a file in tools/planted.json, or the file itself, is staged, it is as recorded
     - if Markdown, code or build files are staged, every feature is in a guide, the
       skills meet the Agent Skills format (tests/check_skill.py),
       and the website's agent files and design pages are whole (tests/check_coverage.py,
@@ -42,7 +47,7 @@ pre-commit checks what is being committed:
     - if code or build files are staged: build and unit tests. If they pass and
       nothing is left unstaged, the tree is recorded as tested (design 0097)
 
-pre-push checks what is being pushed: design, changelog, secrets, format-check, build, the unit tests (unless
+pre-push checks what is being pushed: design, planted, changelog, secrets, format-check, build, the unit tests (unless
 HEAD's tree was recorded at a commit and nothing has changed since), both smoke
 tests side by side, and lint
 
@@ -87,6 +92,8 @@ CODE_PATHS = ("src/", "tests/", "tools/", "examples/", "cmake/", "CMakeLists.txt
 # What ships: a branch that changes these needs a changelog entry (design 0104).
 SHIPPED_PATHS = ("src/", "tools/cli/", "tools/bridge/", "cmake/", "CMakeLists.txt", "templates/", "plugins/")
 DESIGN_DIR = "docs/design"
+# The files that keep a planted bug no test reproduces, with their digests (design 0104).
+PLANTED_FILE = "tools/planted.json"
 
 
 # What `git rev-parse --local-env-vars` lists: git sets some of them (GIT_DIR, GIT_INDEX_FILE)
@@ -468,8 +475,91 @@ def workflow_check(name, found):
     return done(start, not problems, note)
 
 
+def released_but_unreleased():
+    """Design documents whose Status still says "unreleased" though a release has the
+    commits their "Implemented in" row names: a v* tag has them all, or this is a release
+    commit (the changelog has no "Unreleased" section) and the branch has them. A document
+    whose commits aren't all found, by subject, is left alone."""
+    by_subject = {}
+    try:
+        log = git("log", "--format=%H%x09%s", "HEAD")
+    except subprocess.CalledProcessError:
+        return []
+    for line in log.splitlines():
+        sha, _, subject = line.partition("\t")
+        by_subject.setdefault(subject, sha)
+        by_subject.setdefault(re.sub(r" \(#\d+\)$", "", subject), sha)  # a squash merge's
+    tags = git("tag", "--list", "v*", "--sort=v:refname").split()
+    changelog_text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    releasing = not re.search(r"^## Unreleased\s*$", changelog_text, re.M)
+    problems = []
+    for doc in sorted((ROOT / DESIGN_DIR).glob("[0-9][0-9][0-9][0-9]-*.md")):
+        text = doc.read_text(encoding="utf-8")
+        status = re.search(r"^\| \*\*Status\*\* \| (.*) \|$", text, re.M)
+        if not status or "unreleased" not in status.group(1).lower():
+            continue
+        row = re.search(r"^\| \*\*Implemented in\*\* \| (.*) \|$", text, re.M)
+        subjects = re.findall(r'"(.+?)" \(\d{4}-\d{2}-\d{2}\)', row.group(1)) if row else []
+        shas = [by_subject.get(subject) for subject in subjects]
+        if not shas or None in shas:
+            continue
+        name = f"{DESIGN_DIR}/{doc.name}"
+        released = next((tag for tag in tags if all(
+            subprocess.run(["git", "merge-base", "--is-ancestor", sha, tag], cwd=ROOT,
+                           env=program_env()).returncode == 0 for sha in shas)), None)
+        if released:
+            version = released.removeprefix("v")
+            problems.append(f'{name}: its Status says "unreleased", but {released} has its commits: '
+                            f'say "Implemented (released in {version})"')
+        elif releasing:
+            problems.append(f'{name}: its Status says "unreleased", but this release commit has its '
+                            'commits (the changelog has no "Unreleased" section): say '
+                            '"Implemented (released in X.Y.Z)"')
+    return problems
+
+
 def design():
-    return workflow_check("design documents", workflow_checks.check_design(ROOT, DESIGN_DIR))
+    problems, note = workflow_checks.check_design(ROOT, DESIGN_DIR)
+    return workflow_check("design documents", (problems + released_but_unreleased(), note))
+
+
+def planted_digest(path, staged=False):
+    """The SHA-256 of a file, its staged content or its working copy, with Windows' line
+    endings made Unix's; None if it doesn't exist."""
+    import hashlib
+    try:
+        data = git("show", f":{path}", input=b"") if staged else (ROOT / path).read_bytes()
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def planted(staged=False, update=False):
+    """The files that keep a planted bug no test reproduces are as tools/planted.json records
+    them (design 0104): a change to one has to say so, by recording its digest again."""
+    import json
+    start = step("planted bugs, staged" if staged else "planted bugs")
+    path = ROOT / PLANTED_FILE
+    recorded = json.loads(path.read_text(encoding="utf-8"))
+    if update:
+        for name, entry in recorded["files"].items():
+            entry["sha256"] = planted_digest(name)
+        path.write_text(json.dumps(recorded, indent=2) + "\n", encoding="utf-8")
+        return done(start, True, f"recorded {len(recorded['files'])} digests in {PLANTED_FILE}")
+    problems = []
+    for name, entry in recorded["files"].items():
+        digest = planted_digest(name, staged)
+        if digest is None:
+            problems.append(f"{name}: gone, but it keeps {entry['keeps']}")
+        elif digest != entry["sha256"]:
+            problems.append(f"{name}: changed, and it keeps {entry['keeps']}")
+    if problems:
+        problems.append("Don't fix a planted bug (AGENTS.md). If the change keeps it, record the "
+                        "file again with `python3 tools/check.py planted --update`, in the same commit.")
+        show_failure(problems)
+    return done(start, not problems)
 
 
 def changelog():
@@ -570,6 +660,11 @@ def python_compiles(files):
     return done(start, ok)
 
 
+def planted_files():
+    import json
+    return json.loads((ROOT / PLANTED_FILE).read_text(encoding="utf-8"))["files"]
+
+
 def pre_commit():
     staged = staged_files()
     if not staged:
@@ -586,6 +681,8 @@ def pre_commit():
         ok = links() and ok
     if any(f.startswith(DESIGN_DIR + "/") for f in staged):
         ok = design() and ok
+    if PLANTED_FILE in staged or any(f in planted_files() for f in staged):
+        ok = planted(staged=True) and ok
     if any(f.endswith(".md") or f.startswith(CODE_PATHS) for f in staged):
         ok = coverage() and ok
     if ok and any(f.startswith(CODE_PATHS) for f in staged):
@@ -601,7 +698,7 @@ def pre_commit():
 
 def pre_push():
     tested = head_tree_tested()
-    ok = design() and changelog() and secrets()  # quick, and their fixes change the tree: first
+    ok = design() and planted() and changelog() and secrets()  # quick; their fixes change the tree
     ok = ok and format_check() and build()
     if ok and tested:
         print("    HEAD's tree passed the unit tests at a commit (design 0097): not running them again")
@@ -619,12 +716,14 @@ def install_hooks():
 
 def main():
     commands = {"format": format_all, "format-check": format_check, "test": test, "lint": lint,
-                "design": design, "changelog": changelog, "branch": branch, "secrets": secrets,
+                "design": design, "planted": planted, "changelog": changelog, "branch": branch, "secrets": secrets,
                 "unit": unit_tests, "smoke": smoke_test,
                 "smoke-threaded": lambda: smoke_test(threaded=True), "smoke-both": smoke_tests_together,
                 "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
     if sys.argv[1:] == ["format", "--untracked"]:
         return 0 if format_all(untracked=True) else 1
+    if sys.argv[1:] == ["planted", "--update"]:
+        return 0 if planted(update=True) else 1
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         print(__doc__)
         return 2
