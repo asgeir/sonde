@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-from mcptest import EXE, ROOT, check, line_reader, local_listening, same_path, wait_for_port
+from mcptest import EXE, ROOT, check, initialize, line_reader, local_listening, same_path, wait_for_port
 from smoke.scripts import check_scripts
 from smoke.common import BRIDGE, BUILD, DEMO, LOCAL, PORT, config_file, expect_sonde, program, tool_args
 
@@ -888,7 +888,9 @@ options:
             return
         # A docker that finds a container by label or image only, lists c1, c2 and c3 as
         # running, says the socket exists in those named in $WITH_SOCKET, and whose
-        # `exec -i` exits with 7: the relay tries again until --timeout (design 0051).
+        # `exec -i` exits with 7: the relay tries again until --timeout (design 0051). Its
+        # stderr mustn't name --answer-after, which would say the bridge inside is too old to
+        # wait for (design 0038): the command it ran is in its log.
         bin_dir = os.path.join(work, "bin")
         os.makedirs(bin_dir)
         log = os.path.join(work, "docker.log")
@@ -898,36 +900,52 @@ echo "$@" >> '{log}'
 case "$1" in
 ps) case "$4" in label=*|ancestor=*) echo abc123 ;; "") echo c1; echo c2; echo c3 ;; esac ;;
 exec) if [ "$3" = sh ]; then case " $WITH_SOCKET " in *" $2 "*) exit 0 ;; esac; exit 1; fi
-      echo "exec $*" >&2; exit 7 ;;
+      echo "no such socket" >&2; exit 7 ;;
 esac
 """)
         os.chmod(os.path.join(bin_dir, "docker"), 0o755)
         docker_env = dict(env, PATH=bin_dir + os.pathsep + env.get("PATH", ""))
+
+        def expect_relay(relay_env, *args, ran=None, **kwargs):
+            """sonde with args, as a client that asks initialize and waits: the relay fails,
+            and answers it with why (not after 10 s for a first request, nor at once for a
+            client whose stdin has ended). With ran, it ran `docker ran` more than once: it
+            tried again until --timeout."""
+            def answered_why(stdout):
+                replies = [json.loads(line) for line in stdout.splitlines() if line.startswith("{")]
+                return any(r.get("id") == 1 and "error" in r for r in replies)
+            before = os.path.getsize(log) if os.path.exists(log) else 0
+            result = expect_sonde(work, relay_env, *args, request=initialize("smoke"), out=answered_why, **kwargs)
+            if ran is not None:
+                with open(log) as f:
+                    f.seek(before)
+                    tries = f.read().splitlines().count(ran)
+                check(tries > 1, f"and ran `docker {ran}` {tries} times")
+            return result
         inside = "sonde-bridge --reconnect --hold 15 --answer-after 3600 sock"
-        expect_sonde(work, docker_env, "bridge", "--docker", "label=app=1", "sock", "--user", "me",
+        gave_up = re.compile(r"(?s).*sonde-bridge: cannot connect to sock in container abc123: .*")
+        expect_relay(docker_env, "bridge", "--docker", "label=app=1", "sock", "--user", "me",
                      "--timeout", "1", what="bridge --docker, found by label: runs docker exec until --timeout",
-                     status=1, err=re.compile(r"(?s).*exec exec -i --user me abc123 " + re.escape(inside)
-                                              + r".*sonde-bridge: cannot connect to sock in container abc123:.*"))
+                     status=1, err=gave_up, ran="exec -i --user me abc123 " + inside)
         # The same, with --docker as an option before the command, as `sonde view` passes it
         # on to sonde-viewer.
-        expect_sonde(work, docker_env, "--docker", "label=app=1", "sock", "--user", "me", "bridge",
+        expect_relay(docker_env, "--docker", "label=app=1", "sock", "--user", "me", "bridge",
                      "--timeout", "1", what="--docker before bridge: the same container and user",
-                     status=1, err=re.compile(r"(?s).*exec exec -i --user me abc123 " + re.escape(inside)
-                                              + r".*sonde-bridge: cannot connect to sock in container abc123:.*"))
+                     status=1, err=gave_up, ran="exec -i --user me abc123 " + inside)
         if os.path.isfile(os.path.join(BUILD, "sonde-viewer") + EXE):
-            expect_sonde(work, dict(docker_env, QT_QPA_PLATFORM="offscreen"), "view", "--docker",
+            expect_relay(dict(docker_env, QT_QPA_PLATFORM="offscreen"), "view", "--docker",
                          "label=app=1", "sock", "--user", "me", "--timeout", "1",
                          what="view --docker: the container, not the project", status=1,
-                         err=re.compile(r"(?s).*exec exec -i --user me abc123 " + re.escape(inside)
-                                        + r".*sonde-bridge: cannot connect to sock in container abc123:.*"))
-        expect_sonde(work, docker_env, "bridge", "--docker", "nope", "sock", "--timeout", "1",
+                         err=gave_up, ran="exec -i --user me abc123 " + inside)
+        expect_relay(docker_env, "bridge", "--docker", "nope", "sock", "--timeout", "1",
                      what="bridge --docker, with no such container", status=1,
                      err="sonde-bridge: waiting for a container matching 'nope' (none is running)\n"
                          "sonde-bridge: cannot connect to a container matching 'nope': none is running\n")
-        expect_sonde(work, dict(docker_env, WITH_SOCKET="c2"), "bridge", "--docker", "auto", "sock",
+        expect_relay(dict(docker_env, WITH_SOCKET="c2"), "bridge", "--docker", "auto", "sock",
                      "--timeout", "1", what="bridge --docker auto: the one container with the socket",
-                     status=1, err=re.compile(r"(?s).*exec exec -i c2 " + re.escape(inside) + r".*"))
-        expect_sonde(work, dict(docker_env, WITH_SOCKET="c1 c3"), "bridge", "--docker", "auto", "sock",
+                     status=1, err=re.compile(r"(?s).*sonde-bridge: cannot connect to sock in container c2: .*"),
+                     ran="exec -i c2 " + inside)
+        expect_relay(dict(docker_env, WITH_SOCKET="c1 c3"), "bridge", "--docker", "auto", "sock",
                      what="bridge --docker auto, with the socket in two containers", status=1,
                      err="sonde-bridge: cannot connect to a container with the socket 'sock': 2 running "
                          "containers have the socket 'sock' (c1, c3); name one, or give a filter such "

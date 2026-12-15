@@ -11,6 +11,7 @@ local socket via sonde-bridge. Uses only the Python standard library.
 import os
 import subprocess
 import sys
+import time
 
 from mcptest import report, wait_for_port
 from smoke.common import DEMO, LOCAL, PORT, program
@@ -25,45 +26,63 @@ from smoke.transports import (run_answer_early, run_answer_early_no_text, run_br
                               run_modern_bridge, run_reconnect, run_stale_holder)
 
 
+def timed(times, name, run, *args, **kwargs):
+    """Runs a section, run(*args, **kwargs), and notes how long it took in times."""
+    start = time.monotonic()
+    try:
+        run(*args, **kwargs)
+    finally:
+        times.append((time.monotonic() - start, name))
+
+
 def main():
     env = dict(os.environ)
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env.pop("SONDE_HTTP", None)
     env.pop("SONDE_LOCAL", None)
     env.pop("SONDE_PROFILE", None)
+    times = []
+    start = time.monotonic()
     demo = subprocess.Popen([program(DEMO),
                              "--port", str(PORT), "--local", LOCAL],
                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_for_port(PORT, demo)
-        run_http()
-        run_bridge()
+        timed(times, "http", run_http)
+        timed(times, "bridge", run_bridge)
     finally:
         demo.terminate()
         demo.wait(5)
-    run_bridge_application_exits(env)
-    run_reconnect(env)
-    run_reconnect(env, project=True)
-    run_answer_early(env)
-    run_answer_early(env, project=True)
-    run_answer_early_no_text(env)
-    run_modern_bridge(env)
-    run_docker_relay(env)
-    run_stale_holder(env)
-    run_launcher()
-    run_instances()
-    check_start_failures()
-    check_bridge_commands()
-    run_templates()
-    run_old_names()
-    run_example_configs()
-    run_repro_example()
-    run_tour()
-    run_stream_player(env)
-    run_plain_server(env)
-    run_grpc_server(env)
-    run_viewer(env)
-    run_viewer_beside_windows(env)
+    sections = [
+        ("bridge, application exits", run_bridge_application_exits, env),
+        ("reconnect", run_reconnect, env),
+        ("reconnect, project", lambda: run_reconnect(env, project=True)),
+        ("answer early", run_answer_early, env),
+        ("answer early, project", lambda: run_answer_early(env, project=True)),
+        ("answer early, no text", run_answer_early_no_text, env),
+        ("modern bridge", run_modern_bridge, env),
+        ("docker relay", run_docker_relay, env),
+        ("stale holder", run_stale_holder, env),
+        ("launcher", run_launcher),
+        ("instances", run_instances),
+        ("start failures", check_start_failures),
+        ("bridge commands", check_bridge_commands),
+        ("templates", run_templates),
+        ("old names", run_old_names),
+        ("example configs", run_example_configs),
+        ("repro example", run_repro_example),
+        ("tour", run_tour),
+        ("stream player", run_stream_player, env),
+        ("plain server", run_plain_server, env),
+        ("grpc server", run_grpc_server, env),
+        ("viewer", run_viewer, env),
+        ("viewer beside windows", run_viewer_beside_windows, env),
+    ]
+    for name, run, *args in sections:
+        timed(times, name, run, *args)
+    # check.py shows this line when the test passes, so CI's logs say where the time goes.
+    slowest = ", ".join(f"{name} {seconds:.1f} s" for seconds, name in sorted(times, reverse=True)[:5])
+    print(f"\nslowest sections, of {time.monotonic() - start:.1f} s: {slowest}", flush=True)
     return report()
 
 

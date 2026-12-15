@@ -213,6 +213,17 @@ Implemented in "Faster checks in the hooks and in CI (0097)" (2026-12-12).
   81–82 s, four runs out of four after `run_instances` took its own copy of the demo.
   The hooks themselves, committing and pushing this change: pre-commit 38 s (was about
   2.2 minutes), pre-push 92 s with the unit tests skipped (was about 3.8 minutes).
+- **The slow smoke sections, started** ("Time the smoke test's sections, and make the
+  docker relay checks retry", 2026-12-15). The smoke test prints its five slowest sections,
+  and `check.py` shows that line for each run when they pass, so CI's logs say where the
+  time goes on each platform. `sonde bridge --docker`'s six checks took 10 s each when run
+  from a terminal: a bridge that fails before its client has asked anything waits 10 s
+  for a first request, and the test's stdin stayed open without one. With stdin at its
+  end, as the pre-push hook has it and probably CI, they took 0.1 s: the stand-in `docker` echoed its command,
+  `--answer-after` in it, which the relay reads as a bridge inside too old to wait for
+  (0038): one attempt, not retries until `--timeout`. The stand-in now says something
+  else, each check asks `initialize` and keeps stdin open, and checks that the relay
+  answered it and ran `docker exec` more than once: about 1 s each, wherever it runs.
 
 ## Decisions
 

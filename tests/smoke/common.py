@@ -1,9 +1,11 @@
 """What the smoke test's parts share: the build directory, ports and names, and the programs."""
 
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 from mcptest import EXE, check
 
@@ -48,15 +50,36 @@ def config_file(work):
     return os.path.join(work, ".sonde", "config.json")
 
 
-def sonde(work, env, *args, timeout=60):
+def sonde(work, env, *args, timeout=60, request=None):
     """Runs the sonde command (<build>/sonde, design 0030) with args in work; returns (status,
     stdout, stderr).
 
+    With request, a JSON-RPC message, it is written to sonde's stdin, which stays open until
+    sonde exits, as a client's does: a bridge that fails answers it and exits, where one whose
+    client has said nothing waits for its first request, and one whose stdin has ended stops
+    at once.
+
     work is given as realpath() spells it, as the application does: on Windows, a temporary
     directory's path may have 8.3 short names in it, which os.getcwd() keeps."""
-    p = subprocess.run([program("sonde"), *args], cwd=os.path.realpath(work), env=env, capture_output=True,
-                       text=True, timeout=timeout)
-    return p.returncode, p.stdout, p.stderr
+    if request is None:
+        p = subprocess.run([program("sonde"), *args], cwd=os.path.realpath(work), env=env, capture_output=True,
+                           text=True, timeout=timeout)
+        return p.returncode, p.stdout, p.stderr
+    with tempfile.TemporaryFile("w+") as out, tempfile.TemporaryFile("w+") as err:
+        p = subprocess.Popen([program("sonde"), *args], cwd=os.path.realpath(work), env=env, text=True,
+                             stdin=subprocess.PIPE, stdout=out, stderr=err)
+        try:
+            p.stdin.write(json.dumps(request) + "\n")
+            p.stdin.flush()
+            status = p.wait(timeout)
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+            p.stdin.close()
+        out.seek(0)
+        err.seek(0)
+        return status, out.read(), err.read()
 
 
 def matches(expected, text):
@@ -71,11 +94,12 @@ def matches(expected, text):
     return bool(expected(text))
 
 
-def expect_sonde(work, env, *args, what=None, status=0, out=None, err="", normalise=None, timeout=60):
-    """Runs sonde with args in work (see sonde()), and checks its exit status, its stdout and
-    its stderr (see matches()); normalise, if given, is applied to both first. Returns (status,
-    stdout + stderr)."""
-    code, stdout, stderr = sonde(work, env, *args, timeout=timeout)
+def expect_sonde(work, env, *args, what=None, status=0, out=None, err="", normalise=None, timeout=60,
+                 request=None):
+    """Runs sonde with args in work, writing request to it if given (see sonde()), and checks
+    its exit status, its stdout and its stderr (see matches()); normalise, if given, is applied
+    to both first. Returns (status, stdout + stderr)."""
+    code, stdout, stderr = sonde(work, env, *args, timeout=timeout, request=request)
     if normalise:
         stdout, stderr = normalise(stdout), normalise(stderr)
     ok = code == status and matches(out, stdout) and matches(err, stderr)
