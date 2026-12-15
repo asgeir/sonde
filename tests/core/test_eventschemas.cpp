@@ -10,6 +10,7 @@
 #include <sonde/stalleventsource.h>
 
 #include "eventsource_p.h"
+#include "freeze_p.h"
 #include "signalspy_p.h"
 #include "jsonschema.h"
 #include "testobject.h"
@@ -265,7 +266,7 @@ TEST(EventSchemas, StallsThatEndedInTheBackground)
 
 TEST(EventSchemas, StallsWhileTheyLastWithSamplesAndACause)
 {
-    // app_freeze blocks the main thread on purpose, past ongoingAfter: the event while it
+    // A freeze blocks the main thread on purpose, past ongoingAfter: the event while it
     // lasts (samples, every other thread) and the one that ends it (reportedAt), with a cause.
     // Before the server, so they outlive the source it destroys (see collect()).
     QMutex mutex;
@@ -276,12 +277,11 @@ TEST(EventSchemas, StallsWhileTheyLastWithSamplesAndACause)
     stalls->setOngoingAfter(600ms);
     collect(stalls, events, mutex);
     server.addEventSource(stalls);
-    const QString name = uniqueName(QStringLiteral("schemas"));
-    ASSERT_TRUE(server.listenLocal(name));
+    // Listening starts the stack sampler.
+    ASSERT_TRUE(server.listenLocal(uniqueName(QStringLiteral("schemas"))));
     // A thread waiting on a mutex while the main thread is frozen: an idle thread isn't
     // sampled, and on Linux every other thread may be idle, which leaves `threads` out.
-    // Held until the events are in (app_freeze answers before the freeze begins), and let
-    // go however the test ends.
+    // Held until the events are in, and let go however the test ends.
     QMutex held;
     held.lock();
     std::thread waiter([&held] { const QMutexLocker locker(&held); });
@@ -289,8 +289,6 @@ TEST(EventSchemas, StallsWhileTheyLastWithSamplesAndACause)
         held.unlock();
         waiter.join();
     });
-    ASSERT_TRUE(callFromAnotherThread(name, QStringLiteral("app_freeze"),
-                                      { { QStringLiteral("ms"), 1500 } }));
     const auto has = [&](const QString &field, bool ongoing) {
         const QList<Event> all = snapshot(events, mutex);
         return std::any_of(all.cbegin(), all.cend(), [&](const Event &e) {
@@ -298,12 +296,12 @@ TEST(EventSchemas, StallsWhileTheyLastWithSamplesAndACause)
                     && e.data.contains(field);
         });
     };
-    // The event while it lasted comes from the sampler's thread: it may come second.
-    ASSERT_TRUE(waitUntil(
-            [&] {
-                return has(QStringLiteral("cause"), true) && has(QStringLiteral("cause"), false);
-            },
-            10000));
+    // Frozen as app_freeze freezes it, until the event while it lasts is in: that event
+    // comes from the sampler's thread once it has sampled every other thread, which a
+    // loaded machine may take longer to do than any fixed freeze would last.
+    Detail::freezeMainThreadUntilForTest([&] { return has(QStringLiteral("cause"), true); }, 30s);
+    ASSERT_TRUE(has(QStringLiteral("cause"), true));
+    ASSERT_TRUE(waitUntil([&] { return has(QStringLiteral("cause"), false); }, 10000));
     const QList<Event> all = snapshot(events, mutex);
     expectMatch(stalls, all);
     const QSet<QString> fields = fieldsOf(all);
