@@ -4,7 +4,8 @@
 |---|---|
 | **Status** | Accepted; phases 1 and 2 implemented |
 | **Created** | 2026-12-08 |
-| **Updated** | 2026-12-08 |
+| **Updated** | 2026-12-15 |
+| **Updated by** | [0118](0118-progress-on-the-calls-own-stream.md) (a session's progress over HTTP goes on the POST's answer) |
 | **Related** | [0002](0002-core-server.md) (the server), [0005](0005-events.md) (events), [0015](0015-threaded-transport.md) (the sessions' thread), [0031](0031-public-api-for-1-0.md) (the 1.0 API), [0033](0033-approving-clients.md) (approving clients), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`) |
 
 ## Summary
