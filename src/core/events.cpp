@@ -542,6 +542,7 @@ void Server::addEventSource(EventSource *source)
     if (auto *stalls = qobject_cast<StallEventSource *>(source)) {
         d->stallSources.append(stalls);
         StallEventSourcePrivate::get(stalls)->lateCallLogs.emplace_back(d->lateCalls);
+        StallEventSourcePrivate::get(stalls)->callRecords->add(d->mainCalls);
         d->updateStackSampling();
     }
     const QString name = source->name();

@@ -12,13 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-15: a stall that Sonde's own tool call causes doesn't name the call.** The
-  stream player's stalls on Windows CI were `state_snapshot` and `mark_read` themselves,
-  but their events' `calls` was empty: it lists only calls Sonde answered early, during
-  the stall, that finished after it. Only the stack samples said which tool it was, and
-  only where Sonde's own frames have symbols. A fix: a `call` field naming the tool call
-  the stalled thread was running, from the server's own record of calls in progress.
-
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on
@@ -43,6 +36,15 @@ the entry links to it.
   Whether that is enough is for its four measuring runs.
 
 ## Fixed
+
+- **2026-12-15: a stall that Sonde's own tool call causes doesn't name the call.** The
+  stream player's stalls on Windows CI were `state_snapshot` and `mark_read` themselves,
+  but their events' `calls` was empty: it lists only calls Sonde answered early, during
+  the stall, that finished after it. Only the stack samples said which tool it was, and
+  only where Sonde's own frames have symbols. A fix: a `call` field naming the tool call
+  the stalled thread was running, from the server's own record of calls in progress.
+  Fixed in "Name the calls a stall was in (0116)" (2026-12-15): the event's `insideCalls` names them
+  ([0116](design/0116-the-call-a-stall-was-in.md)).
 
 - **2026-12-15: on a Windows CI runner, some calls against stream-player take seconds.**
   The smoke test's slowest steps ("Show the smoke test's slowest steps, not only its

@@ -101,6 +101,17 @@ QJsonObject dataSchema()
                          QStringLiteral("First line of its result, or \"error: \" and why.")) } },
             { QStringLiteral("call"), QStringLiteral("answeredAfterMs"), QStringLiteral("tookMs"),
               QStringLiteral("outcome") });
+    const QJsonObject inside = Detail::closedObject(
+            { { QStringLiteral("call"),
+                property(JsonType::String, QStringLiteral("Tool name, or \"reading <uri>\".")) },
+              { QStringLiteral("startedMs"),
+                property(JsonType::Integer,
+                         QStringLiteral("From the stall's start to the call's; negative if "
+                                        "before.")) },
+              { QStringLiteral("ranMs"),
+                property(JsonType::Integer,
+                         QStringLiteral("How long its handler ran; absent while it runs.")) } },
+            { QStringLiteral("call"), QStringLiteral("startedMs") });
     return Detail::closedObject(
             {
                     { QStringLiteral("ongoing"),
@@ -139,6 +150,11 @@ QJsonObject dataSchema()
                       Schema::arrayProperty(
                               thread,
                               QStringLiteral("Ongoing: every other thread, sampled once.")) },
+                    { QStringLiteral("insideCalls"),
+                      Schema::arrayProperty(inside,
+                                            QStringLiteral("Sonde's calls whose handlers ran on "
+                                                           "the thread during it, outermost "
+                                                           "first.")) },
                     { QStringLiteral("calls"),
                       Schema::arrayProperty(call,
                                             QStringLiteral("Calls Sonde answered during the "
@@ -164,10 +180,11 @@ QString StallEventSourcePrivate::startSampling(bool all)
     auto s = std::make_shared<Detail::StackSampler>(settings);
     // On the sampler thread: emitEvent() may be called from any thread, and the server
     // records the event at once, while this source's thread is still blocked.
-    s->setOngoingHandler([source = q](const Detail::StackSampler::Ongoing &o) {
-        const EventText e = ongoingEvent(o);
-        source->emitEvent(e.level, e.message, QString(), e.data);
-    });
+    s->setOngoingHandler(
+            [source = q, records = callRecords](const Detail::StackSampler::Ongoing &o) {
+                const EventText e = ongoingEvent(o, *records);
+                source->emitEvent(e.level, e.message, QString(), e.data);
+            });
     if (const QString why = s->start(); !why.isEmpty())
         return why;
     sampler = std::move(s);
@@ -175,7 +192,8 @@ QString StallEventSourcePrivate::startSampling(bool all)
 }
 
 StallEventSourcePrivate::EventText
-StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o)
+StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o,
+                                      const Detail::MainThreadCallRecords &records)
 {
     const Detail::StackSampler::Stall &stall = o.stall;
     const QString seconds = QString::number(static_cast<double>(o.blockedMs) / 1000.0, 'f', 1);
@@ -206,6 +224,13 @@ StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o)
         message = Detail::freezeCause() + QStringLiteral(": ") + message;
         data.insert(QStringLiteral("cause"), Detail::freezeCause());
     }
+    // The calls running now (design 0116).
+    const qint64 beganSteadyMs = Detail::MainThreadCalls::nowMs() - o.blockedMs - kTick.count();
+    if (const auto calls = records.running(); !calls.isEmpty()) {
+        message += Detail::MainThreadCalls::describe(calls, beganSteadyMs);
+        data.insert(QStringLiteral("insideCalls"),
+                    Detail::MainThreadCalls::toJson(calls, beganSteadyMs));
+    }
     if (!stall.threads.isEmpty()) {
         message += QStringLiteral("\nOther threads, at %1 s:\n")
                            .arg(static_cast<double>(o.blockedMs) / 1000.0, 0, 'f', 1)
@@ -233,6 +258,8 @@ StallEventSourcePrivate::stallOf(std::chrono::milliseconds late, bool frozen) co
 {
     PendingStall p;
     p.blockedMs = late.count();
+    p.endedSteadyMs = Detail::MainThreadCalls::nowMs();
+    p.beganSteadyMs = p.endedSteadyMs - (late + kTick).count();
     p.background = inBackground && inBackground();
     p.frozen = frozen;
     // It began at the last tick, when the thread was last seen running: in the events'
@@ -304,6 +331,13 @@ std::optional<StallEventSourcePrivate::PendingStall> StallEventSourcePrivate::ta
                 + Detail::formatSamples(stall.samples, stall.modules);
         p.data.insert(QStringLiteral("samples"), stall.samples);
         p.data.insert(QStringLiteral("modules"), stall.modules);
+    }
+    // Sonde's calls that the thread was in (design 0116).
+    if (const auto inside = callRecords->during(p.beganSteadyMs, p.endedSteadyMs, p.blockedMs);
+        !inside.isEmpty()) {
+        p.message += Detail::MainThreadCalls::describe(inside, p.beganSteadyMs);
+        p.data.insert(QStringLiteral("insideCalls"),
+                      Detail::MainThreadCalls::toJson(inside, p.beganSteadyMs));
     }
     // Calls a server answered while the thread was blocked, and that finished since.
     QList<Detail::LateCallLog::Entry> late;

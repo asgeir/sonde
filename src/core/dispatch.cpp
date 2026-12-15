@@ -377,13 +377,18 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
         readsInFlight.append({ state, uri, id, reply, times });
     // As in startMethod(): a std::function inside another, which the analyzer loses track of.
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-    homeLink->run([this, id, params, reply, state, times, uri, io = ioLink, late = lateCalls] {
+    homeLink->run([this, id, params, reply, state, times, uri, io = ioLink, late = lateCalls,
+                   main = mainCalls] {
         const qint64 began = nowMs();
         times->startedAtMs = began; // before the state, which the early answer reads first
         int waiting = 0;
         if (!state->compare_exchange_strong(waiting, 1))
             return;
-        const QJsonObject response = handleResourcesRead(id, params);
+        QJsonObject response;
+        {
+            const Detail::MainThreadCalls::Scope noted(main, QStringLiteral("reading ") + uri);
+            response = handleResourcesRead(id, params);
+        }
         int reading = 1;
         if (state->compare_exchange_strong(reading, 4)) {
             Detail::deliverQueuedLogLines(); // its log before its reply (design 0110)
@@ -672,7 +677,11 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
         if (!c->finished && !c->matchNotes.contains(note))
             c->matchNotes << note;
     });
-    handler(ToolCall(call));
+    {
+        // Noted while the handler runs: a stall meanwhile names it (design 0116).
+        const Detail::MainThreadCalls::Scope noted(mainCalls, call->toolName);
+        handler(ToolCall(call));
+    }
     call->handlerReturned = true; // it may still finish later, asynchronously
 }
 

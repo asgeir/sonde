@@ -1050,6 +1050,94 @@ TEST(Threading, AResourceReadThatBlocksTheMainThreadIsAnsweredWhileItBlocks)
     EXPECT_EQ(call.value(QStringLiteral("outcome")).toString(), QStringLiteral("read"));
 }
 
+/// @brief The stalls events that name the calls the main thread was in (design 0116).
+QList<Event> insideCallEvents(const QList<Event> &events, bool ongoing)
+{
+    QList<Event> found;
+    for (const Event &e : events) {
+        if (e.data.contains(QStringLiteral("insideCalls"))
+            && e.data.value(QStringLiteral("ongoing")).toBool() == ongoing)
+            found << e;
+    }
+    return found;
+}
+
+/// @brief Blocks @p b's main thread inside @p request (a call to "stuck" or a read of
+///        "test://stuck") for @p blockMs, then lets it return.
+void blockInside(BlockingServer &b, const QString &method, const QJsonObject &params, int blockMs)
+{
+    withClient(b.name, [&](ThreadClient &c) {
+        // The stall's length, not a wait for something: the handler blocks until then.
+        std::thread releaser([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(blockMs));
+            b.release.release();
+        });
+        c.request(2, method, params, 10000);
+        releaser.join();
+    });
+}
+
+TEST(Threading, AStallInsideACallNamesTheCall)
+{
+    BlockingServer b(60000); // never answered early: the call returns by itself
+    ASSERT_TRUE(b.listening);
+    blockInside(b, QStringLiteral("tools/call"),
+                { { QStringLiteral("name"), QStringLiteral("stuck") } }, 600);
+    ASSERT_TRUE(waitUntil([&] { return !insideCallEvents(b.events, false).isEmpty(); }));
+    const Event e = insideCallEvents(b.events, false).constFirst();
+    const QJsonArray inside = e.data.value(QStringLiteral("insideCalls")).toArray();
+    ASSERT_EQ(inside.size(), 1) << QJsonDocument(inside).toJson().toStdString();
+    const QJsonObject call = inside.at(0).toObject();
+    EXPECT_EQ(call.value(QStringLiteral("call")).toString(), QStringLiteral("stuck"));
+    // It started within the stall's first tick, and ran about as long as the stall.
+    EXPECT_GE(call.value(QStringLiteral("startedMs")).toInteger(), -100);
+    EXPECT_LE(call.value(QStringLiteral("startedMs")).toInteger(), 200);
+    EXPECT_GE(call.value(QStringLiteral("ranMs")).toInteger(), 500);
+    EXPECT_TRUE(e.message.contains(QStringLiteral("Inside Sonde's `stuck` call")))
+            << e.message.toStdString();
+    EXPECT_FALSE(e.data.contains(QStringLiteral("calls"))); // none was answered early
+}
+
+TEST(Threading, AStallInsideAResourceReadNamesTheRead)
+{
+    BlockingServer b(60000);
+    ASSERT_TRUE(b.listening);
+    blockInside(b, QStringLiteral("resources/read"),
+                { { QStringLiteral("uri"), QStringLiteral("test://stuck") } }, 600);
+    ASSERT_TRUE(waitUntil([&] { return !insideCallEvents(b.events, false).isEmpty(); }));
+    const QJsonObject call = insideCallEvents(b.events, false)
+                                     .constFirst()
+                                     .data.value(QStringLiteral("insideCalls"))
+                                     .toArray()
+                                     .at(0)
+                                     .toObject();
+    EXPECT_EQ(call.value(QStringLiteral("call")).toString(),
+              QStringLiteral("reading test://stuck"));
+}
+
+TEST(Threading, AnOngoingStallNamesTheCallStillRunning)
+{
+    BlockingServer b(60000);
+    ASSERT_TRUE(b.listening);
+    auto *stalls = b.s.findChild<StallEventSource *>();
+    ASSERT_NE(stalls, nullptr);
+    stalls->setOngoingAfter(std::chrono::milliseconds(300));
+    blockInside(b, QStringLiteral("tools/call"),
+                { { QStringLiteral("name"), QStringLiteral("stuck") } }, 1500);
+    ASSERT_TRUE(waitUntil([&] { return !insideCallEvents(b.events, true).isEmpty(); }));
+    const QList<Event> ongoing = insideCallEvents(b.events, true);
+    ASSERT_FALSE(ongoing.isEmpty());
+    const QJsonObject call = ongoing.constFirst()
+                                     .data.value(QStringLiteral("insideCalls"))
+                                     .toArray()
+                                     .at(0)
+                                     .toObject();
+    EXPECT_EQ(call.value(QStringLiteral("call")).toString(), QStringLiteral("stuck"));
+    EXPECT_FALSE(call.contains(QStringLiteral("ranMs"))); // still running then
+    EXPECT_TRUE(ongoing.constFirst().message.contains(QStringLiteral("still running")))
+            << ongoing.constFirst().message.toStdString();
+}
+
 TEST(Threading, ACallThatFinishesLaterWhileTheMainThreadRespondsIsNotAnsweredEarly)
 {
     const BlockingServer b(100); // the limit is far shorter than the call

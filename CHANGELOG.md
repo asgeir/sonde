@@ -7,6 +7,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **The calls a stall was in** ([a stall inside Sonde's own call](docs/guide/tools.md#a-stall-inside-sondes-own-call),
+  design [0116](docs/design/0116-the-call-a-stall-was-in.md)): a `stalls` event names the
+  tool calls and resource reads whose handlers ran on the main thread during the stall,
+  in `insideCalls` and a line of its message, so a stall that Sonde's own call caused says
+  so without reading its stack samples. An ongoing stall names the calls still running.
 - **`sonde resources` and `sonde read URI`** ([trying it by hand](docs/guide/using.md#trying-it-by-hand),
   design [0112](docs/design/0112-resources-from-the-command-line.md)): list an
   application's resources and resource templates, and read one, from the shell, as

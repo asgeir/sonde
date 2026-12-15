@@ -132,6 +132,8 @@ for [the tour](using.md#the-tour).
 - **A block told from a delay:** a stall whose samples show the main thread
   waiting in its event loop is reported as delayed timers, not a freeze
   ([blocked, or only delayed](tools.md#the-application-log-and-other-events))
+- **Which of Sonde's calls a stall was in,** named in the event
+  ([a stall inside Sonde's own call](tools.md#a-stall-inside-sondes-own-call))
 - **Where the main thread was** during a stall: stack samples, library
   frames and Qt's and Sonde's own code folded, identical samples merged,
   `sonde symbolize` for the rest
