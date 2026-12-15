@@ -465,6 +465,10 @@ void StackCapture::resumeSamplingForTest()
     // Only once the stuck handler has finished: until then the buffer is its.
     while ((g_request.load() & 0xff) == Writing)
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    // It says Done before it writes the eventfd: wait for the write too, which a request
+    // made after this would otherwise take for its own sample.
+    if ((g_request.load() & 0xff) == Done)
+        waitForHandler(std::chrono::seconds(10));
     drainEventFd();
     g_request.store(Idle);
     g_stopped.store(false);
