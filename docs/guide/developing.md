@@ -1114,7 +1114,10 @@ Releases are made from `master`, once its CI is green:
    one pinned in `cmake/SondeQuickJS.cmake` (`SONDE_QUICKJS_VERSION`, and the
    hash), and its changelog for security
    fixes. Dependabot doesn't watch FetchContent. Update the URL and hash in
-   a change of their own, before the release commit.
+   a change of their own, before the release commit. Sonde builds QuickJS from
+   its own target (design [0115](../design/0115-building-quickjs-ourselves.md)):
+   configure stops if the release's source list changed; compare the flags in
+   its `meson.build` with the target's too.
 6. **Read the latest [Qt next](#qts-next-release-weekly) run.** A failure
    doesn't block the release, but each break it shows should be in the
    changelog's known issues.

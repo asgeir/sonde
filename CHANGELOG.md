@@ -46,6 +46,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **QuickJS is built without its compiler checks** ([build](docs/guide/developing.md#build),
+  design [0115](docs/design/0115-building-quickjs-ourselves.md)): the fetched release's
+  four sources are built from Sonde's own target, with the flags its Meson build uses,
+  rather than through its CMake project, which probed the compiler for each of about 45
+  flags. A fresh configure on Windows is about 20 s shorter. With MSVC, QuickJS's `char`
+  is now unsigned, as on every other platform. An installed QuickJS is used as before.
 - **A queued delivery to a member-function pointer names the member function**
   ([which slots ran](docs/guide/tools.md#which-slots-ran-slots), design
   [0113](docs/design/0113-naming-a-member-function-slot.md)): with `slots`, a delivery to

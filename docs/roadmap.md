@@ -19,7 +19,12 @@ is the order of work; the maintainer decides it.
 
 - **The open [rough edges](rough-edges.md#open),** smallest first.
 - **CI, after [0097](design/0097-faster-checks.md):** sccache's cache errors on Windows
-  (20 of 60 calls) and the packages job's 140 calls it can't cache.
+  (20 of 60 calls) and the packages job's 140 calls it can't cache. QuickJS's compiler
+  checks, about 20 s of each Windows configure, are gone
+  ([0115](design/0115-building-quickjs-ourselves.md)).
+- **`sonde.exe`'s stack:** whether a deeply recursive script crashes `sonde run` on
+  Windows, whose main thread has the 1 MB stack QuickJS's limit assumes it exceeds
+  ([0115](design/0115-building-quickjs-ourselves.md#open-questions)).
 
 ## Later
 
