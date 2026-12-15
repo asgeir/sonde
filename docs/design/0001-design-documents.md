@@ -198,7 +198,12 @@ update the document too.
 ## Implementation notes
 
 - [README.md](README.md) in this directory lists every document. Add yours
-  there in the same change.
+  there in the same change. Its "Implemented" column has the date of an
+  Implemented document's main commit, the first its "Implemented in" row
+  names, and is empty for any other. From 2026-12-09 rows were added without
+  it, since nothing checked it; on 2026-12-15 the dates were filled in from
+  each document, 0024's moved from its last fix's to its main commit's, and
+  `tools/check.py design` began to check the column.
 - 0002 to 0014 were written after the fact, from the commit history and the
   review records, on the day 0015 was being implemented. Their "Created"
   dates are that day; "Implemented in" gives the real history.
