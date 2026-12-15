@@ -15,8 +15,10 @@
 #include <QtCore/QUuid>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <future>
 
 namespace Sonde {
@@ -695,19 +697,22 @@ void ServerPrivate::scheduleListChanged(const QString &method)
 // ---------------------------------------------------------------------------
 
 #if defined(__ELF__)
+namespace {
 // An ELF note, owner "Sonde", type 1, saying that this program has Sonde in it, in every
 // program that creates a server: libsonde-inject finds it in the main program's loaded
 // headers, stripped or not, and steps aside (design 0117's implementation notes). A Linux
 // executable doesn't export the constructor's symbol, which is how it is found on macOS.
-// Linkers keep note sections even with --gc-sections.
-asm(".pushsection .note.sonde, \"a\", %note\n"
-    ".balign 4\n"
-    ".long 6\n" // the owner's length, "Sonde" and its terminator
-    ".long 0\n" // no description
-    ".long 1\n" // type
-    ".asciz \"Sonde\"\n"
-    ".balign 4\n"
-    ".popsection\n");
+// GCC and clang give a section named .note.* the note type, and linkers keep notes even
+// with --gc-sections.
+struct SondeNote
+{
+    std::uint32_t ownerSize = 6; // "Sonde" and its terminator
+    std::uint32_t descriptionSize = 0;
+    std::uint32_t type = 1;
+    std::array<char, 8> owner{ 'S', 'o', 'n', 'd', 'e', '\0', '\0', '\0' }; // padded to 4
+};
+[[gnu::used, gnu::section(".note.sonde"), gnu::aligned(4)]] const SondeNote kSondeNote;
+} // namespace
 #endif
 
 Server::Server(QObject *parent) : QObject(parent), d(std::make_unique<ServerPrivate>(this)) { }

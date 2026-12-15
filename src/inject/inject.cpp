@@ -144,15 +144,22 @@ bool mainProgramHasSondeNote()
                             reinterpret_cast<const char *>(info->dlpi_addr + header.p_vaddr);
                     // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
                     const char *const end = at + header.p_memsz;
-                    while (at + 12 <= end) {
-                        std::uint32_t words[3];
-                        std::memcpy(words, at, sizeof words);
-                        const char *const owner = at + 12;
-                        const std::uint32_t ownerPadded = (words[0] + 3U) & ~3U;
-                        const std::uint32_t descPadded = (words[1] + 3U) & ~3U;
+                    struct NoteHeader
+                    {
+                        std::uint32_t ownerSize;
+                        std::uint32_t descriptionSize;
+                        std::uint32_t type;
+                    };
+                    while (at + sizeof(NoteHeader) <= end) {
+                        NoteHeader note{ };
+                        std::memcpy(&note, at, sizeof note);
+                        const char *const owner = at + sizeof note;
+                        const std::uint32_t ownerPadded = (note.ownerSize + 3U) & ~3U;
+                        const std::uint32_t descPadded = (note.descriptionSize + 3U) & ~3U;
                         if (owner + ownerPadded + descPadded > end)
                             break;
-                        if (words[0] == 6 && words[2] == 1 && std::memcmp(owner, "Sonde", 6) == 0) {
+                        if (note.ownerSize == 6 && note.type == 1
+                            && std::memcmp(owner, "Sonde", 6) == 0) {
                             *static_cast<bool *>(data) = true;
                             break;
                         }
