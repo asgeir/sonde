@@ -214,7 +214,9 @@ Things to know:
   plugin first. Sonde's own part, in `tools/check.py`, finds a document whose Status
   still says "unreleased" once a release has the commits its "Implemented in" row
   names: a `v*` tag has them, or a release commit (one whose changelog has no
-  "Unreleased" section) does.
+  "Unreleased" section) does. It also checks the roster's "Implemented" column: an
+  Implemented document's row has the date of its main commit, the first its
+  "Implemented in" row names, and no other row has a date. `python3 tools/check.py roster-dates --fix` writes them.
 - **The planted bugs stay** (0104). The smoke test and `TicketTriage.Example`
   reproduce acme-orders', the tour's and the ticket-triage application's; nothing
   reproduces pump-monitor's, parts-bin's low-stock rule or the repro-scripts history,

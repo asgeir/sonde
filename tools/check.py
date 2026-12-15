@@ -16,8 +16,10 @@ Commands:
     smoke-threaded  the smoke test with SONDE_THREADED=1 (after a build)
     lint          clang-tidy, Doxygen, the documentation link check and the guide coverage check
     design        the design documents are well formed, link each other both ways, and the
-                  roster lists each with its status (design 0104); none still says
-                  "unreleased" once a release has it
+                  roster lists each with its status (design 0104), and an implemented
+                  one's main commit's date; none still says "unreleased" once a
+                  release has it
+    roster-dates --fix  write those dates in the roster
     planted       the files that keep a planted bug and no test reproduces it are as recorded
                   in tools/planted.json (design 0104)
     planted --update  record their digests again, after a change meant to keep the bug
@@ -518,9 +520,50 @@ def released_but_unreleased():
     return problems
 
 
+def roster_dates(fix=False):
+    """The roster's Implemented column: an Implemented document's row has the date of its
+    main commit, the first its "Implemented in" row names; any other row has none. With
+    @p fix, writes them so."""
+    roster = ROOT / DESIGN_DIR / "README.md"
+    lines = roster.read_text(encoding="utf-8").splitlines(keepends=True)
+    problems = []
+    for i, line in enumerate(lines):
+        link = re.match(r"\| \[\d{4}\]\((\d{4}-[^)]+\.md)\) \|", line)
+        if not link or not (ROOT / DESIGN_DIR / link.group(1)).exists():
+            continue
+        cells = [c.strip() for c in line.rstrip("\n").strip("|").split("|")]
+        if len(cells) != 4:
+            continue
+        text = (ROOT / DESIGN_DIR / link.group(1)).read_text(encoding="utf-8")
+        status = re.search(r"^\| \*\*Status\*\* \| (.*) \|$", text, re.M)
+        implemented = re.search(r"^\| \*\*Implemented in\*\* \| (.*) \|$", text, re.M)
+        want = ""
+        if status and status.group(1).startswith("Implemented") and implemented:
+            # A subject followed by its date, or else the row's first date.
+            main = re.search(r'" \((\d{4}-\d{2}-\d{2})\)', implemented.group(1)) \
+                or re.search(r"(\d{4}-\d{2}-\d{2})", implemented.group(1))
+            want = main.group(1) if main else ""
+        if cells[3] == want:
+            continue
+        if fix:
+            lines[i] = "| " + " | ".join(cells[:3]) + (f" | {want} |\n" if want else " | |\n")
+        elif want:
+            has = f"says {cells[3]}" if cells[3] else "has no date"
+            problems.append(f"{DESIGN_DIR}/README.md: the row for {link.group(1)} {has}: write "
+                            f"{want}, the date of the first commit its 'Implemented in' row names (python3 "
+                            "tools/check.py roster-dates --fix)")
+        else:
+            problems.append(f"{DESIGN_DIR}/README.md: the row for {link.group(1)} has a date, "
+                            "but it isn't Implemented: leave the cell empty")
+    if fix:
+        roster.write_text("".join(lines), encoding="utf-8")
+    return problems
+
+
 def design():
     problems, note = workflow_checks.check_design(ROOT, DESIGN_DIR)
-    return workflow_check("design documents", (problems + released_but_unreleased(), note))
+    return workflow_check("design documents",
+                          (problems + roster_dates() + released_but_unreleased(), note))
 
 
 def planted_digest(path, staged=False):
@@ -722,6 +765,9 @@ def main():
                 "pre-commit": pre_commit, "pre-push": pre_push, "hooks": install_hooks}
     if sys.argv[1:] == ["format", "--untracked"]:
         return 0 if format_all(untracked=True) else 1
+    if sys.argv[1:] == ["roster-dates", "--fix"]:
+        roster_dates(fix=True)
+        return 0
     if sys.argv[1:] == ["planted", "--update"]:
         return 0 if planted(update=True) else 1
     if len(sys.argv) != 2 or sys.argv[1] not in commands:

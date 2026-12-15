@@ -36,7 +36,7 @@ supersedes it.
 | [0021](0021-signal-traces.md) | Signal traces | Implemented | 2026-11-30 |
 | [0022](0022-qml-binding-inspection.md) | Inspecting QML bindings | Implemented (steps 1, 2a) | 2026-11-30 |
 | [0023](0023-qml-template-library.md) | A library of QML windows, and trusting it | Implemented | 2026-11-30 |
-| [0024](0024-continuous-integration.md) | Continuous integration | Implemented | 2026-12-01 |
+| [0024](0024-continuous-integration.md) | Continuous integration | Implemented | 2026-11-30 |
 | [0025](0025-installing-as-a-package.md) | Installing Sonde as a package | Implemented | 2026-12-01 |
 | [0026](0026-renaming-to-sonde.md) | Renaming QtMcp to Sonde | Implemented | 2026-12-01 |
 | [0027](0027-tool-names-and-token-cost.md) | Tool names, and what the tool list costs | Implemented | 2026-12-01 |
@@ -83,10 +83,10 @@ supersedes it.
 | [0068](0068-sonde-in-code-that-isnt-qt.md) | Sonde in code that isn't Qt, and timing marks | Implemented | 2026-12-07 |
 | [0069](0069-trusting-the-endpoint-file.md) | Trusting the endpoint file | Implemented | 2026-12-07 |
 | [0070](0070-hover-that-was-delivered.md) | Hover that was delivered | Implemented | 2026-12-07 |
-| [0071](0071-windows-for-a-process-without-any.md) | Windows for a process that has none | Implemented | |
+| [0071](0071-windows-for-a-process-without-any.md) | Windows for a process that has none | Implemented | 2026-12-08 |
 | [0072](0072-instructions-that-point-to-tools.md) | Instructions that point to tools | Implemented | 2026-12-09 |
 | [0073](0073-mcp-without-a-handshake.md) | MCP without a handshake (protocol version 2026-07-28) | Accepted | |
-| [0074](0074-protocol-limits.md) | Limits in the protocol layer | Implemented | |
+| [0074](0074-protocol-limits.md) | Limits in the protocol layer | Implemented | 2026-12-08 |
 | [0075](0075-the-events-extension.md) | The Events extension | Accepted | |
 | [0076](0076-the-tour-with-an-agent-as-the-user.md) | The tour with an agent as the user | Accepted | |
 | [0077](0077-objects-that-move-to-the-main-thread.md) | Objects that move to the main thread | Implemented | 2026-12-08 |
@@ -99,34 +99,34 @@ supersedes it.
 | [0084](0084-a-take-back-button-out-of-the-way.md) | A Take back button out of the way | Implemented | 2026-12-09 |
 | [0085](0085-folding-qt-and-sonde-frames.md) | Folding Qt's templates and Sonde's own frames | Implemented | 2026-12-09 |
 | [0086](0086-traces-in-the-order-signals-began.md) | Traces in the order signals began | Implemented | 2026-12-09 |
-| [0087](0087-roles-a-row-repeats.md) | Roles a row repeats in every cell | Implemented | |
+| [0087](0087-roles-a-row-repeats.md) | Roles a row repeats in every cell | Implemented | 2026-12-09 |
 | [0088](0088-a-skill-for-checking-work.md) | A skill for checking work in the running application | Accepted; phase 1 implemented | |
 | [0089](0089-the-conformance-suite.md) | Running MCP's conformance suite | Accepted; phase 1 implemented | |
 | [0090](0090-a-sampler-that-cant-hang.md) | A stack sampler that can't hang the application | Accepted; implemented | |
 | [0091](0091-ids-that-outlive-their-objects.md) | Ids that outlive their objects | Accepted; implemented | |
 | [0092](0092-tools-that-do-what-they-say.md) | Tools that do what they say | Accepted; implemented | |
-| [0093](0093-unwinding-a-copy-on-linux.md) | Unwinding a copy of the stack on Linux | Implemented | |
-| [0094](0094-reading-past-a-cut-value.md) | Reading past a cut value | Implemented | |
-| [0095](0095-qml-inside-its-signal.md) | What QML does, inside the signal that caused it | Implemented | |
-| [0096](0096-guidance-that-reaches-the-agent.md) | Guidance that reaches the agent | Implemented | |
-| [0097](0097-faster-checks.md) | Faster checks, in the hooks and in CI | Implemented | |
-| [0098](0098-checking-through-sonde.md) | Asking the agent to check through Sonde | Implemented | |
-| [0099](0099-what-input-did.md) | Saying what an input did | Implemented | |
-| [0100](0100-reading-values.md) | Reading values | Implemented | |
-| [0101](0101-item-views-without-a-model.md) | Item views without a model | Implemented | |
-| [0102](0102-what-the-non-qt-api-lacks.md) | What the API for code that isn't Qt lacks | Implemented | |
-| [0103](0103-slots-in-signal-traces.md) | The slots each signal ran | Implemented | |
+| [0093](0093-unwinding-a-copy-on-linux.md) | Unwinding a copy of the stack on Linux | Implemented | 2026-12-10 |
+| [0094](0094-reading-past-a-cut-value.md) | Reading past a cut value | Implemented | 2026-12-10 |
+| [0095](0095-qml-inside-its-signal.md) | What QML does, inside the signal that caused it | Implemented | 2026-12-10 |
+| [0096](0096-guidance-that-reaches-the-agent.md) | Guidance that reaches the agent | Implemented | 2026-12-11 |
+| [0097](0097-faster-checks.md) | Faster checks, in the hooks and in CI | Implemented | 2026-12-12 |
+| [0098](0098-checking-through-sonde.md) | Asking the agent to check through Sonde | Implemented | 2026-12-12 |
+| [0099](0099-what-input-did.md) | Saying what an input did | Implemented | 2026-12-13 |
+| [0100](0100-reading-values.md) | Reading values | Implemented | 2026-12-13 |
+| [0101](0101-item-views-without-a-model.md) | Item views without a model | Implemented | 2026-12-13 |
+| [0102](0102-what-the-non-qt-api-lacks.md) | What the API for code that isn't Qt lacks | Implemented | 2026-12-13 |
+| [0103](0103-slots-in-signal-traces.md) | The slots each signal ran | Implemented | 2026-12-13 |
 | [0104](0104-adopting-the-project-workflow.md) | Adopting the project workflow | Implemented | 2026-12-13 |
-| [0105](0105-a-name-another-copy-holds.md) | A name another copy holds | Implemented | |
-| [0106](0106-fields-that-repeat-the-message.md) | Fields that repeat the message | Implemented | |
-| [0107](0107-counting-connections-safely.md) | Counting connections safely | Implemented | |
-| [0108](0108-delegates-a-view-let-go.md) | Delegates a view let go | Implemented | |
-| [0109](0109-a-project-with-only-a-socket.md) | A project with only a socket | Implemented | |
-| [0110](0110-a-calls-log-before-its-reply.md) | A call's log before its reply | Implemented | |
-| [0111](0111-resource-templates.md) | Resource templates | Implemented | |
-| [0112](0112-resources-from-the-command-line.md) | Resources from the command line | Implemented | |
-| [0113](0113-naming-a-member-function-slot.md) | Naming a member-function slot | Implemented | |
-| [0114](0114-the-viewers-windows-beside-the-applications.md) | The viewer's windows beside the application's | Implemented | |
+| [0105](0105-a-name-another-copy-holds.md) | A name another copy holds | Implemented | 2026-12-13 |
+| [0106](0106-fields-that-repeat-the-message.md) | Fields that repeat the message | Implemented | 2026-12-13 |
+| [0107](0107-counting-connections-safely.md) | Counting connections safely | Implemented | 2026-12-13 |
+| [0108](0108-delegates-a-view-let-go.md) | Delegates a view let go | Implemented | 2026-12-14 |
+| [0109](0109-a-project-with-only-a-socket.md) | A project with only a socket | Implemented | 2026-12-14 |
+| [0110](0110-a-calls-log-before-its-reply.md) | A call's log before its reply | Implemented | 2026-12-14 |
+| [0111](0111-resource-templates.md) | Resource templates | Implemented | 2026-12-14 |
+| [0112](0112-resources-from-the-command-line.md) | Resources from the command line | Implemented | 2026-12-14 |
+| [0113](0113-naming-a-member-function-slot.md) | Naming a member-function slot | Implemented | 2026-12-14 |
+| [0114](0114-the-viewers-windows-beside-the-applications.md) | The viewer's windows beside the application's | Implemented | 2026-12-14 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
