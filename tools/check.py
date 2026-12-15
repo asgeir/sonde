@@ -411,7 +411,8 @@ def smoke_tests_together():
         else:
             # Where the time went, for the slow sections (design 0097).
             for line in lines:
-                if line.startswith(("slowest sections", "slowest steps", "slowest stalls")):
+                if line.startswith(("slowest sections", "slowest steps", "slowest stalls",
+                                    "snapshot cost")):
                     print(f"    {name}: {line}", flush=True)
     return done(start, ok)
 
