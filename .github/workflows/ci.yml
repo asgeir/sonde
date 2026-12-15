@@ -181,19 +181,25 @@ jobs:
         shell: bash
         run: |
           echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          # Its warnings and errors, for the report below: what its "cache errors" are.
+          echo "SCCACHE_ERROR_LOG=$RUNNER_TEMP/sccache.log" >> "$GITHUB_ENV"
+          echo "SCCACHE_LOG=warn" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           echo "SONDE_CI_CMAKE_ARGS=-DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded" >> "$GITHUB_ENV"
 
       - name: Configure for sccache
         if: runner.os == 'Windows' && !matrix.packages
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug ${{ env.SONDE_CI_CMAKE_ARGS }}
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug ${{ env.SONDE_CI_CMAKE_ARGS }}
+          --profiling-format=google-trace --profiling-output=${{ runner.temp }}/configure.json
 
       - name: Build the libraries (Debug)
         if: matrix.packages
         run: >
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug ${{ env.SONDE_CI_CMAKE_ARGS }}
           -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF
+          --profiling-format=google-trace --profiling-output=${{ runner.temp }}/configure.json
           && cmake --build build
 
       # The gRPC example and the tests of <sonde/grpc.h> (design 0068), on Linux only, with
@@ -269,7 +275,11 @@ jobs:
       - name: sccache's statistics
         if: always() && runner.os == 'Windows'
         shell: bash
-        run: '"$SCCACHE_PATH" --show-stats || true'
+        run: |
+          "$SCCACHE_PATH" --show-stats || true
+          # Where the configure and build time went, and sccache's errors (design 0097).
+          python tools/ci_build_report.py build build-second build-shared \
+            --profile "$RUNNER_TEMP/configure.json" --sccache-log "$RUNNER_TEMP/sccache.log"
 
       # What was built, and where: the build's own output is only shown when it fails.
       - name: List the built programs
