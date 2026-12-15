@@ -61,7 +61,9 @@ function(sonde_add_quickjs_target dir)
         $<$<BOOL:${WIN32}>:WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601>)
     # Not Sonde's code: its warnings are off. char is unsigned, as QuickJS expects.
     if(MSVC)
-        target_compile_options(qjs PRIVATE /w /J /experimental:c11atomics)
+        # The dash, not a slash: sccache takes a slash option it doesn't know for a second
+        # input file, and won't cache the compile (it knows /w and /J).
+        target_compile_options(qjs PRIVATE /w /J -experimental:c11atomics)
     else()
         target_compile_options(qjs PRIVATE -w -funsigned-char)
     endif()
