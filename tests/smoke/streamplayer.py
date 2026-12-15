@@ -3,6 +3,7 @@ agent would: two sessions play, a stage goes into a running pipeline, and closin
 stops the threads it started. Then every tool is called against it (design 0060)."""
 
 import os
+import platform
 import subprocess
 import tempfile
 import time
@@ -57,16 +58,18 @@ def playback(client, name, since):
             f"after {time.time() - since:.1f} s")
 
 
-def report_stalls(client, since, most=3):
-    """Prints the longest stalls since sequence since, of a second or more, on a line of their
+def report_stalls(client, since, most=3, least_ms=250):
+    """Prints the longest stalls since sequence since, of least_ms or more, on a line of their
     own that tools/check.py shows from a run that passes: how long each lasted, the calls made
     during it, and the functions seen most in its samples. What a slow call waited for, or spent
     its time in, on a runner that can't be watched."""
     result, _ = client.call("event_read", sources=["stalls"], sinceSequence=since, limit=500)
     stalls = [e.get("data", {}) for e in result.get("structuredContent", {}).get("events", [])]
-    stalls = [d for d in stalls if not d.get("ongoing") and d.get("blockedMs", 0) >= 1000]
+    stalls = [d for d in stalls if not d.get("ongoing") and d.get("blockedMs", 0) >= least_ms]
+    # The machine: CI's runners of one image differ, and a call's time with them.
+    machine = f"{platform.processor() or platform.machine()}, {os.cpu_count()} CPUs"
     if not stalls:
-        print("slowest stalls: none of a second or more")
+        print(f"slowest stalls: none of {least_ms} ms or more, on {machine}")
         return
     parts = []
     for d in sorted(stalls, key=lambda d: -d.get("blockedMs", 0))[:most]:
@@ -82,7 +85,7 @@ def report_stalls(client, since, most=3):
         frames = "; ".join(f"{count}x {key}" for key, count in top)
         parts.append(f"{d.get('blockedMs')} ms [{calls or 'no calls'}]"
                      f" {len(d.get('samples', []))} samples: {frames or 'none named'}")
-    print(f"slowest stalls ({len(stalls)} of 1 s or more): " + " | ".join(parts))
+    print(f"slowest stalls ({len(stalls)} of {least_ms} ms or more, on {machine}): " + " | ".join(parts))
 
 
 def log_tail(path, lines=15):
