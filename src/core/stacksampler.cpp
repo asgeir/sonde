@@ -129,6 +129,26 @@ void StackSampler::arm(Settings settings, std::chrono::milliseconds duration)
     m_wake.notify_all();
 }
 
+StackSampler::Stall StackSampler::copyOf(const Samples &stall)
+{
+    // New containers, element by element: a copy that shared the stall's would leave the
+    // lock, and the sampler thread appends to the stall's in place once it sees them no
+    // longer shared, a check that doesn't synchronise with the copy's release (TSan).
+    const auto copy = [](const QJsonArray &from) {
+        QJsonArray to;
+        for (const auto &v : from)
+            to.append(v);
+        return to;
+    };
+    Stall out;
+    out.samples = copy(stall.samples);
+    out.kinds = QList<SampleKind>(stall.kinds.cbegin(), stall.kinds.cend());
+    out.modules = copy(stall.modules);
+    out.threads = copy(stall.threads);
+    out.reportedAtMs = stall.reportedAtMs;
+    return out;
+}
+
 std::optional<StackSampler::Stall> StackSampler::takeStall(qint64 began)
 {
     const std::scoped_lock lock(m_mutex);
@@ -138,13 +158,8 @@ std::optional<StackSampler::Stall> StackSampler::takeStall(qint64 began)
         return std::nullopt;
     Stall stall;
     const auto it = m_stalls.find(began);
-    if (it != m_stalls.end()) {
-        stall.samples = it->second.samples;
-        stall.kinds = it->second.kinds;
-        stall.modules = it->second.modules;
-        stall.threads = it->second.threads;
-        stall.reportedAtMs = it->second.reportedAtMs;
-    }
+    if (it != m_stalls.end())
+        stall = copyOf(it->second);
     // Older stalls are over too.
     m_stalls.erase(m_stalls.begin(), m_stalls.upper_bound(began));
     return stall;
@@ -179,13 +194,8 @@ StackSampler::Stall StackSampler::currentStall() const
     const std::scoped_lock lock(m_mutex);
     Stall stall;
     const auto it = m_stalls.find(began);
-    if (it != m_stalls.end()) {
-        stall.samples = it->second.samples;
-        stall.kinds = it->second.kinds;
-        stall.modules = it->second.modules;
-        stall.threads = it->second.threads;
-        stall.reportedAtMs = it->second.reportedAtMs;
-    }
+    if (it != m_stalls.end())
+        stall = copyOf(it->second);
     return stall;
 }
 
@@ -249,11 +259,7 @@ void StackSampler::reportOngoing(std::unique_lock<std::mutex> &lock, qint64 bega
     stall.reportedAtMs = qMax<qint64>(1, now - began - kTick.count());
     Ongoing ongoing;
     ongoing.blockedMs = stall.reportedAtMs;
-    ongoing.stall.samples = stall.samples;
-    ongoing.stall.kinds = stall.kinds;
-    ongoing.stall.modules = stall.modules;
-    ongoing.stall.threads = stall.threads;
-    ongoing.stall.reportedAtMs = stall.reportedAtMs;
+    ongoing.stall = copyOf(stall);
     const bool stillStalled = m_lastTickMs.load() == began;
     lock.unlock();
     if (stillStalled && m_onOngoing)

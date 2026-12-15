@@ -187,6 +187,8 @@ private:
     ///        @p atMs into the stall, to @p stall: sorted, then folded (design 0080).
     static void addSample(Samples &stall, qint64 atMs, QJsonArray frames,
                           const QJsonArray &modules);
+    /// @brief A copy of @p stall that shares no container with it, to hand out of the lock.
+    static Stall copyOf(const Samples &stall);
     std::map<qint64, Samples> m_stalls; ///< At most the current stall and one ended.
     std::thread m_thread; ///< The sampler thread.
 };
