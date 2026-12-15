@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented (released in 1.16.0) |
 | **Created** | 2026-12-12 |
-| **Updated** | 2026-12-13 |
+| **Updated** | 2026-12-15 |
 | **Implemented in** | "Faster checks in the hooks and in CI (0097)" (2026-12-12) |
 | **Updates** | [0014](0014-code-style-and-hooks.md) (the hooks), [0024](0024-continuous-integration.md) (what runs where) |
 | **Updated by** | [0104](0104-adopting-the-project-workflow.md) (what the hooks run) |
@@ -238,6 +238,16 @@ Implemented in "Faster checks in the hooks and in CI (0097)" (2026-12-12).
 - **Measured in CI** (#103's run): Linux 72 s, macOS 93 s and Windows 184 s for each smoke
   run. Windows' stream player took 113 s of that, against 11 to 13 s elsewhere: the next
   thing to look at, on the roadmap's "Now".
+- **What sccache couldn't cache** ("Spell QuickJS's MSVC atomics flag with a dash, so
+  sccache caches it", 2026-12-15). Its debug log, read through the build report's
+  `--sccache-about`, showed that it never looked `quickjs.c` up: an option it doesn't know
+  counts as an input file unless it starts with a dash, so `/experimental:c11atomics` made
+  every QuickJS compile "multiple input files". With `-experimental:c11atomics` all three
+  lookups hit, and the packages job's builds went from 30, 38 and 38 s to 20, 16 and 16 s.
+  Its "cache errors" are configure checks meant to fail (a missing `pthread.h`, a GCC
+  flag): sccache counts a failed preprocessor as one, and they cost nothing. Its "shared
+  pdb" calls are `tests/package_test.py`'s own configures and test applications, which
+  don't get `/Z7`; they are small, and stay uncached.
 
 ## Decisions
 

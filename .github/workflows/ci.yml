@@ -181,10 +181,10 @@ jobs:
         shell: bash
         run: |
           echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
-          # Its log, for the report below: what its "cache errors" are, and why the Release
-          # builds never find quickjs.c in its cache (debug: each lookup and its result).
+          # Its warnings and errors, for the report below. To see why a file misses its
+          # cache, set debug and pass the report --sccache-about with the file's name.
           echo "SCCACHE_ERROR_LOG=$RUNNER_TEMP/sccache.log" >> "$GITHUB_ENV"
-          echo "SCCACHE_LOG=debug" >> "$GITHUB_ENV"
+          echo "SCCACHE_LOG=warn" >> "$GITHUB_ENV"
           echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
           echo "SONDE_CI_CMAKE_ARGS=-DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded" >> "$GITHUB_ENV"
@@ -280,8 +280,7 @@ jobs:
           "$SCCACHE_PATH" --show-stats || true
           # Where the configure and build time went, and sccache's errors (design 0097).
           python tools/ci_build_report.py build build-second build-shared \
-            --profile "$RUNNER_TEMP/configure.json" --sccache-log "$RUNNER_TEMP/sccache.log" \
-            --sccache-about quickjs.c
+            --profile "$RUNNER_TEMP/configure.json" --sccache-log "$RUNNER_TEMP/sccache.log"
 
       # What was built, and where: the build's own output is only shown when it fails.
       - name: List the built programs
