@@ -71,16 +71,15 @@ def report_stalls(client, since, most=3):
     parts = []
     for d in sorted(stalls, key=lambda d: -d.get("blockedMs", 0))[:most]:
         calls = ", ".join(f"{c.get('call')} {c.get('tookMs')} ms" for c in d.get("calls", [])[:4])
+        # Each sample's innermost named frames, where the time is spent: the outer ones are
+        # the same in every sample (the tool, the transport, the event loop).
         names = {}
         for sample in d.get("samples", []):
-            seen = set()
-            for frame in sample.get("frames", []):
-                name = frame.get("name")
-                if name and name not in seen:
-                    seen.add(name)
-                    names[name] = names.get(name, 0) + sample.get("repeats", 1)
-        top = sorted(names.items(), key=lambda kv: -kv[1])[:8]
-        frames = "; ".join(f"{count}x {name[:60]}" for name, count in top)
+            inner = [f.get("name") for f in sample.get("frames", []) if f.get("name")][:4]
+            key = " < ".join(name[:50] for name in inner)
+            names[key] = names.get(key, 0) + sample.get("repeats", 1)
+        top = sorted(names.items(), key=lambda kv: -kv[1])[:4]
+        frames = "; ".join(f"{count}x {key}" for key, count in top)
         parts.append(f"{d.get('blockedMs')} ms [{calls or 'no calls'}]"
                      f" {len(d.get('samples', []))} samples: {frames or 'none named'}")
     print(f"slowest stalls ({len(stalls)} of 1 s or more): " + " | ".join(parts))
