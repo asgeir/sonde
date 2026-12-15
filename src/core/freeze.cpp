@@ -43,6 +43,17 @@ void freezeFor(std::chrono::milliseconds duration)
         mainFrozen().store(false);
 }
 
+void freezeMainThreadUntilForTest(const std::function<bool()> &done,
+                                  std::chrono::milliseconds limit)
+{
+    mainFreezes().fetch_add(1);
+    mainFrozen().store(true);
+    const auto end = std::chrono::steady_clock::now() + limit;
+    while (std::chrono::steady_clock::now() < end && !done())
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    mainFrozen().store(false);
+}
+
 bool mainThreadFrozen()
 {
     return mainFrozen().load();
