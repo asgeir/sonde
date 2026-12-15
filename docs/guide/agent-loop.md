@@ -107,6 +107,7 @@ Copy [templates/sonde-config.json](../../templates/sonde-config.json) to
 | `executable` | The application's path, if `run` starts a wrapper script rather than the application. Optional. Not needed for an `.app` bundle: `sonde` runs the binary inside it. |
 | `bridge` | A `sonde-bridge` program for `sonde bridge` to run. Optional: by default, `sonde bridge` runs the same bridge in its own process. |
 | `readyTimeout` | Seconds to wait for the listeners, 0 to 86400 (default 30). |
+| `inject` | `true` to start Sonde inside an application that doesn't embed it, with `libsonde-inject` (Linux and macOS; [without changing the application](using.md#without-changing-the-application)), or the library's path. Optional. `sonde status` says whether it was injected. |
 
 Add `.sonde/state/` and `.sonde/local.json` to your `.gitignore`. The
 directory holds the process id, the logs and `endpoint.json`; `sonde` refuses

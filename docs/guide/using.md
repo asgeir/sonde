@@ -424,6 +424,49 @@ curl -s -X POST http://127.0.0.1:8765/mcp \
 The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) can also
 be used (not yet tested with Sonde): choose the "Streamable HTTP" transport and enter the URL.
 
+## Without changing the application
+
+On Linux and macOS, Sonde can start inside an application that doesn't embed
+it, with no change to its code or its build (design
+[0117](../design/0117-sonde-in-an-application-that-doesnt-embed-it.md)). The
+system's loader puts `libsonde-inject` into the process; it starts a server
+once the application object exists, with the widgets integration if the
+application has Qt Widgets and the Qt Quick one if it has Qt QML. That is
+early enough for `qml_binding` to see bindings in a QML engine that `main()`
+creates.
+
+With the [agent loop](agent-loop.md), add `"inject": true` to
+`.sonde/config.json`, and `sonde start` does the rest. By hand, build Sonde
+(`SONDE_BUILD_INJECT`, on by default) and start the application with the
+library and a place to listen:
+
+```bash
+LD_PRELOAD=/path/to/sonde/build/libsonde-inject.so SONDE_LOCAL=myapp ./myapp
+```
+
+On macOS the variable is `DYLD_INSERT_LIBRARIES`, and the library
+`libsonde-inject.dylib`. The application says on standard error what
+happened: "Sonde injected: listening (widgets)", or why not. `app_info` says
+`"injected": true`.
+
+Its limits:
+
+- **The same Qt.** Sonde uses Qt's private API, so the library works only
+  with the Qt it was built with. Build Sonde against the application's Qt; the
+  library starts nothing, and says why, if the versions differ.
+- **The standard tools only.** An application that embeds Sonde adds tools of
+  its own, marks and checks; an injected server has the built-in ones.
+- **Not in its children.** The library removes itself and the `SONDE_*`
+  variables from the environment, so the programs the application starts
+  run without it.
+- **Not twice.** In an application that embeds Sonde already, the library
+  starts nothing, and the application's own server listens where the
+  variables say.
+- **Not on Windows,** which has no such loader variable.
+- **macOS's protections.** macOS ignores `DYLD_INSERT_LIBRARIES` for its own
+  programs and for applications signed with the hardened runtime, unless
+  they allow it. A local debug build is usually neither.
+
 ## The tour
 
 To see what Sonde can do before adding it to your own application, ask your agent for

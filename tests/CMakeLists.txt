@@ -278,3 +278,24 @@ if(TARGET chores AND TARGET sonde-cli)
                 --sonde $<TARGET_FILE:sonde-cli> $<TARGET_FILE:chores> $<TARGET_FILE:chores-tests>)
     set_tests_properties(TicketTriage.Example PROPERTIES TIMEOUT 120)
 endif()
+
+# Sonde injected into applications that don't embed it (design 0117): a widgets and a Qt
+# Quick application with no Sonde in them, driven through the injected server.
+if(TARGET SondeInject AND TARGET SondeInjectWidgets AND TARGET SondeInjectQuick
+   AND TARGET sonde-cli AND TARGET sonde-widgets-demo)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Qml Quick)
+    qt_add_executable(sonde_plain_widgets inject/plain-widgets.cpp)
+    target_link_libraries(sonde_plain_widgets PRIVATE Qt6::Widgets)
+    qt_add_executable(sonde_plain_quick inject/plain-quick.cpp)
+    target_link_libraries(sonde_plain_quick PRIVATE Qt6::Qml Qt6::Quick)
+    set_target_properties(sonde_plain_widgets sonde_plain_quick PROPERTIES
+        MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+    add_test(NAME Inject.PlainApplications
+        COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/inject_test.py
+                ${PROJECT_BINARY_DIR} $<TARGET_FILE:sonde_plain_widgets>
+                $<TARGET_FILE:sonde_plain_quick> $<TARGET_FILE:sonde-widgets-demo>)
+    set_tests_properties(Inject.PlainApplications PROPERTIES TIMEOUT 120)
+    # The test loads them: built with the applications.
+    add_dependencies(sonde_plain_widgets SondeInject SondeInjectWidgets SondeInjectQuick sonde-cli)
+endif()

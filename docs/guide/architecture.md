@@ -121,6 +121,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/reproscript.cpp`, `sonde/reproscript.h` | The repro script writer, moved from `sonde record`, and `BugRecording`: saving a recorded bug with its context, in a folder or through a save handler (designs 0035, 0055) |
 | `src/core/marks.cpp`, `marks_p.h`, `sonde/marks.h`, `marktools.cpp` | Timing marks: a ring per thread, written without waiting, read in order with what was lost; `mark_read`, listed at the process's first mark (design 0068) |
 | `src/embedded/sonde/embedded.h`, `embedded.cpp` | Sonde::Embedded: Qt and a `Server` on a thread of their own, for a process with no Qt (design 0068) |
+| `src/inject/inject.cpp` | libsonde-inject: Sonde in an application that doesn't embed it, started from Qt's startup function (design 0117) |
+| `src/inject/injectwidgets.cpp`, `injectquick.cpp` | Its widgets and Qt Quick parts, loaded when the process has the toolkit |
 | `tools/cli/marks.cpp` | `sonde marks`: marks of several applications matched by id, legs timed, clocks checked (design 0068) |
 | `src/core/sonde/grpc.h` | `CompletionQueuePort`, header-only: a thread port that wakes a gRPC completion queue's loop with an alarm on the queue (design 0068) |
 | `src/core/threadport.cpp`, `threadport_p.h`, `sonde/threadport.h` | Threads without an event loop: `ThreadPort`, whose requests run when the thread pumps, and `Snapshot`, which a thread publishes without waiting; their stand-ins (design 0062) |

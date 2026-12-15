@@ -569,6 +569,10 @@ sonde writes .sonde/.gitignore, which leaves out local.json and state/.)") },
 Server::listenFromEnvironment(). At least one of them is needed. sonde waits
 until each one accepts connections. "build" and "env" are optional.
 
+"inject": true starts Sonde inside an application that doesn't embed it, with
+libsonde-inject from beside sonde or its library directory, or the path given
+(Linux and macOS; design 0117). Then the application needn't call anything.
+
 On Windows the program in "run" may leave out .exe, so one configuration serves
 every platform.
 
