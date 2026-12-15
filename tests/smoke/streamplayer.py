@@ -57,6 +57,35 @@ def playback(client, name, since):
             f"after {time.time() - since:.1f} s")
 
 
+def report_stalls(client, since, most=3):
+    """Prints the longest stalls since sequence since, of a second or more, on a line of their
+    own that tools/check.py shows from a run that passes: how long each lasted, the calls made
+    during it, and the functions seen most in its samples. What a slow call waited for, or spent
+    its time in, on a runner that can't be watched."""
+    result, _ = client.call("event_read", sources=["stalls"], sinceSequence=since, limit=500)
+    stalls = [e.get("data", {}) for e in result.get("structuredContent", {}).get("events", [])]
+    stalls = [d for d in stalls if not d.get("ongoing") and d.get("blockedMs", 0) >= 1000]
+    if not stalls:
+        print("slowest stalls: none of a second or more")
+        return
+    parts = []
+    for d in sorted(stalls, key=lambda d: -d.get("blockedMs", 0))[:most]:
+        calls = ", ".join(f"{c.get('call')} {c.get('tookMs')} ms" for c in d.get("calls", [])[:4])
+        names = {}
+        for sample in d.get("samples", []):
+            seen = set()
+            for frame in sample.get("frames", []):
+                name = frame.get("name")
+                if name and name not in seen:
+                    seen.add(name)
+                    names[name] = names.get(name, 0) + sample.get("repeats", 1)
+        top = sorted(names.items(), key=lambda kv: -kv[1])[:8]
+        frames = "; ".join(f"{count}x {name[:60]}" for name, count in top)
+        parts.append(f"{d.get('blockedMs')} ms [{calls or 'no calls'}]"
+                     f" {len(d.get('samples', []))} samples: {frames or 'none named'}")
+    print(f"slowest stalls ({len(stalls)} of 1 s or more): " + " | ".join(parts))
+
+
 def log_tail(path, lines=15):
     """The last lines of the player's output, indented, for a failure's message."""
     with open(path, "rb") as f:
@@ -192,6 +221,7 @@ def run_stream_player(env):
               and stall.get("message", "").startswith("app_freeze:"),
               f"stream-player: the stalls event says app_freeze caused it: {stall.get('message', '')[:200]}")
 
+        swept_from = event_read_last(client)
         run_sweep(client, log_path)
         check(player.poll() is None, "stream-player: still running after the sweep")
         # Once more as a client of MCP 2026-07-28, with no handshake (design 0073).
@@ -204,6 +234,7 @@ def run_stream_player(env):
         # And as a client of MCP 2026-07-28 over HTTP, without a session (0073, phase 2).
         run_sweep(ModernHttpClient(port), log_path, label="sweep (2026-07-28, HTTP)", events=True)
         check(player.poll() is None, "stream-player: still running after the HTTP sweep")
+        report_stalls(client, swept_from)
         # Narrowed by the bridge, for the agent's sake (design 0081): the application would
         # answer more, but the bridge lists and passes on only the monitor profile's tools.
         # Before the tools are listed it can't tell which those are, so it passes on none.
