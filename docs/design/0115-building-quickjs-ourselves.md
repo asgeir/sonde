@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Build QuickJS from our own target, without its compiler checks (0115)" (2026-12-15) |
 | **Created** | 2026-12-15 |
 | **Updated** | 2026-12-15 |
 | **Updates** | [0035](0035-repro-scripts.md) (how `sonde run`'s engine is built) |
@@ -130,6 +131,14 @@ compare the new release's `meson.build` flags with the target's.
 
 Measured, once built: the Windows jobs' configure without QuickJS's checks, in CI's
 report.
+
+## Implementation notes
+
+- "Build QuickJS from our own target, without its compiler checks (0115)" (2026-12-15):
+  as designed. Locally (macOS), a fresh configure has no `COMPILER_SUPPORTS_*` entries
+  in its cache, against 32 before; dropping a file from the target's list stops
+  configure with the message D3 describes. The flags upstream's CMakeLists set for Debug
+  (`-O0`, `-ggdb`) are left to CMake's Debug defaults, as for Sonde's own code.
 
 ## Open questions
 

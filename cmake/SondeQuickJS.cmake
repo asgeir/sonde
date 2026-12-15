@@ -14,32 +14,64 @@ FetchContent_Declare(qjs
     URL      https://github.com/quickjs-ng/quickjs/archive/refs/tags/v${SONDE_QUICKJS_VERSION}.tar.gz
     URL_HASH SHA256=28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    # A directory the release doesn't have: fetched, its CMake project isn't added, and so
+    # doesn't probe the compiler for each of its flags (design 0115).
+    SOURCE_SUBDIR none
     FIND_PACKAGE_ARGS NAMES qjs CONFIG)
 
-# A function, so that its settings stay out of Sonde's own scope: a static library inside
-# sonde, nothing installed, none of its programs, examples or tests.
+# Fetched, or an installed package if there is one; a fetched release is built by
+# sonde_add_quickjs_target().
 function(sonde_add_quickjs)
-    set(BUILD_SHARED_LIBS OFF)
-    set(QJS_ENABLE_INSTALL OFF)
-    set(QJS_BUILD_EXAMPLES OFF)
-    set(QJS_BUILD_LIBC OFF)
-    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
     FetchContent_MakeAvailable(qjs)
     if(qjs_SOURCE_DIR)
-        # Fetched: its programs aren't needed, and it isn't Sonde's code to lint.
-        foreach(target qjs_exe qjsc qjs-libc run-test262 api-test)
-            if(TARGET ${target})
-                set_target_properties(${target} PROPERTIES EXCLUDE_FROM_ALL TRUE)
-            endif()
-        endforeach()
-        set_target_properties(qjs PROPERTIES C_CLANG_TIDY "" CXX_CLANG_TIDY "")
-        # Its header as a system header, so Sonde's strict warnings don't apply to it.
-        get_target_property(includes qjs INTERFACE_INCLUDE_DIRECTORIES)
-        set_target_properties(qjs PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${includes}")
+        sonde_add_quickjs_target("${qjs_SOURCE_DIR}")
         set(SONDE_QUICKJS_LICENSE "${qjs_SOURCE_DIR}/LICENSE" CACHE INTERNAL "")
     else()
         sonde_check_installed_quickjs()
     endif()
+endfunction()
+
+# The QuickJS sources Sonde needs, as a static library inside sonde. The flags are those
+# upstream's meson.build gives the library (design 0115): its CMakeLists probes the
+# compiler for each instead, about 45 compiles on MSVC. When the pin moves, compare them.
+function(sonde_add_quickjs_target dir)
+    set(sources dtoa.c libregexp.c libunicode.c quickjs.c)
+    # Upstream's own list, read and not run: a new source file stops the build here rather
+    # than at link time, or not at all.
+    file(READ "${dir}/CMakeLists.txt" upstream)
+    string(REGEX MATCH "set\\(qjs_sources([^)]*)\\)" match "${upstream}")
+    string(REGEX REPLACE "[ \t\r\n]+" ";" theirs "${CMAKE_MATCH_1}")
+    list(REMOVE_ITEM theirs "")
+    if(NOT theirs STREQUAL sources)
+        message(FATAL_ERROR
+            "QuickJS ${SONDE_QUICKJS_VERSION}'s sources are \"${theirs}\", but"
+            " cmake/SondeQuickJS.cmake builds \"${sources}\": update its list, and compare"
+            " the flags with the release's meson.build (design 0115).")
+    endif()
+    list(TRANSFORM sources PREPEND "${dir}/")
+    add_library(qjs STATIC ${sources})
+    set_target_properties(qjs PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS ON
+        C_VISIBILITY_PRESET hidden
+        C_CLANG_TIDY ""
+        CXX_CLANG_TIDY "")
+    target_compile_definitions(qjs PRIVATE QUICKJS_NG_BUILD _GNU_SOURCE
+        $<$<BOOL:${WIN32}>:WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601>)
+    # Not Sonde's code: its warnings are off. char is unsigned, as QuickJS expects.
+    if(MSVC)
+        target_compile_options(qjs PRIVATE /w /J /experimental:c11atomics)
+    else()
+        target_compile_options(qjs PRIVATE -w -funsigned-char)
+    endif()
+    # Its header as a system header, so Sonde's strict warnings don't apply to it.
+    target_include_directories(qjs SYSTEM PUBLIC "${dir}")
+    find_package(Threads REQUIRED)
+    if(NOT WIN32)
+        target_link_libraries(qjs PUBLIC m)
+    endif()
+    target_link_libraries(qjs PUBLIC ${CMAKE_DL_LIBS} Threads::Threads)
 endfunction()
 
 # An installed QuickJS must be the release fetched above: its C API changes between minor
