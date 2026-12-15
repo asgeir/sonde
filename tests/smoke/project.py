@@ -12,7 +12,7 @@ import time
 
 from mcptest import EXE, ROOT, check, initialize, line_reader, local_listening, same_path, wait_for_port
 from smoke.scripts import check_scripts
-from smoke.common import BRIDGE, BUILD, DEMO, LOCAL, PORT, config_file, expect_sonde, program, tool_args
+from smoke.common import BRIDGE, BUILD, DEMO, INSTANCE_PORTS, LOCAL, PORT, config_file, expect_sonde, program, tool_args
 
 KEY = r"[a-z]+-[a-z]+-[a-z]+"  # an instance key
 
@@ -570,7 +570,7 @@ def run_instances_of(launcher, demo):
         # instance key is computed from the path, so sonde must find the same file the
         # application reports.
         config = {"run": [demo[:-len(EXE)] if EXE else demo], "env": {"QT_QPA_PLATFORM": "offscreen"},
-                  "local": f"sonde-smoke-{os.getpid()}-{{instance}}", "http": "{instance:21000-21999}",
+                  "local": f"sonde-smoke-{os.getpid()}-{{instance}}", "http": f"{{instance:{INSTANCE_PORTS}-{INSTANCE_PORTS + 499}}}",
                   "bridge": program(BRIDGE)}
         with open(config_file(work), "w") as f:
             json.dump(config, f)
@@ -602,6 +602,8 @@ def run_instances_of(launcher, demo):
         # Design 0019: another program holds the first-choice port; the application takes the next.
         import socket
         first = int(re.search(r":(\d+)/mcp", fields.get("url", ":0/mcp")).group(1))
+        check(INSTANCE_PORTS <= first < INSTANCE_PORTS + 500,
+              f"the first choice is in the configured range: {first}")
         holder = socket.socket()
         holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         holder.bind(("127.0.0.1", first))
@@ -621,10 +623,10 @@ def run_instances_of(launcher, demo):
             # The application and sonde compute the key independently: they must agree.
             check(info.get("instance") == key, f"the application computes the same key: {info.get('instance')} vs {key}")
             check(same_path(info.get("executable"), os.path.realpath(demo)), "app_info names the executable")
-            # The next port in the configuration's range, 21000-21999, which wraps: the first
-            # choice comes from the executable's path, a new one each run, and is 21999 about
-            # one run in a thousand (a macOS CI run hit it).
-            following = 21000 + (first - 21000 + 1) % 1000
+            # The next port in the configuration's range, of 500, which wraps: the first
+            # choice comes from the executable's path, a new one each run, and is the range's
+            # last about one run in 500 (a macOS CI run hit it).
+            following = INSTANCE_PORTS + (first - INSTANCE_PORTS + 1) % 500
             check(info.get("endpoints", {}).get("http") == recorded
                   and recorded.endswith(f":{following}/mcp"),
                   f"endpoint.json has the port the application took: {recorded} (first choice {first})")

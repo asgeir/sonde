@@ -17,6 +17,11 @@ SHOT = sys.argv[sys.argv.index("--screenshot") + 1] if "--screenshot" in sys.arg
 # Between 22000 and 31800: above `sonde start`'s first choices (21000-21999) and below the
 # ports the system hands out itself (32768 and up).
 PORT = 22000 + ((os.getpid() % 245) * 2 + int(os.environ.get("SONDE_SMOKE_PORT_HALF", "0")) % 2) * 20
+# The range of first-choice ports run_instances configures for {instance}, which takes one
+# from a hash of the executable's path: a half of 21000-21999 for each of two runs side by
+# side, so neither's application holds the port the other's test takes to make its own
+# application move on.
+INSTANCE_PORTS = 21000 + 500 * (int(os.environ.get("SONDE_SMOKE_PORT_HALF", "0")) % 2)
 LOCAL = f"sonde-smoke-{os.getpid()}"
 DEMO = "examples/widgets/sonde-widgets-demo"
 BRIDGE = "tools/bridge/sonde-bridge"
