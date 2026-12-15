@@ -76,9 +76,23 @@ def report_stalls(client, since, most=3, least_ms=250):
         calls = ", ".join(f"{c.get('call')} {c.get('tookMs')} ms" for c in d.get("calls", [])[:4])
         # Each sample's innermost named frames, where the time is spent: the outer ones are
         # the same in every sample (the tool, the transport, the event loop).
+        # A frame with no name, in a library without symbols (Qt's, the C runtime's), by
+        # its module: whether the time is in Qt, the allocator or the system.
+        modules = d.get("modules", [])
+
+        def label(frame):
+            if frame.get("name"):
+                return frame["name"]
+            if frame.get("folded"):
+                return f"({frame['folded']} in {'+'.join(frame.get('modules', []))})"
+            index = frame.get("module")
+            if isinstance(index, int) and 0 <= index < len(modules):
+                return f"({modules[index].get('name', '?')})"
+            return "(?)"
+
         names = {}
         for sample in d.get("samples", []):
-            inner = [f.get("name") for f in sample.get("frames", []) if f.get("name")][:4]
+            inner = [label(f) for f in sample.get("frames", [])][:4]
             key = " < ".join(name[:50] for name in inner)
             names[key] = names.get(key, 0) + sample.get("repeats", 1)
         top = sorted(names.items(), key=lambda kv: -kv[1])[:4]
