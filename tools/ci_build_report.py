@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Where a CI build's time went, for the logs (design 0097).
 
-    python3 tools/ci_build_report.py [--profile FILE] [--sccache-log FILE] BUILD_DIR...
+    python3 tools/ci_build_report.py [--profile FILE] [--sccache-log FILE
+                                     [--sccache-about TEXT]...] BUILD_DIR...
 
 For each build directory, its ninja log's slowest steps and their total. With --profile, a
 CMake configure profile (cmake --profiling-format=google-trace --profiling-output=FILE):
 the slowest commands it ran. With --sccache-log, sccache's log (SCCACHE_ERROR_LOG): its
-errors, counted by kind. Each part says so when its file is missing, and the script
+errors, counted by kind, and with --sccache-about, its lines that mention TEXT, such as a
+source file it never finds in its cache. Each part says so when its file is missing, and the script
 always exits 0: it reports, it doesn't judge.
 """
 
@@ -130,11 +132,30 @@ def sccache_log(path):
         print(f"  {count:5d}  {example[shape]}")
 
 
+def sccache_about(path, text, limit=40):
+    """The lines of sccache's log that mention @p text: at SCCACHE_LOG=debug, why it looked a
+    file up, what it found, and what it stored."""
+    if not os.path.exists(path):
+        return
+    lines = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if text in line:
+                lines.append(line.strip()[:400])
+    print(f"sccache log, {len(lines)} lines about {text}" + (":" if lines else ""))
+    # The first and the last: the lookup, and what became of it.
+    shown = lines if len(lines) <= limit else lines[:limit // 2] + ["..."] + lines[-limit // 2:]
+    for line in shown:
+        print(f"  {line}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("builds", nargs="*", help="build directories with a .ninja_log")
     parser.add_argument("--profile", help="a CMake google-trace configure profile")
     parser.add_argument("--sccache-log", help="sccache's log (SCCACHE_ERROR_LOG)")
+    parser.add_argument("--sccache-about", action="append", default=[],
+                        help="print the sccache log's lines that mention this")
     args = parser.parse_args()
     for build in args.builds:
         ninja_log(build)
@@ -142,6 +163,8 @@ def main():
         cmake_profile(args.profile)
     if args.sccache_log:
         sccache_log(args.sccache_log)
+        for text in args.sccache_about:
+            sccache_about(args.sccache_log, text)
 
 
 if __name__ == "__main__":
