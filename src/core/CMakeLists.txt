@@ -109,6 +109,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     staterecord.cpp
     stalleventsource_p.h
     latecalls_p.h
+    maincalls_p.h
     stalleventsource.cpp
     ehunwind_p.h
     ehunwind.cpp

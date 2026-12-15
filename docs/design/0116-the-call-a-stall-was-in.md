@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Name the calls a stall was in (0116)" (2026-12-15) |
 | **Created** | 2026-12-15 |
 | **Updated** | 2026-12-15 |
 | **Updates** | [0058](0058-a-call-that-blocks-the-main-thread.md) (what the stalls event says of Sonde's calls) |
@@ -171,6 +172,21 @@ additive: a client that ignores unknown fields sees nothing new.
 - **Leave it to the samples.** They do say it, where Sonde's frames have symbols. A
   release build or a stripped package doesn't, and reading 8 frames to learn the tool's
   name is work every agent repeats.
+
+## Implementation notes
+
+- **Which finished calls a stall names** ("Name the calls a stall was in (0116)" (2026-12-15)). The design said a call that
+  overlaps the stall. The stall's window starts at the last tick the source saw, so up
+  to a tick (100 ms) of it may be idle, and a quick call just before the block overlapped
+  it. A call that returned is named when it overlaps the stall by a tick, or by the
+  stall's blocked time when that is shorter; a call still running is always named.
+- **Calls one after another** in one stall are both named: on stream-player, armed at
+  10 ms, a 22 ms stall named two `state_snapshot` calls, because the main thread never
+  reached its timer between them.
+- **The message** gives spans under a second in ms ("started 14 ms into it, ran 80
+  ms"): in s, short calls read "0.0 s".
+- **An ongoing event** comes from the sampler thread, so the record is a thread-safe
+  list of the servers' records that the sampler's handler holds, `MainThreadCallRecords`.
 
 ## Open questions
 

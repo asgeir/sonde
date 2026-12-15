@@ -1718,6 +1718,30 @@ format as the event's `timestamp`: to count only the stalls during your own
 actions, compare that with when they started, as
 [stress.js](../../examples/repro-scripts/stress.js) does.
 
+### A stall inside Sonde's own call
+
+When the main thread was blocked inside one of Sonde's own calls, the
+event names it (design [0116](../design/0116-the-call-a-stall-was-in.md)).
+Its data has `insideCalls`, and its message a line for each:
+
+```
+The main thread was blocked for about 13600 ms; ...
+Inside Sonde's `state_snapshot` call (started 20 ms into it, ran 13.7 s).
+```
+
+- **Each entry** has `call` (the tool's name, or "reading" and a resource's
+  URI), `startedMs` (from the stall's start; negative if the call started
+  first) and `ranMs` (how long its handler ran).
+- **Every call the thread was in** is named, outermost first: an input tool
+  that waits in a nested event loop, and a call that loop ran.
+- **While it lasts,** the ongoing event names the calls running then,
+  without `ranMs` ("still running").
+- **It doesn't say whose code blocked.** A call such as `ui_click` runs the
+  application's slots: the stack samples say where the time went.
+- **`calls`** is something else: calls Sonde answered early, after 30 s,
+  that finished afterwards (design
+  [0058](../design/0058-a-call-that-blocks-the-main-thread.md)).
+
 ### Where the main thread was: stack samples
 
 A stall event also says *where* the main thread was, not only that it was

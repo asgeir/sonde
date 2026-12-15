@@ -7,6 +7,7 @@
 #include <sonde/stalleventsource.h>
 
 #include "latecalls_p.h"
+#include "maincalls_p.h"
 #include "stacksampler_p.h"
 
 #include <QtCore/QElapsedTimer>
@@ -39,6 +40,8 @@ public:
     {
         qint64 began = 0; ///< The key of its samples in the sampler.
         qint64 blockedMs = 0; ///< How late the tick came.
+        qint64 beganSteadyMs = 0; ///< When it began, on MainThreadCalls' clock.
+        qint64 endedSteadyMs = 0; ///< When it ended, on the same clock.
         bool background = false; ///< The application was in the background.
         bool frozen = false; ///< app_freeze caused it (design 0063).
         LogLevel level = LogLevel::Warning; ///< The event's level, once its samples are in.
@@ -56,7 +59,8 @@ public:
     };
     /// @brief The event for a stall that has lasted, and still does (design 0061). Called on
     ///        the sampler thread.
-    static EventText ongoingEvent(const Detail::StackSampler::Ongoing &o);
+    static EventText ongoingEvent(const Detail::StackSampler::Ongoing &o,
+                                  const Detail::MainThreadCallRecords &records);
     /// @brief The start of an ended stall's message, and its level, from what its samples
     ///        say it was (design 0080).
     static void describe(PendingStall &p, const Detail::StackSampler::Stall &stall);
@@ -84,6 +88,10 @@ public:
     /// @brief The logs of calls that servers answered during a stall and that finished
     ///        after (design 0058): the event that ends the stall reports them.
     std::vector<std::weak_ptr<Detail::LateCallLog>> lateCallLogs;
+    /// @brief The servers' calls on this thread (design 0116): an event names those a stall
+    ///        was in. Shared with the sampler thread's ongoing events.
+    std::shared_ptr<Detail::MainThreadCallRecords> callRecords =
+            std::make_shared<Detail::MainThreadCallRecords>();
 };
 
 } // namespace Sonde

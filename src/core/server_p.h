@@ -6,6 +6,7 @@
 
 #include "httpparser_p.h"
 #include "latecalls_p.h"
+#include "maincalls_p.h"
 #include "stacksampler_p.h"
 #include "trace_p.h"
 #include "uritemplate_p.h"
@@ -619,6 +620,9 @@ public:
     QList<ReadInFlight> readsInFlight; ///< Started reads not yet answered (sessions' thread).
     /// @brief Calls answered early that finished later, for the stalls event.
     std::shared_ptr<Detail::LateCallLog> lateCalls = std::make_shared<Detail::LateCallLog>();
+    /// @brief The calls whose handlers run on this thread, for the stalls event (design 0116).
+    std::shared_ptr<Detail::MainThreadCalls> mainCalls =
+            std::make_shared<Detail::MainThreadCalls>();
     /// @brief Set on QCoreApplication::aboutToQuit; each call holds it (see ToolCallPrivate).
     std::shared_ptr<std::atomic<bool>> quitting = std::make_shared<std::atomic<bool>>(false);
     /// @brief On the worker: runs answerBlockedCalls() every kBlockedCheckMs, for as long

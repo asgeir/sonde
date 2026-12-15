@@ -145,3 +145,44 @@ TEST(StallEventSource, AFreezeIsABlockWhateverItsSamplesShow)
     EXPECT_TRUE(p.message.endsWith(QStringLiteral("The main thread was blocked for about 1000 ms")))
             << p.message.toStdString();
 }
+
+TEST(MainThreadCalls, AStallNamesTheCallsItWasInOutermostFirst)
+{
+    using Detail::MainThreadCalls;
+    MainThreadCalls calls;
+    const std::uint64_t before = calls.begin(QStringLiteral("quick"));
+    calls.end(before); // returned at once: no part of the stall below
+    const std::uint64_t outer = calls.begin(QStringLiteral("outer"));
+    const std::uint64_t inner = calls.begin(QStringLiteral("inner"));
+    const qint64 began = MainThreadCalls::nowMs();
+    QThread::msleep(150);
+    calls.end(inner);
+    const qint64 ended = MainThreadCalls::nowMs();
+
+    // A stall that began before both and ended now: outer runs on, inner returned inside it.
+    QList<MainThreadCalls::Call> during = calls.during(began - 50, ended, ended - began);
+    ASSERT_EQ(during.size(), 2);
+    EXPECT_EQ(during.at(0).what, QStringLiteral("outer"));
+    EXPECT_EQ(during.at(0).endedMs, -1);
+    EXPECT_EQ(during.at(1).what, QStringLiteral("inner"));
+    // A call that overlapped a long stall by less than a tick isn't named.
+    during = calls.during(began - 50, ended + 5000, 5000);
+    EXPECT_FALSE(std::any_of(during.cbegin(), during.cend(), [](const MainThreadCalls::Call &c) {
+        return c.what == QStringLiteral("quick");
+    }));
+    // A stall blocked for less than a tick names a call that covered the block, though its
+    // window has a tick before it.
+    during = calls.during(began - 100, began + 60, 60);
+    EXPECT_TRUE(std::any_of(during.cbegin(), during.cend(), [](const MainThreadCalls::Call &c) {
+        return c.what == QStringLiteral("inner");
+    }));
+    calls.end(outer);
+    EXPECT_TRUE(calls.running().isEmpty());
+
+    const QJsonArray json =
+            MainThreadCalls::toJson(calls.during(began, ended, ended - began), began);
+    ASSERT_EQ(json.size(), 2);
+    // The outer call started before the stall: a negative offset.
+    EXPECT_LE(json.at(0).toObject().value(QStringLiteral("startedMs")).toInteger(), 0);
+    EXPECT_GE(json.at(1).toObject().value(QStringLiteral("ranMs")).toInteger(), 140);
+}
