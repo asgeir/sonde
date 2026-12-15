@@ -712,11 +712,23 @@ esac
         check(said is not None and f"pid {holder.pid} (" in said,
               f"the refused copy names the holder on stderr ({said})")
 
-        # A bridge that connects to the stopped holder: no answer to its discover, so it
-        # answers the client with who holds the socket and which copy couldn't listen.
+        # Three clients of the stopped holder, started together: each waits out the same
+        # unanswered discover (5 s), which one after another took three times as long.
+        # A bridge: no answer to its discover, so it answers the client with who holds the
+        # socket and which copy couldn't listen.
         second = StdioClient([program(BRIDGE), "--reconnect", local], stderr=subprocess.DEVNULL)
         clients.append(second)
         second.send(initialize("smoke"))
+        # The same through a relay, whose bridge inside answers its probe with that.
+        relay = StdioClient([program("sonde"), "bridge", "--docker", "label=app=1", local,
+                             "--answer-after", "0"], cwd=work,
+                            env=dict(env, PATH=work + os.pathsep + env.get("PATH", "")))
+        clients.append(relay)
+        relay.send(initialize("smoke", protocol="2025-06-18"))
+        # And sonde status.
+        status_run = subprocess.Popen([program("sonde"), "status"], cwd=work, env=env, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
         r = second.wait(1, timeout=30)
         why = (r or {}).get("error", {}).get("message", "")
         check("hasn't answered" in why and f"pid {holder.pid} (" in why and f"pid {newer.pid} (" in why,
@@ -727,12 +739,6 @@ esac
         check(r is not None and "hasn't answered" in r.get("error", {}).get("message", ""),
               f"and answers what comes next at once ({r})")
 
-        # The same through a relay, whose bridge inside answers its probe with that.
-        relay = StdioClient([program("sonde"), "bridge", "--docker", "label=app=1", local,
-                             "--answer-after", "0"], cwd=work,
-                            env=dict(env, PATH=work + os.pathsep + env.get("PATH", "")))
-        clients.append(relay)
-        relay.send(initialize("smoke", protocol="2025-06-18"))
         check(relay.wait(1) is not None, "a relay answers initialize itself")
         # The bridge inside says so on the relay's stderr first; "waiting for" is the relay's
         # own line, once it has ended that bridge and kept why.
@@ -747,8 +753,7 @@ esac
         check(f"pid {holder.pid} (" in why and f"pid {newer.pid} (" in why,
               f"and so does its answer to a call ({r})")
 
-        status = subprocess.run([program("sonde"), "status"], cwd=work, env=env,
-                                capture_output=True, text=True, timeout=30).stdout
+        status = status_run.communicate(timeout=30)[0]
         check(f"held by pid {holder.pid} (" in status and "doesn't answer" in status
               and f"pid {newer.pid} (" in status,
               f"sonde status says the same: {status!r}")
