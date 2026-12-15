@@ -11,9 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **The slowest smoke sections** ([0097](design/0097-faster-checks.md), "Later"): the
-  smoke test prints its five slowest sections, in CI's logs too. Next, one at a time: the
-  stale holder, the stream player, the tour and the reconnect runs.
+- **The stream player's smoke section on Windows** ([0097](design/0097-faster-checks.md),
+  "Later"): 113 of the smoke test's 184 s there, against 11 to 13 s on Linux and macOS.
+  Find what it waits for there.
 
 ## Next
 
@@ -28,6 +28,10 @@ is the order of work; the maintainer decides it.
   ones before inventing.
 - **1.16.0's known issues** ([changelog](../CHANGELOG.md#known-issues)): ids on a 32-bit
   build, and a failed bridge answering a JSON-RPC batch one request at a time.
+- **Smoke sections in parallel** within each run: most have ports and socket names of their
+  own, so it could roughly halve the smoke test, at the cost of more load on CI's runners
+  and output kept per section. It needs a decision of its own
+  ([0097](design/0097-faster-checks.md), implementation notes).
 
 ## Waiting
 

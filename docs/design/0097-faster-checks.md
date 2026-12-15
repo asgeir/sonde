@@ -219,11 +219,25 @@ Implemented in "Faster checks in the hooks and in CI (0097)" (2026-12-12).
   time goes on each platform. `sonde bridge --docker`'s six checks took 10 s each when run
   from a terminal: a bridge that fails before its client has asked anything waits 10 s
   for a first request, and the test's stdin stayed open without one. With stdin at its
-  end, as the pre-push hook has it and probably CI, they took 0.1 s: the stand-in `docker` echoed its command,
-  `--answer-after` in it, which the relay reads as a bridge inside too old to wait for
-  (0038): one attempt, not retries until `--timeout`. The stand-in now says something
-  else, each check asks `initialize` and keeps stdin open, and checks that the relay
-  answered it and ran `docker exec` more than once: about 1 s each, wherever it runs.
+  end, as the pre-push hook has it and probably CI, they took 0.1 s: the stand-in
+  `docker` echoed its command, `--answer-after` in it, which the relay reads as a bridge
+  inside too old to wait for (0038): one attempt, not retries until `--timeout`. The
+  stand-in now says something else, each check asks `initialize` and keeps stdin open,
+  and checks that the relay answered it and ran `docker exec` more than once: about 1 s
+  each, wherever it runs.
+- **The stale holder** ("Run the stale holder's three clients together in the smoke
+  test", 2026-12-15): a second bridge, a relay and `sonde status` each waited out the same
+  unanswered `server/discover`, one after another. Started together, the section took
+  8 s instead of 16, and both smoke runs 74 s instead of 89 on a Mac.
+- **What the other slow sections wait for** is mostly what they check: the stream
+  player's 3 s deadlock, two 1.5 s freezes and a second of audio; the tour's 2 s
+  `state_record` and its freeze, in the script the tour itself uses; the reconnect runs'
+  restarts. Shortening the stalls would save about 3 s and narrow the margins a loaded
+  Windows runner needs, so they stay. Running sections in parallel could save more; it is
+  on the roadmap's "Later", for a decision of its own.
+- **Measured in CI** (#103's run): Linux 72 s, macOS 93 s and Windows 184 s for each smoke
+  run. Windows' stream player took 113 s of that, against 11 to 13 s elsewhere: the next
+  thing to look at, on the roadmap's "Now".
 
 ## Decisions
 
