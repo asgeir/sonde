@@ -215,8 +215,8 @@ jobs:
 
       - name: Build, unit tests and smoke tests
         if: ${{ !matrix.packages && needs.changes.outputs.code == 'true' }}
-        # Probe (#111): one smoke test after the other on Windows, to see whether the
-        # stream player's slow calls come from the two runs starving each other of CPU.
+        # On Windows one smoke test after the other: side by side on a slower 4-core runner
+        # they starved each other's main threads, and calls took up to 23 s (0097).
         env:
           SONDE_SMOKE_SERIAL: ${{ runner.os == 'Windows' && '1' || '' }}
         run: python tools/check.py test

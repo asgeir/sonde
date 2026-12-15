@@ -401,7 +401,8 @@ def smoke_tests_together():
     runs = {"smoke test": program_env(SONDE_SMOKE_PORT_HALF="0"),
             "smoke test (SONDE_THREADED=1)": program_env(SONDE_THREADED="1", SONDE_SMOKE_PORT_HALF="1")}
     command = [sys.executable, "tests/smoke_test.py", str(build_dir())]
-    # SONDE_SMOKE_SERIAL=1: one after the other, to compare (a probe on Windows CI).
+    # SONDE_SMOKE_SERIAL=1: one after the other. Windows CI sets it: on its slower 4-core
+    # runners the two starved each other's main threads, and calls took seconds (0097).
     with ThreadPoolExecutor(1 if os.environ.get("SONDE_SMOKE_SERIAL") == "1" else len(runs)) as pool:
         results = dict(zip(runs, pool.map(lambda env: run_watched(command, env=env, live=False), runs.values())))
     ok = True
@@ -412,8 +413,7 @@ def smoke_tests_together():
         else:
             # Where the time went, for the slow sections (design 0097).
             for line in lines:
-                if line.startswith(("slowest sections", "slowest steps", "slowest stalls",
-                                    "snapshot cost")):
+                if line.startswith(("slowest sections", "slowest steps", "slowest stalls")):
                     print(f"    {name}: {line}", flush=True)
     return done(start, ok)
 

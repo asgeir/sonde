@@ -12,14 +12,12 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-15: on a Windows CI runner, some calls against stream-player take seconds.**
-  The smoke test's slowest steps ("Show the smoke test's slowest steps, not only its
-  sections", 2026-12-15) put most of Windows' 115 s stream player section in the tool
-  sweeps: two `mark_read` calls over HTTP took 19 s, five `state_snapshot` calls 12 s,
-  and two `mark_read` calls through `sonde-bridge` 9 s. On a Mac they take 1 to 40 ms,
-  and `mark_read`'s first answers about 290 kB, `state_snapshot`'s 500 B, so neither the
-  work nor the size alone explains it. An agent on Windows would wait as long. The sweep
-  now names a call that takes a second, with its answer's size, to find which.
+- **2026-12-15: a stall that Sonde's own tool call causes doesn't name the call.** The
+  stream player's stalls on Windows CI were `state_snapshot` and `mark_read` themselves,
+  but their events' `calls` was empty: it lists only calls Sonde answered early, during
+  the stall, that finished after it. Only the stack samples said which tool it was, and
+  only where Sonde's own frames have symbols. A fix: a `call` field naming the tool call
+  the stalled thread was running, from the server's own record of calls in progress.
 
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
@@ -45,6 +43,22 @@ the entry links to it.
   Whether that is enough is for its four measuring runs.
 
 ## Fixed
+
+- **2026-12-15: on a Windows CI runner, some calls against stream-player take seconds.**
+  The smoke test's slowest steps ("Show the smoke test's slowest steps, not only its
+  sections", 2026-12-15) put most of Windows' 115 s stream player section in the tool
+  sweeps: two `mark_read` calls over HTTP took 19 s, five `state_snapshot` calls 12 s,
+  and two `mark_read` calls through `sonde-bridge` 9 s. On a Mac they take 1 to 40 ms,
+  and `mark_read`'s first answers about 290 kB, `state_snapshot`'s 500 B, so neither the
+  work nor the size alone explains it. An agent on Windows would wait as long. The sweep
+  now names a call that takes a second, with its answer's size, to find which.
+  Fixed in "Keep Windows CI's smoke tests one after the other, and record why" (2026-12-15): the calls were starved, not slow. Each stall was the call
+  itself, in Sonde's frames, and its time went in allocating; but on an AMD Milan runner
+  the same `state_snapshot` took 0.75 s at best and 23.5 s in the sweep of one run. With
+  the two smoke tests run one after the other instead of side by side on the runner's four
+  cores, the longest stall there fell to 0.67 s and the section from 123 s to 31 s, at the
+  same cost per property value (about 40 µs on Milan in a Debug build, 15 µs on Zen 5,
+  3 µs on a Mac). An agent on Windows waits as long only on a machine as overloaded.
 
 - **2026-12-10: `sonde view`'s windows can't be seen over an application with windows of
   its own.** Checking design [0071](design/0071-windows-for-a-process-without-any.md)'s

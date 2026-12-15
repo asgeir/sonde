@@ -97,8 +97,10 @@ def report_stalls(client, since, most=3, least_ms=250):
             names[key] = names.get(key, 0) + sample.get("repeats", 1)
         top = sorted(names.items(), key=lambda kv: -kv[1])[:4]
         frames = "; ".join(f"{count}x {key}" for key, count in top)
-        parts.append(f"{d.get('blockedMs')} ms [{calls or 'no calls'}]"
-                     f" {len(d.get('samples', []))} samples: {frames or 'none named'}")
+        # calls: those Sonde answered during the stall, which finished after it.
+        early = f" [answered early: {calls}]" if calls else ""
+        parts.append(f"{d.get('blockedMs')} ms{early} {len(d.get('samples', []))} samples: "
+                     f"{frames or 'none named'}")
     print(f"slowest stalls ({len(stalls)} of {least_ms} ms or more, on {machine}): " + " | ".join(parts))
 
 
@@ -307,39 +309,8 @@ def run_stream_player(env):
             check(player.poll() is None, f"stream-player ({profile}): still running after the sweep")
         finally:
             stop_player(player)
-    report_snapshot_cost(port, player_env, log)
     log.close()
     work.cleanup()
-
-
-def report_snapshot_cost(port, env, log):
-    """Prints what a whole-application state_snapshot costs per property value, with two
-    sessions playing and with none: whether the decoder threads, allocating all the time, make
-    the main thread's allocations slower (one heap lock, in a Debug build on Windows). On a
-    line of its own that tools/check.py shows from a run that passes."""
-    costs = []
-    for sessions in ("2", "0"):
-        player = subprocess.Popen([program(PLAYER), "--sessions", sessions, "--loss", "0",
-                                   "--jitter", "0"], env=env, stdout=log, stderr=subprocess.STDOUT)
-        try:
-            wait_for_port(port, player)
-            client = HttpClient(port)
-            client.request("initialize", initialize("smoke")["params"])
-            client.notify("notifications/initialized")
-            time.sleep(2)  # playing, if it plays: the threads at work
-            best, values = None, 0
-            for _ in range(3):
-                started = time.perf_counter()
-                result, _ = client.call("state_snapshot")
-                took = time.perf_counter() - started
-                values = result.get("structuredContent", {}).get("values", 0) or 1
-                best = took if best is None else min(best, took)
-            costs.append(f"{sessions} sessions {best * 1e6 / values:.1f} us/value "
-                         f"({values} values, {best * 1000:.0f} ms)")
-        finally:
-            stop_player(player)
-    machine = f"{platform.processor() or platform.machine()}, {os.cpu_count()} CPUs"
-    print(f"snapshot cost, on {machine}: " + "; ".join(costs))
 
 
 def stop_player(player):
