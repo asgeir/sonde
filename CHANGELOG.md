@@ -65,6 +65,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A data race in stall sampling** ([a stall that lasts](docs/guide/tools.md#a-stall-that-lasts-and-every-thread)):
+  the samples of a stall, handed to the main thread while the sampler thread was still
+  adding to them, shared their storage with it, which ThreadSanitizer reported as a race.
+  They are now copied whole.
 - **`sonde view`'s windows can be listed and captured beside an application's own**
   ([watching a daemon](docs/guide/without-qt.md#watching-a-daemon-sonde-view), design
   [0114](docs/design/0114-the-viewers-windows-beside-the-applications.md)): on a widgets
