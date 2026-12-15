@@ -6,6 +6,7 @@
 | **Implemented in** | "Answer a call that blocks the main thread" (2026-12-05) |
 | **Created** | 2026-12-05 |
 | **Updated** | 2026-12-05 |
+| **Updated by** | [0116](0116-the-call-a-stall-was-in.md) (the calls a stall was in) |
 | **Related** | [0015](0015-threaded-transport.md) (WorkerThread mode), [0016](0016-main-thread-stack-samples.md) (stack samples), [0057](0057-a-pipeline-with-worker-threads.md) and [its field test](../field-tests/stream-player.md) |
 
 ## Summary
