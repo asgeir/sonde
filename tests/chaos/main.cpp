@@ -23,6 +23,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QThread>
 #include <QtCore/QThreadPool>
@@ -973,12 +974,15 @@ private:
     }
 
     /// @brief Workers that can still be reached with posted work: not on the thread
-    ///        without an event loop.
+    ///        without an event loop, and not moving. A move hands the work posted to its
+    ///        worker after it to the thread it goes to, inside moveToThread(): run there at
+    ///        once, a removal deleted the worker, or another move moved it again, while the
+    ///        first was still in moveToThread() on the old thread (TSan, 2026-12-15).
     QList<QTimer *> reachableWorkers() const
     {
         QList<QTimer *> out;
         for (QTimer *w : m_workers) {
-            if (m_where.value(w) != &m_noLoop)
+            if (m_where.value(w) != &m_noLoop && !m_moving->contains(w))
                 out << w;
         }
         return out;
@@ -1024,14 +1028,18 @@ private:
             return QStringLiteral("move worker: none");
         QTimer *w = m_random->pick(reachable);
         QThread *to = workerThread();
+        m_moving->insert(w);
         QMetaObject::invokeMethod(
                 w,
-                [w, to, closing = m_closing] {
+                [w, to, closing = m_closing, moving = m_moving, main = m_main] {
                     if (closing->load())
                         return;
                     w->stop();
                     w->moveToThread(to);
                     QMetaObject::invokeMethod(w, qOverload<>(&QTimer::start), Qt::QueuedConnection);
+                    // The last use of w here: from now on it may be posted to again.
+                    QMetaObject::invokeMethod(
+                            main.data(), [w, moving] { moving->remove(w); }, Qt::QueuedConnection);
                 },
                 Qt::QueuedConnection);
         m_where.insert(w, to);
@@ -1084,6 +1092,9 @@ private:
     QList<QObject *> m_anchors; ///< One on each loop thread, to post work to.
     QList<QTimer *> m_workers; ///< The worker objects; what the roots provider gives.
     QHash<QTimer *, QThread *> m_where; ///< The thread each was last sent to.
+    /// @brief Workers whose move hasn't finished, which nothing else is posted to. Used on
+    ///        the main thread only; shared with the moves, which end by posting there.
+    std::shared_ptr<QSet<QTimer *>> m_moving = std::make_shared<QSet<QTimer *>>();
     /// @brief Set once the world is closing: a worker's move still on its way does nothing.
     std::shared_ptr<std::atomic<bool>> m_closing = std::make_shared<std::atomic<bool>>(false);
     QList<QAction *> m_actions; ///< Main-thread objects whose signal a worker emits.
