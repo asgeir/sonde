@@ -436,10 +436,16 @@ never answered gets an error then, so the script hears which.
   transport follows the 2025-03-26 and later "Streamable HTTP" rules, and
   2026-07-28's; clients of the older `2024-11-05` HTTP+SSE transport use the
   local socket through the bridge instead.
-- HTTP: `POST /mcp` returns `application/json`. `GET /mcp` with
-  `Accept: text/event-stream` opens the notification stream. `DELETE /mcp`
-  ends the session. Sessions use `Mcp-Session-Id` and expire after 30 minutes
-  idle without a stream.
+- HTTP: `POST /mcp` returns `application/json`, unless a tool call reports
+  progress before it is answered. Then the answer is a server-sent-event
+  stream: the progress, then the response, which ends the stream and the
+  connection (`Connection: close`). A batch's responses are an event each. So
+  progress arrives before its call's answer, with or without a GET stream
+  (design [0118](../design/0118-progress-on-the-calls-own-stream.md)). `GET
+  /mcp` with `Accept: text/event-stream` opens the notification stream, for
+  everything that belongs to no one request: log messages, list changes and
+  resource updates. `DELETE /mcp` ends the session. Sessions use
+  `Mcp-Session-Id` and expire after 30 minutes idle without a stream.
 - The local socket carries newline-delimited JSON-RPC.
 - Before 2026-07-28, a request before `initialize` gets JSON-RPC error
   -32002, as MCP requires, and so does one from a client still waiting for
