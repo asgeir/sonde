@@ -11,16 +11,15 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item comes from "Next", when the maintainer picks it.
+- **The slowest smoke sections** ([0097](design/0097-faster-checks.md), "Later"): the
+  smoke test prints its five slowest sections, in CI's logs too. Next, one at a time: the
+  stale holder, the stream player, the tour and the reconnect runs.
 
 ## Next
 
-- **The open [rough edges](rough-edges.md#open),** smallest first. One needs a design:
-  `sonde view`'s windows over an application with windows of its own.
+- **The open [rough edges](rough-edges.md#open),** smallest first.
 - **CI, after [0097](design/0097-faster-checks.md):** sccache's cache errors on Windows
-  (20 of 60 calls) and the packages job's 140 calls it can't cache; the Windows smoke
-  tests side by side, as on Linux and macOS; the slowest smoke sections (the stream
-  player, the tour, the reconnect waits).
+  (20 of 60 calls) and the packages job's 140 calls it can't cache.
 
 ## Later
 

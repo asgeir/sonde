@@ -406,6 +406,11 @@ def smoke_tests_together():
         if not passed:
             ok = False
             show_failure([f"{name} failed:", *smoke_failures(lines)])
+        else:
+            # Where the time went, for the slow sections (design 0097).
+            for line in lines:
+                if line.startswith("slowest sections"):
+                    print(f"    {name}: {line}", flush=True)
     return done(start, ok)
 
 
