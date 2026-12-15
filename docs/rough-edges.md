@@ -12,6 +12,15 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-15: on a Windows CI runner, some calls against stream-player take seconds.**
+  The smoke test's slowest steps ("Show the smoke test's slowest steps, not only its
+  sections", 2026-12-15) put most of Windows' 115 s stream player section in the tool
+  sweeps: two `mark_read` calls over HTTP took 19 s, five `state_snapshot` calls 12 s,
+  and two `mark_read` calls through `sonde-bridge` 9 s. On a Mac they take 1 to 40 ms,
+  and `mark_read`'s first answers about 290 kB, `state_snapshot`'s 500 B, so neither the
+  work nor the size alone explains it. An agent on Windows would wait as long. The sweep
+  now names a call that takes a second, with its answer's size, to find which.
+
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on

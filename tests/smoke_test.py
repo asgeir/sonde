@@ -84,7 +84,7 @@ def main():
     slowest = ", ".join(f"{name} {seconds:.1f} s" for seconds, name in sorted(times, reverse=True)[:5])
     print(f"\nslowest sections, of {time.monotonic() - start:.1f} s: {slowest}", flush=True)
     # A check's text may run over several lines: its first is enough, and keeps this one line.
-    steps = "; ".join(f"{seconds:.1f} s before \"{(what.splitlines() or [''])[0][:70]}\""
+    steps = "; ".join(f"{seconds:.1f} s before \"{(what.splitlines() or [''])[0][:120]}\""
                       for seconds, what in slowest_steps(8))
     print(f"slowest steps: {steps}", flush=True)
     return report()

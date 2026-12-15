@@ -3,7 +3,9 @@ whole application, on an object of a worker thread, and on a main-thread object.
 passes if it is answered, as a result or as a tool error; ThreadSanitizer, in the TSan
 workflow, reports a tool that reads the worker object from the main thread."""
 
+import json
 import re
+import time
 
 from mcptest import check
 
@@ -149,13 +151,18 @@ def run_sweep(client, log_path, label="sweep", events=False, profile=None):
         if tool not in listed:
             continue
         unanswered = []
+        slowest = (0.0, 0, None)  # (seconds, the answer's bytes, arguments)
         for args in calls:
             arguments = fill(args, found)
+            started = time.monotonic()
             try:
                 body = client.request("tools/call", {"name": tool, "arguments": arguments})
             except Exception as e:  # a dropped connection, a timeout, a status other than 200
                 unanswered.append(f"{arguments}: {e}")
                 continue
+            took = time.monotonic() - started
+            if took > slowest[0]:
+                slowest = (took, len(json.dumps(body)), arguments)
             if "result" not in body and "error" not in body:
                 unanswered.append(f"{arguments}: {body}")
                 continue
@@ -167,7 +174,12 @@ def run_sweep(client, log_path, label="sweep", events=False, profile=None):
             if (tool in ("input_keys", "input_text") and not body.get("result", {}).get("isError")
                     and not {"focusBefore", "focusAfter"} <= set(structured)):
                 unanswered.append(f"{arguments}: no focusBefore and focusAfter in {structured}")
-        check(not unanswered, f"{label}: {tool}, {len(calls)} call(s) answered"
+        # A call that took a second names itself, with its answer's size: on a Windows CI
+        # runner some took ten (the smoke test's slowest steps), where they take milliseconds
+        # elsewhere.
+        seconds, size, arguments = slowest
+        took = f" (slowest {seconds:.1f} s, {size // 1000} kB, {arguments})" if seconds >= 1 else ""
+        check(not unanswered, f"{label}: {tool}, {len(calls)} call(s) answered{took}"
               + ("" if not unanswered else ": " + "; ".join(unanswered)))
 
     if events:
