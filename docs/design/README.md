@@ -129,6 +129,7 @@ supersedes it.
 | [0114](0114-the-viewers-windows-beside-the-applications.md) | The viewer's windows beside the application's | Implemented | 2026-12-14 |
 | [0115](0115-building-quickjs-ourselves.md) | Building QuickJS from our own target | Implemented | 2026-12-15 |
 | [0116](0116-the-call-a-stall-was-in.md) | The call a stall was in | Implemented | 2026-12-15 |
+| [0117](0117-sonde-in-an-application-that-doesnt-embed-it.md) | Sonde in an application that doesn't embed it | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
