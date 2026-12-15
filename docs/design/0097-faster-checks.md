@@ -248,6 +248,17 @@ Implemented in "Faster checks in the hooks and in CI (0097)" (2026-12-12).
   flag): sccache counts a failed preprocessor as one, and they cost nothing. Its "shared
   pdb" calls are `tests/package_test.py`'s own configures and test applications, which
   don't get `/Z7`; they are small, and stay uncached.
+- **The stream player on Windows** ("Keep Windows CI's smoke tests one after the other, and record why" (2026-12-15)). Its section took 26 to 123 s
+  from run to run. The section now prints its slowest stalls, with each stack sample's
+  innermost frames: the slow calls were `state_snapshot` and `mark_read` themselves,
+  allocating, in Sonde's frames, with no other thread holding them up (two playing sessions
+  made a snapshot 1.3 times dearer than none). What varied was the runner: AMD Milan ones
+  took about 40 µs per property value, Zen 5 ones 15 µs, and on Milan one snapshot took
+  0.75 s at best and 23.5 s in the sweep of the same run. Run one after the other, the two
+  smoke tests no longer starve each other's main threads on four cores: on Milan the
+  longest stall fell from 23.5 s to 0.67 s and the section to 31 s, and both runs took
+  205 s against 183 to 196 s side by side. On Zen 5 it costs 30 s (170 s against 137 s).
+  So Windows CI sets `SONDE_SMOKE_SERIAL=1`, and the other systems keep them side by side.
 
 ## Decisions
 

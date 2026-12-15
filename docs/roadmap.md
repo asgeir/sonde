@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **The stream player's smoke section on Windows** ([0097](design/0097-faster-checks.md),
-  "Later"): 113 of the smoke test's 184 s there, against 11 to 13 s on Linux and macOS.
-  Find what it waits for there.
+Nothing: the maintainer picks the next item from "Next".
 
 ## Next
 
