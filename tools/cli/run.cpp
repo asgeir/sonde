@@ -9,6 +9,7 @@
 
 #include "localname_p.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -241,8 +242,42 @@ void build(const QJsonObject &config, const Project &project)
                   .arg(QString::number(static_cast<double>(started.elapsed()) / 1000.0, 'f', 1)));
 }
 
-/// @brief The environment the application gets: `sonde`'s, with "env" and the endpoints of
-///        @p config.
+/// @brief libsonde-inject for "inject": true (design 0117): beside `sonde` in a build
+///        directory, or in the library directory of the prefix it is installed in.
+QString injectLibrary()
+{
+#if defined(Q_OS_MACOS)
+    const QString name = QStringLiteral("libsonde-inject.dylib");
+#else
+    const QString name = QStringLiteral("libsonde-inject.so");
+#endif
+    const QDir here(QCoreApplication::applicationDirPath());
+    for (const QString &dir : { QStringLiteral("."), QStringLiteral(SONDE_RELATIVE_LIBDIR) }) {
+        const QFileInfo candidate(here.filePath(dir + QLatin1Char('/') + name));
+        if (candidate.isFile())
+            return candidate.canonicalFilePath();
+    }
+    fail(QStringLiteral("\"inject\" needs %1, beside %2 or in %3: build Sonde with "
+                        "SONDE_BUILD_INJECT")
+                 .arg(name, nativePath(here.path()),
+                      nativePath(QDir::cleanPath(
+                              here.filePath(QStringLiteral(SONDE_RELATIVE_LIBDIR))))));
+}
+
+/// @brief Puts @p library first in the loader's variable of @p env, before any it has.
+void addInjection(QProcessEnvironment &env, const QString &library)
+{
+#if defined(Q_OS_MACOS)
+    const QString variable = QStringLiteral("DYLD_INSERT_LIBRARIES");
+#else
+    const QString variable = QStringLiteral("LD_PRELOAD");
+#endif
+    const QString before = env.value(variable);
+    env.insert(variable, before.isEmpty() ? library : library + QLatin1Char(':') + before);
+}
+
+/// @brief The environment the application gets: `sonde`'s, with "env", the endpoints of
+///        @p config and, if it says "inject", libsonde-inject.
 QProcessEnvironment applicationEnvironment(const QJsonObject &config)
 {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -253,6 +288,15 @@ QProcessEnvironment applicationEnvironment(const QJsonObject &config)
         env.insert(QStringLiteral("SONDE_LOCAL"), pyStr(config.value(QStringLiteral("local"))));
     if (config.contains(QStringLiteral("http")))
         env.insert(QStringLiteral("SONDE_HTTP"), pyStr(config.value(QStringLiteral("http"))));
+    if (const QJsonValue inject = config.value(QStringLiteral("inject"));
+        inject.isString() || inject.toBool()) {
+#ifdef Q_OS_WIN
+        fail(QStringLiteral("\"inject\" needs LD_PRELOAD or DYLD_INSERT_LIBRARIES, which "
+                            "Windows hasn't: link Sonde into the application (design 0117)"));
+#else
+        addInjection(env, inject.isString() ? inject.toString() : injectLibrary());
+#endif
+    }
 #ifdef Q_OS_WIN
     // A Qt application on Windows writes its messages (qInfo(), Sonde's warnings) to stderr
     // only if it has a console window; otherwise they go to the debugger, not app.log. When
@@ -498,6 +542,17 @@ void status(const QJsonObject &config, const Project &project)
     }
     for (const QString &line : socketReport(ends, readPid(project)))
         print(line);
+    // Whether "inject" put Sonde in, or the application has its own (design 0117).
+    if (const QJsonValue inject = config.value(QStringLiteral("inject"));
+        (inject.isString() || inject.toBool()) && !ends.local().isEmpty()) {
+        if (const std::optional<QJsonObject> info = appInfoOverSocket(ends.local());
+            info && !info->isEmpty()) {
+            print(info->value(QStringLiteral("injected")).toBool()
+                          ? QStringLiteral("Sonde injected (\"inject\")")
+                          : QStringLiteral("not injected: the application embeds Sonde, and its "
+                                           "own server answers"));
+        }
+    }
 }
 
 void showLog(const Project &project, int lines)

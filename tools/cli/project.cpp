@@ -135,6 +135,12 @@ QString configError(const QJsonObject &config, const QString &path)
         return QStringLiteral("%1: set \"local\" (a socket name) and/or \"http\" (a port)")
                 .arg(path);
     }
+    if (const QJsonValue inject = config.value(QStringLiteral("inject"));
+        !inject.isUndefined() && !inject.isBool() && !inject.isString()) {
+        return QStringLiteral("%1: \"inject\" must be true, false or the path of "
+                              "libsonde-inject")
+                .arg(path);
+    }
     // sonde start converts it to milliseconds as an integer: a day at most always fits.
     if (const QJsonValue ready = config.value(QStringLiteral("readyTimeout"));
         !ready.isUndefined()) {

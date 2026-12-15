@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Start Sonde in an application that doesn't embed it (0117)" (2026-12-15) |
 | **Created** | 2026-12-15 |
 | **Updated** | 2026-12-15 |
 | **Related** | [0030](0030-sonde-command-in-cpp.md) (`sonde start`), [0081](0081-tool-profiles.md) (profiles) |
@@ -205,6 +206,43 @@ the agent-loop guide's configuration table gains `inject`.
 - **Ship the agent's version as an example** in `examples/`. Quick, but it would carry
   the pitfalls above into every copy.
 - **A Qt plugin everywhere** (D1's B): rejected for what it replaces.
+
+## Implementation notes
+
+"Start Sonde in an application that doesn't embed it (0117)" (2026-12-15):
+
+- **An application that embeds Sonde already,** a case the design missed. D5 said such an
+  application would find nothing to listen on. That holds only if it listens from the
+  variables; our widgets demo listens on fixed endpoints when they are unset. Worse, on
+  macOS the mere presence of the second copy crashed it: the loader merged the two copies'
+  template code (Qt's slot wrappers, which are weak symbols), so the demo's own
+  `FocusEventSource` slot was checked against the injected copy's type, and Qt's
+  assertion stopped it. *Decided (2026-12-15):* one Sonde per process. The library and
+  Sonde's libraries are built with inline symbols hidden (`VISIBILITY_INLINES_HIDDEN`),
+  so loading it can't merge anything; and when the process has Sonde already (a shared
+  Sonde library loaded, or `Sonde::Server`'s constructor in the main program), it starts
+  nothing, says so, and leaves the `SONDE_*` variables for the application's own server,
+  which then listens where `sonde start` asked. With inline symbols hidden, two copies
+  ran side by side on macOS, each answering.
+- **Finding Sonde in a Linux executable.** A Linux executable exports no symbols unless
+  linked with `-rdynamic`, so the constructor's symbol, which finds Sonde in a macOS
+  one, isn't there; in the GCC container both servers started, and the second copy's
+  stack sampling found the signal taken. *Decided (2026-12-15):* `server.cpp` puts an
+  ELF note (owner "Sonde", type 1, a few bytes) in every program that creates a server,
+  and the library looks for it in the main program's loaded headers. It survives
+  stripping and `--gc-sections`, and needs no file reading.
+- **Parts have tools too.** The Qt Quick part registers `qml_eval`, `qml_binding` and the
+  QML window tools once the server exists, as an embedding application's
+  `installQmlTools()` does; so a part exports `sondeInjectTools(Server &)` besides
+  `sondeInjectIntegration()`.
+- **Qt QML counts as Qt Quick.** A QML application may load Qt Quick only with its first
+  `import QtQuick`, after the startup function; Qt QML is loaded by then.
+- **D2 held:** in a QML application whose engine `main()` creates, `qml_binding` reports
+  a property bound, which needs the integration installed before that engine.
+- **Where `sonde` finds it:** beside itself in a build directory, or in the library
+  directory of an installed prefix, where the install rules put the three libraries.
+  `sonde status` asks `app_info` over the local socket whether the server was injected.
+- **The macOS question** stays a sentence in the guide: no detection.
 
 ## Open questions
 

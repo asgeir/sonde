@@ -93,6 +93,14 @@ function(sonde_install)
         set_target_properties(sonde-cli PROPERTIES INSTALL_RPATH "${rpath}" INSTALL_RPATH_USE_LINK_PATH ON)
         install(TARGETS sonde-cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
+    # libsonde-inject and its parts (design 0117), which sonde looks for in the library
+    # directory; they keep the RPATH to Qt's, and find each other beside them.
+    foreach(target SondeInject SondeInjectWidgets SondeInjectQuick)
+        if(TARGET ${target})
+            set_target_properties(${target} PROPERTIES INSTALL_RPATH_USE_LINK_PATH ON)
+            install(TARGETS ${target} LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+        endif()
+    endforeach()
     # sonde-viewer, which `sonde view` looks for beside sonde (design 0071).
     if(TARGET sonde-viewer)
         set_target_properties(sonde-viewer PROPERTIES INSTALL_RPATH "${rpath}" INSTALL_RPATH_USE_LINK_PATH ON)

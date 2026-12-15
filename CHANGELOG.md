@@ -12,6 +12,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   tool calls and resource reads whose handlers ran on the main thread during the stall,
   in `insideCalls` and a line of its message, so a stall that Sonde's own call caused says
   so without reading its stack samples. An ongoing stall names the calls still running.
+- **Sonde in an application that doesn't embed it** ([without changing the application](docs/guide/using.md#without-changing-the-application),
+  design [0117](docs/design/0117-sonde-in-an-application-that-doesnt-embed-it.md)): on
+  Linux and macOS, `libsonde-inject`, put in by `LD_PRELOAD` or
+  `DYLD_INSERT_LIBRARIES`, starts a server with the standard tools and the integrations of
+  the toolkits the application has. `"inject": true` in `.sonde/config.json` has
+  `sonde start` do it, and `sonde status` says so. It starts nothing in an application
+  that embeds Sonde, or one built with another Qt, and removes itself from the
+  environment its children get. The CMake option `SONDE_BUILD_INJECT` builds it.
 - **`sonde resources` and `sonde read URI`** ([trying it by hand](docs/guide/using.md#trying-it-by-hand),
   design [0112](docs/design/0112-resources-from-the-command-line.md)): list an
   application's resources and resource templates, and read one, from the shell, as

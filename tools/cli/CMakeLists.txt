@@ -55,6 +55,10 @@ target_include_directories(sonde_cli
     PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
 target_link_libraries(sonde_cli PUBLIC Qt6::Core Qt6::Network Sonde::Core sonde_bridge_core)
 target_compile_definitions(sonde_cli PRIVATE SONDE_VERSION_STRING="${PROJECT_VERSION}")
+# Where an installed sonde finds libsonde-inject (design 0117), from its own directory.
+file(RELATIVE_PATH sonde_relative_libdir "/prefix/${CMAKE_INSTALL_BINDIR}"
+     "/prefix/${CMAKE_INSTALL_LIBDIR}")
+target_compile_definitions(sonde_cli PRIVATE SONDE_RELATIVE_LIBDIR="${sonde_relative_libdir}")
 # The command ends with an exception (Exit, in common.h) that main() catches, so it is built
 # with exceptions even in an application built without them (-fno-exceptions, or MSVC without
 # /EHsc). PUBLIC: its program and its tests catch Exit too. RTTI it doesn't need.
