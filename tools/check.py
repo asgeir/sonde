@@ -401,7 +401,8 @@ def smoke_tests_together():
     runs = {"smoke test": program_env(SONDE_SMOKE_PORT_HALF="0"),
             "smoke test (SONDE_THREADED=1)": program_env(SONDE_THREADED="1", SONDE_SMOKE_PORT_HALF="1")}
     command = [sys.executable, "tests/smoke_test.py", str(build_dir())]
-    with ThreadPoolExecutor(len(runs)) as pool:
+    # SONDE_SMOKE_SERIAL=1: one after the other, to compare (a probe on Windows CI).
+    with ThreadPoolExecutor(1 if os.environ.get("SONDE_SMOKE_SERIAL") == "1" else len(runs)) as pool:
         results = dict(zip(runs, pool.map(lambda env: run_watched(command, env=env, live=False), runs.values())))
     ok = True
     for name, (passed, lines) in results.items():
