@@ -84,6 +84,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Progress over HTTP arrives before its call's answer** ([protocol](docs/guide/reference.md#protocol),
+  design [0118](docs/design/0118-progress-on-the-calls-own-stream.md)): in a session
+  (2025-11-25 and earlier), a call's progress went to the GET stream and its answer to the
+  POST, so the last progress could arrive after the answer, and a client with no GET stream
+  got none. A POST's answer now becomes a server-sent-event stream when its call reports
+  progress, with the progress first; a call that reports none is answered with JSON, as
+  before. MCP's conformance suite found it, in `tools-call-with-progress`.
 - **A data race in stall sampling** ([a stall that lasts](docs/guide/tools.md#a-stall-that-lasts-and-every-thread)):
   the samples of a stall, handed to the main thread while the sampler thread was still
   adding to them, shared their storage with it, which ThreadSanitizer reported as a race.

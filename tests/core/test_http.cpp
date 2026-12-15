@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 using namespace Sonde;
 using namespace SondeTest;
 
@@ -31,6 +33,60 @@ protected:
             QTimer::singleShot(100, call.context(),
                                [call] { call.finish(ToolResult::text(QStringLiteral("slow"))); });
         });
+        // As the conformance suite's test_tool_with_progress: three steps, then the answer,
+        // or held for the test to finish (design 0118).
+        ToolDefinition steps;
+        steps.name = QStringLiteral("steps");
+        server.addAsyncTool(steps, [this](const ToolCall &call) {
+            call.reportProgress(0, 100);
+            call.reportProgress(50, 100);
+            call.reportProgress(100, 100);
+            if (call.arguments().value(QStringLiteral("hold")).toBool()) {
+                held << call;
+            } else {
+                call.finish(ToolResult::text(QStringLiteral("stepped")));
+            }
+        });
+    }
+
+    /// @brief A tools/call request body for @p tool, with @p token as its progress token if
+    ///        it isn't null.
+    static QJsonObject callWithProgress(int id, const QString &tool, const QJsonValue &token,
+                                        const QJsonObject &arguments = { })
+    {
+        QJsonObject params{ { QStringLiteral("name"), tool },
+                            { QStringLiteral("arguments"), arguments } };
+        if (!token.isNull()) {
+            params.insert(QStringLiteral("_meta"),
+                          QJsonObject{ { QStringLiteral("progressToken"), token } });
+        }
+        return QJsonObject{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                            { QStringLiteral("id"), id },
+                            { QStringLiteral("method"), QStringLiteral("tools/call") },
+                            { QStringLiteral("params"), params } };
+    }
+
+    /// @brief The headers of a session's POST that accepts either answer.
+    static QList<QPair<QByteArray, QByteArray>> sessionHeaders(const QByteArray &session)
+    {
+        return { { "Mcp-Session-Id", session },
+                 { "Content-Type", "application/json" },
+                 { "Accept", "application/json, text/event-stream" } };
+    }
+
+    /// @brief The progress values in @p messages for @p token, in order.
+    static QList<double> progressOf(const QList<QJsonObject> &messages, const QJsonValue &token)
+    {
+        QList<double> values;
+        for (const QJsonObject &m : messages) {
+            const QJsonObject params = m.value(QStringLiteral("params")).toObject();
+            if (m.value(QStringLiteral("method")).toString()
+                        == QLatin1StringView("notifications/progress")
+                && params.value(QStringLiteral("progressToken")) == token) {
+                values << params.value(QStringLiteral("progress")).toDouble();
+            }
+        }
+        return values;
     }
 
     /// @brief A JSON-RPC request body.
@@ -46,6 +102,7 @@ protected:
 
     Server server; ///< Server under test.
     quint16 port = 0; ///< HTTP port.
+    QList<ToolCall> held; ///< Calls to "steps" with "hold", for the test to finish.
 };
 
 } // namespace
@@ -402,4 +459,117 @@ TEST_F(HttpTest, AModernRequestInABatchIsRefused)
                       .value(QStringLiteral("code"))
                       .toInt(),
               -32600);
+}
+
+TEST_F(HttpTest, ProgressStreamsTheAnswerAheadOfIt)
+{
+    // Design 0118: with no GET stream open, a call's progress still arrives, on the POST's
+    // answer, before the result, and the stream ends with the result.
+    HttpClient c(port);
+    c.initialize();
+    const QJsonValue token = QStringLiteral("progress-test-1");
+    const StreamedPost p(port,
+                         QJsonDocument(callWithProgress(5, QStringLiteral("steps"), token))
+                                 .toJson(QJsonDocument::Compact),
+                         sessionHeaders(c.sessionId()));
+    ASSERT_TRUE(p.waitFor(QString()));
+    EXPECT_TRUE(p.head().startsWith("HTTP/1.1 200"));
+    EXPECT_TRUE(p.head().contains("Content-Type: text/event-stream"));
+    EXPECT_EQ(progressOf(p.messages(), token), (QList<double>{ 0, 50, 100 }));
+    const qsizetype answer = p.find(QString());
+    EXPECT_EQ(answer, p.messages().size() - 1);
+    EXPECT_EQ(p.messages().at(answer).value(QStringLiteral("id")).toInt(), 5);
+    EXPECT_EQ(resultText(p.messages().at(answer).value(QStringLiteral("result")).toObject()),
+              QStringLiteral("stepped"));
+    EXPECT_TRUE(p.waitForClose());
+    // The session goes on, on another connection.
+    EXPECT_TRUE(c.request(QStringLiteral("ping")).contains(QStringLiteral("result")));
+}
+
+TEST_F(HttpTest, ACallWithoutProgressIsAnsweredWithJson)
+{
+    HttpClient c(port);
+    c.initialize();
+    // A token, but no progress: plain JSON, as before (decision 1).
+    const StreamedPost p(
+            port,
+            QJsonDocument(callWithProgress(6, QStringLiteral("echo"), 7,
+                                           { { QStringLiteral("v"), QStringLiteral("x") } }))
+                    .toJson(QJsonDocument::Compact),
+            sessionHeaders(c.sessionId()));
+    ASSERT_TRUE(p.waitFor(QString()));
+    EXPECT_TRUE(p.head().contains("Content-Type: application/json"));
+    EXPECT_EQ(p.messages().size(), 1);
+}
+
+TEST_F(HttpTest, ProgressNeverGoesOnTheGetStream)
+{
+    HttpClient c(port);
+    c.initialize();
+    c.request(QStringLiteral("logging/setLevel"),
+              { { QStringLiteral("level"), QStringLiteral("debug") } });
+    SseStream get(port, c.sessionId());
+    ASSERT_EQ(get.waitForStatus(), 200);
+
+    const QJsonValue token = 3;
+    StreamedPost p(port,
+                   QJsonDocument(callWithProgress(8, QStringLiteral("steps"), token,
+                                                  { { QStringLiteral("hold"), true } }))
+                           .toJson(QJsonDocument::Compact),
+                   sessionHeaders(c.sessionId()));
+    ASSERT_TRUE(waitUntil([&] { return progressOf(p.messages(), token).size() == 3; }));
+    // Its client gave up: progress after that goes nowhere, not to the GET stream.
+    p.close();
+    ASSERT_TRUE(waitUntil([&] { return held.size() == 1; }));
+    held.constFirst().reportProgress(75, 100);
+    held.takeFirst().finish(ToolResult::text(QStringLiteral("late")));
+
+    // The GET stream is in order: by this message, anything sent to it before has arrived.
+    server.sendLogMessage(LogLevel::Info, QStringLiteral("t"), QStringLiteral("marker"));
+    ASSERT_TRUE(get.waitForMessage(QStringLiteral("notifications/message")));
+    EXPECT_TRUE(progressOf(get.messages(), token).isEmpty());
+    EXPECT_TRUE(c.request(QStringLiteral("ping")).contains(QStringLiteral("result")));
+}
+
+TEST_F(HttpTest, ABatchStreamsEachAnswer)
+{
+    // 2025-03-26 batches: each answer is an event of its own, and the stream ends after the
+    // last (decision 4).
+    HttpClient c(port);
+    c.initialize();
+    const QJsonValue token = QStringLiteral("b");
+    QJsonArray batch;
+    batch.append(QJsonDocument::fromJson(rpc(20, QStringLiteral("ping"))).object());
+    batch.append(callWithProgress(21, QStringLiteral("steps"), token,
+                                  { { QStringLiteral("hold"), true } }));
+    batch.append(
+            QJsonDocument::fromJson(rpc(22, QStringLiteral("tools/call"),
+                                        { { QStringLiteral("name"), QStringLiteral("slow") } }))
+                    .object());
+    const StreamedPost p(port, QJsonDocument(batch).toJson(QJsonDocument::Compact),
+                         sessionHeaders(c.sessionId()));
+    ASSERT_TRUE(waitUntil([&] { return progressOf(p.messages(), token).size() == 3; }));
+    EXPECT_TRUE(p.head().contains("Content-Type: text/event-stream"));
+    ASSERT_TRUE(waitUntil([&] { return held.size() == 1; }));
+    held.takeFirst().finish(ToolResult::text(QStringLiteral("done")));
+    ASSERT_TRUE(p.waitForClose());
+
+    QList<int> ids;
+    for (const QJsonObject &m : p.messages()) {
+        if (!m.contains(QStringLiteral("method")))
+            ids << m.value(QStringLiteral("id")).toInt();
+    }
+    std::sort(ids.begin(), ids.end());
+    EXPECT_EQ(ids, (QList<int>{ 20, 21, 22 }));
+    qsizetype answer21 = -1;
+    qsizetype lastProgress = -1;
+    for (qsizetype i = 0; i < p.messages().size(); ++i) {
+        const QJsonObject &m = p.messages().at(i);
+        if (m.value(QStringLiteral("id")).toInt() == 21 && !m.contains(QStringLiteral("method")))
+            answer21 = i;
+        if (m.value(QStringLiteral("method")).toString()
+            == QLatin1StringView("notifications/progress"))
+            lastProgress = i;
+    }
+    EXPECT_LT(lastProgress, answer21);
 }

@@ -130,7 +130,7 @@ supersedes it.
 | [0115](0115-building-quickjs-ourselves.md) | Building QuickJS from our own target | Implemented | 2026-12-15 |
 | [0116](0116-the-call-a-stall-was-in.md) | The call a stall was in | Implemented | 2026-12-15 |
 | [0117](0117-sonde-in-an-application-that-doesnt-embed-it.md) | Sonde in an application that doesn't embed it | Implemented | 2026-12-15 |
-| [0118](0118-progress-on-the-calls-own-stream.md) | Progress on the call's own stream | Accepted | |
+| [0118](0118-progress-on-the-calls-own-stream.md) | Progress on the call's own stream | Implemented | 2026-12-15 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

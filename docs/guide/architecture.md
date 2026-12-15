@@ -200,8 +200,12 @@ client                HttpTransport              ServerPrivate                 t
 5. **The transport** writes the response.
 
 Notifications (messages without an `id`) follow the same path but get no
-reply. Server-to-client messages, such as log notifications, progress and
-`list_changed`, go through `Session::notify` instead (see below).
+reply. Server-to-client messages, such as log notifications and
+`list_changed`, go through `Session::notify` instead (see below). A call's
+progress goes through `ServerPrivate::notifyRequest()`: over HTTP in a
+session, that is the answer to the call's own POST, from the session's
+`requestStreams`, which turns into an event stream at the first progress
+(design 0118); elsewhere it is `notify`.
 
 ## Transports
 

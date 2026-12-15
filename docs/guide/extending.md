@@ -121,6 +121,8 @@ Rules for `ToolCall`:
   is sent from the server's thread, and `onCancelled` callbacks run there.
   `context()` lives on the server's thread: use it as a parent or a
   connection context only there.
+- Progress reaches the client before the call's answer, on every transport;
+  progress reported after `finish()` is dropped.
 - If the client cancels or disconnects, the `onCancelled` callbacks run, and
   any later `finish()` is dropped.
 

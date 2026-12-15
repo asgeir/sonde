@@ -196,6 +196,12 @@ struct Session
     LogLevel logLevel = LogLevel::Info; ///< Minimum level for log notifications.
     QSet<QString> subscriptions; ///< Subscribed resource URIs.
     NotifyFunction notify; ///< Stream to the client; empty if none is open.
+    /// @brief A call's progress goes only on the answer to its own request: set for a
+    ///        session over HTTP, whose notify is its GET stream (design 0118).
+    bool progressOnRequest = false;
+    /// @brief The answers to this session's requests being answered over HTTP, by request
+    ///        key: where each call's progress goes (design 0118).
+    QHash<QString, NotifyFunction> requestStreams;
     QHash<QString, std::weak_ptr<ToolCallPrivate>>
             activeCalls; ///< In-flight tool calls by request key.
     /// @brief Resource reads and Sonde's own methods in flight, which count with the tool
@@ -871,6 +877,11 @@ public:
                        const ReplyFunction &reply);
     /// @brief Sends a notification on a session's stream (dropped if it has none).
     void notify(Session &session, const QString &method, const QJsonObject &params);
+    /// @brief Sends a notification that belongs to the request @p requestKey: on its answer
+    ///        if the session has progressOnRequest (dropped once answered), otherwise as
+    ///        notify() does (design 0118).
+    void notifyRequest(Session &session, const QString &requestKey, const QString &method,
+                       const QJsonObject &params);
     /// @brief Whether a connection with @p pending bytes not yet read by its client is above
     ///        limits.maxPendingWriteBytes: no more requests from it, no notifications to it.
     bool aboveWriteMark(qint64 pending) const;
@@ -1018,6 +1029,7 @@ public:
 private:
     using Request = Http::Request; ///< A parsed HTTP request.
     struct Connection;
+    struct PendingPost;
     /// @brief Accepts pending connections.
     void onNewConnection();
     /// @brief Forgets a closed connection: cancels its 2026-07-28 request, and ends the GET
@@ -1044,9 +1056,14 @@ private:
     ///        plain response if it never streamed; then ends its sessionless session.
     void finishModern(QTcpSocket *socket, const Request &request, const QString &sessionId,
                       const QJsonObject &response);
-    /// @brief Turns the response to @p socket's 2026-07-28 request into a server-sent-event
-    ///        stream, if it isn't one yet: called at its first notification.
-    void startModernStream(QTcpSocket *socket, const Request &request);
+    /// @brief Turns the answer to @p socket's POST into a server-sent-event stream, if it
+    ///        isn't one yet: called at a 2026-07-28 request's first notification, or a
+    ///        session call's first progress (design 0118).
+    void startAnswerStream(QTcpSocket *socket, const Request &request);
+    /// @brief Where a notification that belongs to the request @p socket is answering goes:
+    ///        its answer, which turns into a stream at the first. @p head is the request,
+    ///        without its body.
+    NotifyFunction answerStreamWriter(QTcpSocket *socket, const Request &head);
     /// @brief The messages in a POST body (@p batch set if it was an array), or std::nullopt after writing an error.
     std::optional<QList<QJsonObject>> parseMessages(QTcpSocket *socket, const Request &request,
                                                     bool *batch);
@@ -1056,6 +1073,13 @@ private:
     /// @brief Dispatches the messages of a POST and writes the response once every request is answered.
     void dispatchPost(QTcpSocket *socket, const Request &request, const SessionPtr &session,
                       const QList<QJsonObject> &messages, bool batch, bool isInitialize);
+    /// @brief Takes the answer @p response to the request at @p index of a session's POST:
+    ///        written at once if the answer is a stream, and the POST completed with the last.
+    void postAnswered(QTcpSocket *socket, const std::shared_ptr<PendingPost> &pending,
+                      qsizetype index, const QJsonObject &response);
+    /// @brief Ends a session's POST whose requests are all answered: the rest of its stream
+    ///        and the connection, or the JSON answer (design 0118).
+    void completePost(QTcpSocket *socket, const std::shared_ptr<PendingPost> &pending);
     /// @brief Writes the response to a POST whose requests are all answered, then resumes reading.
     void finishPost(QTcpSocket *socket, const Request &request, const QByteArray &body,
                     const QList<QPair<QByteArray, QByteArray>> &headers, int status = 200);

@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Send a session's progress on its call's own answer (0118)" (2026-12-15) |
 | **Created** | 2026-12-15 |
 | **Updated** | 2026-12-15 |
 | **Updates** | [0073](0073-mcp-without-a-handshake.md) (where a session's progress goes over HTTP) |
@@ -175,6 +176,21 @@ POST's answer, which can now be an event stream; the guide on HTTP says so too.
 The decisions' options B and C. Also: always answering POSTs with event streams, as the
 SDKs do by default. It changes every answer on the wire for nothing in the common case,
 and a client's simplest path (read JSON) stays the one most calls take.
+
+## Implementation notes
+
+"Send a session's progress on its call's own answer (0118)" (2026-12-15):
+
+- The 2026-07-28 stream flag and function became `answerStream` and
+  `startAnswerStream()`, shared by both eras.
+- A session marks itself `progressOnRequest` at its first HTTP POST; the local socket
+  never does, so its progress still goes through `notify`.
+- In a batch, a response that was ready before the answer turned into a stream is
+  written when the batch completes, after those written as they came.
+- The 2026-07-28 tests' reader of a streamed POST moved to the test support, as
+  `StreamedPost`, for the session tests.
+- The conformance suite's `tools-call-with-progress` passes; its client counts the
+  progress it has when the answer arrives, which is now all of it.
 
 ## Open questions
 

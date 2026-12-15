@@ -638,6 +638,22 @@ void ServerPrivate::notify(Session &session, const QString &method, const QJsonO
         session.notify(JsonRpc::notification(method, params));
 }
 
+void ServerPrivate::notifyRequest(Session &session, const QString &requestKey,
+                                  const QString &method, const QJsonObject &params)
+{
+    if (!session.progressOnRequest) {
+        notify(session, method, params);
+        return;
+    }
+    // Not on the GET stream, which carries only what belongs to no request (Streamable HTTP);
+    // once the request is answered, nothing more may be said of it (Progress, MUST).
+    if (const auto it = session.requestStreams.constFind(requestKey);
+        it != session.requestStreams.cend() && *it) {
+        const NotifyFunction write = *it; // writing may end the session, and the table
+        write(JsonRpc::notification(method, params));
+    }
+}
+
 bool ServerPrivate::aboveWriteMark(qint64 pending) const
 {
     return limits.maxPendingWriteBytes > 0 && pending > limits.maxPendingWriteBytes;

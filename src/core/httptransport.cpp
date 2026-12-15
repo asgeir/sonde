@@ -44,7 +44,21 @@ struct HttpTransport::Connection
     qint64 dropped = 0; ///< Notifications dropped above the write mark, not yet reported.
     /// @brief The sessionless session of the 2026-07-28 request being answered (design 0073).
     QString sessionless;
-    bool modernStream = false; ///< That request's answer became an SSE stream.
+    /// @brief The answer to the POST being answered became an SSE stream: a 2026-07-28
+    ///        request's notifications, or a session call's progress (design 0118).
+    bool answerStream = false;
+};
+
+/// @brief A session's POST being answered: its requests' answers, by message index.
+struct HttpTransport::PendingPost
+{
+    Request request; ///< The POST.
+    bool batch = false; ///< Whether its body was an array.
+    QList<QPair<QByteArray, QByteArray>> headers; ///< Extra headers of a JSON answer.
+    QList<QJsonValue> ids; ///< Each message's id, for a cancelled one's error.
+    QList<QJsonObject> responses; ///< Responses by message index (empty for notifications).
+    QList<bool> written; ///< Whether each response went out as an event (design 0118).
+    qsizetype remaining = 0; ///< Requests not yet answered.
 };
 
 HttpTransport::HttpTransport(ServerPrivate *server, ToolProfile profile)
@@ -63,7 +77,7 @@ HttpTransport::HttpTransport(ServerPrivate *server, ToolProfile profile)
         // Collected first: a failed write can close a connection, and take it off the list.
         QList<QPointer<QTcpSocket>> modern;
         for (auto it = m_connections.cbegin(); it != m_connections.cend(); ++it) {
-            if (it.value()->modernStream)
+            if (it.value()->answerStream)
                 modern.append(it.key());
         }
         for (const auto &s : std::as_const(modern)) {
@@ -205,8 +219,8 @@ void HttpTransport::onReadyRead(QTcpSocket *socket)
     const auto conn = m_connections.value(socket);
     if (!conn)
         return;
-    if (conn->modernStream) {
-        // A request pipelined behind a 2026-07-28 answer that became a stream: it isn't
+    if (conn->answerStream) {
+        // A request pipelined behind an answer that became a stream: it isn't
         // answered here (the stream says Connection: close, so the client sends it again
         // elsewhere), and must not end the request being streamed. Read and dropped, not
         // left unread: closing a socket with unread input can reset the connection, and lose
@@ -262,7 +276,7 @@ void HttpTransport::onReadyRead(QTcpSocket *socket)
 void HttpTransport::onBytesWritten(QTcpSocket *socket)
 {
     const auto conn = m_connections.value(socket);
-    if (conn && conn->modernStream && !conn->sessionless.isEmpty()
+    if (conn && conn->answerStream && !conn->sessionless.isEmpty()
         && d->belowResumeMark(socket->bytesToWrite())) {
         d->resumeEventStreams(conn->sessionless); // their gaps, as the extension says (0075)
         return;
@@ -569,22 +583,12 @@ void HttpTransport::handleModernPost(QTcpSocket *socket, const Request &req,
     conn->sessionless = session->id;
 
     // Only the request's own notifications reach its session; the first turns the answer
-    // into a stream.
+    // into a stream. Above the write mark they are dropped; event streams catch up (0074).
     Request head = req;
     head.body.clear();
     const QPointer<HttpTransport> self(this);
     const QPointer<QTcpSocket> sock(socket);
-    const std::weak_ptr<Connection> weak = conn;
-    session->notify = [self, sock, weak, head](const QJsonObject &notification) {
-        const auto c = weak.lock();
-        if (!self || !sock || !c || sock->state() != QAbstractSocket::ConnectedState)
-            return false;
-        if (self->d->aboveWriteMark(sock->bytesToWrite()))
-            return false; // the client isn't reading (design 0074); event streams catch up
-        self->startModernStream(sock, head);
-        self->writeEvent(sock, notification);
-        return true;
-    };
+    session->notify = answerStreamWriter(socket, head);
     const QString sessionId = session->id;
     d->handleMessage(session, message, [self, sock, head, sessionId](const QJsonObject &response) {
         if (self)
@@ -592,12 +596,12 @@ void HttpTransport::handleModernPost(QTcpSocket *socket, const Request &req,
     });
 }
 
-void HttpTransport::startModernStream(QTcpSocket *socket, const Request &req)
+void HttpTransport::startAnswerStream(QTcpSocket *socket, const Request &req)
 {
     const auto conn = m_connections.value(socket);
-    if (!conn || conn->modernStream)
+    if (!conn || conn->answerStream)
         return;
-    conn->modernStream = true;
+    conn->answerStream = true;
     conn->streaming = true; // nothing can follow a response that ends with its connection
     QByteArray head = "HTTP/1.1 200 OK\r\n"
                       "Content-Type: text/event-stream\r\n"
@@ -611,6 +615,23 @@ void HttpTransport::startModernStream(QTcpSocket *socket, const Request &req)
     socket->write(head);
 }
 
+NotifyFunction HttpTransport::answerStreamWriter(QTcpSocket *socket, const Request &head)
+{
+    const QPointer<HttpTransport> self(this);
+    const QPointer<QTcpSocket> sock(socket);
+    const std::weak_ptr<Connection> weak = m_connections.value(socket);
+    return [self, sock, weak, head](const QJsonObject &notification) {
+        const auto c = weak.lock();
+        if (!self || !sock || !c || sock->state() != QAbstractSocket::ConnectedState)
+            return false;
+        if (self->d->aboveWriteMark(sock->bytesToWrite()))
+            return false; // the client isn't reading (design 0074)
+        self->startAnswerStream(sock, head);
+        self->writeEvent(sock, notification);
+        return true;
+    };
+}
+
 void HttpTransport::finishModern(QTcpSocket *socket, const Request &req, const QString &sessionId,
                                  const QJsonObject &response)
 {
@@ -620,7 +641,7 @@ void HttpTransport::finishModern(QTcpSocket *socket, const Request &req, const Q
         return;
     }
     conn->sessionless.clear();
-    if (conn->modernStream) {
+    if (conn->answerStream) {
         // The final response ends the stream, and the connection with it.
         if (!response.isEmpty())
             writeEvent(socket, response);
@@ -696,19 +717,18 @@ void HttpTransport::dispatchPost(QTcpSocket *socket, const Request &req, const S
     }
 
     // The connection is busy (later pipelined requests wait) until every request is answered.
-    struct Pending
-    {
-        QList<QJsonObject> responses; ///< Responses by message index (empty for notifications).
-        qsizetype remaining = 0; ///< Requests not yet answered.
-    };
-    const auto pending = std::make_shared<Pending>();
+    const auto pending = std::make_shared<PendingPost>();
+    pending->request = req;
+    pending->batch = batch;
     pending->responses.resize(messages.size());
+    pending->written.resize(messages.size());
+    for (const QJsonObject &m : messages)
+        pending->ids.append(m.value(QStringLiteral("id")));
     pending->remaining = requestCount;
     m_connections.value(socket)->busy = true;
 
-    QList<QPair<QByteArray, QByteArray>> headers;
     if (isInitialize) {
-        headers.append({ "Mcp-Session-Id", session->id.toLatin1() });
+        pending->headers.append({ "Mcp-Session-Id", session->id.toLatin1() });
         // A client that hangs up while the application decides whether to let it in has
         // given up: end the session, as the local socket does, rather than let it in later
         // with nobody there (design 0033).
@@ -722,33 +742,63 @@ void HttpTransport::dispatchPost(QTcpSocket *socket, const Request &req, const S
                 Qt::SingleShotConnection);
     }
 
+    // A call's progress goes on this answer, never on the GET stream (design 0118).
+    session->progressOnRequest = true;
+    Request head = req;
+    head.body.clear();
     const QPointer<HttpTransport> self(this);
     const QPointer<QTcpSocket> sock(socket);
-    const auto complete = [self, sock, pending, batch, headers, req] {
-        if (self && sock)
-            self->finishPost(sock, req, postBody(pending->responses, batch), headers);
-    };
-
+    const std::weak_ptr<Session> weakSession = session;
     for (qsizetype i = 0; i < messages.size(); ++i) {
         if (!JsonRpc::expectsResponse(messages.at(i))) {
             d->handleMessage(session, messages.at(i), nullptr);
             continue;
         }
-        // A cancelled request is left out of a batch's answer; alone in a POST it is answered
-        // with an error, since the POST needs some answer (design 0074).
-        const QJsonValue id = messages.at(i).value(QStringLiteral("id"));
+        const QString key = requestKey(messages.at(i).value(QStringLiteral("id")));
+        session->requestStreams.insert(key, answerStreamWriter(socket, head));
         d->handleMessage(session, messages.at(i),
-                         [pending, i, complete, batch, id](const QJsonObject &response) {
-                             pending->responses.replace(
-                                     i,
-                                     response.isEmpty() && !batch
-                                             ? JsonRpc::error(id, JsonRpc::Cancelled,
-                                                              QStringLiteral("Cancelled"))
-                                             : response);
-                             if (--pending->remaining == 0)
-                                 complete();
+                         [self, sock, pending, i, key, weakSession](const QJsonObject &response) {
+                             if (const SessionPtr s = weakSession.lock())
+                                 s->requestStreams.remove(key); // answered: no more progress
+                             if (self && sock)
+                                 self->postAnswered(sock, pending, i, response);
                          });
     }
+}
+
+void HttpTransport::postAnswered(QTcpSocket *socket, const std::shared_ptr<PendingPost> &pending,
+                                 qsizetype index, const QJsonObject &response)
+{
+    // A cancelled request is left out of a batch's answer; alone in a POST it is answered
+    // with an error, since the POST needs some answer (design 0074).
+    const QJsonValue id = response.isEmpty() ? pending->ids.value(index) : QJsonValue();
+    const QJsonObject answer = response.isEmpty() && !pending->batch
+            ? JsonRpc::error(id, JsonRpc::Cancelled, QStringLiteral("Cancelled"))
+            : response;
+    pending->responses.replace(index, answer);
+    const auto conn = m_connections.value(socket);
+    if (conn && conn->answerStream && !answer.isEmpty()) {
+        writeEvent(socket, answer);
+        pending->written.replace(index, true);
+    }
+    if (--pending->remaining == 0)
+        completePost(socket, pending);
+}
+
+void HttpTransport::completePost(QTcpSocket *socket, const std::shared_ptr<PendingPost> &pending)
+{
+    const auto conn = m_connections.value(socket);
+    if (!conn || !conn->answerStream) {
+        finishPost(socket, pending->request, postBody(pending->responses, pending->batch),
+                   pending->headers);
+        return;
+    }
+    // Those answered before it streamed, then the end of the stream and its connection.
+    for (qsizetype i = 0; i < pending->responses.size(); ++i) {
+        if (!pending->written.at(i) && !pending->responses.at(i).isEmpty())
+            writeEvent(socket, pending->responses.at(i));
+    }
+    socket->disconnectFromHost();
 }
 
 void HttpTransport::handleGet(QTcpSocket *socket, const Request &req)

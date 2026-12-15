@@ -65,96 +65,6 @@ int errorCode(const QJsonObject &response)
     return response.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt();
 }
 
-/// @brief One 2026-07-28 POST whose answer may be a server-sent-event stream: its messages
-///        are collected as they arrive.
-class ModernPost
-{
-public:
-    /// @brief Sends @p body to 127.0.0.1:@p port with @p headers.
-    ModernPost(quint16 port, const QByteArray &body,
-               const QList<QPair<QByteArray, QByteArray>> &headers)
-    {
-        QObject::connect(&m_socket, &QTcpSocket::readyRead, [this] { onReadyRead(); });
-        m_socket.connectToHost(QHostAddress::LocalHost, port);
-        QByteArray request = "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: "
-                + QByteArray::number(body.size()) + "\r\n";
-        for (const auto &h : headers)
-            request += h.first + ": " + h.second + "\r\n";
-        m_socket.write(request + "\r\n" + body);
-    }
-
-    /// @brief Waits until a message with @p method (or a response, for an empty one) arrived.
-    bool waitFor(const QString &method, int timeoutMs = 5000) const
-    {
-        return waitUntil([&] { return find(method) >= 0; }, timeoutMs);
-    }
-    /// @brief The index of the first message with @p method (a response if empty), or -1.
-    qsizetype find(const QString &method) const
-    {
-        for (qsizetype i = 0; i < m_messages.size(); ++i) {
-            const QJsonObject &m = m_messages.at(i);
-            if (method.isEmpty() ? !m.contains(QStringLiteral("method"))
-                                 : m.value(QStringLiteral("method")).toString() == method)
-                return i;
-        }
-        return -1;
-    }
-    /// @brief Waits until the server has closed the connection.
-    bool waitForClose(int timeoutMs = 5000) const
-    {
-        return waitUntil([&] { return m_socket.state() == QAbstractSocket::UnconnectedState; },
-                         timeoutMs);
-    }
-    /// @brief Closes the connection, as a client giving up does.
-    void close() { m_socket.abort(); }
-    /// @brief Sends @p bytes on the POST's connection, after its request, and waits until
-    ///        they have left: on loopback, the server can read them from then on.
-    bool send(const QByteArray &bytes)
-    {
-        m_socket.write(bytes);
-        return waitUntil([this] { return m_socket.bytesToWrite() == 0; });
-    }
-
-    /// @brief The response head, once it arrived.
-    const QByteArray &head() const { return m_head; }
-    /// @brief The messages so far.
-    const QList<QJsonObject> &messages() const { return m_messages; }
-
-private:
-    /// @brief Splits the head off, then the events.
-    void onReadyRead()
-    {
-        m_buffer += m_socket.readAll();
-        if (m_head.isEmpty()) {
-            const qsizetype end = m_buffer.indexOf("\r\n\r\n");
-            if (end < 0)
-                return;
-            m_head = m_buffer.left(end);
-            m_buffer.remove(0, end + 4);
-        }
-        if (!m_head.contains("text/event-stream")) {
-            if (const QJsonDocument doc = QJsonDocument::fromJson(m_buffer); doc.isObject()) {
-                m_messages.append(doc.object());
-                m_buffer.clear();
-            }
-            return;
-        }
-        for (qsizetype end = m_buffer.indexOf("\n\n"); end >= 0; end = m_buffer.indexOf("\n\n")) {
-            const QByteArray event = m_buffer.left(end);
-            m_buffer.remove(0, end + 2);
-            for (const QByteArray &line : event.split('\n')) {
-                if (line.startsWith("data: "))
-                    m_messages.append(QJsonDocument::fromJson(line.mid(6)).object());
-            }
-        }
-    }
-
-    QTcpSocket m_socket; ///< The POST's connection.
-    QByteArray m_buffer; ///< Received bytes not yet parsed.
-    QByteArray m_head; ///< Status line and headers.
-    QList<QJsonObject> m_messages; ///< Parsed messages.
-};
-
 /// @brief A server on an ephemeral HTTP port, with a tool, an asynchronous tool that waits
 ///        to be released, a resource and an event source.
 class ModernHttpTest : public ::testing::Test
@@ -362,8 +272,8 @@ TEST_F(ModernHttpTest, ProgressStreamsTheAnswerWhichEndsIt)
     const QJsonObject params{ { QStringLiteral("name"), QStringLiteral("wait") } };
     QJsonObject meta = modernMeta();
     meta.insert(QStringLiteral("progressToken"), QStringLiteral("p1"));
-    const ModernPost p(port, modernBody(5, QStringLiteral("tools/call"), params, meta),
-                       modernHeaders(QStringLiteral("tools/call"), "wait"));
+    const StreamedPost p(port, modernBody(5, QStringLiteral("tools/call"), params, meta),
+                         modernHeaders(QStringLiteral("tools/call"), "wait"));
     ASSERT_TRUE(p.waitFor(QStringLiteral("notifications/progress")));
     EXPECT_TRUE(p.head().startsWith("HTTP/1.1 200"));
     EXPECT_TRUE(p.head().contains("Content-Type: text/event-stream"));
@@ -388,10 +298,10 @@ TEST_F(ModernHttpTest, ARequestSentBehindAStreamDoesNotEndIt)
     // it again elsewhere), and doesn't cancel the one streaming either.
     QJsonObject meta = modernMeta();
     meta.insert(QStringLiteral("progressToken"), 1);
-    ModernPost p(port,
-                 modernBody(5, QStringLiteral("tools/call"),
-                            { { QStringLiteral("name"), QStringLiteral("wait") } }, meta),
-                 modernHeaders(QStringLiteral("tools/call"), "wait"));
+    StreamedPost p(port,
+                   modernBody(5, QStringLiteral("tools/call"),
+                              { { QStringLiteral("name"), QStringLiteral("wait") } }, meta),
+                   modernHeaders(QStringLiteral("tools/call"), "wait"));
     ASSERT_TRUE(p.waitFor(QStringLiteral("notifications/progress")));
     EXPECT_TRUE(p.head().contains("Connection: close"));
     const QByteArray next = modernBody(6, QStringLiteral("tools/list"));
@@ -419,10 +329,10 @@ TEST_F(ModernHttpTest, ClosingTheStreamCancelsTheRequest)
 {
     QJsonObject meta = modernMeta();
     meta.insert(QStringLiteral("progressToken"), 1);
-    ModernPost p(port,
-                 modernBody(5, QStringLiteral("tools/call"),
-                            { { QStringLiteral("name"), QStringLiteral("wait") } }, meta),
-                 modernHeaders(QStringLiteral("tools/call"), "wait"));
+    StreamedPost p(port,
+                   modernBody(5, QStringLiteral("tools/call"),
+                              { { QStringLiteral("name"), QStringLiteral("wait") } }, meta),
+                   modernHeaders(QStringLiteral("tools/call"), "wait"));
     ASSERT_TRUE(p.waitFor(QStringLiteral("notifications/progress")));
     p.close();
     EXPECT_TRUE(waitUntil([&] { return cancelled == 1; }));
@@ -449,7 +359,7 @@ TEST_F(ModernHttpTest, RequestsWithoutASessionShareTheConcurrencyLimit)
     const QByteArray body = modernBody(1, QStringLiteral("tools/call"),
                                        { { QStringLiteral("name"), QStringLiteral("wait") } });
     // Two clients, each on a connection of its own: one limit between them (decision 3).
-    const ModernPost first(port, body, modernHeaders(QStringLiteral("tools/call"), "wait"));
+    const StreamedPost first(port, body, modernHeaders(QStringLiteral("tools/call"), "wait"));
     ASSERT_TRUE(waitUntil([&] { return waiting.size() == 1; }));
     const HttpResponse second =
             post(QStringLiteral("tools/call"),
@@ -464,13 +374,13 @@ TEST_F(ModernHttpTest, RequestsWithoutASessionShareTheConcurrencyLimit)
     waiting.takeFirst().finish(ToolResult::text(QStringLiteral("done")));
     ASSERT_TRUE(first.waitFor(QString()));
     // Once the first is answered, its place is free again.
-    const ModernPost third(port, body, modernHeaders(QStringLiteral("tools/call"), "wait"));
+    const StreamedPost third(port, body, modernHeaders(QStringLiteral("tools/call"), "wait"));
     EXPECT_TRUE(waitUntil([&] { return waiting.size() == 1; }));
 }
 
 TEST_F(ModernHttpTest, AListenStreamsWhatItAskedForUntilTheServerCloses)
 {
-    const ModernPost listen(
+    const StreamedPost listen(
             port,
             modernBody(9, QStringLiteral("subscriptions/listen"),
                        { { QStringLiteral("notifications"),
@@ -512,11 +422,11 @@ TEST_F(ModernHttpTest, EventsCanBePolledAndStreamed)
                          .toArray()
                          .isEmpty());
 
-    ModernPost stream(port,
-                      modernBody(4, QStringLiteral("events/stream"),
-                                 { { QStringLiteral("name"), QStringLiteral("orders") },
-                                   { QStringLiteral("cursor"), QJsonValue::Null } }),
-                      modernHeaders(QStringLiteral("events/stream")));
+    StreamedPost stream(port,
+                        modernBody(4, QStringLiteral("events/stream"),
+                                   { { QStringLiteral("name"), QStringLiteral("orders") },
+                                     { QStringLiteral("cursor"), QJsonValue::Null } }),
+                        modernHeaders(QStringLiteral("events/stream")));
     ASSERT_TRUE(stream.waitFor(QStringLiteral("notifications/events/active")));
     source->emitEvent(LogLevel::Info, QStringLiteral("order 1"), { }, { });
     ASSERT_TRUE(stream.waitFor(QStringLiteral("notifications/events/event")));
@@ -553,7 +463,7 @@ TEST_F(ModernHttpTest, EventsCanBePolledAndStreamed)
     EXPECT_EQ(full.value(QStringLiteral("error")).toObject().value(QStringLiteral("message")),
               QStringLiteral("Too many open event streams over HTTP (1); close one"));
     stream.close();
-    const ModernPost next(port, again, modernHeaders(QStringLiteral("events/stream")));
+    const StreamedPost next(port, again, modernHeaders(QStringLiteral("events/stream")));
     EXPECT_TRUE(next.waitFor(QStringLiteral("notifications/events/active")));
 }
 
