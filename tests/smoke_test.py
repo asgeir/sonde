@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from mcptest import report, wait_for_port
+from mcptest import report, slowest_steps, wait_for_port
 from smoke.common import DEMO, LOCAL, PORT, program
 from smoke.grpcserver import run_grpc_server
 from smoke.plainserver import run_plain_server
@@ -83,6 +83,8 @@ def main():
     # check.py shows this line when the test passes, so CI's logs say where the time goes.
     slowest = ", ".join(f"{name} {seconds:.1f} s" for seconds, name in sorted(times, reverse=True)[:5])
     print(f"\nslowest sections, of {time.monotonic() - start:.1f} s: {slowest}", flush=True)
+    steps = "; ".join(f"{seconds:.1f} s before \"{what[:70]}\"" for seconds, what in slowest_steps(8))
+    print(f"slowest steps: {steps}", flush=True)
     return report()
 
 

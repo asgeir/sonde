@@ -21,14 +21,27 @@ PROTOCOL = "2025-06-18"
 MODERN = "2026-07-28"  # MCP without a handshake (design 0073)
 
 _failures = 0
+# Each check's wait: the seconds since the check before it, and what it checked.
+_steps = []
+_last_check = time.monotonic()
 
 
 def check(cond, what):
-    """Prints what, as ok or FAIL, and counts a failure."""
-    global _failures
+    """Prints what, as ok or FAIL, and counts a failure; notes how long it came after the
+    check before it (slowest_steps())."""
+    global _failures, _last_check
+    now = time.monotonic()
+    _steps.append((now - _last_check, what))
+    _last_check = now
     print(("  ok   " if cond else "  FAIL ") + what, flush=True)
     if not cond:
         _failures += 1
+
+
+def slowest_steps(count=5):
+    """The count checks that took longest since the check before them, slowest first:
+    [(seconds, what)]. What a section did before its first check counts toward that check."""
+    return sorted(_steps, key=lambda step: step[0], reverse=True)[:count]
 
 
 def failures():
