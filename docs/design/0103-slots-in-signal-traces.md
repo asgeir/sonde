@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-16 |
 | **Implemented in** | "Record the slots each signal ran (0103)" (2026-12-13) |

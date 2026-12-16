@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Implemented in** | "Count a signal's connections inside Qt's reference (0107)" (2026-12-13) |

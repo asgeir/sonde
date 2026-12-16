@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
 | **Implemented in** | "List and read resources from the command line (0112)" (2026-12-14) |

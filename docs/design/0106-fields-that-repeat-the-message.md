@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-14 |
 | **Implemented in** | "Leave out fields that repeat the message (0106)" (2026-12-13) |

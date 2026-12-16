@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
 | **Implemented in** | "Answer window_list and window_screenshot beside the application's (0114)" (2026-12-14) |
