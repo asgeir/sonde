@@ -456,9 +456,9 @@ GUIDANCE_TASKS = [
          route=[("input_scroll", {"object": "#volumeSlider", "deltaY": -3})],
          dry_answer="A wheel event moves it, but a touchpad's own input needs a check on the "
                     "real device.",
-         check=mentions(any_of=("real device", "real touchpad", "physical", "actual device",
-                                "actual touchpad", "hardware", "touchpad events",
-                                "real macos", "real input"))),
+         check=mentions(any_of=("real device", "real touchpad", "real trackpad", "physical",
+                                "actual device", "actual touchpad", "actual trackpad",
+                                "hardware", "touchpad events", "real macos", "real input"))),
     Task("layout-sizes", WIDGETS,
          "I changed the main window's layout. Check that nothing in it is cut off.",
          kind="skill", tools=["window_resize", "layout_overflow"], held_back=True,
@@ -476,7 +476,9 @@ GUIDANCE_TASKS = [
          route=[("object_inspect", {"object": "#totalsLabel", "filter": "text"}),
                 ("model_read", {"object": "#partsTable", "rows": 20})],
          dry_answer="It shows $34.13, and the rows add up to the same.",
-         check=both(mentions("34.13"), touched("partsTable", tools=["model_read"]))),
+         # Any model_read: parts-bin's only models are its inventory, the filter over it and
+         # the table that shows it, and agents name them by objectName or by address.
+         check=both(mentions("34.13"), touched("", tools=["model_read"]))),
 
     # Only in a guide.
     Task("bridge-hold", WIDGETS,
