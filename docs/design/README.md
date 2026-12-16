@@ -133,6 +133,7 @@ supersedes it.
 | [0118](0118-progress-on-the-calls-own-stream.md) | Progress on the call's own stream | Implemented | 2026-12-15 |
 | [0119](0119-names-of-other-threads-objects.md) | Names of other threads' objects | Implemented | 2026-12-16 |
 | [0120](0120-registering-the-event-callback-early.md) | Registering the event callback early | Implemented | 2026-12-16 |
+| [0121](0121-requests-before-the-application.md) | Requests sent before the application is there | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
