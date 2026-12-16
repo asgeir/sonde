@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Writes the design documents' index into their roster, docs/design/README.md (design 0124).
+"""Writes the design documents' index into a roster, docs/design/README.md (design 0124).
+
+A fixture of the tool-list test's version I: the index was measured and not kept, so it is
+written only into the test's copy of the repository, never into this one.
 
 Two parts, both made from the documents themselves:
 - each roster row's last column, "In one sentence": the first sentence of the document's
@@ -7,9 +10,8 @@ Two parts, both made from the documents themselves:
 - a "By file" table after the roster: each file or directory of the repository that
   documents name in their References, with the documents that name it, newest first.
 
-    python3 tools/design_index.py            # rewrite the roster
-    python3 tools/design_index.py --check    # fail if it is out of date
-    python3 tools/design_index.py --root DIR # another copy of the repository
+    python3 tests/tool-list/design_index.py --root DIR          # write it into a copy
+    python3 tests/tool-list/design_index.py --root DIR --check  # fail if it is out of date
 """
 
 import argparse
@@ -169,8 +171,7 @@ def index(roster, docs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--check", action="store_true", help="fail if the roster is stale")
-    parser.add_argument("--root", default=os.path.dirname(HERE),
-                        help="the repository (default: this one)")
+    parser.add_argument("--root", required=True, help="the copy of the repository")
     args = parser.parse_args()
     path = os.path.join(args.root, ROSTER)
     with open(path, encoding="utf-8") as f:
@@ -178,7 +179,7 @@ def main():
     new = index(roster, documents(args.root))
     if args.check:
         if new != roster:
-            print(f"{ROSTER} is out of date: run tools/design_index.py", file=sys.stderr)
+            print(f"{ROSTER} is out of date: run design_index.py", file=sys.stderr)
             return 1
         return 0
     with open(path, "w", encoding="utf-8", newline="\n") as f:

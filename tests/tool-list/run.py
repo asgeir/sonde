@@ -80,13 +80,13 @@ LLMS_FULL_LINE = ("\nSonde's user guides, all in one file, are in `llms-full.txt
 # Design 0124: an agent changing Sonde. A read-only copy of the repository at the commit
 # under test (git archive: no build/, nothing uncommitted), whose CLAUDE.md loads AGENTS.md,
 # and read-only file tools for all of it; no application and no MCP server. I is D with the
-# design documents' index (tools/design_index.py) written into the copy's roster, and
+# design documents' index (design_index.py, here) written into the copy's roster, and
 # AGENTS.md naming it, as the index would be committed.
 VERSIONS["D"] = {"env": {}, "instructions": False, "tools": "Read Grep Glob", "repository": True,
                  "allowed": ["Read(./**)", "Grep(./**)", "Glob(./**)"]}
 VERSIONS["I"] = dict(VERSIONS["D"], design_index=True)
 #: What the copy leaves out: what would give the developing tasks' answers away.
-REPOSITORY_EXCLUDED = ["tests/tool-list", "docs/design/0124-*", "tools/design_index.py"]
+REPOSITORY_EXCLUDED = ["tests/tool-list", "docs/design/0124-*"]
 INDEX_ROW = ("| `docs/design/` | Numbered design documents: why things are as they are |",
              "| `docs/design/` | Numbered design documents: why things are as they are. Their "
              "roster, `docs/design/README.md`, gives each in a sentence or two, and which "
@@ -222,8 +222,8 @@ def fill_workspace(version, workspace, build, guidance=ROOT, claimed_build=None)
 
 def copy_repository(root, workspace, design_index):
     """Writes git archive of the checkout @p root's HEAD into @p workspace, without
-    REPOSITORY_EXCLUDED; with @p design_index, also the design documents' index, by this
-    checkout's tools/design_index.py (design 0124). Returns the top-level entries."""
+    REPOSITORY_EXCLUDED; with @p design_index, also the design documents' index, by
+    design_index.py beside this script (design 0124). Returns the top-level entries."""
     before = set(os.listdir(workspace))
     archive = subprocess.run(["git", "-C", root, "archive", "HEAD"], capture_output=True,
                              check=True).stdout
@@ -231,7 +231,7 @@ def copy_repository(root, workspace, design_index):
                                                      REPOSITORY_EXCLUDED],
                    input=archive, check=True)
     if design_index:
-        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "design_index.py"),
+        subprocess.run([sys.executable, os.path.join(HERE, "design_index.py"),
                         "--root", workspace], check=True)
         agents = os.path.join(workspace, "AGENTS.md")
         with open(agents, encoding="utf-8") as f:
