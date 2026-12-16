@@ -6,11 +6,13 @@
 #include <sonde/objecttree.h>
 #include <sonde/server.h>
 
+#include "objectnames_p.h"
 #include "testobject.h"
 #include "testsupport.h"
 #include "workerobject.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDeadlineTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
@@ -435,6 +437,30 @@ struct ServedTree
 };
 
 } // namespace
+
+TEST(WorkerObjects, AThreadNotYetRunningItsEventsIsAskedAnyway)
+{
+    // A QThread makes its event dispatcher on its own thread, just after start() returns:
+    // until then it has none, and Sonde once took that for a thread that never would.
+    QThread thread;
+    thread.setObjectName(QStringLiteral("late"));
+    auto *late = new QObject;
+    late->setObjectName(QStringLiteral("lateObject"));
+    late->moveToThread(&thread);
+    ASSERT_EQ(thread.eventDispatcher(), nullptr);
+    Detail::ObjectNames::get().watch(late);
+    EXPECT_EQ(Detail::ObjectNames::get().state(late), Detail::ObjectNames::State::Coming);
+    thread.start();
+    const QDeadlineTimer limit(30000);
+    while (Detail::ObjectNames::get().state(late) == Detail::ObjectNames::State::Coming
+           && !limit.hasExpired())
+        QThread::yieldCurrentThread();
+    EXPECT_EQ(Detail::ObjectNames::get().state(late), Detail::ObjectNames::State::Known);
+    EXPECT_EQ(Detail::nameOf(late), QStringLiteral("lateObject"));
+    QMetaObject::invokeMethod(late, [late] { delete late; }, Qt::BlockingQueuedConnection);
+    thread.quit();
+    thread.wait();
+}
 
 TEST(WorkerObjects, ABindingOnTheWorkerIsLeftAlone)
 {

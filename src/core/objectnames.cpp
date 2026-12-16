@@ -50,8 +50,11 @@ void ObjectNames::watch(QObject *object)
         // A thread without an event loop that pumps a port (design 0062).
         if (!port->post({ std::move(read), { } }))
             giveUp(object);
-    } else if (!thread || !thread->eventDispatcher()) {
-        // A thread Qt didn't start, such as a std::thread: nothing could run the read.
+    } else if (!thread || thread->isFinished()) {
+        // Nothing could run the read. A missing event dispatcher says nothing: a QThread
+        // just started makes its own a moment later, on that thread, and the read waits
+        // in its queue meanwhile. A std::thread, which never makes one, is found out by
+        // the wait's limit, as a QThread that never runs its events is.
         giveUp(object);
     } else {
         // Posted to the object, so it goes with it if it moves, and is dropped if it dies.

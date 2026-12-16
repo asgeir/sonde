@@ -254,10 +254,14 @@ call starts when the last one answers or the limit passes. Resource reads do the
   thread (`SONDE_THREADED=1`), a call not started within `guiResponseTimeout` is answered
   "not responding", and a name that took that long would have made the call itself time
   out. With no limit set, the wait is 2.5 s.
-- **What can't answer is known at once only for a thread Qt didn't start,** such as a
-  `std::thread`: it has no event dispatcher. A `QThread` gets one before `run()` whether
-  or not `run()` calls `exec()`, so one that loops on its own work is found out by the
-  wait's limit, once, and the tree says "didn't run Sonde's request for its name".
+- **What can't answer is found out by the wait's limit,** once, for every kind of
+  thread, and the tree then says "didn't run Sonde's request for its name". The first
+  version gave up at once on a thread with no event dispatcher, meaning a `std::thread`;
+  but a `QThread` makes its dispatcher on its own thread just after `start()` returns, so
+  an object moved to a thread just started was given up on, and stayed nameless. CI's
+  slower runners showed it, in `GuiTest.QmlEvalRefusesAnObjectOfAnotherThread` and the
+  moving-object test. Now only a finished thread, or none, is given up on at once; a
+  read posted early waits in the thread's queue. A `std::thread` costs one wait.
 - **The copies are written on the object's thread under the mutex,** by direct
   connections to `objectNameChanged` and `destroyed`, rather than queued to the main
   thread as the design had it. A queued `destroyed` would arrive after the address could
