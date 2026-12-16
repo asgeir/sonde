@@ -59,11 +59,17 @@ def project_version():
 
 def app_info_through_bridge(bridge, name):
     """(app_info's structured result or None, ui_template_list's or None, what the bridge
-    wrote to stderr), asked through sonde-bridge on local socket name."""
-    proc = subprocess.Popen([bridge, "--wait", "--wait-timeout", "20", name], stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    wrote to stderr and the errors it answered), asked through sonde-bridge on local socket
+    name, which the application, just started, may not listen on yet."""
+    # The requests go in at once, before the application listens. Without --answer-after the
+    # bridge waits only 2 s for it before answering initialize itself and refusing the tool
+    # calls (design 0038), and a first start of the installed Debug DLLs on Windows can take
+    # longer: give the application the same 20 s as --wait-timeout.
+    proc = subprocess.Popen([bridge, "--wait", "--wait-timeout", "20", "--answer-after", "20", name],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     info = None
     templates = None
+    errors = []
     try:
         for message in (initialize("package-test"),
                         {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -80,6 +86,8 @@ def app_info_through_bridge(bridge, name):
             if not line:
                 break
             reply = json.loads(line)
+            if "error" in reply:
+                errors.append(reply["error"].get("message", ""))
             if reply.get("id") == 2:
                 info = reply.get("result", {}).get("structuredContent")
             elif reply.get("id") == 3:
@@ -98,7 +106,7 @@ def app_info_through_bridge(bridge, name):
         except subprocess.TimeoutExpired:
             proc.kill()
             _, err = proc.communicate()
-    return info, templates, (err or "").strip()
+    return info, templates, "\n".join([(err or "").strip(), *errors]).strip()
 
 
 def refused(prefix, qt_dir, find_args):
@@ -220,14 +228,18 @@ def main():
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SONDE_LOCAL=name,
                    PATH=bindir + os.pathsep + os.environ.get("PATH", ""))
         env.pop("SONDE_HTTP", None)
-        app = subprocess.Popen([consumer], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        app_log = open(os.path.join(work, "package-consumer.log"), "w+", encoding="utf-8", errors="replace")
+        app = subprocess.Popen([consumer], env=env, stdout=subprocess.DEVNULL, stderr=app_log)
         try:
             info, templates, bridge_err = app_info_through_bridge(os.path.join(bindir, "sonde-bridge" + EXE), name)
             info = info or {}
+            app_log.seek(0)
+            app_said = app_log.read().strip()
             check(info.get("applicationName") == "package-consumer",
                   "the installed sonde-bridge reaches the application"
                   + ("" if info else f": no answer; the bridge said: {bridge_err[-1500:] or '(nothing)'}"
-                     + ("" if app.poll() is None else f"; the application exited with {app.returncode}")))
+                     + ("" if app.poll() is None else f"; the application exited with {app.returncode}")
+                     + f"; the application said: {app_said[-1500:] or '(nothing)'}"))
             # Sonde::Quick's compiled-in instruments (design 0034) come with the package, even
             # from a static library, where its resources are targets of their own.
             names = [t.get("name") for t in (templates or {}).get("templates", [])
@@ -250,6 +262,7 @@ def main():
         finally:
             app.terminate()
             app.wait(10)
+            app_log.close()
 
         status, out = run([sonde, "--version"], env=env)
         check(status == 0 and out.startswith(f"sonde {major}.{minor}."), f"the installed sonde knows its version: {out.strip()}")

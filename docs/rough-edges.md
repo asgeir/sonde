@@ -12,6 +12,27 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-16: `sonde-bridge --wait --wait-timeout 20` refuses a tool call after 2 s.**
+  The package test on Windows (MSVC, Qt 6.8) failed now and then with "the installed
+  sonde-bridge reaches the application: no answer", the bridge saying only "waiting for
+  '\\.\pipe\sonde-package-…'" and "answering the client until the application is there",
+  the whole check over in 2 s. The test starts the installed consumer, then the bridge,
+  and writes `initialize` and two tool calls at once. `--wait-timeout 20` reads as "wait
+  up to 20 s for the application", but a client that has spoken waits only
+  `--answer-after`, 2 s by default: then the bridge answers `initialize` itself and
+  refuses the tool calls with "not running yet" (design 0038), and the test, which
+  looked only for results, reported "no answer". A first start of the freshly installed
+  Debug Qt DLLs on a CI runner can take more than 2 s. The test now passes
+  `--answer-after 20` and reports the bridge's errors and the application's stderr, as
+  does the smoke test's "sonde-bridge when the application exits", which had the same
+  race. A fix in the bridge needs a design: an explicit `--wait-timeout` could raise
+  the default `--answer-after` to match, since a client that names how long to wait has
+  said it can wait that long. The waiting line also carries Qt's error text for a name
+  nobody listens on yet, "Invalid name" (on macOS too), which reads as if the name were
+  wrong: the bridge could say "not there yet" itself. Reproduced by starting the bridge,
+  writing `initialize` and `app_info`, and starting parts-bin 3 s later: the same two
+  lines and "The application isn't running yet", and with `--answer-after 20`, the result.
+
 - **2026-12-16: a server made after worker threads are running races with them in Qt's
   callback table.** The first `installSignalTools()` in a process (through
   `installIntrospectionTools()`) calls `QInternal::registerCallback()` for the slots'
