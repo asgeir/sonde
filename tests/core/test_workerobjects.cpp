@@ -520,20 +520,26 @@ TEST(WorkerObjects, AnObjectMovingBetweenWorkersKeepsItsName)
     mover->moveToThread(&left);
     std::atomic<bool> stop = false;
     std::atomic<int> moves = 0;
+    // Hops posted and not yet finished: the threads may quit only when there are none, or a
+    // hop would post to a thread that is destroying its event dispatcher.
+    std::atomic<int> inFlight = 0;
     // Each move is made on the object's own thread, and posts the next to wherever it went.
     std::function<void()> hop;
     hop = [&] {
-        if (stop)
-            return;
-        QThread *to = mover->thread() == &left ? &right : &left;
-        mover->moveToThread(to);
-        ++moves;
-        QMetaObject::invokeMethod(mover, hop, Qt::QueuedConnection);
+        if (!stop) {
+            QThread *to = mover->thread() == &left ? &right : &left;
+            mover->moveToThread(to);
+            ++moves;
+            ++inFlight;
+            QMetaObject::invokeMethod(mover, hop, Qt::QueuedConnection);
+        }
+        --inFlight;
     };
     const QPointer<QObject> exposed(mover);
     ObjectTree::addRootsProvider(provider(), [exposed] {
         return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
     });
+    ++inFlight;
     QMetaObject::invokeMethod(mover, hop, Qt::QueuedConnection);
     {
         for (int i = 0; i < 20; ++i) {
@@ -546,6 +552,9 @@ TEST(WorkerObjects, AnObjectMovingBetweenWorkersKeepsItsName)
         }
     }
     stop = true;
+    // The last hop posted sees stop and posts no more.
+    while (inFlight.load() != 0)
+        QThread::yieldCurrentThread();
     ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
     for (QThread *t : { &left, &right }) {
         t->quit();
