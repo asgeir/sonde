@@ -126,8 +126,10 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
     policy.reconnect = true;
     policy.seconds = timeout; // the first wait only; afterwards for as long as the client is there
     policy.profile = profileOption(profile); // narrowed outside: the bridge inside lists all
-    if (!hold.isEmpty())
+    if (!hold.isEmpty()) {
         policy.holdSeconds = secondsOption(QStringLiteral("--hold"), hold);
+        policy.holdGiven = true;
+    }
     if (!answerAfter.isEmpty())
         policy.answerAfterSeconds = secondsOption(QStringLiteral("--answer-after"), answerAfter);
     const QString what = target == QLatin1StringView("auto")
@@ -191,8 +193,10 @@ constexpr int kInsideAnswerAfterSeconds = 3600;
     policy.retry = true;
     policy.reconnect = true;
     policy.profile = profileOption(profile);
-    if (!hold.isEmpty())
+    if (!hold.isEmpty()) {
         policy.holdSeconds = secondsOption(QStringLiteral("--hold"), hold);
+        policy.holdGiven = true;
+    }
     if (!answerAfter.isEmpty())
         policy.answerAfterSeconds = secondsOption(QStringLiteral("--answer-after"), answerAfter);
     const int status = Bridge::run(local, policy, extension);

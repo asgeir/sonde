@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Hold requests sent before the application is there (0121)" (2026-12-16) |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
 | **Updates** | [0038](0038-bridge-before-the-application.md) (what a waiting bridge does with a request it can't answer) |
@@ -159,6 +160,34 @@ still right for them (they want the application's `initialize` answer).
 - the same with `--hold 1`: the call is refused after 1 s with "isn't running yet";
 - `--wait-timeout 2` with no server: the call is refused when the wait gives up;
 - the waiting line says "nothing listens there yet".
+
+## Implementation notes
+
+"Hold requests sent before the application is there (0121)" (2026-12-16):
+
+- **Where:** `answerLocally()` holds what `holdsUntilConnected()` says a server with no
+  tools would refuse, with a `beforeFirst` flag on the held line, so `expireHeld()`
+  answers it with "isn't running yet" rather than the restart's "may be restarting".
+  `onConnected()` already passed held lines on after the replay, since the first
+  connection after an early answer takes the reconnection path.
+- **Not held when the bridge knows why the application can't come:** when another copy
+  holds the name and doesn't answer (0105), the bridge answered a call at once with who
+  holds it, and still does. The smoke test's stale-holder section caught it, its relay's
+  call held for 15 s.
+- **A tool call sent with `initialize`** is marked as one the instructions go with
+  (0096) when it is held, so the first plain result still carries them.
+- **When `--wait-timeout` gives up,** the bridge answers what is outstanding and exits,
+  as before, so a held call gets "cannot connect to NAME: nothing listens there yet"
+  rather than "isn't running yet".
+- **`--hold` given** is now part of `RetryPolicy` (`holdGiven`), set by `sonde-bridge` and
+  by `sonde bridge`, which passes it on.
+- **Tests** are in the smoke test, where 0038's are, not `test_cli.cpp`: "sonde-bridge,
+  requests before the application" (the package test's case, `--hold 1`, and
+  `--wait-timeout 2` with no application) and 0038's own section, whose tool call sent
+  while waiting is now answered by the application. With the hold switched off by hand,
+  the first and the third fail.
+- **The package test and the smoke test's "application exits"** keep `--answer-after 20`:
+  they want the application's own `initialize` answer.
 
 ## Alternatives considered
 

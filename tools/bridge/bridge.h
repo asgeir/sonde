@@ -35,8 +35,10 @@ struct RetryPolicy
     bool retry = false; ///< Whether to retry at all.
     int seconds = 0; ///< Give up after this long; 0 means never.
     bool reconnect = false; ///< Whether to reconnect after the server closes the connection.
-    int holdSeconds = kDefaultHoldSeconds; ///< With reconnect: how long to hold requests while
-    ///< the server is away.
+    int holdSeconds = kDefaultHoldSeconds; ///< How long to hold requests while the server is
+    ///< away, or before it first comes (design 0121).
+    bool holdGiven = false; ///< Whether --hold was given: before the server first comes, a
+    ///< request is held until --wait-timeout gives up otherwise (0121, decision 2).
     int answerAfterSeconds = kDefaultAnswerAfterSeconds; ///< When retrying: how long before
     ///< the bridge answers initialize itself, while the server isn't there (design 0038).
     QString profile; ///< "monitor" or "observe" to list only that profile's tools, and

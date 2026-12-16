@@ -7,6 +7,17 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **A waiting bridge holds a tool call until the application answers it,** instead of
+  refusing it once it has answered `initialize` itself
+  ([the agent loop](docs/guide/agent-loop.md#3-choose-how-the-agent-connects), design
+  [0121](docs/design/0121-requests-before-the-application.md)). A script that sent
+  `initialize` and its calls together to `sonde-bridge --wait-timeout 20` had its calls
+  refused when the application took more than 2 s to start. They are now held for
+  `--hold` (15 s), or, with `--wait-timeout` and no `--hold`, for as long as the bridge
+  waits. `initialize` is still answered after 2 s, so an MCP client's connection doesn't
+  time out. The bridge's waiting line says "nothing listens there yet" instead of Qt's
+  "Invalid name".
+
 - **`object_set` renames a worker thread's object**
   ([applications with worker threads](docs/guide/tools.md#applications-with-worker-threads),
   design [0119](docs/design/0119-names-of-other-threads-objects.md)). It refused since

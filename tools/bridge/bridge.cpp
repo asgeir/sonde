@@ -387,8 +387,8 @@ public:
         } else if (m_answeredEarly) {
             answerLocally(line); // the application isn't there yet (design 0038)
         } else if (m_everConnected) {
-            m_held.append({ line, ids,
-                            QDeadlineTimer(qint64{ m_policy.holdSeconds } * 1000) }); // restarting
+            m_held.append({ line, ids, QDeadlineTimer(qint64{ m_policy.holdSeconds } * 1000),
+                            false }); // restarting
         } else {
             m_pending += line;
             if (initialize && m_policy.retry && !m_answerTimer.isActive())
@@ -1032,15 +1032,71 @@ private:
         QByteArray out;
         for (const QByteArray &line : lines.split('\n')) {
             for (const QJsonObject &m : messagesIn(line)) {
-                if (!m.contains(QStringLiteral("method")) || !m.contains(QStringLiteral("id")))
-                    continue; // a notification, or the client's answer to a request
-                m_outstanding.remove(idKey(m.value(QStringLiteral("id"))));
-                m_toolLists.remove(idKey(m.value(QStringLiteral("id"))));
-                m_toolCalls.remove(idKey(m.value(QStringLiteral("id"))));
+                const bool request =
+                        m.contains(QStringLiteral("method")) && m.contains(QStringLiteral("id"));
+                if (!request) {
+                    // A cancellation of a held request goes after it, in order (design 0121);
+                    // other notifications, and the client's answers, are dropped.
+                    if (!m_held.isEmpty()
+                        && m.value(QStringLiteral("method")).toString()
+                                == QLatin1StringView("notifications/cancelled")) {
+                        hold(jsonLine(m), { });
+                    }
+                    continue;
+                }
+                const QString key = idKey(m.value(QStringLiteral("id")));
+                // Held only while the application may simply not be up yet: when the bridge
+                // knows why it can't come (another copy holds the name, design 0105), the
+                // client hears that at once, as before.
+                if (m_waitWhy.isEmpty() && holdsUntilConnected(m)) {
+                    // Passed on when the application connects, after the replayed handshake;
+                    // still outstanding, and a tool call the instructions go with (0096), even
+                    // one sent with the initialize answered just now.
+                    if (m_clientMissedInstructions && isToolCall(m))
+                        m_toolCalls.insert(key);
+                    hold(jsonLine(m), { { key, m.value(QStringLiteral("id")) } });
+                    continue;
+                }
+                m_outstanding.remove(key);
+                m_toolLists.remove(key);
+                m_toolCalls.remove(key);
                 out += localAnswer(m);
             }
         }
         toClient(out);
+    }
+
+    /// @brief Whether request @p m, sent before the application first connected, waits for it
+    ///        rather than being answered here: what a server with no tools would refuse
+    ///        (design 0121). 2026-07-28 requests are answered with -31002, as before.
+    static bool holdsUntilConnected(const QJsonObject &m)
+    {
+        if (isModernRequest(m))
+            return false;
+        const QString method = m.value(QStringLiteral("method")).toString();
+        static const QStringList answeredHere = {
+            QStringLiteral("initialize"),
+            QStringLiteral("tools/list"),
+            QStringLiteral("resources/list"),
+            QStringLiteral("resources/templates/list"),
+            QStringLiteral("ping"),
+            QStringLiteral("logging/setLevel"),
+            QStringLiteral("resources/subscribe"),
+            QStringLiteral("resources/unsubscribe"),
+        };
+        return !answeredHere.contains(method);
+    }
+
+    /// @brief Holds @p line, with its requests' @p ids, until the application first connects
+    ///        or the hold runs out (design 0121, decision 2): --hold if it was given, else
+    ///        what is left of --wait-timeout, else the default hold.
+    void hold(const QByteArray &line, const QHash<QString, QJsonValue> &ids)
+    {
+        qint64 ms = qint64{ m_policy.holdSeconds } * 1000;
+        if (!m_policy.holdGiven && m_policy.seconds > 0 && m_waited.isValid())
+            ms = std::max<qint64>(0, qint64{ m_policy.seconds } * 1000 - m_waited.elapsed());
+        m_held.append({ line, ids, QDeadlineTimer(ms), true });
+        m_holdCheck.start();
     }
 
     /// @brief The answer to request @p m from a server with no tools, no resources, and
@@ -1241,7 +1297,7 @@ private:
             for (auto it = ids.cbegin(); it != ids.cend(); ++it)
                 m_outstanding.remove(it.key());
             m_held.append({ std::exchange(m_pending, { }), ids,
-                            QDeadlineTimer(qint64{ m_policy.holdSeconds } * 1000) });
+                            QDeadlineTimer(qint64{ m_policy.holdSeconds } * 1000), false });
         }
         if (m_extension)
             m_extension->disconnected();
@@ -1411,7 +1467,10 @@ private:
             }
             for (auto it = h.ids.cbegin(); it != h.ids.cend(); ++it) {
                 m_outstanding.remove(it.key());
-                toClient(notConnectedError(it.value(), heldTooLong(), m_clientModern));
+                m_toolCalls.remove(it.key());
+                toClient(notConnectedError(it.value(),
+                                           h.beforeFirst ? notRunningYet() : heldTooLong(),
+                                           m_clientModern));
             }
         }
         m_held = std::move(keep);
@@ -1526,6 +1585,7 @@ private:
         QByteArray line; ///< The line, newline included.
         QHash<QString, QJsonValue> ids; ///< Its requests' ids.
         QDeadlineTimer deadline; ///< When to give up on it.
+        bool beforeFirst = false; ///< Sent before the application first connected (0121).
     };
 
     std::unique_ptr<Upstream> m_up; ///< What the bridge talks to.
@@ -1619,8 +1679,9 @@ QList<OptionDoc> commandLineOptions()
                          "tools until the application is there (default %1).")
                   .arg(kDefaultAnswerAfterSeconds) },
         { QStringLiteral("hold"), QStringLiteral("seconds"),
-          QStringLiteral("With --reconnect: how long to hold requests while the application is "
-                         "away (default %1).")
+          QStringLiteral("While waiting: how long to hold requests until the application is "
+                         "there (default %1; before it first comes, until --wait-timeout gives "
+                         "up, if that is given).")
                   .arg(kDefaultHoldSeconds) },
         { QStringLiteral("profile"), QStringLiteral("profile"),
           QStringLiteral("monitor or observe: list only that profile's tools, and refuse the "

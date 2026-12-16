@@ -110,7 +110,11 @@ public:
                                      || error == QLocalSocket::ConnectionRefusedError
                                      || error == QLocalSocket::SocketTimeoutError;
                              f.accessDenied = error == QLocalSocket::SocketAccessError;
-                             f.message = m_socket.errorString();
+                             // Qt calls a name nothing listens on "Invalid name", which reads
+                             // as if the name were wrong (design 0121).
+                             f.message = error == QLocalSocket::ServerNotFoundError
+                                     ? QStringLiteral("nothing listens there yet")
+                                     : m_socket.errorString();
                              failed(f);
                          });
     }
