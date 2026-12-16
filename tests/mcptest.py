@@ -33,7 +33,9 @@ def check(cond, what):
     now = time.monotonic()
     _steps.append((now - _last_check, what))
     _last_check = now
-    print(("  ok   " if cond else "  FAIL ") + what, flush=True)
+    # A message over several lines (a stall's stack) goes on indented, so it reads as this
+    # check's, and tools/check.py's smoke_failures() keeps it with the FAIL line.
+    print(("  ok   " if cond else "  FAIL ") + str(what).replace("\n", "\n       "), flush=True)
     if not cond:
         _failures += 1
 
