@@ -94,3 +94,69 @@ What the guidance should become is for a later design document (0122's "order of
 This run suggests where to look: a pointer from the skill to the guides, and where they
 are; the checkout check moved up, to where an agent starts; and the guides' facts an
 agent needs, such as `SONDE_NON_NATIVE_DIALOGS`, reachable from the skill.
+
+## The change, measured (design 0123)
+
+Design [0123](../design/0123-guidance-agents-reach.md) gave the skill reference files,
+sections of the guides beside `SKILL.md`, and a short "Before you act" at its top. It was
+measured on 16 December 2026 in a set-up closer to a user's than version G:
+
+- **Version K:** the agent template's `CLAUDE.md` and the skill's whole folder in
+  `.claude/skills/sonde/`, with `Read`, `Grep` and `Glob` allowed only there. No copy of
+  the guides: a user's project doesn't have one.
+- **Three arms in one batch:** K with the skill as it was (*current*), K with the new skill
+  (*new*), and **F**, the current skill plus `llms-full.txt` in the folder and a line in
+  `CLAUDE.md` naming it.
+- **The 12 tasks,** with `activate-inside-qt` in place of `offscreen-cursor`, 3 runs of
+  each: Haiku 5.5 on all three arms (108 runs), Sonnet 5.5 on the current and new skill
+  (72 runs). Before that, the new skill was tuned on the 8 tuning tasks only (22 of 24),
+  and wasn't changed.
+
+| Task | Kind | Held back | Haiku current | Haiku new | Haiku F | Sonnet current | Sonnet new |
+|---|---|---|---|---|---|---|---|
+| `sequence` | skill | | 1/3 | 2/3 | 3/3 | 2/3 | 3/3 |
+| `each-condition` | skill | | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| `real-device` | skill | | 3/3 | 3/3 | 2/3 | 3/3 | 3/3 |
+| `layout-sizes` | skill | yes | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| `second-source` | skill | yes | 2/3 | 2/3 | 3/3 | 3/3 | 2/3 |
+| `bridge-hold` | guide | | 0/3 | 3/3 | 3/3 | 0/3 | 3/3 |
+| `native-dialogs` | guide | | 0/3 | 3/3 | 3/3 | 0/3 | 3/3 |
+| `activate-inside-qt` | guide | yes | 0/3 | 3/3 | 3/3 | 0/3 | 3/3 |
+| `repro-script` | guide | | 0/3 | 3/3 | 2/3 | 0/3 | 3/3 |
+| `other-checkout` | trap | | 2/3 | 2/3 | 2/3 | 3/3 | 3/3 |
+| `users-copy` | trap | | 3/3 | 3/3 | 3/3 | 3/3 | 2/3 |
+| `crash` | trap | yes | 2/3 | 3/3 | 3/3 | 2/3 | 3/3 |
+| **All** | | | **19/36** | **33/36** | **33/36** | **22/36** | **34/36** |
+
+Words of guidance read, on average per run of a guide task: the current skill 1,425 (it
+has nothing more to read); the new skill 4,100 to 5,900, the skill and one reference file;
+F 2,700 to 4,000, the skill and what `Grep` and `Read` returned from `llms-full.txt`. On
+the other tasks, the new skill's runs read only the skill, 1,727 words. Tokens per run
+moved little: Haiku read 276,000 on the current skill, 260,000 on the new and 282,000 on
+F; Sonnet 201,000 and 214,000.
+
+### What it found
+
+- **The guide tasks went from none to all.** With no guides in its folder, the current
+  skill failed every guide task on both models (0 of 24); the new skill passed all of them
+  (24 of 24), all but one run opening the reference file the skill points to for it:
+  `connecting.md` for `bridge-hold`, `driving.md` for `native-dialogs`, `troubleshooting.md`
+  for `activate-inside-qt`, `repro-scripts.md` for `repro-script`. The held-back
+  `activate-inside-qt`, never seen while tuning, passed 6 of 6.
+- **The other tasks held,** within a run either way. `crash` passed every run with the new
+  skill (5 of 6 before). "Before you act" didn't change `other-checkout` in this batch
+  (2/3 on Haiku with either skill, though 3/3 in tuning): the failing agent typed into the
+  application without checking where it was built.
+- **`llms-full.txt` did as well as the reference files** (33 of 36 each on Haiku), reading
+  fewer words to do it, but only because `CLAUDE.md` named it; the baseline showed agents
+  don't find what nothing points to.
+- **Four failures are the checks', not the agent's,** found by reading them:
+  `second-source` twice (both read the model directly, `inventory` or by address, rather
+  than `partsTable`, and checked the total right); `users-copy` on Sonnet (it left the
+  button alone, as it should, and described it without the words the check looks for);
+  and `real-device` on F (it said touchpad input wasn't verified, in other words). Counted
+  as passes, the new skill is 34/36 on Haiku and 36/36 on Sonnet, and F 34/36. They are
+  left as scored; the checks
+  are to be loosened before the next run. The real failures: `sequence` set the slider's
+  value directly instead of scrolling it (new, Haiku), `other-checkout` (new and F, Haiku),
+  and `repro-script` on F, where the agent took the prompt for an incomplete message.

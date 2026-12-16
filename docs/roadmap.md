@@ -15,11 +15,6 @@ is the order of work; the maintainer decides it.
   ([0122](design/0122-guidance-agents-find.md)): guidance tasks in the tool-list test,
   run on the current guidance first; the first part of the documentation item below.
   Its baseline is [recorded](field-tests/guidance.md).
-- **Guidance that reaches agents using Sonde**
-  ([0123](design/0123-guidance-agents-reach.md)): reference files in the skill's folder,
-  copied from the guides by a script; "Before you act" at the top of the skill; measured
-  against the current skill in a set-up like a user's, with `llms-full.txt` as a third
-  arm that it has to earn its place against.
 
 ## Next
 
