@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; the new task, versions K and F, the reference files and "Before you act" done |
+| **Status** | Implemented |
+| **Implemented in** | "Give the sonde skill reference files copied from the guides (0123)" (2026-12-16) |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
 | **Related** | [0122](0122-guidance-agents-find.md) (the measure and the baseline), [0088](0088-a-skill-for-checking-work.md) (the `sonde` skill), [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0054](0054-every-feature-in-a-guide.md) and [0056](0056-a-website-for-people-and-agents.md) (`llms.txt` and `llms-full.txt`) |
@@ -246,6 +247,21 @@ See each decision.
     list and the skill can't drift apart.
   - The skill grew from 1,425 words to 1,727, more than "a few lines": "Before you act"
     is three lines, and the list of nine files with when to read each is the rest.
+- "Record the measured guidance runs (0123)" (2026-12-16):
+  - [The results](../field-tests/guidance.md#the-change-measured-design-0123): on Haiku,
+    the current skill passed 19 of 36, the new skill 33 and F 33; on Sonnet, 22 and 34.
+    The guide tasks went from 0 of 24 to 24 of 24 across both models. Tuning changed
+    nothing; the new skill passed 22 of 24 tuning runs on its first measured try.
+  - D5's fallback, an arm with only "Before you act", wasn't needed: the result isn't
+    mixed. "Before you act" alone didn't move `other-checkout` (2/3 on Haiku with either
+    skill).
+  - D4's rule keeps `llms-full.txt`: F passed as many tasks as the new skill and read
+    fewer words to do it. `for-agents.md` keeps pointing agents to it. It did as well only
+    because `CLAUDE.md` named it; the reference files reach an agent with the skill and
+    need no such line.
+  - Four failures were the checks', not the agents' (two `second-source`, one
+    `users-copy`, one `real-device`); they are left as scored, and the checks are to be
+    loosened before the next run.
 
 ## References
 
