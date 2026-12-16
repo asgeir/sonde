@@ -267,9 +267,12 @@ call starts when the last one answers or the limit passes. Resource reads do the
   thread as the design had it. A queued `destroyed` would arrive after the address could
   be reused by a new object; a direct one runs before the object's memory goes. The
   waiters are still run on the GUI thread.
-- **`object_set` still refuses a worker object's `objectName`.** Its reason, the main
-  thread's read, is gone, and the copy would follow a rename; lifting the refusal is a
-  change of behaviour left for the maintainer (open question 2).
+- **`object_set` refused a worker object's `objectName` at first.** Its reason, the main
+  thread's read, was gone, and the copy would follow a rename, but lifting the refusal
+  was a change of behaviour left for the maintainer (open question 2). It was lifted in
+  "Let object_set rename worker objects (0119)" (2026-12-16): the write runs on the
+  object's thread like any other, and `objectNameChanged` updates the copy there before
+  the call answers.
 - **Tests:** `WorkerObjects.ABindingOnTheWorkerIsLeftAlone` (a worker evaluating property
   bindings from a timer while specs match it) and
   `WorkerObjects.AnObjectMovingBetweenWorkersKeepsItsName` (an object moving between two
@@ -294,8 +297,8 @@ call starts when the last one answers or the limit passes. Resource reads do the
 1. Whether calling the roots providers before every tool call costs enough to matter in a
    large application. It's what the first walk does anyway; if it shows, the providers can
    be called once per event-loop turn.
-2. Whether `object_set` may rename a worker object, now that Sonde reads the name on its
-   thread. It refuses, as since 0059.
+2. ~~Whether `object_set` may rename a worker object, now that Sonde reads the name on its
+   thread.~~ *Answered (2026-12-16):* yes; see the implementation notes.
 
 ## References
 

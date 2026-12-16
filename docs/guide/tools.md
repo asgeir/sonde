@@ -1991,8 +1991,9 @@ live on other threads are seen when the application names them (design
   `object_invoke` do their work on the object's own thread, through its event
   loop, and say which thread that is. If the thread runs no event loop (a
   `QThread` whose `run()` doesn't call `exec()`), or is busy for more than
-  5 s, the call fails and says so. `object_set` leaves such an object's
-  `objectName` alone.
+  5 s, the call fails and says so. `object_set` can rename such an object:
+  the name is written on its thread, and the next call finds it by the new
+  name.
 - **What changed:** `state_snapshot` and `state_diff` list such an object
   without its properties. `state_wait` and `state_record` refuse it: they
   read from the main thread. Watch one of its signals instead.
