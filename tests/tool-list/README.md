@@ -86,6 +86,24 @@ guidance on two more versions:
 - **F**, K with `llms-full.txt` beside it, made by the checkout's own `tools/site.py`,
   and a line in `CLAUDE.md` naming it, as the skill names its reference files.
 
+Design [0124](../../docs/design/0124-documentation-agents-developing-sonde-find.md) adds
+a third set, `--set developing`: 12 questions for an agent changing Sonde, with no
+application, on two versions:
+
+- **D**, a read-only copy of the repository from `git archive` of the `--guidance`
+  checkout's `HEAD` (so commit what is to be measured), whose `CLAUDE.md` loads
+  `AGENTS.md`, with `Read`, `Grep` and `Glob` for all of it. The copy leaves out the
+  test's own tasks, design 0124 and the index script, which give the answers away.
+- **I**, D with the design documents' index written into the copy's roster, and
+  `AGENTS.md` naming it.
+
+The first run is in [the field test](../../docs/field-tests/developing.md).
+
+```bash
+python3 tests/tool-list/run.py --build build --workspace ~/tool-list/workspace --results ~/tool-list/results \
+    --set developing --held-back --versions D,I --repeats 3
+```
+
 ## Running it
 
 Build first (`cmake --build build`). Then make an empty folder outside any

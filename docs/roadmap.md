@@ -11,11 +11,6 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Documentation that agents developing Sonde find, and how to tell**
-  ([0124](design/0124-documentation-agents-developing-sonde-find.md)): read-only tasks
-  on `AGENTS.md`, the developer guides and the design documents, a baseline, and a
-  script-made index of the design documents measured beside it; the documentation item
-  that 0122 began, for the other reader.
 - **Guidance that agents using Sonde find, and how to tell**
   ([0122](design/0122-guidance-agents-find.md)): guidance tasks in the tool-list test,
   run on the current guidance first; the first part of the documentation item below.
@@ -23,6 +18,11 @@ is the order of work; the maintainer decides it.
 
 ## Next
 
+- **Whole changes by agents changing Sonde** (the second part of
+  [0124](design/0124-documentation-agents-developing-sonde-find.md)): its
+  [first run](field-tests/developing.md) found agents find the documentation when asked
+  directly; what this project's history shows going wrong happens during long changes,
+  which a later document would measure in a disposable copy.
 - **The open [rough edges](rough-edges.md#open),** smallest first.
 - **Guidance for agents using Sonde, what is left** ([field test](field-tests/guidance.md)):
   `other-checkout` still fails one run in three on Haiku with "Before you act", the only

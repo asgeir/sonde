@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented; the index measured and not kept |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
+| **Implemented in** | "Add the developing tasks and the design documents' index to the guidance test (0124)" (2026-12-16) |
 | **Related** | [0122](0122-guidance-agents-find.md) and [0123](0123-guidance-agents-reach.md) (the same question for agents using Sonde), [0001](0001-design-documents.md) and [0104](0104-adopting-the-project-workflow.md) (design documents and the workflow), [0039](0039-testing-the-tool-list.md) (the tool-list test) |
 
 ## Summary
@@ -212,6 +213,35 @@ table; `--check` fails when either is stale, and `check.py` runs it. `AGENTS.md`
 D and I on Haiku, then Sonnet; the write-up in `docs/field-tests/`; then commit the index
 only if it earned its place. Whole changes (D1's B) come in a later document, shaped by
 what this one finds.
+
+## Implementation notes
+
+- "Add the developing tasks and the design documents' index to the guidance test (0124)"
+  (2026-12-16):
+  - **The index's sentence is two sentences** where the Summary has a "This document" or
+    "This design" sentence (82 of 123 do): a Summary's first sentence often states the
+    problem, not the decision, and alone it would tell an agent the opposite of what was
+    decided (0041's says Sonde lists its tools alphabetically, which 0041 changed). The
+    roster grows to 7,865 words, about 6,000 more, not D5's 5,000. Documents with no
+    Summary (0015) take their first section's first sentence.
+  - **The repository copy leaves out** `tests/tool-list/`, this document and
+    `tools/design_index.py`, which would give the answers or the index away; a task's
+    sentence in a left-out file is an error of the dry run.
+  - **Of the "why" sketches, two were dropped:** 0115's and 0119's reasons are in code
+    comments too, so they don't test whether an agent reads the design document. 0081
+    (why no per-task profiles) and 0123 (why the reference files link to a tag, not the
+    website) took their places.
+- "Record the developing documentation's first run (0124)" (2026-12-16):
+  - [The results](../field-tests/developing.md): 72 of 72 runs passed, 36 on each
+    version, on Haiku. The index read 12% fewer words and 6% fewer tokens, but by D6 it
+    can't be better when D passes every run, so it isn't kept, and Sonnet wasn't run.
+  - **The script stays as a fixture of the test,** `tests/tool-list/design_index.py`, not
+    in `tools/` or `check.py`, and the roster in this repository has no index: version I
+    writes it only into the test's copy, so it can be measured again as the documents
+    grow or the test gets harder tasks (the maintainer's choice, 2026-12-16).
+  - Two tasks are flawed and to be fixed before the next run: `rename-argument` asks for
+    a name `object_inspect` already has, and `flaky-timeout` names a test that doesn't
+    exist. Every run answered both right regardless.
 
 ## Alternatives considered
 
