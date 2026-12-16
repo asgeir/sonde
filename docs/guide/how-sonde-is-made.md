@@ -101,6 +101,45 @@ One KDE run used a browser tool nobody had thought to deny, and read the fix ups
 That run was excluded, and [Running a field test](../field-tests/running.md) now says to
 deny every tool that can reach the web and audit every transcript.
 
+## When an agent doesn't use Sonde, we failed to teach it
+
+Sonde is for agents, so an agent that could have used it and didn't is a failure on our
+part, not the agent's: the guidance didn't say when or why the tools help, or didn't
+reach it, or the tool itself was missing, awkward or wrong. Which of these it was is
+the thing to find out. A missing or awkward tool goes in
+[rough-edges.md](../rough-edges.md); guidance that didn't reach the agent is measured
+with the guidance tasks of the tool-list test
+([design 0122](../design/0122-guidance-agents-find.md)), whose
+[first run](../field-tests/guidance.md) found agents loading the skill every time and
+almost never opening a guide.
+
+This is about using Sonde when it would have helped, not about using it more. Sonde's own
+skill tells agents to start with the source for logic that has its own tests, and to use
+the debugger for crashes; an agent that does is right. Counting how often the tools are
+called would teach agents to call them for show, so the tests ask instead whether the
+agent did the right thing on a task where Sonde, or knowing something about it, was the
+right way.
+
+## The data decides, not who suggested it
+
+An idea is kept because a test showed it helps, not because the maintainer or an agent
+proposed it, and an idea a test shows to be useless or harmful is dropped, whoever's it
+was. Forcing an order on the tool list was tried and measured: a build that prefixed
+every tool's name to make the order stick did no better than the reverse order, and was
+never merged ([the tool-list field test](../field-tests/tool-list.md#does-the-order-of-the-list-matter)).
+`llms-full.txt`, the whole documentation as one file for agents, is next in line: if it
+confuses agents or only adds bulk, it goes.
+
+What keeps this honest is practice, not good intentions:
+
+- **Results are recorded as they came out,** including when they don't flatter Sonde.
+- **A change isn't tuned to its own test:** some tasks are held back and run only on the
+  finished change (0122).
+- **A run that broke the test's conditions is excluded and explained,** not quietly
+  dropped, as the KDE run that read the fix upstream was.
+- **A check is changed only when a transcript shows the agent was right,** never to
+  improve a number; the guidance baseline fixed four such checks, and says so.
+
 ## A flaky test is a timing bug
 
 A test that fails sometimes is racing with something, in the test or in the code users
