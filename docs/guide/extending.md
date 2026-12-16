@@ -168,7 +168,9 @@ mcp.addResourceTemplate({QStringLiteral("app://orders/{id}"), QStringLiteral("or
 Clients find templates with `resources/templates/list`. The reader gets the
 URI that was read and its variables' values, percent-decoded. Return an error
 for a resource that doesn't exist: the client gets "Resource not found" with
-your message, so say why.
+your message, so say why. Decoded, a value can hold any character, even a
+`{name}` one: `app://files/..%2F..%2Fetc` gives `../../etc`. Check a value
+before you build a file path or a query from it.
 
 Only two forms of RFC 6570 work:
 

@@ -286,6 +286,8 @@ struct SONDE_CORE_EXPORT ResourceTemplateDefinition
 /// @brief Produces the contents of a resource read through a template.
 ///
 /// @p uri is the URI read, and @p values its variables' values, percent-decoded, by name.
+/// Decoded, a value may hold any character, a `{name}` one included: `%2F` is a `/`, as
+/// `../../etc` is `..%2F..%2Fetc`. Check a value before building a path or a query from it.
 /// Return an error for a resource that doesn't exist: the client gets "Resource not found"
 /// with the error's message, so say why ("no order 1042; the newest is 1041").
 using ResourceTemplateReader = std::function<Expected<ResourceContents>(

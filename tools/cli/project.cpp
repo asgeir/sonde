@@ -135,8 +135,8 @@ QString configError(const QJsonObject &config, const QString &path)
         return QStringLiteral("%1: set \"local\" (a socket name) and/or \"http\" (a port)")
                 .arg(path);
     }
-    if (const QJsonValue inject = config.value(QStringLiteral("inject"));
-        !inject.isUndefined() && !inject.isBool() && !inject.isString()) {
+    if (const QJsonValue inject = config.value(QStringLiteral("inject")); !inject.isUndefined()
+        && !inject.isBool() && (!inject.isString() || inject.toString().isEmpty())) {
         return QStringLiteral("%1: \"inject\" must be true, false or the path of "
                               "libsonde-inject")
                 .arg(path);

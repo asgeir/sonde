@@ -70,9 +70,14 @@ void forgetLoaderEntry(const QString &self)
     const QByteArray value = qgetenv(kLoaderVariable);
     if (value.isEmpty())
         return;
-    // Linux takes ':' or spaces between entries; macOS ':'.
-    const QStringList entries = QString::fromLocal8Bit(value).split(
-            QRegularExpression(QStringLiteral("[: ]")), Qt::SkipEmptyParts);
+    // Linux takes ':' or spaces between entries; macOS ':' only, so a path there may hold
+    // a space (the 1.17.0 review).
+#if defined(Q_OS_MACOS)
+    static const QRegularExpression separators(QStringLiteral(":"));
+#else
+    static const QRegularExpression separators(QStringLiteral("[: ]"));
+#endif
+    const QStringList entries = QString::fromLocal8Bit(value).split(separators, Qt::SkipEmptyParts);
     const QString ownName = QFileInfo(self).fileName();
     QStringList kept;
     for (const QString &entry : entries) {

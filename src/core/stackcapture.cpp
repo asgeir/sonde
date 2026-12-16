@@ -18,6 +18,7 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -1221,7 +1222,7 @@ FrameFacts frameFacts(quintptr address)
 
 /// @brief Sonde's own DbgHelp session, or null (design 0090). Its handle is a duplicate
 ///        of the process's, so it is apart from any session the application has.
-///        Modules are loaded into it as frames need them. Only the sampler thread uses it.
+///        Modules are loaded into it as frames need them, under dbgHelpMutex().
 HANDLE dbgHelpSession()
 {
     static const HANDLE session = []() -> HANDLE {
@@ -1241,6 +1242,15 @@ HANDLE dbgHelpSession()
     return session;
 }
 
+/// @brief Held around every use of the session: DbgHelp is single-threaded, and frames are
+///        named on the sampler thread and, for a queued slot's name, on whichever thread
+///        delivers it (design 0103; the 1.17.0 review).
+std::mutex &dbgHelpMutex()
+{
+    static std::mutex mutex;
+    return mutex;
+}
+
 /// @brief The size of the PE image at @p base, from its headers.
 DWORD imageSize(quintptr base)
 {
@@ -1255,7 +1265,7 @@ DWORD imageSize(quintptr base)
 ///        a module loaded again at the same base from another file replaces the old one.
 bool loadModule(HANDLE session, HMODULE module)
 {
-    static QHash<quintptr, QString> loaded; // sampler thread only
+    static QHash<quintptr, QString> loaded; // under dbgHelpMutex()
     const auto base = reinterpret_cast<quintptr>(module);
     std::array<wchar_t, MAX_PATH> path{ };
     const DWORD n = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
@@ -1333,6 +1343,7 @@ FrameFacts frameFacts(quintptr address)
         return { };
     }
     const auto release = qScopeGuard([held] { FreeLibrary(held); });
+    const std::scoped_lock lock(dbgHelpMutex());
     if (!loadModule(process, held))
         return { };
     constexpr int kMaxName = 512;

@@ -1117,6 +1117,11 @@ public:
             m_counter->slotLog = m_slots;
             SpyRegistry::get().addSlotUser();
         }
+        // The clocks start before any object is connected: from then on, other threads read
+        // them (the 1.17.0 review: restarting them after was a data race).
+        m_clock.start();
+        if (m_slots)
+            m_slots->start();
         if (QObject *root = m_options.root.data()) {
             connectSubtree(root, 0);
             connect(root, &QObject::destroyed, this,
@@ -1125,9 +1130,6 @@ public:
             for (QObject *top : roots())
                 connectSubtree(top, 0);
         }
-        m_clock.start();
-        if (m_slots)
-            m_slots->start();
         m_timer.start(m_options.durationMs);
     }
 

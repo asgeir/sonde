@@ -92,6 +92,29 @@ def widgets(program):
           f"widgets: it says so on stderr ({out.strip()[:200]!r})")
 
 
+def space_in_path(program):
+    """macOS: the library in a folder whose path has a space, which DYLD_INSERT_LIBRARIES
+    can hold, is still removed whole from what the application's children get (the 1.17.0
+    review: it was split at the space, leaving half a path behind)."""
+    if sys.platform != "darwin":
+        return
+    folder = tempfile.mkdtemp(prefix="sonde inject ")
+    try:
+        for name in os.listdir(BUILD):
+            if name.startswith("libsonde-inject") and name.endswith(SUFFIX):
+                shutil.copy2(os.path.join(BUILD, name), folder)
+        proc, client = start(program, free_port(),
+                             {LOADER: os.path.join(folder, "libsonde-inject" + SUFFIX)})
+        try:
+            button = text(client, "object_inspect", object="counter")
+            check(f'{LOADER} (dynamic) = ""' in button,
+                  f"space in path: {LOADER} is gone whole ({button[:300]!r})")
+        finally:
+            stop(proc)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def quick(program):
     """A Qt Quick application whose engine main() creates: qml_binding sees its bindings."""
     proc, client = start(program, free_port())
@@ -165,6 +188,18 @@ def sonde_start(program):
         status, out = sonde(work, "start")
         check(status != 0 and '"inject" must be true, false or the path' in out,
               f"sonde start: a wrong \"inject\" is refused ({out.strip()!r})")
+        config["inject"] = ""
+        with open(os.path.join(work, ".sonde", "config.json"), "w") as f:
+            json.dump(config, f)
+        status, out = sonde(work, "start")
+        check(status != 0 and '"inject" must be true, false or the path' in out,
+              f"sonde start: an empty \"inject\" is refused ({out.strip()!r})")
+        config["inject"] = "/no/such:path/libsonde-inject" + SUFFIX
+        with open(os.path.join(work, ".sonde", "config.json"), "w") as f:
+            json.dump(config, f)
+        status, out = sonde(work, "start")
+        check(status != 0 and "which splits paths at ':'" in out,
+              f"sonde start: a path the loader can't name is refused ({out.strip()!r})")
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -172,6 +207,7 @@ def sonde_start(program):
 if __name__ == "__main__":
     BUILD = os.path.abspath(sys.argv[1])
     widgets(sys.argv[2])
+    space_in_path(sys.argv[2])
     quick(sys.argv[3])
     not_asked(sys.argv[2])
     embedded(sys.argv[4])

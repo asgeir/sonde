@@ -19,7 +19,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   the toolkits the application has. `"inject": true` in `.sonde/config.json` has
   `sonde start` do it, and `sonde status` says so. It starts nothing in an application
   that embeds Sonde, or one built with another Qt, and removes itself from the
-  environment its children get. The CMake option `SONDE_BUILD_INJECT` builds it.
+  environment its children get. The CMake option `SONDE_BUILD_INJECT` builds it, in a
+  static build: with `BUILD_SHARED_LIBS` it isn't built.
 - **`sonde resources` and `sonde read URI`** ([trying it by hand](docs/guide/using.md#trying-it-by-hand),
   design [0112](docs/design/0112-resources-from-the-command-line.md)): list an
   application's resources and resource templates, and read one, from the shell, as
@@ -125,6 +126,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   `event_read` straight after missed it. The main thread now records those lines before
   it sends the reply.
 
+- **A resource whose reader replaces it no longer reads freed memory.** A reader that
+  added its own URI again, or ran an event loop while another part of the application
+  did, ran from an entry that `addResource()` had destroyed. The reader is copied out
+  first; so is a resource template's
+  ([resource templates](docs/guide/extending.md#resource-templates)).
+
 ### For contributors
 
 - **The TSan image runs on Apple silicon**
@@ -158,6 +165,31 @@ documents in [docs/design/](docs/design/README.md) say why.
   test](docs/field-tests/running.md). The plan is in [docs/roadmap.md](docs/roadmap.md),
   and new design documents have "Prior art" and "Decisions" sections
   ([0001](docs/design/0001-design-documents.md)).
+
+### Known issues
+
+- **libsonde-inject in a Linux application linked to a shared Sonde:** the library holds
+  Sonde itself and exports it, and the loader binds the application's own calls to it
+  before it can step aside. Inject only into applications without Sonde, or build them
+  against the same Sonde.
+- **libsonde-inject doesn't see a Sonde linked into one of the application's own
+  libraries,** rather than its executable, nor one built with hidden symbols on macOS: two
+  servers then start.
+- **While `slots` records queued deliveries, every `MetaCall` event is read as a
+  `QMetaCallEvent`** before anything checks that it is one. Another kind sent to a traced
+  object's signal, such as QtDBus's, could be misread; not seen so far.
+- **A followed object's first queued deliveries** in a `slots` trace can be tied to an
+  emission from before it was followed, without the "uncertain" mark.
+- **An object made at a just-destroyed object's address,** before the event loop runs
+  again, can have its `slots` counts one off.
+- **Receivers that build their own meta-object,** such as `QSignalSpy`, count as
+  Sonde's own in a `slots` trace, and their deliveries as not seen.
+- **In a `DelegateModel` that filters its items into a group,** a visible delegate can be
+  taken for one its view let go.
+- **`sonde-bridge` answers `initialize` with an error** when the application's socket
+  accepts but the application doesn't answer, as when it is stopped in a debugger.
+- **1.16.0's two remain:** a 32-bit build's thread-port ids, and a failed bridge's answer
+  to a batch.
 
 ## 1.16.0 (2026-12-13)
 

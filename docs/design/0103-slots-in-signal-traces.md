@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-13 |
-| **Updated** | 2026-12-14 |
+| **Updated** | 2026-12-16 |
 | **Implemented in** | "Record the slots each signal ran (0103)" (2026-12-13) |
 | **Updates** | [0009](0009-signal-watches.md) (signal watches: `slots`), [0021](0021-signal-traces.md) (signal traces: `slots`), [0086](0086-traces-in-the-order-signals-began.md) (traces in the order signals began: its non-goal, timing slots, and its order lines) |
 | **Updated by** | [0107](0107-counting-connections-safely.md) (section 8: counting connections safely), [0113](0113-naming-a-member-function-slot.md) (section 3: naming a member-function slot) |
@@ -833,6 +833,20 @@ Implemented in "Record the slots each signal ran (0103)" (2026-12-13), as design
   (0113)", 2026-12-14) names the member function behind a queued delivery to a
   member-function pointer, rather than its class, reading the pointer from the slot object
   after the layout check has read one back.
+
+"Fix what the 1.17.0 review found" (2026-12-16):
+
+- A watch with `slots` stopped recording only when it ended, so a server destroyed with
+  one still open left Qt's hooks installed, and every emission in the process went
+  through them. Letting the watches go with the signals source now stops them, pending
+  ones too.
+- A trace's clocks started again after its objects were connected, while other threads
+  could already read them: a data race. They start before.
+- On Windows, naming a queued slot's function used DbgHelp on whichever thread delivered
+  it, beside the sampler: one mutex now holds every use of Sonde's DbgHelp session.
+- Left as known issues in the changelog: a `MetaCall` event read as a `QMetaCallEvent`
+  before its type is checked, a followed object's first ties, Sonde's own count at a
+  reused address, and receivers with a meta-object of their own taken for Sonde's.
 
 ## References
 

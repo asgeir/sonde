@@ -437,7 +437,8 @@ creates.
 
 With the [agent loop](agent-loop.md), add `"inject": true` to
 `.sonde/config.json`, and `sonde start` does the rest. By hand, build Sonde
-(`SONDE_BUILD_INJECT`, on by default) and start the application with the
+(`SONDE_BUILD_INJECT`, on by default, in a static build: with
+`BUILD_SHARED_LIBS` it isn't built) and start the application with the
 library and a place to listen:
 
 ```bash

@@ -811,15 +811,23 @@ QJsonObject ServerPrivate::handleResourcesRead(const QJsonValue &id,
                                                const QJsonObject &params) const
 {
     const QString uri = params.value(QStringLiteral("uri")).toString();
-    if (const auto it = resources.constFind(uri); it != resources.cend())
-        return resourceResponse(id, it->definition, it->reader(uri));
+    // Each reader is copied out before it runs, with what is read after it: a reader may
+    // add or remove resources and templates (directly, or from a nested event loop), which
+    // would destroy the entry, and the function running, under it.
+    if (const auto it = resources.constFind(uri); it != resources.cend()) {
+        const ResourceDefinition definition = it->definition;
+        const auto reader = it->reader;
+        return resourceResponse(id, definition, reader(uri));
+    }
     // Then the templates, in the order they were added: the first that matches answers,
     // and its "no such resource" is final (design 0111, D3).
     for (const auto &t : resourceTemplates) {
         const std::optional<QHash<QString, QString>> values = t.pattern.match(uri);
         if (!values)
             continue;
-        const Expected<ResourceContents> contents = t.reader(uri, *values);
+        const QString mimeType = t.definition.mimeType;
+        const auto reader = t.reader;
+        const Expected<ResourceContents> contents = reader(uri, *values);
         if (!contents) {
             const QString why = contents.error().message;
             return JsonRpc::error(id, -32002,
@@ -829,7 +837,7 @@ QJsonObject ServerPrivate::handleResourcesRead(const QJsonValue &id,
         }
         ResourceDefinition read;
         read.uri = uri;
-        read.mimeType = t.definition.mimeType;
+        read.mimeType = mimeType;
         return resourceResponse(id, read, *contents);
     }
     return JsonRpc::error(id, -32002, QStringLiteral("Resource not found"),
