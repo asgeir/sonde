@@ -118,6 +118,9 @@ SONDE_CORE_EXPORT void forceLayoutProblemForTest(const QString &problem);
 SONDE_CORE_EXPORT void forceMemberSlotProblemForTest(bool problem);
 /// @brief Registers the event-notify callback (design 0103, decision 3), once.
 void registerEventNotify();
+/// @brief Whether the event-notify callback was registered as Sonde's library loaded, because
+///        `SONDE_LOCAL` or `SONDE_HTTP` was set (design 0120).
+SONDE_CORE_EXPORT bool registeredAtLoad();
 
 } // namespace SlotRecording
 

@@ -3253,6 +3253,38 @@ void registerEventNotify()
     QInternal::registerCallback(QInternal::EventNotifyCallback, &eventNotify);
 }
 
+namespace {
+/// @brief Whether registerAtLoad() registered the callback.
+std::atomic<bool> &registeredAtLoadFlag()
+{
+    static std::atomic<bool> registered{ false };
+    return registered;
+}
+} // namespace
+
+bool registeredAtLoad()
+{
+    return registeredAtLoadFlag().load();
+}
+
+namespace {
+
+/// @brief Registers the callback as the library loads, before main() and any thread the
+///        application starts, if the environment says the server will listen: Qt's table
+///        of callbacks has no lock, and every thread reads it for every event (design 0120).
+///        Elsewhere it is registered when the signal tools are installed, as before.
+void registerAtLoad()
+{
+    // The variables listenFromEnvironment() listens on.
+    if (qEnvironmentVariable("SONDE_LOCAL").trimmed().isEmpty()
+        && qEnvironmentVariable("SONDE_HTTP").trimmed().isEmpty()) {
+        return;
+    }
+    registerEventNotify();
+    registeredAtLoadFlag().store(true);
+}
+} // namespace
+
 } // namespace SlotRecording
 
 void installSignalTraceTools(Server &server, EventSource *events,
@@ -3310,3 +3342,12 @@ void installSignalTraceTools(Server &server, EventSource *events,
 }
 
 } // namespace Sonde
+
+namespace {
+/// @brief Sonde::SlotRecording::registerAtLoad(), by a name Q_CONSTRUCTOR_FUNCTION can take.
+void sondeRegisterEventNotifyAtLoad()
+{
+    Sonde::SlotRecording::registerAtLoad();
+}
+} // namespace
+Q_CONSTRUCTOR_FUNCTION(sondeRegisterEventNotifyAtLoad)

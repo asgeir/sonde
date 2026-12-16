@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Register the event callback as Sonde loads (0120)" (2026-12-16) |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
 | **Updates** | [0103](0103-slots-in-signal-traces.md) (decision 3: when to register the event-notify callback) |
@@ -149,6 +150,29 @@ threads.
 ## Alternatives considered
 
 D1's B, C and D, and D2's B and C, above.
+
+## Implementation notes
+
+"Register the event callback as Sonde loads (0120)" (2026-12-16):
+
+- **The initializer is Qt's `Q_CONSTRUCTOR_FUNCTION`,** in `signaltrace.cpp`, which
+  calls `SlotRecording::registerAtLoad()`. It reads the variables as
+  `listenFromEnvironment()` does, trimmed, so a value of spaces doesn't count.
+- **Sonde injected by the loader is covered, not left racing** as the design expected.
+  `LD_PRELOAD` and `DYLD_INSERT_LIBRARIES` load `libsonde-inject` before `main()`, with
+  `SONDE_LOCAL` set, so its initializer runs before the application's threads too. Only a
+  library loaded later, with `dlopen()`, still registers while threads may run.
+- **Tests:** `sonde_early_callback`, a program of its own, since a test binary that has
+  made a server once has the callback for good. `EventCallback.RegisteredAtLoadWhenTheServerWillListen`
+  runs it with `SONDE_LOCAL` set: the callback was registered before `main()`, and a
+  worker thread delivering events from a 0 ms timer runs while the server is made.
+  `EventCallback.RegisteredAtInstallOtherwise` runs it with neither variable: it wasn't.
+  Under ThreadSanitizer the first is clean; with the load-time registration switched off
+  by hand, it gave 9 reports at `registerEventNotify()`, against the worker's
+  `QInternal::activateCallbacks()`.
+- **Not checked:** whether Qt's own threads run before `installStandardTools()` on a
+  Linux desktop (the motivation's point). It no longer matters where the variables are
+  set, which is how Sonde is switched on.
 
 ## Open questions
 

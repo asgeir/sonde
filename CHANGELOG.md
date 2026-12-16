@@ -15,6 +15,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Making the server after worker threads are running no longer races with them**
+  ([creating the server](docs/guide/using.md#step-2-create-the-server-in-your-code), design
+  [0120](docs/design/0120-registering-the-event-callback-early.md)). Sonde registers a
+  callback with Qt for `slots` traces, in a table Qt reads on every thread without a
+  lock; it did so when the tools were installed, and a worker delivering an event
+  meanwhile could read a list as it was freed. With `SONDE_LOCAL` or `SONDE_HTTP` set,
+  Sonde now registers it as its library loads, before `main()` and any thread.
+
 - **A worker thread's object no longer has its name read from the main thread**
   ([applications with worker threads](docs/guide/tools.md#applications-with-worker-threads),
   design [0119](docs/design/0119-names-of-other-threads-objects.md)). Qt 6's

@@ -162,6 +162,20 @@ target_link_libraries(sonde_exit_owned_server PRIVATE Sonde::Core)
 add_test(NAME ServerOwnedByTheApplication.ExitsWithAWorkerThread COMMAND sonde_exit_owned_server)
 set_tests_properties(ServerOwnedByTheApplication.ExitsWithAWorkerThread PROPERTIES TIMEOUT 30)
 
+# Whether the event-notify callback is registered as the library loads (design 0120): with
+# SONDE_LOCAL set, and without either variable that makes a server listen.
+qt_add_executable(sonde_early_callback core/early_callback.cpp)
+set_target_properties(sonde_early_callback PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+target_include_directories(sonde_early_callback PRIVATE ${PROJECT_SOURCE_DIR}/src/core)
+target_link_libraries(sonde_early_callback PRIVATE Sonde::Core)
+add_test(NAME EventCallback.RegisteredAtLoadWhenTheServerWillListen
+         COMMAND sonde_early_callback early)
+set_tests_properties(EventCallback.RegisteredAtLoadWhenTheServerWillListen PROPERTIES
+    TIMEOUT 30 ENVIRONMENT_MODIFICATION "SONDE_LOCAL=set:sonde-early-callback;SONDE_HTTP=unset:")
+add_test(NAME EventCallback.RegisteredAtInstallOtherwise COMMAND sonde_early_callback late)
+set_tests_properties(EventCallback.RegisteredAtInstallOtherwise PROPERTIES
+    TIMEOUT 30 ENVIRONMENT_MODIFICATION "SONDE_LOCAL=unset:;SONDE_HTTP=unset:")
+
 qt_add_executable(sonde-conformance-fixture conformance/fixture.cpp)
 set_target_properties(sonde-conformance-fixture PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
 target_link_libraries(sonde-conformance-fixture PRIVATE Sonde::Core)
