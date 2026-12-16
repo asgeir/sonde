@@ -401,6 +401,7 @@ public:
     std::atomic<bool> cancelled = false; ///< Whether the call was cancelled.
     std::atomic<bool> started = false; ///< Whether its handler started (set under mutex).
     qint64 postedAtMs = 0; ///< When it was posted to the server's thread (ServerPrivate::nowMs()).
+    bool namesAsked = false; ///< Other threads' new objects were asked their names (0119).
     std::atomic<qint64> startedAtMs = 0; ///< When its handler started (ServerPrivate::nowMs()).
     /// @brief Whether its handler function has returned; it may finish the call later.
     std::atomic<bool> handlerReturned = false;
@@ -604,6 +605,10 @@ public:
     /// @brief In WorkerThread mode, finishes @p call with notRespondingMessage() if its
     ///        handler hasn't started within limits.guiResponseTimeout.
     void armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call) const;
+    /// @brief Asks the roots providers' new objects of other threads their names, and, if any
+    ///        is coming, calls @p then once they are in or after a limit (design 0119).
+    ///        @return false, without calling @p then, if there is nothing to wait for.
+    bool waitForNames(std::function<void()> then) const;
 
     // --- a call that blocks the main thread (design 0058)
     /// @brief A resource read the server's thread has started (sessions' thread).

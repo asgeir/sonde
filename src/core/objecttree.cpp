@@ -3,6 +3,7 @@
 
 #include <sonde/objecttree.h>
 
+#include "objectnames_p.h"
 #include "jsvalues_p.h"
 #include "objectspec_p.h"
 #include "shownactions_p.h"
@@ -235,10 +236,8 @@ namespace {
 /// QCoreApplication::removePostedEvents() loads the thread data with acquire, which pairs
 /// with moveToThread()'s release, and locks that thread's post-event mutex, which
 /// moveToThread() holds while it moves. Removing an event type nobody posts does nothing else.
-/// An object of another thread gets none of this. Its name is read from here regardless,
-/// which races with a move between two other threads: Qt 6's objectName() reads the binding
-/// state moveToThread() rewrites (a known issue in 1.17.0; see the roadmap). It gets none
-/// because removePostedEvents() would read that thread's post-event list, which Qt 6.8
+/// An object of another thread gets none of this: its name is read on its own thread
+/// (design 0119), and nothing else of it here. It gets none because removePostedEvents() would read that thread's post-event list, which Qt 6.8
 /// changes there outside the mutex.
 void syncWithMoveHere(QObject *object)
 {
@@ -263,6 +262,8 @@ QObjectList roots()
                 // Only an object without a parent can move, so only a root comes from
                 // another thread.
                 syncWithMoveHere(o);
+                // Its name is read on its own thread, and kept (design 0119).
+                Detail::ObjectNames::get().watch(o);
                 out.append(o);
             }
         }
@@ -511,11 +512,12 @@ bool isNullValue(const QVariant &v)
 /// @brief Whether @p o matches @p s (ignoring mnemonic ampersands in property values).
 bool matches(const QObject *o, const Segment &s)
 {
-    if (!s.bare.isEmpty() && o->objectName() != s.bare && !isOfClass(o, s.bare))
+    // An object of another thread is matched by its name's copy (design 0119).
+    if (!s.bare.isEmpty() && Detail::nameOf(o) != s.bare && !isOfClass(o, s.bare))
         return false;
     if (!s.className.isEmpty() && !isOfClass(o, s.className))
         return false;
-    if (!s.objectName.isEmpty() && o->objectName() != s.objectName)
+    if (!s.objectName.isEmpty() && Detail::nameOf(o) != s.objectName)
         return false;
     if (!s.property.isEmpty()) {
         // An object of another thread is matched by its class and name only (design 0059).
@@ -899,6 +901,20 @@ QObject *followPart(QObject *current, const QString &part, QString *errorMessage
                 : QStringLiteral("No object matches '%1'%2")
                           .arg(part,
                                current ? QStringLiteral(" below ") + describe(current) : QString());
+        // Objects of threads that didn't tell their names can't match one (design 0119).
+        if (!current && !seg->up && (!seg->bare.isEmpty() || !seg->objectName.isEmpty())) {
+            const QStringList threads = Detail::ObjectNames::get().unanswerableThreads(roots());
+            if (!threads.isEmpty()) {
+                *errorMessage +=
+                        QStringLiteral(". Objects on %1 %2 have no name Sonde could read: "
+                                       "Sonde reads a name on its object's thread, which must "
+                                       "run an event loop or pump a port; name them by class "
+                                       "or id instead")
+                                .arg(threads.size() == 1 ? QStringLiteral("thread")
+                                                         : QStringLiteral("threads"),
+                                     threads.join(QStringLiteral(", ")));
+            }
+        }
         // An id copied from another tool's output without its '@' reads as a class name.
         static const QRegularExpression bareId(QStringLiteral("^0x[0-9a-fA-F]+(~[0-9]+)?$"));
         if (!seg->up && bareId.match(part.trimmed()).hasMatch()) {
@@ -982,8 +998,8 @@ QString describeBrief(const QObject *o)
 {
     SONDE_CHECK_GUI_THREAD();
     QString s = idFor(o) + QLatin1Char(' ') + classNameOf(o);
-    if (!o->objectName().isEmpty())
-        s += QLatin1Char('#') + o->objectName();
+    if (const QString name = Detail::nameOf(o); !name.isEmpty())
+        s += QLatin1Char('#') + name;
     return s;
 }
 
@@ -993,6 +1009,22 @@ QString describe(const QObject *o)
     QString s = describeBrief(o);
     if (const QString thread = threadOf(o); !thread.isEmpty()) {
         // Its properties are its thread's; what is below it isn't listed (design 0059).
+        switch (Detail::ObjectNames::get().state(o)) {
+        case Detail::ObjectNames::State::Unanswerable:
+            // Design 0119: its name is read only on its thread.
+            return s
+                    + QStringLiteral("  (thread %1, which didn't run Sonde's request for its "
+                                     "name: name unknown; its children aren't listed)")
+                              .arg(thread);
+        case Detail::ObjectNames::State::Coming:
+            return s
+                    + QStringLiteral("  (thread %1; name not read yet; its children aren't "
+                                     "listed)")
+                              .arg(thread);
+        case Detail::ObjectNames::State::Known:
+        case Detail::ObjectNames::State::Unwatched:
+            break;
+        }
         return s + QStringLiteral("  (thread %1; its children aren't listed)").arg(thread);
     }
 
@@ -1963,10 +1995,11 @@ QStringList ownSpecs(const QObject *o)
     };
     const QString cls = specClassOf(o);
     // Names starting with "qt_" are Qt's own (a spin box's line edit), not the application's.
-    if (usable(o->objectName()) && !o->objectName().contains(QLatin1Char('#'))
-        && !o->objectName().startsWith(QLatin1StringView("qt_"))) {
-        out << QLatin1Char('#') + o->objectName();
-        out << cls + QLatin1Char('#') + o->objectName();
+    const QString name = Detail::nameOf(o); // a copy, for another thread's (design 0119)
+    if (usable(name) && !name.contains(QLatin1Char('#'))
+        && !name.startsWith(QLatin1StringView("qt_"))) {
+        out << QLatin1Char('#') + name;
+        out << cls + QLatin1Char('#') + name;
     }
     static constexpr std::array<const char *, 5> texts{ "text", "title", "windowTitle",
                                                         "placeholderText", "accessibleName" };

@@ -12,6 +12,18 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-16: a server made after worker threads are running races with them in Qt's
+  callback table.** The first `installSignalTools()` in a process (through
+  `installIntrospectionTools()`) calls `QInternal::registerCallback()` for the slots'
+  queued deliveries (0103), and Qt's table of callbacks isn't guarded: a worker thread
+  delivering an event meanwhile reads it while it grows. ThreadSanitizer showed it in 0119's
+  first tests, which started a busy worker before the server
+  (`tests/tsan/run.py --tests 'WorkerObjects\.ABinding'`, "registerEventNotify" against
+  "QInternal::activateCallbacks"). An application that makes its server after its pipeline
+  starts would hit it. A fix: register the callback as `QCoreApplication` starts, with a
+  `Q_COREAPP_STARTUP_FUNCTION`, as `threadport.cpp` does for its own start, before an
+  application usually starts threads; it does nothing until a trace asks for slots.
+
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on

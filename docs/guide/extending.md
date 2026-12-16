@@ -351,9 +351,12 @@ Sonde::ObjectTree::addRootsProvider("myapp.pipeline", [pipeline] {
 - **It runs on the main thread,** each time the tree is walked, so return
   what exists now. Replace it with an empty provider before what it reads
   goes away.
-- **Name each object before it moves to its thread, and don't rename it.**
-  Sonde reads the name and class from the main thread, to show the object
-  and to match specs.
+- **Its name is read on its own thread.** Qt doesn't let another thread
+  read an `objectName`, so Sonde asks the object's thread for it the first
+  time it sees the object, and follows `objectNameChanged` from then on
+  (design [0119](../design/0119-names-of-other-threads-objects.md)). A
+  thread that runs no event loop and pumps no port can't answer, so its
+  objects are found by class or id, not by name.
 - **Sonde reads, writes and calls such an object on its own thread,**
   through that thread's event loop. For a thread with no event loop, see
   the next section.

@@ -78,6 +78,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     httptransport.cpp
     localtransport.cpp
     objecttree.cpp
+    objectnames_p.h
+    objectnames.cpp
     shownactions_p.h
     shownactions.cpp
     standin_p.h

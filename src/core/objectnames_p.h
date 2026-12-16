@@ -1,0 +1,103 @@
+#pragma once
+
+/// @file objectnames_p.h
+/// @brief Private: copies of the names of other threads' objects, each read on the object's
+///        own thread and kept current by its objectNameChanged (design 0119). Qt 6's
+///        objectName() is a bindable property, which no other thread may read.
+
+#include <QtCore/QHash>
+#include <QtCore/QList>
+#include <QtCore/QMutex>
+#include <QtCore/QObject>
+#include <QtCore/QPointer>
+#include <QtCore/QString>
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <vector>
+
+namespace Sonde::Detail {
+
+/// @brief The copies, one per object of another thread that a roots provider returned.
+///        watch() and waitForComing() on the GUI thread; name() and state() on any thread.
+class ObjectNames
+{
+public:
+    /// @brief Where an object's copy is.
+    enum class State {
+        Unwatched, ///< Never watched: an object of this thread, or one no provider gave.
+        Coming, ///< Asked for; its thread hasn't answered yet.
+        Known, ///< Read on its thread.
+        Unanswerable, ///< Its thread can't answer (no event loop, no port) or didn't in time.
+    };
+
+    /// @brief The one instance. It is never destroyed: objects of other threads may still
+    ///        tell it their names, or that they are gone, as the process exits.
+    static ObjectNames &get();
+
+    /// @brief Starts keeping a copy of @p object's name, if it is of another thread and not
+    ///        watched yet: connects its objectNameChanged and destroyed, then asks its thread,
+    ///        through the thread's port or its event loop, for the name. GUI thread.
+    void watch(QObject *object);
+    /// @brief The copy of @p object's name, if one has arrived. Any thread.
+    std::optional<QString> name(const QObject *object) const;
+    /// @brief Where @p object's copy is. Any thread.
+    State state(const QObject *object) const;
+
+    /// @brief If any copy is coming and hasn't been waited for yet, calls @p then on the GUI
+    ///        thread once every such copy has arrived, or after @p limit, and returns true;
+    ///        copies still coming then count as unanswerable until they arrive. Each copy is
+    ///        waited for once. @p then is dropped if @p context is destroyed first.
+    ///        @return false, without calling @p then, if there is nothing to wait for.
+    bool waitForComing(std::chrono::milliseconds limit, QObject *context,
+                       std::function<void()> then);
+
+    /// @brief The threads of the objects in @p candidates whose names can't be read, by name,
+    ///        each once. GUI thread.
+    QStringList unanswerableThreads(const QList<QObject *> &candidates) const;
+
+private:
+    ObjectNames() = default;
+
+    /// @brief What is kept of one object.
+    struct Entry
+    {
+        QString name; ///< The copy, once Known.
+        State state = State::Coming; ///< Where it is.
+        bool waited = false; ///< A call has waited for it once.
+    };
+    /// @brief A call waiting for copies.
+    struct Waiter
+    {
+        std::uint64_t id = 0; ///< Its timer's key.
+        std::vector<const QObject *> objects; ///< The copies it waits for.
+        QPointer<QObject> context; ///< Its lifetime.
+        std::function<void()> then; ///< What runs when they are in.
+    };
+
+    /// @brief Records @p name as @p object's, from its own thread.
+    void arrived(const QObject *object, const QString &name);
+    /// @brief Forgets @p object, from its own thread, as it is destroyed.
+    void forget(const QObject *object);
+    /// @brief Marks @p object unanswerable, if its copy is still coming.
+    void giveUp(const QObject *object);
+    /// @brief Has the GUI thread look at the waiters soon. Any thread.
+    void wake();
+    /// @brief Runs the waiters whose copies are all in; with @p timedOut, waiter @p id too,
+    ///        giving up on what it still waits for. GUI thread.
+    void runWaiters(std::uint64_t timedOut = 0);
+
+    mutable QMutex m_mutex; ///< Guards m_entries.
+    QHash<const QObject *, Entry> m_entries; ///< By object.
+    QObject *m_context = nullptr; ///< On the GUI thread, for queued work there; never freed.
+    std::vector<Waiter> m_waiters; ///< GUI thread only.
+    std::uint64_t m_nextWaiter = 1; ///< GUI thread only.
+};
+
+/// @brief @p object's name, read safely from this thread: objectName() when @p object is this
+///        thread's, else the copy, or an empty string while there is none (design 0119).
+QString nameOf(const QObject *object);
+
+} // namespace Sonde::Detail

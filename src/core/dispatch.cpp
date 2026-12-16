@@ -2,10 +2,13 @@
 /// @brief ServerPrivate's JSON-RPC dispatch: requests and notifications, initialize, tools/call with argument validation, resources, and the published catalog.
 
 #include "server_p.h"
+#include <sonde/objecttree.h>
 #include "log_p.h"
 
+#include "objectnames_p.h"
 #include "objectspec_p.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/QJsonDocument>
 
 #include <algorithm>
@@ -377,8 +380,8 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
         readsInFlight.append({ state, uri, id, reply, times });
     // As in startMethod(): a std::function inside another, which the analyzer loses track of.
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-    homeLink->run([this, id, params, reply, state, times, uri, io = ioLink, late = lateCalls,
-                   main = mainCalls] {
+    auto read = [this, id, params, reply, state, times, uri, io = ioLink, late = lateCalls,
+                 main = mainCalls] {
         const qint64 began = nowMs();
         times->startedAtMs = began; // before the state, which the early answer reads first
         int waiting = 0;
@@ -402,6 +405,11 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
                                       .toString();
         late->add({ QStringLiteral("reading ") + uri, times->answeredAtMs - began, nowMs() - began,
                     error.isEmpty() ? QStringLiteral("read") : QStringLiteral("error: ") + error });
+    };
+    // Names of other threads' new objects first, as for a tool call (design 0119).
+    homeLink->run([this, read = std::move(read)] {
+        if (!waitForNames(read))
+            read();
     });
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     if (ioThread && limits.guiResponseTimeout > std::chrono::milliseconds::zero()) {
@@ -639,8 +647,27 @@ bool ServerPrivate::noteIsNew(const QString &sessionId, const QString &part,
     return true;
 }
 
+bool ServerPrivate::waitForNames(std::function<void()> then) const
+{
+    if (!QCoreApplication::instance())
+        return false;
+    (void)ObjectTree::roots(); // asks each new object of another thread for its name
+    // Half the start limit, so a slow thread's name can't make the call itself time out.
+    const std::chrono::milliseconds limit =
+            limits.guiResponseTimeout > std::chrono::milliseconds::zero()
+            ? limits.guiResponseTimeout / 2
+            : std::chrono::milliseconds(2500);
+    return Detail::ObjectNames::get().waitForComing(limit, q, std::move(then));
+}
+
 void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) const
 {
+    if (!call->namesAsked) {
+        // Names of other threads' new objects first, so its specs match them (design 0119).
+        call->namesAsked = true;
+        if (waitForNames([this, call] { startToolCall(call); }))
+            return;
+    }
     const auto it = tools.constFind(call->toolName);
     if (it == tools.cend()) {
         // Removed after dispatch read the catalog.

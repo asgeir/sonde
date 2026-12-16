@@ -3,6 +3,21 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **A worker thread's object no longer has its name read from the main thread**
+  ([applications with worker threads](docs/guide/tools.md#applications-with-worker-threads),
+  design [0119](docs/design/0119-names-of-other-threads-objects.md)). Qt 6's
+  `objectName()` is a bindable property, which no other thread may read: Sonde's read
+  raced with the object's moves between worker threads, and could register itself in a
+  binding that the worker was evaluating. Sonde now reads the name on the object's own
+  thread and follows `objectNameChanged`; the first call after such an object appears
+  waits for it, usually a few milliseconds. On a thread that runs no event loop and pumps
+  no port, objects are found by class or id, and a spec by name says why. This was
+  1.17.0's known issue.
+
 ## 1.17.0 (2026-12-16)
 
 ### Added
