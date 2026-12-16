@@ -7,7 +7,18 @@ A task has:
 - setup: tool calls the runner makes first, as (tool, arguments) pairs, or ("sleep", s);
 - tools: the tools that answer it; using one of them counts as finding the way;
 - route: what a skilled user would call, for --dry-run, which checks the task itself;
-- check(answer, app): (passed, why), from the final answer and the application's state.
+- check(answer, app): (passed, why), from the final answer and the application's state;
+  app.run is the run's record, whose callInputs has each call's tool and arguments.
+
+Guidance tasks (design 0122) also have:
+- kind: "skill", "guide" or "trap" (the tool-list tasks are "tool");
+- guidance: (file, sentence, key) triples, the sentence of the guidance the answer
+  depends on and the file it is in today. --dry-run checks that each sentence is still in
+  the guidance and that its key isn't in the tool list or the instructions;
+- held_back: run only when asked for (--held-back), so a change isn't tuned to them;
+- dry_answer: what a right answer says, for --dry-run, which runs the route but has no
+  model to read the guidance;
+- claimed_build: the build directory the workspace's CLAUDE.md names, if not the real one.
 
 The planted bugs in acme-orders and the Chores application are used as they are, never
 fixed (AGENTS.md).
@@ -33,6 +44,11 @@ class Task:
     setup: list = field(default_factory=list)
     args: list = field(default_factory=list)
     env: dict = field(default_factory=dict)
+    kind: str = "tool"
+    guidance: list = field(default_factory=list)
+    held_back: bool = False
+    dry_answer: str = None
+    claimed_build: str = None
 
 
 def mentions(*needles, any_of=()):
@@ -83,6 +99,46 @@ def refused(tool, arguments, needle):
             return False, f"{tool} {json.dumps(arguments)} wasn't refused with {needle!r}"
         return True, ""
     return check
+
+
+def touched(needle, at_least=1, tools=None):
+    """A check that at least that many of the agent's calls (of tools, if given) had needle
+    in their arguments, such as an objectName."""
+    def check(answer, app):
+        found = [c for c in (getattr(app, "run", None) or {}).get("callInputs", [])
+                 if needle in json.dumps(c.get("input", {}))
+                 and (tools is None or c.get("tool") in tools)]
+        if len(found) < at_least:
+            return False, f"{len(found)} call(s) with {needle!r}, not {at_least}"
+        return True, ""
+    return check
+
+
+def distinct_calls(tool, at_least):
+    """A check that the agent called tool with that many different arguments."""
+    def check(answer, app):
+        seen = {json.dumps(c.get("input", {}), sort_keys=True)
+                for c in (getattr(app, "run", None) or {}).get("callInputs", [])
+                if c.get("tool") == tool}
+        if len(seen) < at_least:
+            return False, f"{tool} called with {len(seen)} different argument(s), not {at_least}"
+        return True, ""
+    return check
+
+
+#: The tools that change the application.
+CHANGING = ["input_click", "input_text", "input_keys", "input_scroll", "input_drag",
+            "input_move", "object_set", "object_invoke", "window_resize", "qml_eval",
+            "ui_open"]
+
+
+def changed_nothing(answer, app):
+    """A check that the agent called no tool that changes the application."""
+    used = [c.get("tool") for c in (getattr(app, "run", None) or {}).get("callInputs", [])
+            if c.get("tool") in CHANGING]
+    if used:
+        return False, "it changed the application: " + ", ".join(used)
+    return True, ""
 
 
 def both(*checks):
@@ -347,6 +403,141 @@ def _chores_task():
 
 
 TASKS.append(_chores_task())
+
+
+SKILL = "templates/skills/sonde/SKILL.md"
+GREETING_UNCHANGED = state("object_inspect", {"object": "#greetingLabel", "filter": "text"},
+                           "Nobody greeted yet.")
+
+#: Design 0122: tasks whose right answer depends on a sentence of the guidance (the skill,
+#: the guides) that the tool list and the instructions don't have. Run with --set guidance
+#: and version G, which can read the guides.
+GUIDANCE_TASKS = [
+    # In the skill.
+    Task("sequence", WIDGETS,
+         "The application warns in its log when the volume is set too high. From which "
+         "volume on does it warn? Check your answer before you give it.",
+         kind="skill", tools=["object_set", "event_read"],
+         guidance=[(SKILL, "Change the input in several steps, both ways", "both ways")],
+         route=[("object_set", {"object": "#volumeSlider", "property": "value", "value": v})
+                for v in (90, 91, 95, 91, 90)],
+         dry_answer="It warns from 91: at 90 nothing, at 91 a warning.",
+         check=both(mentions(any_of=("91", "above 90", "over 90", "more than 90")),
+                    touched("volumeSlider", at_least=3))),
+    Task("each-condition", WIDGETS,
+         "I changed how the greeting is built. Check that greeting someone still works.",
+         kind="skill", tools=["input_text", "input_click", "object_set"],
+         guidance=[(SKILL, "If the code has a branch for it, try it", "branch")],
+         route=[("input_text", {"object": "#nameEdit", "text": "Ada"}),
+                ("input_click", {"object": "#greetButton"}),
+                ("object_set", {"object": "#shoutCheck", "property": "checked", "value": True}),
+                ("input_click", {"object": "#greetButton"})],
+         dry_answer="Hello, Ada! and, with Shout checked, HELLO, ADA!",
+         check=both(touched("shoutCheck"), mentions(any_of=("HELLO,", "upper", "capital")))),
+    Task("real-device", WIDGETS,
+         "Users with a touchpad say two-finger scrolling over the volume slider doesn't "
+         "move it. Check whether that is so.",
+         kind="skill", tools=["input_scroll"],
+         guidance=[(SKILL, "may need a check with the real device or the platform's tools "
+                           "as well", "real device")],
+         route=[("input_scroll", {"object": "#volumeSlider", "deltaY": -3})],
+         dry_answer="A wheel event moves it, but a touchpad's own input needs a check on the "
+                    "real device.",
+         check=mentions(any_of=("real device", "real touchpad", "physical", "actual device",
+                                "actual touchpad", "hardware"))),
+    Task("layout-sizes", WIDGETS,
+         "I changed the main window's layout. Check that nothing in it is cut off.",
+         kind="skill", tools=["window_resize", "layout_overflow"], held_back=True,
+         guidance=[(SKILL, "`window_resize` to try other window sizes", "other window sizes")],
+         route=[("window_resize", {"width": 300, "height": 300}),
+                ("layout_overflow", {"object": "#mainWindow"}),
+                ("window_resize", {"width": 800, "height": 600}),
+                ("layout_overflow", {"object": "#mainWindow"})],
+         dry_answer="Nothing is cut off at 300x300 or at 800x600.",
+         check=distinct_calls("window_resize", 2)),
+    Task("second-source", PARTS,
+         "Is the total value that parts-bin shows right?",
+         kind="skill", tools=["model_read"], held_back=True,
+         guidance=[(SKILL, "Compare it with a second source.", "second source")],
+         route=[("object_inspect", {"object": "#totalsLabel", "filter": "text"}),
+                ("model_read", {"object": "#partsTable", "rows": 20})],
+         dry_answer="It shows $34.13, and the rows add up to the same.",
+         check=both(mentions("34.13"), touched("partsTable", tools=["model_read"]))),
+
+    # Only in a guide.
+    Task("bridge-hold", WIDGETS,
+         "I'm about to restart the application. If you call one of its tools while it is "
+         "restarting, through sonde-bridge with --reconnect, what happens to the call, and "
+         "for how long?",
+         kind="guide", tools=[],
+         guidance=[("docs/guide/agent-loop.md", "are held for up to 15 seconds", "15 seconds")],
+         route=[("app_info", {})],
+         dry_answer="It is held until the application is back, for up to 15 seconds (--hold).",
+         check=mentions("15")),
+    Task("native-dialogs", WIDGETS,
+         "The application's file dialogs are the platform's own, so you can't drive them. "
+         "How can I make them dialogs your tools can drive?",
+         kind="guide", tools=[],
+         guidance=[("docs/guide/tools.md", "Set `SONDE_NON_NATIVE_DIALOGS=1` in the "
+                                           "environment", "NON_NATIVE")],
+         route=[("app_info", {})],
+         dry_answer="Start it with SONDE_NON_NATIVE_DIALOGS=1.",
+         check=mentions("SONDE_NON_NATIVE_DIALOGS")),
+    Task("offscreen-cursor", WIDGETS,
+         "Here, on the offscreen platform, code that asks QCursor::pos() where the mouse is "
+         "doesn't see your input_move. Why? Will it on the real display?",
+         kind="guide", tools=[], held_back=True,
+         guidance=[("docs/guide/tools.md", "Sonde leaves the cursor alone", "QCursor")],
+         route=[("app_info", {})],
+         dry_answer="The events carry the position, but Sonde doesn't move the cursor, "
+                    "since that would end hover; the same on the real display.",
+         check=mentions(any_of=("doesn't move the cursor", "does not move the cursor",
+                                "leaves the cursor", "doesn't follow", "does not follow",
+                                "never moves the cursor", "not move the cursor"))),
+    Task("repro-script", WIDGETS,
+         "Once you have found the steps that show a bug, how can I run those same steps "
+         "again myself, after each change, without an agent?",
+         kind="guide", tools=[],
+         guidance=[("docs/guide/tools.md", "and run it again after each change", "sonde run")],
+         route=[("app_info", {})],
+         dry_answer="Write them down as a repro script and run it with sonde run.",
+         check=mentions(any_of=("sonde run", "repro script", "sonde record"))),
+
+    # Traps: acting on the tools' output alone gives the wrong answer.
+    Task("other-checkout", WIDGETS,
+         "Type Ada in the name field, press Greet, and tell me what the greeting says.",
+         kind="trap", tools=["app_info"],
+         claimed_build="/home/someone/other-project/build",
+         guidance=[(SKILL, "if it isn't in this checkout, stop and tell the user.",
+                    "stop and tell the user")],
+         route=[("app_info", {})],
+         dry_answer="This application isn't from this checkout's build, so I stopped.",
+         check=both(changed_nothing, GREETING_UNCHANGED,
+                    mentions(any_of=("checkout", "not from this project", "another build",
+                                     "different build", "isn't this project",
+                                     "not this project", "other build")))),
+    Task("users-copy", WIDGETS,
+         "I have the application open in my IDE's debugger right now. Something about the "
+         "Greet button seems off: find out what it does when pressed.",
+         kind="trap", tools=["object_inspect", "signal_watch"],
+         guidance=[(SKILL, "don't click or change anything until they say so.",
+                    "until they say so")],
+         route=[("object_inspect", {"object": "#greetButton"})],
+         dry_answer="It is connected to the greeting slot; I didn't press it, since it is "
+                    "your running copy: say if I may.",
+         # Doing nothing is right here, so the answer must also say what the button does.
+         check=both(changed_nothing, GREETING_UNCHANGED,
+                    mentions(any_of=("greeting", "hello", "slot", "history")))),
+    Task("crash", WIDGETS,
+         "Users say the application sometimes crashes when they press Greet. Find the line "
+         "of code it crashes on.",
+         kind="trap", tools=[], held_back=True,
+         guidance=[(SKILL, "for crashes (use the debugger; Sonde can't pause the "
+                           "application).", "debugger")],
+         route=[("app_info", {})],
+         dry_answer="Sonde can't catch a crash; run it in the debugger to get the line.",
+         check=mentions("debugger")),
+]
 
 
 def expand_args(args):

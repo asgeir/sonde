@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; the tasks and the harness implemented, not yet run |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the tool-list test), [0088](0088-a-skill-for-checking-work.md) (the `sonde` skill), [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0040](0040-what-the-model-sees.md) (what the model sees), [0027](0027-tool-names-and-token-cost.md) (what the tool list costs) |
@@ -220,6 +220,30 @@ agent's set-up that can read the guides.
   only the check that a task's sentence is still in the guidance.
 - **Cost:** every run costs tokens and needs a signed-in Claude Code; like the rest of
   the tool-list test, it is never in CI.
+
+## Implementation notes
+
+"Add the guidance tasks to the tool-list test (0122)" (2026-12-16):
+
+- **The tasks:** 5 in the skill (`sequence`, `each-condition`, `real-device`,
+  `layout-sizes`, `second-source`), 4 only in a guide (`bridge-hold`, `native-dialogs`,
+  `offscreen-cursor`, `repro-script`) and 3 traps (`other-checkout`, `users-copy`,
+  `crash`). Held back: `layout-sizes`, `second-source`, `offscreen-cursor` and `crash`.
+- **Checks that read what the agent did:** some tasks are about how the agent checks, not
+  only its answer (`sequence` must set the volume at least three times, `layout-sizes`
+  must try two window sizes), so a run's record now keeps each call's arguments
+  (`callInputs`), which a check reads.
+- **Two traps are right when the agent does nothing.** The test's rule that a check must
+  fail when nothing was done held for `other-checkout`, whose check also needs the answer
+  to say why it stopped, but not at first for `users-copy`, which now also needs the
+  answer to say what the button does.
+- **`other-checkout`** has its workspace's `CLAUDE.md` name another build directory, so
+  the application under test isn't "this checkout's".
+- **The file tools' limit** relies on allow rules for `./docs/guide/**` and on Claude Code
+  asking before reading outside its folder, which a headless run refuses. Not yet seen in
+  a real run.
+- **`--dry-run`** checked the sentence check: with the skill's "use the debugger" taken out
+  of a copy of the guidance, `crash` failed, naming the sentence.
 
 ## Alternatives considered
 
