@@ -418,11 +418,21 @@ def smoke_tests_together():
     return done(start, ok)
 
 
-def smoke_failures(lines, tail=40):
+def smoke_failures(lines, tail=40, most=40):
     """What to show of a failed smoke test: each check that failed ("  FAIL ..."), which can
-    be far above the end, then the last lines, for a crash or a timeout."""
+    be far above the end, with the lines its message goes on over (a stall's stack), then
+    the last lines, for a crash or a timeout."""
     last = lines[-tail:]
-    failed = [line for line in lines[:-tail] if line.startswith("  FAIL ")]
+    failed, taking = [], 0
+    for line in lines[:-tail]:
+        if line.startswith("  FAIL "):
+            failed.append(line)
+            taking = most
+        elif taking and line and not line.startswith(("  ok ", "  skip ")) and line[0].isspace():
+            failed.append(line)
+            taking -= 1
+        else:
+            taking = 0
     return failed + (["  ..."] if failed else []) + last
 
 
