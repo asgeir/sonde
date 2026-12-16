@@ -216,7 +216,10 @@ def run_bridge_application_exits(env):
     local = LOCAL + "-exits"
     demo = subprocess.Popen([program(DEMO), "--local", local], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    bridge = StdioClient([program(BRIDGE), "--wait", local], stderr=subprocess.DEVNULL)
+    # The demo may not listen yet: --answer-after so the bridge doesn't answer initialize
+    # itself after 2 s (design 0038), which would leave the event_wait below with no
+    # application to exit under it. 20 s, as long as receive() waits.
+    bridge = StdioClient([program(BRIDGE), "--wait", "--answer-after", "20", local], stderr=subprocess.DEVNULL)
     try:
         bridge.send(initialize("smoke"))
         r, _ = bridge.receive(lambda m: m.get("id") == 1)
