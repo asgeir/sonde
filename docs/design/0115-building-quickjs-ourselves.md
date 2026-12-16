@@ -5,7 +5,7 @@
 | **Status** | Implemented (released in 1.17.0) |
 | **Implemented in** | "Build QuickJS from our own target, without its compiler checks (0115)" (2026-12-15) |
 | **Created** | 2026-12-15 |
-| **Updated** | 2026-12-15 |
+| **Updated** | 2026-12-16 |
 | **Updates** | [0035](0035-repro-scripts.md) (how `sonde run`'s engine is built) |
 | **Related** | [0097](0097-faster-checks.md) (CI's Windows job and sccache) |
 
@@ -139,15 +139,25 @@ report.
   in its cache, against 32 before; dropping a file from the target's list stops
   configure with the message D3 describes. The flags upstream's CMakeLists set for Debug
   (`-O0`, `-ggdb`) are left to CMake's Debug defaults, as for Sonde's own code.
+- "Link sonde.exe with an 8 MB stack for scripts' recursion" (2026-12-16) answers the
+  open question below. On macOS, `ulimit -s 1024` gives the main thread Windows' 1 MB,
+  and a script that recursed without end crashed `sonde run` (signal 11), where with
+  8 MB it caught `RangeError`. QuickJS measures its limit from the stack pointer when
+  the runtime is made, so with 1 MB in all the stack runs out before the limit is
+  reached. `sonde.exe` is now linked with `/STACK:8388608` (MSVC, clang-cl) or
+  `--stack` (MinGW), as upstream links its programs; the smoke test checks the
+  `RangeError` on every platform, Windows CI included. Sizing QuickJS's limit from the
+  real stack (`JS_SetMaxStackSize`), which would also cover a small `ulimit` on Linux or
+  macOS, and running scripts on a thread of our own were the alternatives; the
+  maintainer chose the link flag.
 
 ## Open questions
 
-- **`sonde.exe`'s stack.** QuickJS's CMakeLists gives its own programs an 8 MB stack
-  on Windows, because QuickJS's default JS stack limit (1 MB) is the size of MSVC's
-  default main-thread stack. That never reached `sonde.exe`, which runs scripts on its
-  main thread with the default limit, so a deeply recursive script may crash it there
-  instead of throwing `RangeError`. Not yet tried; it is a separate fix either way,
-  with a test of deep recursion on Windows.
+- ~~**`sonde.exe`'s stack.**~~ Answered in the implementation notes: it did crash, and
+  is now linked with an 8 MB stack. QuickJS's CMakeLists gives its own programs an
+  8 MB stack on Windows, because QuickJS's default JS stack limit (1 MB) is the size of
+  MSVC's default main-thread stack. That never reached `sonde.exe`, which runs scripts
+  on its main thread with the default limit.
 
 ## References
 

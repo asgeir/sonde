@@ -16,9 +16,6 @@ Nothing: the maintainer picks the next item from "Next".
 ## Next
 
 - **The open [rough edges](rough-edges.md#open),** smallest first.
-- **`sonde.exe`'s stack:** whether a deeply recursive script crashes `sonde run` on
-  Windows, whose main thread has the 1 MB stack QuickJS's limit assumes it exceeds
-  ([0115](design/0115-building-quickjs-ourselves.md#open-questions)).
 - **The documentation for agents, read a little at a time:** whether the guides, design
   documents and reference let an agent find what it needs by reading little (progressive
   disclosure), from `AGENTS.md`, `for-agents.md` and the skill outward, and whether
