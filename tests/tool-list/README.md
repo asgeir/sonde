@@ -47,6 +47,33 @@ skill was loaded. L ends in one turn: with no tool at all in its first request, 
 agent answers at once, before the application's tools come. LS has the `Skill` tool, so
 its first step is loading the skill, as the bridge's waiting text asks.
 
+## The guidance tasks (design 0122)
+
+`--set guidance` runs 12 other tasks, whose right answer depends on a sentence of the
+guidance (the `sonde` skill or a guide) that the tool list and the instructions don't
+have: about 5 answered in the skill, 4 only in a guide, and 3 traps, where acting on the
+tools' output alone is wrong. They run on version **G**: S, plus a copy of `docs/guide/`
+in the workspace and `Read`, `Grep` and `Glob` for it. Design
+[0122](../../docs/design/0122-guidance-agents-find.md) says why.
+
+- Four are **held back** (`held_back=True`) and run only with `--held-back`: on the
+  current guidance and on a finished change, never while tuning one.
+- `--guidance DIR` takes the skill, the agent template and `docs/guide/` from another
+  checkout, such as a branch's worktree; `--guidance OLD,NEW` runs each task on both, in
+  turn, and `summary.md` adds a table by task: runs passed, and the means of the words of
+  guidance read, the guide files opened and the tokens.
+- `--repeats 3` runs each three times, as 0122 asks.
+- Words of guidance read: the skill's, once the agent loads it, and everything `Read`
+  and `Grep` return.
+- The file tools are limited to the copy by allow rules for `./docs/guide/**`, and by
+  Claude Code asking before it reads outside the working folder, which a headless run
+  can't answer. Look for refused reads in the first transcripts of a new client version.
+
+```bash
+python3 tests/tool-list/run.py --build build --workspace ~/tool-list/workspace --results ~/tool-list/results \
+    --set guidance --repeats 3
+```
+
 ## Running it
 
 Build first (`cmake --build build`). Then make an empty folder outside any
@@ -76,7 +103,10 @@ python3 tests/tool-list/run.py --build build --results /tmp/tool-list --dry-run
 
 `--dry-run` runs each task's known route instead of a model, and costs nothing.
 It also checks that no task's check passes when nothing was done. Run it after
-changing a task, an example, or a tool the routes use.
+changing a task, an example, or a tool the routes use. With `--set guidance` it also
+checks that each task's sentence is still in the guidance it names (or says where it
+moved), and that the tool list and the instructions don't already say it; run it after
+changing the guidance.
 
 ## Adding a task
 

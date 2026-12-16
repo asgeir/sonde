@@ -8,8 +8,15 @@ to a fresh headless Claude Code session that has only Sonde's tools, and scored 
 it outside any checkout, so no CLAUDE.md is found above it. --results is where each run's
 transcript and score go, with a summary.md; keep it out of the repository.
 
+--set guidance runs the guidance tasks (design 0122) instead of the tool-list ones, with
+version G by default; --held-back adds the four held back. --guidance DIR[,DIR] takes the
+guidance (the skill, the agent template and docs/guide/) from one checkout, or from two,
+to compare them task by task; --repeats N runs each task N times.
+
 --dry-run runs each task's known route instead of a model, to test the harness and the
-checks without spending tokens. Never part of check.py or CI: it needs a signed-in Claude
+checks without spending tokens; for a guidance task it also checks that the sentence the
+task depends on is still in the guidance, and that its key isn't in the tool list or the
+instructions. Never part of check.py or CI: it needs a signed-in Claude
 Code and costs tokens.
 """
 
@@ -49,6 +56,14 @@ VERSIONS = {"A": {"env": {}, "instructions": True},
 # the application's instructions come in the first tool result. L is A started so, LS is S.
 VERSIONS["L"] = dict(VERSIONS["A"], late=True)
 VERSIONS["LS"] = dict(VERSIONS["S"], late=True)
+# Design 0122: S, plus a copy of docs/guide/ in the workspace and read-only file tools for
+# it. Reads outside the workspace need permission, which a headless run can't give.
+VERSIONS["G"] = dict(VERSIONS["S"], tools="Skill Read Grep Glob", guides=True,
+                     allowed=["Skill", "Read(./docs/guide/**)", "Grep(./docs/guide/**)",
+                              "Glob(./docs/guide/**)"])
+#: The files of the guidance, relative to a checkout (design 0122).
+GUIDANCE_FILES = ["templates/skills/sonde/SKILL.md", "templates/agent-instructions.md"]
+GUIDES = "docs/guide"
 PREAMBLE = ("A Qt application is running, and your tools reach into it. Use them to do the "
             "following. When you are done, give your answer in your final message.\n\n")
 
@@ -126,33 +141,40 @@ class App:
             self.proc.wait()
 
 
-def as_pasted(path):
-    """The file at @p path (from the checkout), as a user would paste it for this runner:
-    without its leading comment, and with the runner's server name for "myapp"."""
-    with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+def as_pasted(path, root=ROOT):
+    """The file at @p path (from the checkout at @p root), as a user would paste it for this
+    runner: without its leading comment, and with the runner's server name for "myapp"."""
+    with open(os.path.join(root, path), encoding="utf-8") as f:
         text = f.read()
     if text.startswith("<!--"):
         text = text[text.index("-->") + 3:].lstrip("\n")
     return text.replace("`myapp`", "`sonde`")
 
 
-def fill_workspace(version, workspace, build):
-    """Writes the version's files into the (empty) workspace; returns its top-level entries.
+def fill_workspace(version, workspace, build, guidance=ROOT, claimed_build=None):
+    """Writes the version's files into the (empty) workspace, from the checkout @p guidance;
+    returns its top-level entries.
 
     A CLAUDE.md also says that @p build is this project's build: the advice tells the agent
     to stop if the application isn't from its checkout, and the runner's never is (design
-    0088). The same line in every version, so it doesn't favour one."""
+    0088). The same line in every version, so it doesn't favour one. A task that tests that
+    advice names another build (@p claimed_build, design 0122)."""
     files = VERSIONS[version].get("workspace", {})
     for name, source in files.items():
         target = os.path.join(workspace, name)
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        text = as_pasted(source)
+        text = as_pasted(source, guidance)
         if name == "CLAUDE.md":
-            text += (f"\nThis project's build directory is `{os.path.abspath(build)}`: an "
+            named = claimed_build or os.path.abspath(build)
+            text += (f"\nThis project's build directory is `{named}`: an "
                      "application running from there is this checkout's.\n")
         with open(target, "w", encoding="utf-8") as f:
             f.write(text)
-    return {name.split("/")[0] for name in files}
+    entries = {name.split("/")[0] for name in files}
+    if VERSIONS[version].get("guides"):
+        shutil.copytree(os.path.join(guidance, GUIDES), os.path.join(workspace, GUIDES))
+        entries.add(GUIDES.split("/")[0])
+    return entries
 
 
 def empty_workspace(workspace, entries):
@@ -206,9 +228,10 @@ def run_agent(app, task, args, transcript_path):
                # give the agent a skill).
                "--tools", VERSIONS[app.version].get("tools", ""),
                "--allowedTools", " ".join(["mcp__sonde"] + VERSIONS[app.version].get(
-                   "tools", "").split()),
+                   "allowed", VERSIONS[app.version].get("tools", "").split())),
                "--no-session-persistence"]
-    entries = fill_workspace(app.version, args.workspace, args.build)
+    entries = fill_workspace(app.version, args.workspace, args.build, app.guidance,
+                             task.claimed_build)
     try:
         if late:
             out, err = run_late(app, command, args)
@@ -235,9 +258,22 @@ def run_agent(app, task, args, transcript_path):
     return lines
 
 
-def score_transcript(lines):
-    """What the agent did: its answer, the Sonde tools it called, failed calls, turns, tokens."""
+def words(text):
+    return len(str(text).split())
+
+
+def result_text(content):
+    if isinstance(content, list):
+        return " ".join(x.get("text", "") for x in content if isinstance(x, dict))
+    return str(content or "")
+
+
+def score_transcript(lines, skill_words=0):
+    """What the agent did: its answer, the tools it called (and with what), failed calls,
+    turns, tokens, and the words of guidance it read (design 0122): the skill's, once
+    loaded, and what Read and Grep gave it of the guides."""
     calls, failed, pending = [], [], {}
+    inputs, guidance_words, opened = [], 0, []
     answer, usage, turns, error = "", {}, 0, False
     late = False  # whether a tool result gave the application's instructions (design 0096)
     for m in lines:
@@ -248,8 +284,16 @@ def score_transcript(lines):
                     name = c.get("name", "").split("__")[-1]
                     calls.append(name)
                     pending[c.get("id")] = name
+                    inputs.append({"tool": name, "input": c.get("input", {})})
+                    if name == "Skill":
+                        guidance_words += skill_words
+                    if name == "Read":
+                        opened.append(os.path.basename(c.get("input", {}).get("file_path", "")))
         elif m.get("type") == "user" and isinstance(content, list):
             for c in content:
+                if c.get("type") == "tool_result" and pending.get(c.get("tool_use_id")) in (
+                        "Read", "Grep") and not c.get("is_error"):
+                    guidance_words += words(result_text(c.get("content")))
                 if c.get("type") == "tool_result" and "Sonde's instructions for this" in str(
                         c.get("content")):
                     late = True
@@ -267,19 +311,69 @@ def score_transcript(lines):
     if not lines or not any(m.get("type") == "result" for m in lines):
         error = True
     return {"answer": answer, "error": error, "calls": calls, "failed": failed, "turns": turns,
-            "lateInstructions": late,
+            "lateInstructions": late, "callInputs": inputs, "guidanceWords": guidance_words,
+            "filesOpened": sorted(set(opened)),
             "tokens": {k: usage.get(k, 0) for k in ("input_tokens", "output_tokens",
                                                      "cache_creation_input_tokens",
                                                      "cache_read_input_tokens")}}
 
 
 def run_route(app, task):
-    """The dry run: the task's known route, its results joined as the "answer"."""
+    """The dry run: the task's known route, its results joined as the "answer" (or, for a
+    guidance task, the answer it gives as right)."""
     texts, calls = [], []
     for tool, arguments in task.route:
         calls.append(tool)
         texts.append(task_list.sleep_or_call(app, tool, arguments))
-    return {"answer": "\n".join(texts), "calls": calls, "failed": [], "turns": 0, "tokens": {}}
+    return {"answer": task.dry_answer or "\n".join(texts), "calls": calls, "failed": [],
+            "turns": 0, "tokens": {}, "guidanceWords": 0, "filesOpened": [],
+            "callInputs": [{"tool": t, "input": a} for t, a in task.route if t != "sleep"]}
+
+
+def flat(text):
+    """Text with its runs of white space made single spaces, so a sentence wrapped
+    across lines is found."""
+    return " ".join(text.split())
+
+
+def guidance_text(root):
+    """{file: its text, flattened}, for every file of the guidance in the checkout."""
+    found = {}
+    for path in GUIDANCE_FILES:
+        with open(os.path.join(root, path), encoding="utf-8") as f:
+            found[path] = flat(f.read())
+    for name in sorted(os.listdir(os.path.join(root, GUIDES))):
+        if name.endswith(".md"):
+            path = f"{GUIDES}/{name}"
+            with open(os.path.join(root, path), encoding="utf-8") as f:
+                found[path] = flat(f.read())
+    return found
+
+
+def check_guidance(task, app, roots):
+    """Problems with a guidance task's sentences (design 0122): one no longer in a
+    checkout's guidance, or a key the tool list or the instructions already have."""
+    problems = []
+    client = app.client
+    client.next_id += 1
+    client.send({"jsonrpc": "2.0", "id": client.next_id, "method": "tools/list"})
+    listed = client.wait(client.next_id)
+    if not listed:
+        return ["no answer to tools/list"]
+    seen = json.dumps(listed) + json.dumps(client.responses.get(1, {}))
+    for path, sentence, key in task.guidance:
+        for root in roots:
+            texts = guidance_text(root)
+            if flat(sentence) in texts.get(path, ""):
+                continue
+            moved = [p for p, t in texts.items() if flat(sentence) in t]
+            if moved:
+                print(f"(in {root}, {sentence!r} is now in {moved[0]}, not {path}) ", end="")
+            else:
+                problems.append(f"{sentence!r} is in no guidance file of {root}")
+        if key.lower() in seen.lower():
+            problems.append(f"the tool list or the instructions already say {key!r}")
+    return problems
 
 
 def summarise(results, path):
@@ -301,9 +395,43 @@ def summarise(results, path):
     for r in results:
         by_version.setdefault(r["version"], []).append(r["passed"])
     totals = ", ".join(f"{v}: {sum(p)}/{len(p)} passed" for v, p in sorted(by_version.items()))
+    text = f"# Tool-list test, {datetime.date.today()}\n\n{totals}\n\n" + "\n".join(rows) + "\n"
+    if any(r.get("guidance") for r in results):
+        text += "\n" + guidance_table(results)
     with open(path, "w", encoding="utf-8") as f:
-        f.write(f"# Tool-list test, {datetime.date.today()}\n\n{totals}\n\n" + "\n".join(rows) + "\n")
+        f.write(text)
     return totals
+
+
+def guidance_table(results):
+    """Design 0122: per task and source of guidance, the runs passed and the means of the
+    words of guidance read, the guide files opened and the tokens."""
+    sources = sorted({r["guidance"] for r in results})
+    rows = ["## By task and guidance\n", "Guidance: " + "; ".join(
+        f"**{chr(65 + i)}** `{g}`" for i, g in enumerate(sources)) + "\n",
+        "| Task | Kind | Held back | " + " | ".join(
+            f"{chr(65 + i)} passed | {chr(65 + i)} words read | {chr(65 + i)} files | "
+            f"{chr(65 + i)} tokens" for i in range(len(sources))) + " |",
+        "|---|---|---|" + "---|" * (4 * len(sources))]
+    for task in dict.fromkeys(r["task"] for r in results):
+        mine = [r for r in results if r["task"] == task]
+        cells = []
+        for g in sources:
+            runs = [r for r in mine if r["guidance"] == g]
+            n = len(runs) or 1
+            tokens = sum(sum(r["tokens"].values()) for r in runs) / n
+            cells += [f"{sum(r['passed'] for r in runs)}/{len(runs)}",
+                      f"{sum(r.get('guidanceWords', 0) for r in runs) / n:.0f}",
+                      f"{sum(len(r.get('filesOpened', [])) for r in runs) / n:.1f}",
+                      f"{tokens:.0f}"]
+        rows.append(f"| {task} | {mine[0]['kind']} | {'yes' if mine[0]['heldBack'] else ''} | "
+                    + " | ".join(cells) + " |")
+    totals = []
+    for i, g in enumerate(sources):
+        runs = [r for r in results if r["guidance"] == g]
+        totals.append(f"{chr(65 + i)}: {sum(r['passed'] for r in runs)}/{len(runs)} passed, "
+                      f"{sum(r.get('guidanceWords', 0) for r in runs)} words of guidance read")
+    return "\n".join(rows) + "\n\n" + "; ".join(totals) + "\n"
 
 
 def main():
@@ -322,16 +450,30 @@ def main():
     parser.add_argument("--claude", default="claude", help="the claude command")
     parser.add_argument("--dry-run", action="store_true",
                         help="run each task's known route instead of a model")
+    parser.add_argument("--set", choices=["tool", "guidance"], default="tool",
+                        help="the tool-list tasks, or the guidance tasks (design 0122)")
+    parser.add_argument("--held-back", action="store_true",
+                        help="with --set guidance: also the tasks held back from tuning")
+    parser.add_argument("--guidance", default=ROOT,
+                        help="the checkout the guidance comes from, or two, comma-separated, "
+                             "to compare them (default: this one)")
+    parser.add_argument("--repeats", type=int, default=1, help="runs of each task and version")
     args = parser.parse_args()
     if not args.dry_run and not args.workspace:
         parser.error("--workspace is needed unless --dry-run")
     if args.workspace and os.listdir(args.workspace):
         parser.error(f"{args.workspace} isn't empty: the agents must find nothing there")
 
-    chosen = task_list.TASKS
+    if args.set == "guidance":
+        pool = [t for t in task_list.GUIDANCE_TASKS if args.held_back or not t.held_back]
+        if args.versions == "A":
+            args.versions = "G"
+    else:
+        pool = task_list.TASKS
+    chosen = pool
     if args.tasks:
         wanted = args.tasks.split(",")
-        chosen = [t for t in task_list.TASKS if t.id in wanted]
+        chosen = [t for t in pool if t.id in wanted]
         missing = set(wanted) - {t.id for t in chosen}
         if missing:
             parser.error("no such task: " + ", ".join(sorted(missing)))
@@ -339,52 +481,73 @@ def main():
     unknown = set(versions) - set(VERSIONS)
     if unknown:
         parser.error("no such version: " + ", ".join(sorted(unknown)))
+    roots = [os.path.abspath(g) for g in args.guidance.split(",")]
+    for root in roots:
+        if not os.path.isdir(os.path.join(root, GUIDES)):
+            parser.error(f"{root} has no {GUIDES}")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ("-dry" if args.dry_run else "")
     out_dir = os.path.join(args.results, stamp)
     os.makedirs(out_dir)
 
     results = []
-    for task in chosen:
-        for version in versions:
-            tag = f"{task.id}-{version}"
-            print(f"{tag}: ", end="", flush=True)
-            app = App(args.build, task, version, tag)
-            try:
-                if args.dry_run and not app.proc:
-                    app.start()
-                if args.dry_run:
-                    # A check must fail when nothing was done and nothing answered.
-                    vacuous, _ = task.check("", app)
-                    if vacuous:
-                        raise RuntimeError("the check passes with nothing done")
-                    run = run_route(app, task)
-                else:
-                    run = score_transcript(run_agent(app, task, args,
-                                                     os.path.join(out_dir, tag + ".jsonl")))
-                    if run["error"] and not run["calls"]:
-                        raise ClaudeFailed(run["answer"] or "no result; see the transcript")
-                passed, why = task.check(run["answer"], app)
-            except ClaudeFailed as e:
-                print(f"claude failed, so the run stops here: {e}")
-                task_list.remove_created_files()
-                return 2
-            except Exception as e:  # a broken task or harness: say so, and go on
-                run = {"answer": "", "calls": [], "failed": [], "turns": 0, "tokens": {},
-                       "lateInstructions": False}
-                passed, why = False, f"harness error: {e}"
-            finally:
-                if args.workspace and os.listdir(args.workspace):
-                    # The agents have no file tools, so this shouldn't happen; deleting
-                    # what is in someone's folder is theirs to do, so only say so.
-                    print(f"(the workspace isn't empty now: {os.listdir(args.workspace)}) ",
-                          end="")
-                app.stop()
-            record = dict(run, task=task.id, version=version, passed=passed, why=why,
-                          expectedToolUsed=bool(set(run["calls"]) & set(task.tools)))
-            results.append(record)
-            with open(os.path.join(out_dir, tag + ".json"), "w", encoding="utf-8") as f:
-                json.dump(record, f, indent=1)
-            print(("passed" if passed else "FAILED: " + why), flush=True)
+    # Each repeat runs every task and source once, so a change in the model or the client
+    # during the session falls on both sources alike (design 0122).
+    runs = [(repeat, task, version, gi) for repeat in range(args.repeats) for task in chosen
+            for version in versions for gi in range(len(roots))]
+    for repeat, task, version, gi in runs:
+        tag = f"{task.id}-{version}" + (f"-{chr(65 + gi)}" if len(roots) > 1 else "") + (
+            f"-{repeat + 1}" if args.repeats > 1 else "")
+        print(f"{tag}: ", end="", flush=True)
+        app = App(args.build, task, version, tag)
+        app.guidance = roots[gi]
+        try:
+            if args.dry_run and not app.proc:
+                app.start()
+            if args.dry_run:
+                # A check must fail when nothing was done and nothing answered.
+                app.run = {"callInputs": []}
+                vacuous, _ = task.check("", app)
+                if vacuous:
+                    raise RuntimeError("the check passes with nothing done")
+                problems = check_guidance(task, app, [roots[gi]]) if task.guidance else []
+                if problems:
+                    raise RuntimeError("; ".join(problems))
+                run = run_route(app, task)
+            else:
+                skill = os.path.join(roots[gi], GUIDANCE_FILES[0])
+                with open(skill, encoding="utf-8") as f:
+                    skill_words = words(f.read())
+                run = score_transcript(run_agent(app, task, args,
+                                                 os.path.join(out_dir, tag + ".jsonl")),
+                                       skill_words)
+                if run["error"] and not run["calls"]:
+                    raise ClaudeFailed(run["answer"] or "no result; see the transcript")
+            app.run = run
+            passed, why = task.check(run["answer"], app)
+        except ClaudeFailed as e:
+            print(f"claude failed, so the run stops here: {e}")
+            task_list.remove_created_files()
+            return 2
+        except Exception as e:  # a broken task or harness: say so, and go on
+            run = {"answer": "", "calls": [], "failed": [], "turns": 0, "tokens": {},
+                   "lateInstructions": False, "callInputs": [], "guidanceWords": 0,
+                   "filesOpened": []}
+            passed, why = False, f"harness error: {e}"
+        finally:
+            if args.workspace and os.listdir(args.workspace):
+                # The agents have no file tools, so this shouldn't happen; deleting
+                # what is in someone's folder is theirs to do, so only say so.
+                print(f"(the workspace isn't empty now: {os.listdir(args.workspace)}) ",
+                      end="")
+            app.stop()
+        record = dict(run, task=task.id, version=version, passed=passed, why=why,
+                      expectedToolUsed=bool(set(run["calls"]) & set(task.tools)),
+                      kind=task.kind, heldBack=task.held_back, repeat=repeat + 1,
+                      guidance=roots[gi] if args.set == "guidance" else "")
+        results.append(record)
+        with open(os.path.join(out_dir, tag + ".json"), "w", encoding="utf-8") as f:
+            json.dump(record, f, indent=1)
+        print(("passed" if passed else "FAILED: " + why), flush=True)
 
     task_list.remove_created_files()
     totals = summarise(results, os.path.join(out_dir, "summary.md"))
