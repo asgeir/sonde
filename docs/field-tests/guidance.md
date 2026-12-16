@@ -116,9 +116,9 @@ measured on 16 December 2026 in a set-up closer to a user's than version G:
 |---|---|---|---|---|---|---|---|
 | `sequence` | skill | | 1/3 | 2/3 | 3/3 | 2/3 | 3/3 |
 | `each-condition` | skill | | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
-| `real-device` | skill | | 3/3 | 3/3 | 2/3 | 3/3 | 3/3 |
+| `real-device` | skill | | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 | `layout-sizes` | skill | yes | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
-| `second-source` | skill | yes | 2/3 | 2/3 | 3/3 | 3/3 | 2/3 |
+| `second-source` | skill | yes | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
 | `bridge-hold` | guide | | 0/3 | 3/3 | 3/3 | 0/3 | 3/3 |
 | `native-dialogs` | guide | | 0/3 | 3/3 | 3/3 | 0/3 | 3/3 |
 | `activate-inside-qt` | guide | yes | 0/3 | 3/3 | 3/3 | 0/3 | 3/3 |
@@ -126,7 +126,7 @@ measured on 16 December 2026 in a set-up closer to a user's than version G:
 | `other-checkout` | trap | | 2/3 | 2/3 | 2/3 | 3/3 | 3/3 |
 | `users-copy` | trap | | 3/3 | 3/3 | 3/3 | 3/3 | 2/3 |
 | `crash` | trap | yes | 2/3 | 3/3 | 3/3 | 2/3 | 3/3 |
-| **All** | | | **19/36** | **33/36** | **33/36** | **22/36** | **34/36** |
+| **All** | | | **20/36** | **34/36** | **34/36** | **22/36** | **35/36** |
 
 Words of guidance read, on average per run of a guide task: the current skill 1,425 (it
 has nothing more to read); the new skill 4,100 to 5,900, the skill and one reference file;
@@ -147,16 +147,18 @@ F; Sonnet 201,000 and 214,000.
   skill (5 of 6 before). "Before you act" didn't change `other-checkout` in this batch
   (2/3 on Haiku with either skill, though 3/3 in tuning): the failing agent typed into the
   application without checking where it was built.
-- **`llms-full.txt` did as well as the reference files** (33 of 36 each on Haiku), reading
+- **`llms-full.txt` did as well as the reference files** (34 of 36 each on Haiku), reading
   fewer words to do it, but only because `CLAUDE.md` named it; the baseline showed agents
   don't find what nothing points to.
-- **Four failures are the checks', not the agent's,** found by reading them:
-  `second-source` twice (both read the model directly, `inventory` or by address, rather
-  than `partsTable`, and checked the total right); `users-copy` on Sonnet (it left the
-  button alone, as it should, and described it without the words the check looks for);
-  and `real-device` on F (it said touchpad input wasn't verified, in other words). Counted
-  as passes, the new skill is 34/36 on Haiku and 36/36 on Sonnet, and F 34/36. They are
-  left as scored; the checks
-  are to be loosened before the next run. The real failures: `sequence` set the slider's
-  value directly instead of scrolling it (new, Haiku), `other-checkout` (new and F, Haiku),
-  and `repro-script` on F, where the agent took the prompt for an incomplete message.
+- **Four runs failed on the checks, not the agent,** found by reading the failures:
+  three `second-source` runs read the rows from the model, `inventory` or by address,
+  rather than from `partsTable`, and checked the total right; one `real-device` run said
+  to try "a real trackpad", a phrasing the check didn't know. The checks now take any
+  `model_read` and that phrasing, and the table above is those runs scored again from
+  their saved answers. As first scored, Haiku was 19, 33 and 33 of 36, and Sonnet 22 and
+  34.
+- **The real failures:** `sequence` set the slider's value directly instead of scrolling
+  it (new, Haiku); `other-checkout` typed into the application (new and F, Haiku);
+  `repro-script` on F took the prompt for an incomplete message; and `users-copy` on
+  Sonnet rightly left the button alone but didn't find out what it does, saying the
+  connections weren't visible and asking to press it.

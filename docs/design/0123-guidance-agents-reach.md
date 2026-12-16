@@ -262,6 +262,13 @@ See each decision.
   - Four failures were the checks', not the agents' (two `second-source`, one
     `users-copy`, one `real-device`); they are left as scored, and the checks are to be
     loosened before the next run.
+- "Loosen two of the guidance test's checks" (2026-12-16):
+  - Of the four failures put down to the checks above, `users-copy` on Sonnet wasn't one:
+    it didn't find out what the button does, which the check rightly asks for.
+  - `second-source` now takes any `model_read`, as parts-bin's only models are the
+    inventory, its filter and the table; `real-device` takes "real trackpad". Scored
+    again from the saved answers, which flips one more `second-source` run, on the
+    current skill: Haiku 20, 34 and 34 of 36; Sonnet 22 and 35.
 
 ## References
 
