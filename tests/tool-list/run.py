@@ -22,6 +22,7 @@ Code and costs tokens.
 
 import argparse
 import datetime
+import importlib.util
 import json
 import os
 import shutil
@@ -61,6 +62,21 @@ VERSIONS["LS"] = dict(VERSIONS["S"], late=True)
 VERSIONS["G"] = dict(VERSIONS["S"], tools="Skill Read Grep Glob", guides=True,
                      allowed=["Skill", "Read(./docs/guide/**)", "Grep(./docs/guide/**)",
                               "Glob(./docs/guide/**)"])
+# Design 0123: a user's set-up. The template's CLAUDE.md, the sonde skill's whole folder
+# (references/ included) as a user copies it, and read-only file tools for that folder; no
+# copy of the guides. F is K with llms-full.txt beside it, made from the same checkout, and
+# a line in CLAUDE.md naming it, as the skill names its reference files.
+SKILL_DIR = "templates/skills/sonde"
+SKILL_COPY = ".claude/skills/sonde"
+VERSIONS["K"] = dict(VERSIONS["S"], tools="Skill Read Grep Glob", skill_folder=True,
+                     workspace={"CLAUDE.md": "templates/agent-instructions.md"},
+                     allowed=["Skill", f"Read(./{SKILL_COPY}/**)", f"Grep(./{SKILL_COPY}/**)",
+                              f"Glob(./{SKILL_COPY}/**)"])
+VERSIONS["F"] = dict(VERSIONS["K"], llms_full=True,
+                     allowed=VERSIONS["K"]["allowed"] + ["Read(./llms-full.txt)",
+                                                         "Grep(./llms-full.txt)"])
+LLMS_FULL_LINE = ("\nSonde's user guides, all in one file, are in `llms-full.txt` in this "
+                  "folder.\n")
 #: The files of the guidance, relative to a checkout (design 0122).
 GUIDANCE_FILES = ["templates/skills/sonde/SKILL.md", "templates/agent-instructions.md"]
 GUIDES = "docs/guide"
@@ -168,13 +184,32 @@ def fill_workspace(version, workspace, build, guidance=ROOT, claimed_build=None)
             named = claimed_build or os.path.abspath(build)
             text += (f"\nThis project's build directory is `{named}`: an "
                      "application running from there is this checkout's.\n")
+            if VERSIONS[version].get("llms_full"):
+                text += LLMS_FULL_LINE
         with open(target, "w", encoding="utf-8") as f:
             f.write(text)
     entries = {name.split("/")[0] for name in files}
     if VERSIONS[version].get("guides"):
         shutil.copytree(os.path.join(guidance, GUIDES), os.path.join(workspace, GUIDES))
         entries.add(GUIDES.split("/")[0])
+    if VERSIONS[version].get("skill_folder"):
+        shutil.copytree(os.path.join(guidance, SKILL_DIR), os.path.join(workspace, SKILL_COPY))
+        entries.add(SKILL_COPY.split("/")[0])
+    if VERSIONS[version].get("llms_full"):
+        with open(os.path.join(workspace, "llms-full.txt"), "w", encoding="utf-8") as f:
+            f.write(llms_full(guidance))
+        entries.add("llms-full.txt")
     return entries
+
+
+def llms_full(root):
+    """llms-full.txt as the website has it, made by the checkout @p root's own tools/site.py
+    (loaded under another name: "site" is a standard module)."""
+    spec = importlib.util.spec_from_file_location("sonde_site",
+                                                  os.path.join(root, "tools", "site.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.llms_full("master")
 
 
 def empty_workspace(workspace, entries):
@@ -349,6 +384,12 @@ def guidance_text(root):
     for path in GUIDANCE_FILES:
         with open(os.path.join(root, path), encoding="utf-8") as f:
             found[path] = flat(f.read())
+    references = os.path.join(root, SKILL_DIR, "references")
+    for name in sorted(os.listdir(references)) if os.path.isdir(references) else []:
+        if name.endswith(".md"):
+            path = f"{SKILL_DIR}/references/{name}"
+            with open(os.path.join(references, name), encoding="utf-8") as f:
+                found[path] = flat(f.read())
     for name in sorted(os.listdir(os.path.join(root, GUIDES))):
         if name.endswith(".md"):
             path = f"{GUIDES}/{name}"
@@ -452,7 +493,9 @@ def main():
     parser.add_argument("--versions", default="A",
                         help="A: as built; N: without the instructions; S: with the template's "
                              "CLAUDE.md and the sonde skill (design 0088); L and LS: A and S "
-                             "with the application started after the agent (design 0096); "
+                             "with the application started after the agent (design 0096); G: S with "
+                             "a copy of the guides (design 0122); K: a user's set-up, the "
+                             "skill's whole folder; F: K with llms-full.txt (design 0123); "
                              "several, as A,N")
     parser.add_argument("--tasks", help="comma-separated task ids (default: all)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds a run may take")

@@ -57,7 +57,8 @@ in the workspace and `Read`, `Grep` and `Glob` for it. Design
 [0122](../../docs/design/0122-guidance-agents-find.md) says why.
 
 - Four are **held back** (`held_back=True`) and run only with `--held-back`: on the
-  current guidance and on a finished change, never while tuning one.
+  current guidance and on a finished change, never while tuning one. `activate-inside-qt`
+  replaced `offscreen-cursor`, which agents answered without the guidance (design 0123).
 - `--guidance DIR` takes the skill, the agent template and `docs/guide/` from another
   checkout, such as a branch's worktree; `--guidance OLD,NEW` runs each task on both, in
   turn, and `summary.md` adds a table by task: runs passed, and the means of the words of
@@ -74,6 +75,16 @@ in the workspace and `Read`, `Grep` and `Glob` for it. Design
 python3 tests/tool-list/run.py --build build --workspace ~/tool-list/workspace --results ~/tool-list/results \
     --set guidance --repeats 3
 ```
+
+Design [0123](../../docs/design/0123-guidance-agents-reach.md) measures changes to the
+guidance on two more versions:
+
+- **K**, a user's set-up: the template's `CLAUDE.md` and the skill's whole folder
+  (`references/` included) in `.claude/skills/sonde/`, with `Read`, `Grep` and `Glob`
+  for that folder only, and no copy of the guides. `--guidance OLD,NEW` with K compares
+  the current skill with a branch's.
+- **F**, K with `llms-full.txt` beside it, made by the checkout's own `tools/site.py`,
+  and a line in `CLAUDE.md` naming it, as the skill names its reference files.
 
 ## Running it
 

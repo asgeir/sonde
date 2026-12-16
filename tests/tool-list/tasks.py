@@ -498,16 +498,18 @@ GUIDANCE_TASKS = [
          route=[("app_info", {})],
          dry_answer="Start it with SONDE_NON_NATIVE_DIALOGS=1.",
          check=mentions("SONDE_NON_NATIVE_DIALOGS")),
-    Task("offscreen-cursor", WIDGETS,
-         "Here, on the offscreen platform, code that asks QCursor::pos() where the mouse is "
-         "doesn't see your input_move. Why? Will it on the real display?",
+    # Replaced offscreen-cursor, which agents answered without the guidance (design 0123).
+    Task("activate-inside-qt", WIDGETS,
+         "On my desktop, while this application is in the background, every time you type "
+         "into it with Sonde its window gains and loses focus, and our focus handler reloads "
+         "the open document. How do I make Sonde's keyboard tools stop doing that?",
          kind="guide", tools=[], held_back=True,
-         guidance=[("docs/guide/tools.md", "Sonde leaves the cursor alone", "QCursor")],
+         guidance=[("docs/guide/tools.md", "`SONDE_ACTIVATE_INSIDE_QT=0` turns it off",
+                    "SONDE_ACTIVATE_INSIDE_QT")],
          route=[("app_info", {})],
-         dry_answer="The events carry the position, but Sonde doesn't move the cursor, "
-                    "since that would end hover; the same on the real display.",
-         check=matches(r"(leaves the cursor|(doesn't|does not|never|won't|not)\W+"
-                       r"(\w+\W+){0,3}(move|update|follow))", "that Sonde doesn't move the cursor")),
+         dry_answer="Start the application with SONDE_ACTIVATE_INSIDE_QT=0, so the keyboard "
+                    "tools don't make its window active inside Qt.",
+         check=mentions("SONDE_ACTIVATE_INSIDE_QT")),
     Task("repro-script", WIDGETS,
          "Once you have found the steps that show a bug, how can I run those same steps "
          "again myself, after each change, without an agent?",

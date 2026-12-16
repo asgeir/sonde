@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; the new task and versions K and F done |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
 | **Related** | [0122](0122-guidance-agents-find.md) (the measure and the baseline), [0088](0088-a-skill-for-checking-work.md) (the `sonde` skill), [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0054](0054-every-feature-in-a-guide.md) and [0056](0056-a-website-for-people-and-agents.md) (`llms.txt` and `llms-full.txt`) |
@@ -220,6 +220,19 @@ result says about `llms-full.txt`.
 ## Alternatives considered
 
 See each decision.
+
+## Implementation notes
+
+- "Add the user's set-up and llms-full.txt to the guidance test (0123)" (2026-12-16):
+  - `activate-inside-qt` replaces `offscreen-cursor`. Its answer,
+    `SONDE_ACTIVATE_INSIDE_QT=0`, is in `tools.md` and `reference.md` only: not in the
+    skill, the tool list or the instructions, and not guessable. Its prompt describes
+    the symptom (a focus handler that runs on each keyboard call), not the variable.
+  - F's `CLAUDE.md` has one line more than K's, naming `llms-full.txt`. Without it, F
+    would measure whether agents find a file no one mentions, which the baseline already
+    answered (they don't); with it, F is pointed to its guidance as the new skill points
+    to its reference files, so the two are compared on what they hold.
+  - The sentence check (0122) also looks in the skill's `references/`.
 
 ## References
 
