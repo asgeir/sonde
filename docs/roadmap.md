@@ -11,7 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the maintainer picks the next item from "Next".
+- **Guidance that agents using Sonde find, and how to tell**
+  ([0122](design/0122-guidance-agents-find.md)): guidance tasks in the tool-list test,
+  run on the current guidance first; the first part of the documentation item below.
 
 ## Next
 
