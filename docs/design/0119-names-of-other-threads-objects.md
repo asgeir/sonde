@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Read other threads' objects' names on their own threads (0119)" (2026-12-16) |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
 | **Updates** | [0059](0059-objects-on-worker-threads.md) (where the name of a worker object is read) |
@@ -245,11 +246,52 @@ call starts when the last one answers or the limit passes. Resource reads do the
   match would post to every worker thread and wait, making each call as slow as the
   slowest thread. The copy pays that once per object.
 
+## Implementation notes
+
+"Read other threads' objects' names on their own threads (0119)" (2026-12-16):
+
+- **The wait is half the start limit,** not `guiResponseTimeout` itself: with a server
+  thread (`SONDE_THREADED=1`), a call not started within `guiResponseTimeout` is answered
+  "not responding", and a name that took that long would have made the call itself time
+  out. With no limit set, the wait is 2.5 s.
+- **What can't answer is known at once only for a thread Qt didn't start,** such as a
+  `std::thread`: it has no event dispatcher. A `QThread` gets one before `run()` whether
+  or not `run()` calls `exec()`, so one that loops on its own work is found out by the
+  wait's limit, once, and the tree says "didn't run Sonde's request for its name".
+- **The copies are written on the object's thread under the mutex,** by direct
+  connections to `objectNameChanged` and `destroyed`, rather than queued to the main
+  thread as the design had it. A queued `destroyed` would arrive after the address could
+  be reused by a new object; a direct one runs before the object's memory goes. The
+  waiters are still run on the GUI thread.
+- **`object_set` still refuses a worker object's `objectName`.** Its reason, the main
+  thread's read, is gone, and the copy would follow a rename; lifting the refusal is a
+  change of behaviour left for the maintainer (open question 2).
+- **Tests:** `WorkerObjects.ABindingOnTheWorkerIsLeftAlone` (a worker evaluating property
+  bindings from a timer while specs match it) and
+  `WorkerObjects.AnObjectMovingBetweenWorkersKeepsItsName` (an object moving between two
+  worker threads while a spec finds it by name, as in the chaos test) are clean under
+  ThreadSanitizer. With the old read, their first version, which made the server after
+  the threads had started, gave 8 reports whose frame in Sonde's tree was the test's
+  `moveToThread()`, and none with the copies; their files weren't kept, so the other side
+  is unconfirmed. The final versions don't report with the old read: something on their
+  path orders the main thread's read after the worker's writes, so they check the
+  behaviour, not the race. The race itself is the chaos test's report from 1.17.0's
+  review, which needed a random seed to meet it; the fix is that no name of another
+  thread's object is read from the main thread at all. Also
+  `WorkerObjectsTest.ARenameOnItsThreadIsFollowed`, and the test of a thread without an
+  event loop, which now finds its object by class and checks the tree's and the failed
+  lookup's words.
+- **Found on the way:** installing Sonde after a busy worker thread has started races in
+  Qt's callback table (`QInternal::registerCallback()`), as the first versions of these
+  tests showed. It's older than this design, and in the rough edges.
+
 ## Open questions
 
 1. Whether calling the roots providers before every tool call costs enough to matter in a
    large application. It's what the first walk does anyway; if it shows, the providers can
    be called once per event-loop turn.
+2. Whether `object_set` may rename a worker object, now that Sonde reads the name on its
+   thread. It refuses, as since 0059.
 
 ## References
 

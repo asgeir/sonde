@@ -77,6 +77,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff`, `app_status`, `app_stall_arm`, `app_freeze` (`installStateTools()`) |
 | `src/core/freeze.cpp`, `freeze_p.h` | The wait of `app_freeze`, and its mark on the main thread, which the stalls source and `app_status` read (design 0063) |
 | `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp`, `stalleventsource_p.h` | `StallEventSource`: a 100 ms timer that reports how late it fires, with stack samples of the stall; its private part is where the server starts and stops them |
+| `src/core/objectnames_p.h`, `objectnames.cpp` | `ObjectNames`: copies of the names of other threads' objects, each read on its own thread and followed through `objectNameChanged`, and `nameOf()`, which the tree, specs and traces read names through (design 0119) |
 | `src/core/maincalls_p.h` | `MainThreadCalls`: the calls whose handlers run on a server's thread, when each started and returned, for the `stalls` event's `insideCalls` (design 0116) |
 | `src/core/latecalls_p.h` | `LateCallLog`: calls Sonde answered while the main thread was blocked that finished afterwards, for the `stalls` event that ends the block (design 0058) |
 | `src/core/stacksampler_p.h`, `stacksampler.cpp` | `StackSampler`: a thread that watches the stall source's tick and samples the stalled thread's stack; arming (design 0016) |

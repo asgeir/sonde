@@ -14,11 +14,14 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
+#include <QtCore/QProperty>
 #include <QtCore/QThread>
+#include <QtCore/QTimer>
 
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 using namespace Sonde;
@@ -156,6 +159,22 @@ TEST_F(WorkerObjectsTest, SetLeavesTheNameOfAWorkerObjectAlone)
     EXPECT_EQ(counter.objectName(), QStringLiteral("counter"));
 }
 
+TEST_F(WorkerObjectsTest, ARenameOnItsThreadIsFollowed)
+{
+    // The name is read on its thread and kept current from there (design 0119).
+    ASSERT_TRUE(text(QStringLiteral("object_tree"), { }).contains(QStringLiteral("#counter")));
+    QMetaObject::invokeMethod(
+            &counter, [this] { counter.setObjectName(QStringLiteral("renamed")); },
+            Qt::BlockingQueuedConnection);
+    const QString tree = text(QStringLiteral("object_tree"), { });
+    EXPECT_TRUE(tree.contains(QStringLiteral("SondeTest::WorkerObject#renamed  (thread "
+                                             "counter-thread")))
+            << tree.toStdString();
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("renamed") } });
+    EXPECT_TRUE(t.contains(QStringLiteral("count: int = 0"))) << t.toStdString();
+}
+
 TEST_F(WorkerObjectsTest, AnObjectMovedToTheMainThreadIsReadAfterTheMove)
 {
     // The worker moves the object here, then sets a relaxed flag, which orders nothing. This
@@ -277,18 +296,34 @@ TEST(WorkerObjects, AnObjectOnAThreadWithoutAnEventLoopFailsClearly)
     LocalClient client(name);
     client.initialize();
 
-    const QJsonObject r =
+    // Its name is read only on its thread, which never runs the read (design 0119): the tree
+    // says so, and a lookup by name says why it finds nothing.
+    const QString tree = client.callToolText(QStringLiteral("object_tree"), { });
+    EXPECT_TRUE(tree.contains(QStringLiteral(
+            "SondeTest::WorkerObject  (thread busy-loop, which didn't run Sonde's request for "
+            "its name: name unknown; its children aren't listed)")))
+            << tree.toStdString();
+    const QJsonObject byName =
             client.callTool(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("stuck") } });
+    EXPECT_TRUE(byName.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(byName).contains(
+            QStringLiteral("No object matches 'stuck'. Objects on thread busy-loop have no name "
+                           "Sonde could read")))
+            << resultText(byName).toStdString();
+
+    const QJsonObject r = client.callTool(
+            QStringLiteral("object_inspect"),
+            { { QStringLiteral("object"), QStringLiteral("SondeTest::WorkerObject") } });
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(r).contains(
             QStringLiteral("lives on thread busy-loop, which didn't run the request within 0.3 s")))
             << resultText(r).toStdString();
     // A watch is connected on the object's thread too, where its signals are emitted.
-    const QJsonObject watch =
-            client.callTool(QStringLiteral("signal_watch"),
-                            { { QStringLiteral("object"), QStringLiteral("stuck") },
-                              { QStringLiteral("signal"), QStringLiteral("counted") } });
+    const QJsonObject watch = client.callTool(
+            QStringLiteral("signal_watch"),
+            { { QStringLiteral("object"), QStringLiteral("SondeTest::WorkerObject") },
+              { QStringLiteral("signal"), QStringLiteral("counted") } });
     EXPECT_TRUE(watch.value(QStringLiteral("isError")).toBool());
     EXPECT_TRUE(resultText(watch).contains(
             QStringLiteral("lives on thread busy-loop, which didn't run the request within 0.3 s")))
@@ -353,6 +388,140 @@ TEST(WorkerObjects, AWatchStillWaitingForItsThreadOutlivesTheServer)
     thread.finish();
     thread.wait();
     delete stuck;
+}
+
+namespace {
+
+/// @brief Evaluates property bindings on its thread, over and over, from a timer: while one
+///        is evaluated, a read of an object's name from another thread would register itself
+///        in it (design 0119).
+class BindingChurner : public QObject
+{
+public:
+    /// @brief Starts the timer; on the object's thread.
+    void start()
+    {
+        m_sum.setBinding([this] { return m_input.value() + 1; });
+        m_timer = new QTimer(this);
+        connect(m_timer, &QTimer::timeout, this, [this] {
+            for (int i = 0; i < 1000; ++i) {
+                m_input = m_input.value() + 1;
+                (void)m_sum.value(); // bindings are lazy: reading evaluates it
+            }
+        });
+        m_timer->start(0);
+    }
+
+private:
+    QProperty<int> m_input; ///< What the binding reads.
+    QProperty<int> m_sum; ///< Bound to it.
+    QTimer *m_timer = nullptr; ///< Ticks as often as the loop runs.
+};
+
+/// @brief A server with the introspection tools, listening, and a client of it.
+struct ServedTree
+{
+    ServedTree()
+    {
+        installIntrospectionTools(server);
+        const QString name = uniqueName(QStringLiteral("names"));
+        EXPECT_TRUE(server.listenLocal(name));
+        client = std::make_unique<LocalClient>(name);
+        client->initialize();
+    }
+
+    Server server; ///< Under test.
+    std::unique_ptr<LocalClient> client; ///< Connected.
+};
+
+} // namespace
+
+TEST(WorkerObjects, ABindingOnTheWorkerIsLeftAlone)
+{
+    // ThreadSanitizer's test: the old read registered the name in the worker's binding.
+    // Sonde is installed before the threads start, as an application's would be: installing
+    // it registers a Qt callback, whose table no running thread may be using meanwhile.
+    ServedTree served;
+    QThread thread;
+    thread.setObjectName(QStringLiteral("churning"));
+    thread.start();
+    auto *churner = new BindingChurner;
+    churner->setObjectName(QStringLiteral("churner"));
+    churner->moveToThread(&thread);
+    QMetaObject::invokeMethod(churner, [churner] { churner->start(); }, Qt::QueuedConnection);
+    const QPointer<QObject> exposed(churner);
+    ObjectTree::addRootsProvider(provider(), [exposed] {
+        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+    });
+    {
+        for (int i = 0; i < 20; ++i) {
+            const QString tree = served.client->callToolText(QStringLiteral("object_tree"), { });
+            EXPECT_TRUE(tree.contains(QStringLiteral("#churner  (thread churning")))
+                    << tree.toStdString();
+            EXPECT_TRUE(served.client
+                                ->callToolText(
+                                        QStringLiteral("object_inspect"),
+                                        { { QStringLiteral("object"), QStringLiteral("churner") } })
+                                .contains(QStringLiteral("thread: churning")));
+        }
+    }
+    ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
+    QMetaObject::invokeMethod(churner, [churner] { delete churner; }, Qt::BlockingQueuedConnection);
+    thread.quit();
+    thread.wait();
+}
+
+TEST(WorkerObjects, AnObjectMovingBetweenWorkersKeepsItsName)
+{
+    // The chaos test's race (1.17.0): a worker moved from one worker thread to another while
+    // the main thread matched it by name.
+    // Sonde is installed before the threads start, as an application's would be: installing
+    // it registers a Qt callback, whose table no running thread may be using meanwhile.
+    ServedTree served;
+    QThread left;
+    QThread right;
+    left.setObjectName(QStringLiteral("left"));
+    right.setObjectName(QStringLiteral("right"));
+    left.start();
+    right.start();
+    auto *mover = new QObject;
+    mover->setObjectName(QStringLiteral("mover"));
+    mover->moveToThread(&left);
+    std::atomic<bool> stop = false;
+    std::atomic<int> moves = 0;
+    // Each move is made on the object's own thread, and posts the next to wherever it went.
+    std::function<void()> hop;
+    hop = [&] {
+        if (stop)
+            return;
+        QThread *to = mover->thread() == &left ? &right : &left;
+        mover->moveToThread(to);
+        ++moves;
+        QMetaObject::invokeMethod(mover, hop, Qt::QueuedConnection);
+    };
+    const QPointer<QObject> exposed(mover);
+    ObjectTree::addRootsProvider(provider(), [exposed] {
+        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+    });
+    QMetaObject::invokeMethod(mover, hop, Qt::QueuedConnection);
+    {
+        for (int i = 0; i < 20; ++i) {
+            // A lookup by name: matches() reads the name before anything orders it after a
+            // move, as in the chaos test.
+            const QString t = served.client->callToolText(
+                    QStringLiteral("object_inspect"),
+                    { { QStringLiteral("object"), QStringLiteral("mover") } });
+            EXPECT_TRUE(t.contains(QStringLiteral("QObject#mover"))) << t.toStdString();
+        }
+    }
+    stop = true;
+    ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
+    for (QThread *t : { &left, &right }) {
+        t->quit();
+        t->wait();
+    }
+    EXPECT_GT(moves.load(), 0);
+    delete mover; // both threads have ended
 }
 
 TEST(ObjectSpecs, ABareNameWithDotsIsAnObjectName)

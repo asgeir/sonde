@@ -1980,13 +1980,19 @@ live on other threads are seen when the application names them (design
 
   A spec finds such an object by its class and `objectName`; a
   `[property=value]` part doesn't match it, since that would read it from the
-  main thread.
+  main thread. Sonde reads the name on the object's own thread, the first time
+  it sees the object, and follows it when it changes there (design
+  [0119](../design/0119-names-of-other-threads-objects.md)): the first call
+  after such an object appears waits for that, usually a few milliseconds. A
+  thread that runs no event loop and pumps no port never answers: its objects
+  show their class with "name unknown", and a spec by name says why it
+  doesn't find them. Name them by class or id instead.
 - **Reading and changing them:** `object_inspect`, `object_set` and
   `object_invoke` do their work on the object's own thread, through its event
   loop, and say which thread that is. If the thread runs no event loop (a
   `QThread` whose `run()` doesn't call `exec()`), or is busy for more than
   5 s, the call fails and says so. `object_set` leaves such an object's
-  `objectName` alone: Sonde reads names from the main thread.
+  `objectName` alone.
 - **What changed:** `state_snapshot` and `state_diff` list such an object
   without its properties. `state_wait` and `state_record` refuse it: they
   read from the main thread. Watch one of its signals instead.

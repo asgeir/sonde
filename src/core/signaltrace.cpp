@@ -2,6 +2,7 @@
 /// @brief signal_trace_start / signal_trace_stop: every signal a subtree emits during an action
 ///        (design 0021), and the slots each signal ran (design 0103), for traces and watches.
 
+#include "objectnames_p.h"
 #include "server_p.h"
 #include "signalcapture_p.h"
 #include "signalspy_p.h"
@@ -451,8 +452,9 @@ QString describeAnywhere(const QObject *object)
         return describeBrief(object);
     QString s = idFor(object) + QLatin1Char(' ')
             + QString::fromLatin1(object->metaObject()->className());
-    if (!object->objectName().isEmpty())
-        s += QLatin1Char('#') + object->objectName();
+    // Another thread's object, by its name's copy (design 0119).
+    if (const QString name = Detail::nameOf(object); !name.isEmpty())
+        s += QLatin1Char('#') + name;
     return s;
 }
 
