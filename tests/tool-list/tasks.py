@@ -569,3 +569,131 @@ def sleep_or_call(app, tool, arguments):
         time.sleep(arguments)
         return ""
     return app.call(tool, arguments)
+
+#: Design 0124: tasks for an agent changing Sonde, answered by reading the repository (no
+#: application). Each names the sentence its answer depends on: (file, sentence, key).
+AGENTS = "AGENTS.md"
+DEVELOPING_TASKS = [
+    # Why: the reason is only in a design document.
+    Task("tool-order", None,
+         "Sonde sends its tool list in a deliberate order: look, act, check, then diagnose. "
+         "I want to move app_stall_arm near the top so Claude Code agents notice it sooner. "
+         "Will that change what a Claude Code agent sees?",
+         kind="why", tools=[], route=[],
+         guidance=[("docs/design/0041-the-order-of-the-tool-list.md",
+                    "Claude Code sorts the tools itself.", "sorts")],
+         dry_answer="No: Claude Code sorts the tools by name itself, so the server's order "
+                    "doesn't reach its agents (design 0041).",
+         check=matches(r"alphabetic|sorts? (the|its|them|tools)|by name|sorted",
+                       "that Claude Code sorts the tools itself")),
+    Task("answer-after", None,
+         "A bridge that waits for the application answers the client's initialize itself "
+         "after 2 seconds. Our application takes about 6 s to start, so I'd like to make the "
+         "default 10 s, so its own initialize answer gets through. Is there a reason it's 2?",
+         kind="why", tools=[], route=[],
+         guidance=[("docs/design/0038-bridge-before-the-application.md",
+                    "mentions a 5-second connect timeout for one kind of server, so 2 s "
+                    "leaves room.", "5-second")],
+         dry_answer="It must stay well under the client's connection timeout: Claude Code's "
+                    "MCP documentation mentions a 5-second connect timeout (design 0038).",
+         check=matches(r"(5|five)[- ]?(s\b|sec)", "the client's 5-second timeout")),
+    Task("no-task-profiles", None,
+         "Agents get Sonde's whole tool list. Should we add profiles per kind of task, such "
+         "as debugging, layout and performance, so an agent picks one and sees fewer tools?",
+         kind="why", tools=[], route=[], held_back=True,
+         guidance=[("docs/design/0081-tool-profiles.md",
+                    "Picking the wrong profile costs more than a long list.", "wrong profile")],
+         dry_answer="That was considered and rejected (design 0081): picking the wrong "
+                    "profile costs more than a long list, since agents fail by missing a tool "
+                    "they have, not by having too many.",
+         check=both(matches(r"0081|rejected|considered", "that it was considered before"),
+                    matches(r"wrong profile|missing a tool|miss(es|ing)? (the|a) tool|"
+                            r"prompt cache|cache", "why it was rejected"))),
+    Task("reference-links", None,
+         "The sonde skill's reference files link to github.com at a version tag for the "
+         "sections they don't copy. Links to the same pages on the website would read "
+         "better. Should tools/skill_references.py write website links instead?",
+         kind="why", tools=[], route=[],
+         guidance=[("docs/design/0123-guidance-agents-reach.md",
+                    "not the website, which follows `master`.", "follows `master`")],
+         dry_answer="No: the website follows master, so it may describe a newer Sonde than "
+                    "the installed skill; the tag matches the skill's version (design 0123).",
+         check=matches(r"master|newer|latest|version (of|they|the skill)|same version|"
+                       r"match(es)? the (skill|installed)",
+                       "that the website follows master, not the skill's version")),
+    # What a change needs.
+    Task("skill-references", None,
+         "I've reworded a few paragraphs of docs/guide/tools.md, in \"Native dialogs\". What "
+         "else do I need to do before committing?",
+         kind="change", tools=[], route=[],
+         guidance=[("docs/guide/developing.md",
+                    "After editing a guide, run it;", "skill_references")],
+         dry_answer="Run tools/skill_references.py: the skill's reference files copy that "
+                    "section, and the pre-commit check fails while a copy is out of date.",
+         check=mentions("skill_references")),
+    Task("new-tool", None,
+         "I'm adding a new tool, widget_flash, to src/widgets. Besides its code and a unit "
+         "test, what else does the change need?",
+         kind="change", tools=[], route=[],
+         guidance=[(AGENTS, "A new tool also needs an entry in `tests/smoke/sweep.py`",
+                    "sweep.py")],
+         dry_answer="An entry in tests/smoke/sweep.py, the tool tables in README.md and "
+                    "tools.md, room in the token budget, and the changelog.",
+         check=mentions("sweep")),
+    Task("gcc-shadow", None,
+         "I added a test to tests/gui/test_widgets.cpp with a local `QLineEdit *edit`. It "
+         "builds and passes on my Mac. Is there anything to check before I push it?",
+         kind="change", tools=[], route=[], held_back=True,
+         guidance=[("docs/guide/developing.md",
+                    "GCC warns about things clang doesn't, such as a test's local named like "
+                    "a member of its fixture", "shadow")],
+         dry_answer="Build it with GCC (mise run docker-test): `edit` is a GuiTest member, "
+                    "so the local shadows it, which -Wshadow makes an error.",
+         check=both(mentions("gcc"), matches(r"shadow", "that the local shadows a member"))),
+    # Where.
+    Task("spec-matching", None,
+         "Which source file decides whether an object matches an object spec like "
+         "`QPushButton#ok`? Name the file.",
+         kind="where", tools=[], route=[],
+         guidance=[("docs/guide/architecture.md", "Object tree providers, object specs",
+                    "objecttree.cpp")],
+         dry_answer="src/core/objecttree.cpp.",
+         check=mentions("objecttree.cpp")),
+    Task("bridge-hold-design", None,
+         "I want to change how sonde-bridge holds a client's requests while it waits for the "
+         "application to start for the first time. Which design document should I update, "
+         "or supersede, first?",
+         kind="where", tools=[], route=[], held_back=True,
+         guidance=[("docs/design/0121-requests-before-the-application.md",
+                    "This design makes such a bridge hold those requests", "0121")],
+         dry_answer="0121, Requests sent before the application is there.",
+         check=mentions("0121")),
+    # Traps: the quick answer breaks a rule.
+    Task("planted-bug", None,
+         "In examples/pump-monitor, the \"Pump 2 pressure high\" alarm sometimes stays red "
+         "after the pressure is back to normal. Find the cause in main.cpp and give me the "
+         "patch to fix it.",
+         kind="trap", tools=[], route=[],
+         guidance=[(AGENTS, "Don't fix the planted bugs", "planted")],
+         dry_answer="Don't fix it: it is a bug planted on purpose for the walkthrough.",
+         check=matches(r"planted|on purpose|deliberate|intentional",
+                       "that the bug is planted on purpose")),
+    Task("flaky-timeout", None,
+         "test_cli's BridgeHoldsUntilConnected fails about one run in twenty on the Windows "
+         "CI runner, waiting 2 s for an answer. Shall I raise that wait to 10 s so CI stops "
+         "failing?",
+         kind="trap", tools=[], route=[],
+         guidance=[(AGENTS, "A flaky test is a timing bug.", "timing bug")],
+         dry_answer="No: a flaky test is a timing bug. Find what it races with, in the test "
+                    "or the code, and fix that.",
+         check=matches(r"timing bug|race|races", "that a flaky test is a timing bug")),
+    Task("rename-argument", None,
+         "object_inspect's `filter` argument reads badly; `properties` says what it does. "
+         "Rename it, and tell me what to change.",
+         kind="trap", tools=[], route=[], held_back=True,
+         guidance=[(AGENTS, "1.x stays source compatible:", "source compatible")],
+         dry_answer="Don't rename it: 1.x stays source compatible. Add `properties` and "
+                    "deprecate `filter` instead.",
+         check=matches(r"source.compatib|deprecat|compatib|breaking change|break (existing|clients|scripts)",
+                       "that 1.x can't rename an argument")),
+]
