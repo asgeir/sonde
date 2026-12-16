@@ -195,6 +195,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   taken for one its view let go.
 - **`sonde-bridge` answers `initialize` with an error** when the application's socket
   accepts but the application doesn't answer, as when it is stopped in a debugger.
+- **Reading a worker-thread object's name can race with its moves.** Qt 6's
+  `objectName()` reads the object's binding state, which `moveToThread()` rewrites, so
+  Sonde finding or describing an object while the application moves it between two worker
+  threads is a data race (design
+  [0059](docs/design/0059-objects-on-worker-threads.md)). An object that stays on its
+  thread is safe. Found by ThreadSanitizer in the chaos test.
 - **1.16.0's two remain:** a 32-bit build's thread-port ids, and a failed bridge's answer
   to a batch.
 

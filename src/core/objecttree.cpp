@@ -235,8 +235,10 @@ namespace {
 /// QCoreApplication::removePostedEvents() loads the thread data with acquire, which pairs
 /// with moveToThread()'s release, and locks that thread's post-event mutex, which
 /// moveToThread() holds while it moves. Removing an event type nobody posts does nothing else.
-/// An object of another thread needs none of this (objectName() reads it safely from here),
-/// and gets none: removePostedEvents() would read that thread's post-event list, which Qt 6.8
+/// An object of another thread gets none of this. Its name is read from here regardless,
+/// which races with a move between two other threads: Qt 6's objectName() reads the binding
+/// state moveToThread() rewrites (a known issue in 1.17.0; see the roadmap). It gets none
+/// because removePostedEvents() would read that thread's post-event list, which Qt 6.8
 /// changes there outside the mutex.
 void syncWithMoveHere(QObject *object)
 {

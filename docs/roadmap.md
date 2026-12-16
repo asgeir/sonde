@@ -15,6 +15,10 @@ Nothing: the maintainer picks the next item from "Next".
 
 ## Next
 
+- **A worker-thread object's name, read without racing its moves:** a design for
+  reading names of another thread's objects without Qt's binding check, by its own
+  thread or a mirrored layout; until then the chaos test can fail TSan on an unlucky seed
+  ([changelog](../CHANGELOG.md#known-issues), 1.17.0).
 - **The open [rough edges](rough-edges.md#open),** smallest first.
 - **`sonde.exe`'s stack:** whether a deeply recursive script crashes `sonde run` on
   Windows, whose main thread has the 1 MB stack QuickJS's limit assumes it exceeds
