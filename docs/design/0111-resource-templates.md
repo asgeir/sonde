@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-14 |
-| **Updated** | 2026-12-14 |
+| **Updated** | 2026-12-16 |
 | **Implemented in** | "Offer resource templates (0111)" (2026-12-14) |
 | **Related** | [0089](0089-the-conformance-suite.md) (the "API gap" it marks), [0073](0073-mcp-without-a-handshake.md) (2026-07-28's error codes and caching hints), [0015](0015-threaded-transport.md) (where readers run) |
 
@@ -264,6 +264,15 @@ changelog's entry links to the guide; the rough edge moves to "Fixed".
   fixed URI, and `addResource()` is for that.
 - **Checked against the conformance suite** with both revisions: `resources-templates-read`
   passes, and is off both files of expected failures.
+
+"Fix what the 1.17.0 review found" (2026-12-16):
+
+- A template's reader, and a resource's, ran from its entry in the list, which a reader
+  that adds or replaces templates (or a nested event loop) destroyed under it. Each is
+  copied out before it runs.
+- A decoded `{name}` value can hold a `/` (`%2F`), as RFC 6570 has it; the reader's
+  documentation and extending.md now say to check values before building a path from
+  them.
 
 ## References
 

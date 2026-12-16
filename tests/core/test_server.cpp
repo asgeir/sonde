@@ -509,6 +509,51 @@ TEST_F(ServerTest, ResourceTemplatesAreListedAndRead)
     EXPECT_TRUE(readContent(c, QStringLiteral("app://orders/")).isEmpty());
 }
 
+TEST_F(ServerTest, AReaderMayChangeTheTemplatesAndResources)
+{
+    // The 1.17.0 review: a reader that adds templates (the list grows, and may move), replaces
+    // its own (destroying the function running) or replaces its resource ran on an entry
+    // that was gone. Each is copied out before it runs; ASan sees it if not.
+    const QString padding(1000, u'x'); // something for a destroyed copy to have freed
+    ASSERT_TRUE(server.addResourceTemplate(
+            templateFor(QStringLiteral("app://y/{a}"), QStringLiteral("text/plain")),
+            [this, padding](const QString &, const QHash<QString, QString> &values) {
+                for (int i = 0; i < 64; ++i) {
+                    server.addResourceTemplate(
+                            templateFor(QStringLiteral("app://more%1/{a}").arg(i)),
+                            tagged(QStringLiteral("more")));
+                }
+                server.addResourceTemplate(templateFor(QStringLiteral("app://y/{a}")),
+                                           tagged(QStringLiteral("replaced")));
+                return Expected<ResourceContents>(ResourceContents::fromText(
+                        values.value(QStringLiteral("a")) + padding.left(1), QString()));
+            }));
+    ResourceDefinition fixed;
+    fixed.uri = QStringLiteral("app://y-fixed");
+    fixed.mimeType = QStringLiteral("text/plain");
+    server.addResource(fixed, [this, padding](const QString &) {
+        ResourceDefinition again;
+        again.uri = QStringLiteral("app://y-fixed");
+        server.addResource(again, [](const QString &) {
+            return ResourceContents::fromText(QStringLiteral("again"), QString());
+        });
+        return ResourceContents::fromText(QStringLiteral("first") + padding.left(1), QString());
+    });
+
+    LocalClient c(name);
+    c.initialize();
+    const QJsonObject read = readContent(c, QStringLiteral("app://y/1"));
+    EXPECT_EQ(read.value(QStringLiteral("text")).toString(), QStringLiteral("1x"));
+    EXPECT_EQ(read.value(QStringLiteral("mimeType")).toString(), QStringLiteral("text/plain"));
+    EXPECT_EQ(readContent(c, QStringLiteral("app://y/1")).value(QStringLiteral("text")),
+              QStringLiteral("replaced a=1"));
+    const QJsonObject fixedRead = readContent(c, QStringLiteral("app://y-fixed"));
+    EXPECT_EQ(fixedRead.value(QStringLiteral("text")).toString(), QStringLiteral("firstx"));
+    EXPECT_EQ(fixedRead.value(QStringLiteral("mimeType")).toString(), QStringLiteral("text/plain"));
+    EXPECT_EQ(readContent(c, QStringLiteral("app://y-fixed")).value(QStringLiteral("text")),
+              QStringLiteral("again"));
+}
+
 TEST_F(ServerTest, AResourceAnswersBeforeATemplateAndTemplatesInTheOrderAdded)
 {
     ASSERT_TRUE(server.addResourceTemplate(templateFor(QStringLiteral("app://x/{a}")),

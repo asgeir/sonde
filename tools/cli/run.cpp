@@ -257,8 +257,8 @@ QString injectLibrary()
         if (candidate.isFile())
             return candidate.canonicalFilePath();
     }
-    fail(QStringLiteral("\"inject\" needs %1, beside %2 or in %3: build Sonde with "
-                        "SONDE_BUILD_INJECT")
+    fail(QStringLiteral("\"inject\" needs %1, beside %2 or in %3: build Sonde static "
+                        "(not BUILD_SHARED_LIBS), with SONDE_BUILD_INJECT")
                  .arg(name, nativePath(here.path()),
                       nativePath(QDir::cleanPath(
                               here.filePath(QStringLiteral(SONDE_RELATIVE_LIBDIR))))));
@@ -267,11 +267,22 @@ QString injectLibrary()
 /// @brief Puts @p library first in the loader's variable of @p env, before any it has.
 void addInjection(QProcessEnvironment &env, const QString &library)
 {
+    // The loader splits the variable at ':' (and, on Linux, at spaces too), with no way to
+    // quote: a path holding one can't be named there.
 #if defined(Q_OS_MACOS)
     const QString variable = QStringLiteral("DYLD_INSERT_LIBRARIES");
+    const QString separators = QStringLiteral(":");
 #else
     const QString variable = QStringLiteral("LD_PRELOAD");
+    const QString separators = QStringLiteral(": ");
 #endif
+    for (const QChar c : separators) {
+        if (library.contains(c)) {
+            fail(QStringLiteral("\"inject\": %1 can't go in %2, which splits paths at '%3': "
+                                "move it, or name a copy elsewhere in \"inject\"")
+                         .arg(library, variable, c));
+        }
+    }
     const QString before = env.value(variable);
     env.insert(variable, before.isEmpty() ? library : library + QLatin1Char(':') + before);
 }

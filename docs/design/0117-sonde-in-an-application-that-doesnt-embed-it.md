@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Implemented in** | "Start Sonde in an application that doesn't embed it (0117)" (2026-12-15) |
 | **Created** | 2026-12-15 |
-| **Updated** | 2026-12-15 |
+| **Updated** | 2026-12-16 |
 | **Related** | [0030](0030-sonde-command-in-cpp.md) (`sonde start`), [0081](0081-tool-profiles.md) (profiles) |
 
 ## Summary
@@ -243,6 +243,22 @@ the agent-loop guide's configuration table gains `inject`.
   directory of an installed prefix, where the install rules put the three libraries.
   `sonde status` asks `app_info` over the local socket whether the server was injected.
 - **The macOS question** stays a sentence in the guide: no detection.
+
+"Fix what the 1.17.0 review found" (2026-12-16):
+
+- **Static builds only** (Decided 2026-12-16). Linked to a shared `libSondeCore`, the
+  library loaded it itself, took it for the application's own Sonde, and stepped aside
+  every time. It isn't built with `BUILD_SHARED_LIBS`, and configure says why. Telling the
+  application's Sonde from the library's own needs which objects depend on
+  `libSondeCore` (`DT_NEEDED`, `LC_LOAD_DYLIB`): a later design, if a shared build needs
+  it.
+- **macOS separates entries with ':' only:** the library split them at spaces too, and
+  left half of a path with a space in it behind for the application's children.
+- **`sonde start` refuses a path the loader can't name,** with ':' in it, or on Linux a
+  space, and an empty `"inject"`.
+- **Known issues,** in the changelog: on Linux the library's exported copy of Sonde
+  takes the place of an application's shared one before it can step aside, and it doesn't
+  see a Sonde inside the application's own libraries.
 
 ## Open questions
 

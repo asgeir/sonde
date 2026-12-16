@@ -15,7 +15,7 @@ option(SONDE_BUILD_QUICK    "Build the Sonde::Quick integration (if Qt6::Quick i
 option(SONDE_BUILD_BRIDGE   "Build sonde-bridge (stdio <-> QLocalSocket)" ON)
 option(SONDE_BUILD_CLI      "Build the sonde command (at the top of the build directory)" ON)
 option(SONDE_BUILD_VIEWER   "Build sonde-viewer, which `sonde view` runs (design 0071; needs the sonde command and Sonde::Quick)" ON)
-option(SONDE_BUILD_INJECT   "Build libsonde-inject, for an application that doesn't embed Sonde (design 0117; Linux and macOS)" ON)
+option(SONDE_BUILD_INJECT   "Build libsonde-inject, for an application that doesn't embed Sonde (design 0117; Linux and macOS, static builds)" ON)
 option(SONDE_BUILD_EMBEDDED "Build Sonde::Embedded, for code that isn't Qt (design 0068; on Windows only with BUILD_SHARED_LIBS)" ON)
 option(SONDE_BUILD_EXAMPLES "Build the example applications" ${PROJECT_IS_TOP_LEVEL})
 option(SONDE_BUILD_GRPC_EXAMPLE "Build the gRPC example and the tests of <sonde/grpc.h> (design 0068; needs gRPC)" OFF)
@@ -81,9 +81,14 @@ if(SONDE_BUILD_GUI)
         endif()
     endif()
 
-    # Needs the loader's variables, which Windows hasn't (design 0117).
-    if(SONDE_BUILD_INJECT AND UNIX)
+    # Needs the loader's variables, which Windows hasn't (design 0117), and a static Sonde
+    # to hold: linked to a shared libSondeCore, it takes that for the application's own
+    # Sonde and steps aside (0117's implementation notes).
+    if(SONDE_BUILD_INJECT AND UNIX AND NOT BUILD_SHARED_LIBS)
         add_subdirectory(src/inject)
+    elseif(SONDE_BUILD_INJECT AND UNIX)
+        message(STATUS "libsonde-inject: not built, since it needs a static Sonde "
+                       "(BUILD_SHARED_LIBS is ON)")
     endif()
 endif()
 

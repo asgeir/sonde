@@ -473,6 +473,11 @@ struct Watches
     QMap<int, QList<SignalWatcher *>> pending;
     /// @brief The slot records of the watches with `slots` (design 0103), by id.
     QMap<int, std::shared_ptr<SlotRecording::WatchSlots>> slotRecords;
+    /// @brief The slot records of pending watches, by id: stopped too if the source goes
+    ///        before they are answered.
+    QMap<int, std::shared_ptr<SlotRecording::WatchSlots>> pendingSlots;
+    /// @brief The signals source has gone: a pending watch answered later records nothing.
+    bool letGoOf = false;
     int nextId = 1; ///< Id of the next watch.
 
     /// @brief Lets every watcher go as the signals source is destroyed: disconnected, and no
@@ -483,6 +488,15 @@ struct Watches
     ///        source: that one deletes them, or connects them.
     void letGo()
     {
+        // Slots stop being recorded with the server: otherwise Qt's hooks stay installed,
+        // and every emission in the process goes through them (the 1.17.0 review).
+        letGoOf = true;
+        for (const auto *map : { &slotRecords, &pendingSlots }) {
+            for (const std::shared_ptr<SlotRecording::WatchSlots> &s : *map)
+                SlotRecording::stopWatch(*s);
+        }
+        slotRecords.clear();
+        pendingSlots.clear();
         for (const QList<SignalWatcher *> &watchers : std::as_const(pending)) {
             for (SignalWatcher *w : watchers)
                 w->setParent(nullptr);
@@ -625,6 +639,7 @@ void finishWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
                  const NewWatch &watch)
 {
     watches->pending.remove(watch.id);
+    watches->pendingSlots.remove(watch.id);
     QList<SignalWatcher *> connected;
     QStringList signatures;
     for (SignalWatcher *w : watch.watchers) {
@@ -644,7 +659,9 @@ void finishWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
     watches->active.insert(watch.id, connected);
     QJsonObject slotsJson;
     QString slotsText;
-    if (watch.slotRecords) {
+    if (watch.slotRecords && watches->letGoOf) {
+        SlotRecording::stopWatch(*watch.slotRecords); // stopped already: idempotent
+    } else if (watch.slotRecords) {
         watches->slotRecords.insert(watch.id, watch.slotRecords);
         slotsJson = { { QStringLiteral("recorded"), true } };
         slotsText = QStringLiteral(" Slots: recorded, as events with 'delivery' and 'from'. %1")
@@ -738,6 +755,8 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
 
     // Another thread's: connected there, where its signals are emitted, then answered here.
     watches->pending.insert(watch.id, watch.watchers);
+    if (watch.slotRecords)
+        watches->pendingSlots.insert(watch.id, watch.slotRecords);
     const auto race = std::make_shared<ConnectRace>();
     QObject *home = watch.watchers.constFirst();
     auto connectThere = [guard = QPointer<QObject>(o), race, watches, watch, home, call, &server] {
@@ -777,6 +796,7 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
         if (watch.slotRecords)
             SlotRecording::stopWatch(*watch.slotRecords);
         watches->pending.remove(watch.id);
+        watches->pendingSlots.remove(watch.id);
         qDeleteAll(watch.watchers); // never connected
         const QString where = thread == QLatin1String("an unnamed thread")
                 ? thread

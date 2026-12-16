@@ -664,6 +664,32 @@ TEST_F(SlotsTest, CountingConnectionsFromTheBeginCallbackDoesntDeadlock)
     EXPECT_GE(receiver.calls, 200);
 }
 
+TEST_F(SlotsTest, AWatchWithSlotsEndsWithItsServer)
+{
+    // The 1.17.0 review: a watch with `slots` left Qt's hooks installed after its server was
+    // destroyed, and every emission in the process went through them.
+    const QString otherName = uniqueName(QStringLiteral("slots-other"));
+    auto other = std::make_unique<Server>();
+    installIntrospectionTools(*other);
+    ASSERT_TRUE(other->listenLocal(otherName));
+    {
+        LocalClient otherClient(otherName);
+        otherClient.initialize();
+        const QJsonObject watch =
+                otherClient.callTool(QStringLiteral("signal_watch"),
+                                     { { QStringLiteral("object"), QStringLiteral("emitter") },
+                                       { QStringLiteral("signal"), QStringLiteral("poked") },
+                                       { QStringLiteral("slots"), true } });
+        ASSERT_FALSE(watch.value(QStringLiteral("isError")).toBool())
+                << resultText(watch).toStdString();
+        const Detail::SignalSpyCallbacks *set = Detail::signalSpyCallbackSet()->load();
+        ASSERT_TRUE(set && set->signalBegin); // recording
+    }
+    other.reset();
+    const Detail::SignalSpyCallbacks *set = Detail::signalSpyCallbackSet()->load();
+    EXPECT_TRUE(!set || (!set->signalBegin && !set->signalEnd && !set->slotBegin));
+}
+
 TEST_F(SlotsTest, AWatchOnAWorkersObjectRecordsItsSlotsAndFollows)
 {
     Worker thread(QStringLiteral("worker"));
