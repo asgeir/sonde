@@ -384,11 +384,9 @@ def run_answer_early(env, project=False):
         r, _ = receive(lambda m: m.get("id") == 2)
         check(r is not None and r.get("result", {}).get("tools") == [],
               f"its tool list is empty while the application isn't there ({r})")
+        # A tool call meanwhile waits for the application (design 0121).
         send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
               "params": {"name": "window_list", "arguments": {}}})
-        r, _ = receive(lambda m: m.get("id") == 3)
-        check(r is not None and "isn't running yet" in r.get("error", {}).get("message", ""),
-              f"a tool call says the application isn't running yet ({r})")
 
         demo = subprocess.Popen([program(DEMO), "--local", local], env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -397,6 +395,11 @@ def run_answer_early(env, project=False):
         check(r is not None, "the client is told the tool list changed when the application is up")
         check(not any(str(m.get("id", "")).startswith("sonde-bridge:") for m in seen),
               "answers to the replayed handshake are not passed to the client")
+        early = next((m for m in seen if m.get("id") == 3), None)
+        if early is None:
+            early, _ = receive(lambda m: m.get("id") == 3)
+        check(early is not None and "Sonde Widgets Demo" in json.dumps(early),
+              f"a tool call sent before the application came is answered by it ({early})")
         send({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})
         r, _ = receive(lambda m: m.get("id") == 4)
         names = {t.get("name") for t in (r or {}).get("result", {}).get("tools", [])}
@@ -444,6 +447,57 @@ def run_answer_early(env, project=False):
               f"(status {piped.returncode}, {len(answered)} answer(s))")
     if work:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def run_requests_before_the_application(env):
+    """Requests sent before the application is there (design 0121): a waiting bridge answers
+    initialize itself after 2 s, and holds a tool call until the application answers it, for
+    as long as --wait-timeout allows; --hold shortens that; a wait that gives up answers it.
+    The waiting line says nothing listens yet, not Qt's "Invalid name"."""
+    print("sonde-bridge, requests before the application")
+    local = LOCAL + "-before"
+    # As the package test does: initialize and a call at once, the application 2 s late.
+    bridge = StdioClient([program(BRIDGE), "--wait-timeout", "20", local])
+    demo = None
+    try:
+        waiting = stderr_line(bridge.proc, "waiting for")
+        check(waiting is not None and "nothing listens there yet" in waiting
+              and "Invalid name" not in waiting, f"the bridge says nothing listens yet ({waiting})")
+        bridge.send(initialize("smoke", protocol="2025-06-18"))
+        bridge.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        bridge.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                     "params": {"name": "app_info", "arguments": {}}})
+        r, _ = bridge.receive(lambda m: m.get("id") == 1)
+        check(r is not None and r.get("result", {}).get("serverInfo", {}).get("name")
+              == "sonde-bridge", f"the bridge answers initialize itself after 2 s ({r})")
+        demo = subprocess.Popen([program(DEMO), "--local", local], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        r, _ = bridge.receive(lambda m: m.get("id") == 2, timeout=30)
+        info = (r or {}).get("result", {}).get("structuredContent", {})
+        check(info.get("applicationName") is not None,
+              f"and the call, held meanwhile, is answered by the application ({r})")
+    finally:
+        bridge.close()
+        if demo:
+            demo.terminate()
+            demo.wait(5)
+
+    def refused(arguments, text):
+        client = StdioClient([program(BRIDGE), *arguments, local + "-never"],
+                             stderr=subprocess.DEVNULL)
+        try:
+            client.send(initialize("smoke", protocol="2025-06-18"))
+            client.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                         "params": {"name": "app_info", "arguments": {}}})
+            r, _ = client.receive(lambda m: m.get("id") == 2)
+            return r is not None and text in r.get("error", {}).get("message", ""), r
+        finally:
+            client.close()
+
+    ok, r = refused(["--wait", "--answer-after", "0", "--hold", "1"], "isn't running yet")
+    check(ok, f"with --hold 1, the call is refused when the hold runs out ({r})")
+    ok, r = refused(["--wait-timeout", "2", "--answer-after", "0"], "nothing listens there yet")
+    check(ok, f"and with --wait-timeout 2, when the wait gives up ({r})")
 
 
 def run_answer_early_no_text(env):

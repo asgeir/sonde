@@ -65,6 +65,7 @@ int main(int argc, char **argv)
             return 2;
         }
         policy.holdSeconds = *hold;
+        policy.holdGiven = true;
     }
     if (parser.isSet(answerAfterOption)) {
         const std::optional<int> after = holdSeconds(parser.value(answerAfterOption));

@@ -320,8 +320,10 @@ request still unanswered gets an error, and it exits with status 1:
 - Before the first connection, a bridge that waits starts a timer when the
   client's `initialize` arrives (`--answer-after`, 2 s). If it fires first,
   the bridge answers what it has been sent itself (design 0038): an
-  `initialize` result with no tools and its own instructions, empty lists,
-  and an error for anything else. The first connection is then handled as a
+  `initialize` result with no tools and its own instructions, and empty
+  lists. Anything else is held, as after a restart, for `--hold`, or until
+  `--wait-timeout` gives up if `--hold` wasn't given (design 0121), and
+  answered with "isn't running yet" when that runs out. The first connection is then handled as a
   reconnection: the handshake is replayed and the client gets
   `list_changed`. The answer to the replayed `initialize` is checked for the
   protocol version the bridge chose.

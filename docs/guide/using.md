@@ -322,7 +322,10 @@ exits, and reconnects when it is back, so starting the client first or
 restarting the application doesn't break the connection. A client started
 first gets an answer with no tools after 2 seconds, and the application's
 tools when it is up. Requests sent
-meanwhile wait up to 15 seconds (`--hold`). Without it, the bridge exits when
+meanwhile wait up to 15 seconds (`--hold`), or, with `--wait-timeout` and no
+`--hold`, for as long as the bridge waits, and are answered by the
+application once it is there (design
+[0121](../design/0121-requests-before-the-application.md)). Without it, the bridge exits when
 the application does, which ends the client's connection; `--wait` alone
 only waits for the first start (`--wait-timeout 30` for at most 30 seconds).
 In a project set up for `sonde`, `sonde bridge` runs it on this checkout's

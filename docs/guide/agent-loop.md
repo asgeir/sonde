@@ -198,7 +198,11 @@ agent's MCP connection survives restarts:
 - **Requests sent while the application is away** are held for up to 15
   seconds (`--hold SECONDS` to change it), then answered with an error saying
   the application isn't running. So a call made just after `sonde
-  restart` simply waits until the new copy is up.
+  restart` simply waits until the new copy is up. The same holds before
+  the application first starts, once the bridge has answered `initialize`
+  itself; there, `--wait-timeout` without `--hold` holds a call for as long
+  as the bridge waits (design
+  [0121](../design/0121-requests-before-the-application.md)).
 - **When the application is back,** the bridge connects again. It replays
   the client's `initialize`, `notifications/initialized`, log level and
   resource subscriptions, and swallows the answers, so the new copy has a

@@ -296,7 +296,7 @@ Each of these was reproduced in testing.
 | Tool calls hang, then time out | The application is stopped in a debugger | Resume it; waiting requests are then answered |
 | Screenshots show empty boxes instead of text | No fonts in the image (Qt logs nothing) | Install `fontconfig` and a font package, e.g. `fonts-dejavu-core` |
 | `sonde-bridge: permission denied for '...'` | The bridge runs as a different user from the application | Run it as the application's user: `--user` for `sonde bridge --docker` or `docker exec -u` |
-| `sonde-bridge: waiting for '...' (... Invalid name)` and nothing more | The application isn't listening on that name (yet), or the name is wrong | Check `SONDE_LOCAL` in the container (`docker exec <c> env`); the socket is `/tmp/<name>` |
+| `sonde-bridge: waiting for '...' (nothing listens there yet)` and nothing more | The application isn't listening on that name (yet), or the name is wrong | Check `SONDE_LOCAL` in the container (`docker exec <c> env`); the socket is `/tmp/<name>` |
 | `sonde bridge --docker: waiting for a running container matching ...` | No running container passes that filter | Check `docker ps --filter label=...` (or `ancestor=...`), and that the label is set |
 | `sonde bridge --docker: waiting for a running container with the socket ...` | With `auto`: no running container has the socket yet | Check the application listens (`SONDE_LOCAL` in the container), and the socket's name |
 | `sonde: 2 running containers have the socket ...` | With `auto`: two copies run, and sonde can't tell which you mean | Name the container, or use a filter |
