@@ -1089,13 +1089,15 @@ private:
 
     /// @brief Holds @p line, with its requests' @p ids, until the application first connects
     ///        or the hold runs out (design 0121, decision 2): --hold if it was given, else
-    ///        what is left of --wait-timeout, else the default hold.
+    ///        what is left of --wait-timeout, else the default hold. A hold that lasts as
+    ///        long as the wait has no deadline of its own: when the wait gives up, onFailed()
+    ///        answers it with why, and a second timer due at the same moment would race it.
     void hold(const QByteArray &line, const QHash<QString, QJsonValue> &ids)
     {
-        qint64 ms = qint64{ m_policy.holdSeconds } * 1000;
+        QDeadlineTimer deadline(qint64{ m_policy.holdSeconds } * 1000);
         if (!m_policy.holdGiven && m_policy.seconds > 0 && m_waited.isValid())
-            ms = std::max<qint64>(0, qint64{ m_policy.seconds } * 1000 - m_waited.elapsed());
-        m_held.append({ line, ids, QDeadlineTimer(ms), true });
+            deadline = QDeadlineTimer(QDeadlineTimer::Forever);
+        m_held.append({ line, ids, deadline, true });
         m_holdCheck.start();
     }
 
