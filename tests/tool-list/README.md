@@ -62,7 +62,8 @@ in the workspace and `Read`, `Grep` and `Glob` for it. Design
   checkout, such as a branch's worktree; `--guidance OLD,NEW` runs each task on both, in
   turn, and `summary.md` adds a table by task: runs passed, and the means of the words of
   guidance read, the guide files opened and the tokens.
-- `--repeats 3` runs each three times, as 0122 asks.
+- `--repeats 3` runs each three times, as 0122 asks. The baseline is in
+  [the field test](../../docs/field-tests/guidance.md).
 - Words of guidance read: the skill's, once the agent loads it, and everything `Read`
   and `Grep` return.
 - The file tools are limited to the copy by allow rules for `./docs/guide/**`, and by
