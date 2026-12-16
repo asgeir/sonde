@@ -573,3 +573,83 @@ TEST_F(HttpTest, ABatchStreamsEachAnswer)
     }
     EXPECT_LT(lastProgress, answer21);
 }
+
+TEST_F(HttpTest, ARequestPipelinedBehindAStreamIsDropped)
+{
+    // As for 2026-07-28: the stream says Connection: close, so a request sent behind it on
+    // the same connection isn't answered there, and doesn't stop the stream either.
+    HttpClient c(port);
+    c.initialize();
+    const QJsonValue token = 1;
+    StreamedPost p(port,
+                   QJsonDocument(callWithProgress(8, QStringLiteral("steps"), token,
+                                                  { { QStringLiteral("hold"), true } }))
+                           .toJson(QJsonDocument::Compact),
+                   sessionHeaders(c.sessionId()));
+    ASSERT_TRUE(waitUntil([&] { return progressOf(p.messages(), token).size() == 3; }));
+    EXPECT_TRUE(p.head().contains("Connection: close"));
+    const QByteArray next = rpc(9, QStringLiteral("ping"));
+    QByteArray request = "POST /mcp HTTP/1.1\r\nHost: localhost\r\nContent-Length: "
+            + QByteArray::number(next.size()) + "\r\n";
+    for (const auto &h : sessionHeaders(c.sessionId()))
+        request += h.first + ": " + h.second + "\r\n";
+    ASSERT_TRUE(p.send(request + "\r\n" + next));
+    // By another connection's answer, the server has read those bytes.
+    EXPECT_TRUE(c.request(QStringLiteral("ping")).contains(QStringLiteral("result")));
+    ASSERT_EQ(held.size(), 1);
+    held.takeFirst().finish(ToolResult::text(QStringLiteral("done")));
+    ASSERT_TRUE(p.waitForClose());
+    QList<int> ids;
+    for (const QJsonObject &m : p.messages()) {
+        if (!m.contains(QStringLiteral("method")))
+            ids << m.value(QStringLiteral("id")).toInt();
+    }
+    EXPECT_EQ(ids, (QList<int>{ 8 }));
+}
+
+TEST_F(HttpTest, AReusedIdLeavesTheRunningCallsProgressAlone)
+{
+    HttpClient c(port);
+    c.initialize();
+    const QJsonValue token = QStringLiteral("first");
+    const StreamedPost p(port,
+                         QJsonDocument(callWithProgress(8, QStringLiteral("steps"), token,
+                                                        { { QStringLiteral("hold"), true } }))
+                                 .toJson(QJsonDocument::Compact),
+                         sessionHeaders(c.sessionId()));
+    ASSERT_TRUE(waitUntil([&] { return progressOf(p.messages(), token).size() == 3; }));
+    // The same id again, while the first runs: refused (design 0074).
+    const HttpResponse again = c.post(callWithProgress(8, QStringLiteral("echo"), 2));
+    EXPECT_TRUE(QJsonDocument::fromJson(again.body).object().contains(QStringLiteral("error")));
+    // The first call's progress still goes on its own answer.
+    ASSERT_EQ(held.size(), 1);
+    held.constFirst().reportProgress(75, 100);
+    EXPECT_TRUE(waitUntil([&] { return progressOf(p.messages(), token).size() == 4; }));
+    held.takeFirst().finish(ToolResult::text(QStringLiteral("done")));
+    EXPECT_TRUE(p.waitForClose());
+}
+
+TEST_F(HttpTest, ACancelledStreamEndsWithoutAnAnswer)
+{
+    // As a 2026-07-28 stream does: a cancelled request isn't answered (cancellation, SHOULD
+    // NOT), and its stream ends; only a JSON answer needs the error (design 0074).
+    HttpClient c(port);
+    c.initialize();
+    const QJsonValue token = QStringLiteral("c");
+    const StreamedPost p(port,
+                         QJsonDocument(callWithProgress(8, QStringLiteral("steps"), token,
+                                                        { { QStringLiteral("hold"), true } }))
+                                 .toJson(QJsonDocument::Compact),
+                         sessionHeaders(c.sessionId()));
+    ASSERT_TRUE(waitUntil([&] { return progressOf(p.messages(), token).size() == 3; }));
+    EXPECT_EQ(c.post(QJsonObject{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                                  { QStringLiteral("method"),
+                                    QStringLiteral("notifications/cancelled") },
+                                  { QStringLiteral("params"),
+                                    QJsonObject{ { QStringLiteral("requestId"), 8 } } } })
+                      .status,
+              202);
+    ASSERT_TRUE(p.waitForClose());
+    EXPECT_EQ(p.find(QString()), -1);
+    held.clear();
+}
