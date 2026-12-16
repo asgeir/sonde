@@ -219,14 +219,16 @@ TEST_F(StateTest, WaitsForAPropertyValue)
     EXPECT_GE(r.value(QStringLiteral("waitedMs")).toInt(), 100);
     EXPECT_EQ(r.value(QStringLiteral("value")).toString(), QStringLiteral("done"));
 
-    // Already true: answers straight away.
-    EXPECT_EQ(structured(QStringLiteral("state_wait"),
-                         { { QStringLiteral("object"), QStringLiteral("stateTarget") },
-                           { QStringLiteral("property"), QStringLiteral("text") },
-                           { QStringLiteral("contains"), QStringLiteral("on") } })
-                      .value(QStringLiteral("waitedMs"))
-                      .toInt(),
-              0);
+    // Already true: met on the first check. With no time to wait, a condition that wasn't
+    // would be answered unmet; the time the check took isn't the point (it was 1 ms under
+    // ThreadSanitizer).
+    EXPECT_TRUE(structured(QStringLiteral("state_wait"),
+                           { { QStringLiteral("object"), QStringLiteral("stateTarget") },
+                             { QStringLiteral("property"), QStringLiteral("text") },
+                             { QStringLiteral("contains"), QStringLiteral("on") },
+                             { QStringLiteral("timeoutMs"), 0 } })
+                        .value(QStringLiteral("met"))
+                        .toBool());
 }
 
 TEST_F(StateTest, TruthyNotEqualsAndListContains)
