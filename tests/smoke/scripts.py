@@ -73,6 +73,16 @@ log("done", { n: 1 });
     status, _, _ = sonde(work, env, "run", "--bisect", "no-such-script.js")
     check(status == 125, f"--bisect: a script that can't be read is skipped, 125 (status {status})")
 
+    # Unbounded recursion is a RangeError the script can catch, not a crash: on Windows only
+    # if sonde.exe's main thread has more stack than QuickJS's 1 MB limit (design 0115).
+    status, _, err = run_script(work, env, """
+function deeper(n) { return deeper(n + 1) + 1; }
+let caught = "";
+try { deeper(0); } catch (e) { caught = e.name; }
+check(caught === "RangeError", "caught " + caught);
+""", "deep.js", name="deep.js")
+    check(status == 0, f"deep recursion is a RangeError, not a crash (status {status}): {err.strip()[-300:]}")
+
     status, out, err = sonde(work, env, "state_wait",
                              '{"object": "#greetingLabel", "property": "text", "equals": "never", "timeoutMs": 0}')
     check(status == 4 and "Timed out" in out, f"sonde TOOL exits with 4 when a condition wasn't met (status {status})")

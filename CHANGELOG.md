@@ -26,6 +26,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A deeply recursive script no longer crashes `sonde run` on Windows**
+  ([repro scripts](docs/guide/repro-scripts.md), design
+  [0115](docs/design/0115-building-quickjs-ourselves.md#implementation-notes)). QuickJS lets
+  a script's recursion use 1 MB of stack before it throws `RangeError`, which is all the
+  stack a Windows program's main thread has, so `sonde.exe` crashed first. It is now linked
+  with an 8 MB stack, as QuickJS's own programs are.
 - **Making the server after worker threads are running no longer races with them**
   ([creating the server](docs/guide/using.md#step-2-create-the-server-in-your-code), design
   [0120](docs/design/0120-registering-the-event-callback-early.md)). Sonde registers a

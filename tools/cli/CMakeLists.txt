@@ -91,6 +91,16 @@ set_target_properties(sonde-cli PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
     MACOSX_BUNDLE OFF
     WIN32_EXECUTABLE OFF)
+# Scripts run on the main thread, and QuickJS lets a script's recursion use 1 MB of it before
+# throwing RangeError. Windows gives a main thread 1 MB, so the program crashed first; 8 MB,
+# as QuickJS's own programs are linked with (design 0115). Elsewhere the main thread has 8 MB.
+if(WIN32 AND SONDE_BUILD_SCRIPTING)
+    if(MSVC)
+        target_link_options(sonde-cli PRIVATE /STACK:8388608)
+    elseif(MINGW)
+        target_link_options(sonde-cli PRIVATE -Wl,--stack,8388608)
+    endif()
+endif()
 
 # Its man pages and shell completions (design 0036), written by the sonde just built, into
 # share/ in the build directory: `man -l build/share/man/man1/sonde.1` works without
