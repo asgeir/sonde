@@ -233,10 +233,13 @@ What each call does:
   than once.
 - `installStandardTools(server)` registers every built-in tool (see
   [The built-in tools](tools.md#the-built-in-tools)) and starts capturing the Qt log.
-  Call it before the application starts threads of its own: it also registers a
-  callback with Qt that the signal tools need for
+  It also registers a callback with Qt that the signal tools need for
   [slots](tools.md#which-slots-ran-slots), in a list Qt reads on every thread
-  without a lock.
+  without a lock. When `SONDE_LOCAL` or `SONDE_HTTP` is set, Sonde registers it
+  as its library loads, before `main()`, and the order doesn't matter (design
+  [0120](../design/0120-registering-the-event-callback-early.md)). A server
+  told to listen in code, without them, registers it here: call it before the
+  application starts threads of its own.
 - Set `QCoreApplication::setApplicationVersion()` if your application doesn't
   already: clients see it in `app_info` and when they connect, and without it
   Sonde reports `0.0.0`.

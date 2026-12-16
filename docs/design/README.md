@@ -132,7 +132,7 @@ supersedes it.
 | [0117](0117-sonde-in-an-application-that-doesnt-embed-it.md) | Sonde in an application that doesn't embed it | Implemented | 2026-12-15 |
 | [0118](0118-progress-on-the-calls-own-stream.md) | Progress on the call's own stream | Implemented | 2026-12-15 |
 | [0119](0119-names-of-other-threads-objects.md) | Names of other threads' objects | Implemented | 2026-12-16 |
-| [0120](0120-registering-the-event-callback-early.md) | Registering the event callback early | Accepted | |
+| [0120](0120-registering-the-event-callback-early.md) | Registering the event callback early | Implemented | 2026-12-16 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

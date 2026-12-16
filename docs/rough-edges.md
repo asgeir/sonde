@@ -33,18 +33,6 @@ the entry links to it.
   writing `initialize` and `app_info`, and starting parts-bin 3 s later: the same two
   lines and "The application isn't running yet", and with `--answer-after 20`, the result.
 
-- **2026-12-16: a server made after worker threads are running races with them in Qt's
-  callback table.** The first `installSignalTools()` in a process (through
-  `installIntrospectionTools()`) calls `QInternal::registerCallback()` for the slots'
-  queued deliveries (0103), and Qt's table of callbacks isn't guarded: a worker thread
-  delivering an event meanwhile reads it while it grows. ThreadSanitizer showed it in 0119's
-  first tests, which started a busy worker before the server
-  (`tests/tsan/run.py --tests 'WorkerObjects\.ABinding'`, "registerEventNotify" against
-  "QInternal::activateCallbacks"). An application that makes its server after its pipeline
-  starts would hit it. A fix: register the callback as `QCoreApplication` starts, with a
-  `Q_COREAPP_STARTUP_FUNCTION`, as `threadport.cpp` does for its own start, before an
-  application usually starts threads; it does nothing until a trace asks for slots.
-
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on
@@ -69,6 +57,22 @@ the entry links to it.
   Whether that is enough is for its four measuring runs.
 
 ## Fixed
+
+- **2026-12-16: a server made after worker threads are running races with them in Qt's
+  callback table.** The first `installSignalTools()` in a process (through
+  `installIntrospectionTools()`) calls `QInternal::registerCallback()` for the slots'
+  queued deliveries (0103), and Qt's table of callbacks isn't guarded: a worker thread
+  delivering an event meanwhile reads it while it grows. ThreadSanitizer showed it in 0119's
+  first tests, which started a busy worker before the server
+  (`tests/tsan/run.py --tests 'WorkerObjects\.ABinding'`, "registerEventNotify" against
+  "QInternal::activateCallbacks"). An application that makes its server after its pipeline
+  starts would hit it. A fix: register the callback as `QCoreApplication` starts, with a
+  `Q_COREAPP_STARTUP_FUNCTION`, as `threadport.cpp` does for its own start, before an
+  application usually starts threads; it does nothing until a trace asks for slots.
+  It was not new: 0103 accepted the race (decision 3), and the guide said to install the
+  tools before starting threads. Fixed in "Register the event callback as Sonde loads
+  (0120)": with `SONDE_LOCAL` or `SONDE_HTTP` set, the callback is registered before
+  `main()` ([0120](design/0120-registering-the-event-callback-early.md)).
 
 - **2026-12-15: a stall that Sonde's own tool call causes doesn't name the call.** The
   stream player's stalls on Windows CI were `state_snapshot` and `mark_read` themselves,

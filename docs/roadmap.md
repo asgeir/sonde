@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Registering the event callback early**
-  ([0120](design/0120-registering-the-event-callback-early.md)): the rough edge of a
-  server made after worker threads are running.
+Nothing: the maintainer picks the next item from "Next".
 
 ## Next
 
