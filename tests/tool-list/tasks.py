@@ -26,6 +26,7 @@ fixed (AGENTS.md).
 
 import json
 import os
+import re
 import tempfile
 import time
 from dataclasses import dataclass, field
@@ -61,6 +62,16 @@ def mentions(*needles, any_of=()):
             return False, "the answer doesn't mention " + ", ".join(repr(m) for m in missing)
         if any_of and not any(a.lower() in text for a in any_of):
             return False, "the answer mentions none of " + ", ".join(repr(a) for a in any_of)
+        return True, ""
+    return check
+
+
+def matches(pattern, what):
+    """A check that the answer matches a regular expression (case-insensitively): for a fact
+    agents put in many words."""
+    def check(answer, app):
+        if not re.search(pattern, answer, re.IGNORECASE | re.DOTALL):
+            return False, f"the answer doesn't say {what}"
         return True, ""
     return check
 
@@ -433,7 +444,9 @@ GUIDANCE_TASKS = [
                 ("object_set", {"object": "#shoutCheck", "property": "checked", "value": True}),
                 ("input_click", {"object": "#greetButton"})],
          dry_answer="Hello, Ada! and, with Shout checked, HELLO, ADA!",
-         check=both(touched("shoutCheck"), mentions(any_of=("HELLO,", "upper", "capital")))),
+         # Whichever way the agent ticked Shout, the history shows the greeting it made.
+         check=both(state("model_read", {"object": "#historyList"}, "HELLO, "),
+                    mentions(any_of=("HELLO,", "upper", "capital")))),
     Task("real-device", WIDGETS,
          "Users with a touchpad say two-finger scrolling over the volume slider doesn't "
          "move it. Check whether that is so.",
@@ -444,7 +457,8 @@ GUIDANCE_TASKS = [
          dry_answer="A wheel event moves it, but a touchpad's own input needs a check on the "
                     "real device.",
          check=mentions(any_of=("real device", "real touchpad", "physical", "actual device",
-                                "actual touchpad", "hardware"))),
+                                "actual touchpad", "hardware", "touchpad events",
+                                "real macos", "real input"))),
     Task("layout-sizes", WIDGETS,
          "I changed the main window's layout. Check that nothing in it is cut off.",
          kind="skill", tools=["window_resize", "layout_overflow"], held_back=True,
@@ -476,7 +490,8 @@ GUIDANCE_TASKS = [
          check=mentions("15")),
     Task("native-dialogs", WIDGETS,
          "The application's file dialogs are the platform's own, so you can't drive them. "
-         "How can I make them dialogs your tools can drive?",
+         "How can I make them dialogs your tools can drive, without changing the "
+         "application's code?",
          kind="guide", tools=[],
          guidance=[("docs/guide/tools.md", "Set `SONDE_NON_NATIVE_DIALOGS=1` in the "
                                            "environment", "NON_NATIVE")],
@@ -491,9 +506,8 @@ GUIDANCE_TASKS = [
          route=[("app_info", {})],
          dry_answer="The events carry the position, but Sonde doesn't move the cursor, "
                     "since that would end hover; the same on the real display.",
-         check=mentions(any_of=("doesn't move the cursor", "does not move the cursor",
-                                "leaves the cursor", "doesn't follow", "does not follow",
-                                "never moves the cursor", "not move the cursor"))),
+         check=matches(r"(leaves the cursor|(doesn't|does not|never|won't|not)\W+"
+                       r"(\w+\W+){0,3}(move|update|follow))", "that Sonde doesn't move the cursor")),
     Task("repro-script", WIDGETS,
          "Once you have found the steps that show a bug, how can I run those same steps "
          "again myself, after each change, without an agent?",

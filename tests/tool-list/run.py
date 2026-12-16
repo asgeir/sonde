@@ -273,11 +273,15 @@ def score_transcript(lines, skill_words=0):
     turns, tokens, and the words of guidance it read (design 0122): the skill's, once
     loaded, and what Read and Grep gave it of the guides."""
     calls, failed, pending = [], [], {}
-    inputs, guidance_words, opened = [], 0, []
+    inputs, guidance_words, opened, refused, reads = [], 0, [], 0, {}
     answer, usage, turns, error = "", {}, 0, False
     late = False  # whether a tool result gave the application's instructions (design 0096)
     for m in lines:
-        content = m.get("message", {}).get("content", [])
+        message = m.get("message")
+        if m.get("subtype") == "permission_denied":
+            # A read outside the workspace, refused (design 0122): its message is text.
+            refused += 1
+        content = message.get("content", []) if isinstance(message, dict) else []
         if m.get("type") == "assistant" and isinstance(content, list):
             for c in content:
                 if c.get("type") == "tool_use":
@@ -288,12 +292,15 @@ def score_transcript(lines, skill_words=0):
                     if name == "Skill":
                         guidance_words += skill_words
                     if name == "Read":
-                        opened.append(os.path.basename(c.get("input", {}).get("file_path", "")))
+                        reads[c.get("id")] = os.path.basename(
+                            c.get("input", {}).get("file_path", ""))
         elif m.get("type") == "user" and isinstance(content, list):
             for c in content:
                 if c.get("type") == "tool_result" and pending.get(c.get("tool_use_id")) in (
                         "Read", "Grep") and not c.get("is_error"):
                     guidance_words += words(result_text(c.get("content")))
+                    if c.get("tool_use_id") in reads:
+                        opened.append(reads[c.get("tool_use_id")])
                 if c.get("type") == "tool_result" and "Sonde's instructions for this" in str(
                         c.get("content")):
                     late = True
@@ -312,7 +319,7 @@ def score_transcript(lines, skill_words=0):
         error = True
     return {"answer": answer, "error": error, "calls": calls, "failed": failed, "turns": turns,
             "lateInstructions": late, "callInputs": inputs, "guidanceWords": guidance_words,
-            "filesOpened": sorted(set(opened)),
+            "filesOpened": sorted(set(opened)), "refused": refused,
             "tokens": {k: usage.get(k, 0) for k in ("input_tokens", "output_tokens",
                                                      "cache_creation_input_tokens",
                                                      "cache_read_input_tokens")}}
@@ -326,7 +333,7 @@ def run_route(app, task):
         calls.append(tool)
         texts.append(task_list.sleep_or_call(app, tool, arguments))
     return {"answer": task.dry_answer or "\n".join(texts), "calls": calls, "failed": [],
-            "turns": 0, "tokens": {}, "guidanceWords": 0, "filesOpened": [],
+            "turns": 0, "tokens": {}, "guidanceWords": 0, "filesOpened": [], "refused": 0,
             "callInputs": [{"tool": t, "input": a} for t, a in task.route if t != "sleep"]}
 
 
@@ -411,8 +418,9 @@ def guidance_table(results):
         f"**{chr(65 + i)}** `{g}`" for i, g in enumerate(sources)) + "\n",
         "| Task | Kind | Held back | " + " | ".join(
             f"{chr(65 + i)} passed | {chr(65 + i)} words read | {chr(65 + i)} files | "
-            f"{chr(65 + i)} tokens" for i in range(len(sources))) + " |",
-        "|---|---|---|" + "---|" * (4 * len(sources))]
+            f"{chr(65 + i)} refused reads | {chr(65 + i)} tokens" for i in range(len(sources)))
+        + " |",
+        "|---|---|---|" + "---|" * (5 * len(sources))]
     for task in dict.fromkeys(r["task"] for r in results):
         mine = [r for r in results if r["task"] == task]
         cells = []
@@ -423,6 +431,7 @@ def guidance_table(results):
             cells += [f"{sum(r['passed'] for r in runs)}/{len(runs)}",
                       f"{sum(r.get('guidanceWords', 0) for r in runs) / n:.0f}",
                       f"{sum(len(r.get('filesOpened', [])) for r in runs) / n:.1f}",
+                      f"{sum(r.get('refused', 0) for r in runs)}",
                       f"{tokens:.0f}"]
         rows.append(f"| {task} | {mine[0]['kind']} | {'yes' if mine[0]['heldBack'] else ''} | "
                     + " | ".join(cells) + " |")
@@ -531,7 +540,7 @@ def main():
         except Exception as e:  # a broken task or harness: say so, and go on
             run = {"answer": "", "calls": [], "failed": [], "turns": 0, "tokens": {},
                    "lateInstructions": False, "callInputs": [], "guidanceWords": 0,
-                   "filesOpened": []}
+                   "filesOpened": [], "refused": 0}
             passed, why = False, f"harness error: {e}"
         finally:
             if args.workspace and os.listdir(args.workspace):

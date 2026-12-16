@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; the tasks and the harness implemented, not yet run |
+| **Status** | Accepted; the tasks, the harness and the baseline done |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the tool-list test), [0088](0088-a-skill-for-checking-work.md) (the `sonde` skill), [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0040](0040-what-the-model-sees.md) (what the model sees), [0027](0027-tool-names-and-token-cost.md) (what the tool list costs) |
@@ -244,6 +244,17 @@ agent's set-up that can read the guides.
   a real run.
 - **`--dry-run`** checked the sentence check: with the skill's "use the debugger" taken out
   of a copy of the guidance, `crash` failed, naming the sentence.
+
+"Record the guidance baseline (0122)" (2026-12-16):
+
+- **The baseline** is in [the field test](../field-tests/guidance.md): 29 of 36 runs
+  passed (18 of 24 tuning, 11 of 12 held back). Agents loaded the skill every run and
+  opened a guide in 6 of 36.
+- **Four tasks were fixed after the first run** and run again, as the field test says;
+  `offscreen-cursor` turned out to be answerable without the guidance and should be
+  replaced before the finished change is measured.
+- **Refused reads** are counted (Claude Code reports them as `permission_denied` lines
+  whose `message` is text), and a guide counts as opened only when its read succeeded.
 
 ## Alternatives considered
 
