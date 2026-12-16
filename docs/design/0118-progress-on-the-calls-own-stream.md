@@ -192,6 +192,18 @@ and a client's simplest path (read JSON) stays the one most calls take.
 - The conformance suite's `tools-call-with-progress` passes; its client counts the
   progress it has when the answer arrives, which is now all of it.
 
+"Fix three things the 1.17.0 review found in 0118" (2026-12-16):
+
+- Input pipelined behind an answer that became a stream, already read when it became
+  one, is dropped at once, as later input was; left unread, closing the connection could
+  reset it and lose the stream's end. No test reaches the already-read case reliably; the
+  test checks the behaviour around it.
+- A request reusing the id of a call still running is refused (0074), and no longer
+  takes the running call's place in `requestStreams`, which had left that call's progress
+  with nowhere to go.
+- A cancelled lone request whose answer became a stream gets no answer: the stream ends
+  without one, as a 2026-07-28 stream does. Only a JSON answer needs the error.
+
 ## Open questions
 
 - Is there a client Sonde's users use that sends a session POST but can't read an event
