@@ -11,7 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the maintainer picks the next item from "Next".
+- **Registering the event callback early**
+  ([0120](design/0120-registering-the-event-callback-early.md)): the rough edge of a
+  server made after worker threads are running.
 
 ## Next
 
@@ -19,6 +21,11 @@ Nothing: the maintainer picks the next item from "Next".
 - **`sonde.exe`'s stack:** whether a deeply recursive script crashes `sonde run` on
   Windows, whose main thread has the 1 MB stack QuickJS's limit assumes it exceeds
   ([0115](design/0115-building-quickjs-ourselves.md#open-questions)).
+- **The documentation for agents, read a little at a time:** whether the guides, design
+  documents and reference let an agent find what it needs by reading little (progressive
+  disclosure), from `AGENTS.md`, `for-agents.md` and the skill outward, and whether
+  more structure or indices, such as a per-topic index of the guides or a summary line
+  per design document, would help it recall the right page.
 
 ## Later
 
