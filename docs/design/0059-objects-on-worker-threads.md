@@ -5,8 +5,8 @@
 | **Status** | Implemented |
 | **Implemented in** | "Reach objects on worker threads" (2026-12-06) |
 | **Created** | 2026-12-06 |
-| **Updated** | 2026-12-13 |
-| **Updated by** | [0077](0077-objects-that-move-to-the-main-thread.md) (objects that move to the main thread), [0062](0062-threads-without-an-event-loop.md) (objects on worker threads) |
+| **Updated** | 2026-12-16 |
+| **Updated by** | [0077](0077-objects-that-move-to-the-main-thread.md) (objects that move to the main thread), [0062](0062-threads-without-an-event-loop.md) (objects on worker threads), [0119](0119-names-of-other-threads-objects.md) (where a worker object's name is read) |
 | **Related** | [0057](0057-a-pipeline-with-worker-threads.md) and [its field test](../field-tests/stream-player.md), [0058](0058-a-call-that-blocks-the-main-thread.md), [0009](0009-signal-watches.md) (signal watches), [0042](0042-a-focused-set-of-tool-changes.md) (objects found through properties) |
 
 ## Summary
