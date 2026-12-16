@@ -189,6 +189,17 @@ still right for them (they want the application's `initialize` answer).
 - **The package test and the smoke test's "application exits"** keep `--answer-after 20`:
   they want the application's own `initialize` answer.
 
+"Let the wait, not a second timer, answer a call held for --wait-timeout (0121)"
+(2026-12-16):
+
+- **The give-up raced the hold.** With `--wait-timeout` and no `--hold`, a held call's
+  deadline was the moment the wait gives up, so two paths were due at once: `expireHeld()`,
+  on its 250 ms timer, with "isn't running yet", and `onFailed()`, on the next failed
+  attempt, with "cannot connect to NAME: nothing listens there yet". The smoke test's
+  `--wait-timeout 2` step failed on macOS and Windows CI in one run; locally, 16 of 40
+  runs gave the wrong message. Such a hold now has no deadline of its own, so only the
+  wait's give-up answers it: 80 of 80 runs gave the right message.
+
 ## Alternatives considered
 
 D1's B and C, D2's B and C, D3's B and C, above.
