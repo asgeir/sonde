@@ -14,6 +14,10 @@ is the order of work; the maintainer decides it.
 - **Guidance that agents using Sonde find, and how to tell**
   ([0122](design/0122-guidance-agents-find.md)): guidance tasks in the tool-list test,
   run on the current guidance first; the first part of the documentation item below.
+  Its baseline is [recorded](field-tests/guidance.md); next, a design document for what
+  the guidance should become, measured against it. That includes whether
+  `llms-full.txt` helps an agent or only adds bulk, tried as a version of the test that
+  gives the agent that file instead of the guides.
 
 ## Next
 
