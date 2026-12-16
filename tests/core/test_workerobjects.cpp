@@ -149,16 +149,21 @@ TEST_F(WorkerObjectsTest, SetWritesTheObjectOnItsThread)
     EXPECT_EQ(counter.lastThread.load(), &thread);
 }
 
-TEST_F(WorkerObjectsTest, SetLeavesTheNameOfAWorkerObjectAlone)
+TEST_F(WorkerObjectsTest, SetRenamesAWorkerObjectOnItsThread)
 {
-    // Sonde reads names from the main thread: renaming one on its own thread would race.
-    const QJsonObject r =
-            client->callTool(QStringLiteral("object_set"),
-                             { { QStringLiteral("object"), QStringLiteral("counter") },
-                               { QStringLiteral("property"), QStringLiteral("objectName") },
-                               { QStringLiteral("value"), QStringLiteral("renamed") } });
-    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
-    EXPECT_EQ(counter.objectName(), QStringLiteral("counter"));
+    // The name is written on its thread, and Sonde's copy follows it there (design 0119).
+    const QString t = text(QStringLiteral("object_set"),
+                           { { QStringLiteral("object"), QStringLiteral("counter") },
+                             { QStringLiteral("property"), QStringLiteral("objectName") },
+                             { QStringLiteral("value"), QStringLiteral("renamed") } });
+    EXPECT_TRUE(t.endsWith(QStringLiteral("objectName = \"renamed\""))) << t.toStdString();
+    QString written;
+    QMetaObject::invokeMethod(
+            &counter, [&] { written = counter.objectName(); }, Qt::BlockingQueuedConnection);
+    EXPECT_EQ(written, QStringLiteral("renamed"));
+    const QString found = text(QStringLiteral("object_inspect"),
+                               { { QStringLiteral("object"), QStringLiteral("renamed") } });
+    EXPECT_TRUE(found.contains(QStringLiteral("count: int = 0"))) << found.toStdString();
 }
 
 TEST_F(WorkerObjectsTest, ARenameOnItsThreadIsFollowed)

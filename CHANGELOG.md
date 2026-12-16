@@ -5,6 +5,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Changed
+
+- **`object_set` renames a worker thread's object**
+  ([applications with worker threads](docs/guide/tools.md#applications-with-worker-threads),
+  design [0119](docs/design/0119-names-of-other-threads-objects.md)). It refused since
+  1.10.0, because Sonde read the name from the main thread; now that it reads it on the
+  object's own thread, the new name is written there, and the next call finds the object by it.
+
 ### Fixed
 
 - **A worker thread's object no longer has its name read from the main thread**
