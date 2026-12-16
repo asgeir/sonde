@@ -1,0 +1,291 @@
+<!-- Written by tools/skill_references.py from docs/guide/agent-loop.md, docs/guide/reference.md: edit those, then run it. -->
+
+# Connecting, restarts and several checkouts
+
+Read this for what happens to calls while the application restarts or isn't there yet, several checkouts or copies of the application, and a main thread that blocks. Sections of Sonde's guides, as of Sonde 1.17.0.
+
+## 3. Choose how the agent connects
+
+There are two ways. Use the bridge unless the agent can't add an MCP server.
+Both survive restarts.
+
+**As an MCP server through `sonde-bridge --reconnect` (recommended).** The
+tools appear among the agent's own tools, with their descriptions and
+argument schemas. That matters more than it seems: an agent picks the tools
+it can see. With `sonde`, it only learns what there is if it runs
+`sonde describe` and reads the output. Without that, it tends to stick to
+the few tools it already knows, and to ask you to check by hand what a tool
+could have checked. The bridge also needs no HTTP. Put this in
+`.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "myapp": {
+      "command": "build/sonde",
+      "args": ["bridge"]
+    }
+  }
+}
+```
+
+`sonde bridge` runs the bridge, as `sonde-bridge --reconnect` would, on
+this checkout's socket name, from `.sonde/config.json`, so the same
+`.mcp.json` works in every checkout. (With a fixed name, you can run the bridge directly instead:
+`"command"` the path of `sonde-bridge`
+([where it is built](https://github.com/asgeir/sonde/blob/v1.17.0/docs/guide/using.md#step-1-add-sonde-to-your-build)), and
+`"args": ["--reconnect", "myapp-mcp"]`. `sonde --local myapp-mcp bridge` does the
+same with no project.)
+
+For an application with no windows of its own, such as a daemon, make the
+`"args"` `["view"]`: `sonde view` relays in the same way, and adds `ui_open` and the other
+window tools, whose windows open in a viewer of its own
+([watching a daemon](https://github.com/asgeir/sonde/blob/v1.17.0/docs/guide/without-qt.md#watching-a-daemon-sonde-view)).
+
+Claude Code reads `.mcp.json` when a session starts, from the folder it
+starts in. A worktree on a branch that doesn't have the file yet has no
+`myapp` tools until it is merged in; `sonde` works there meanwhile.
+
+`--reconnect` keeps the bridge running when the application exits, so the
+agent's MCP connection survives restarts:
+
+- **A request the application didn't get to answer** gets a JSON-RPC error
+  saying the application closed the connection. The agent sees that and
+  tries again.
+- **Requests sent while the application is away** are held for up to 15
+  seconds (`--hold SECONDS` to change it), then answered with an error saying
+  the application isn't running. So a call made just after `sonde
+  restart` simply waits until the new copy is up. The same holds before
+  the application first starts, once the bridge has answered `initialize`
+  itself; there, `--wait-timeout` without `--hold` holds a call for as long
+  as the bridge waits (design
+  [0121](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0121-requests-before-the-application.md)).
+- **When the application is back,** the bridge connects again. It replays
+  the client's `initialize`, `notifications/initialized`, log level and
+  resource subscriptions, and swallows the answers, so the new copy has a
+  session as if nothing happened. It then sends `tools/list_changed` and
+  `resources/list_changed`, since a rebuild may have changed the tools.
+
+Without `--reconnect` (just `--wait`), the bridge exits when the application
+does, and someone has to reconnect the MCP server (in Claude Code, `/mcp`).
+Agents usually can't do that themselves.
+
+**If the agent starts first,** as it usually does in an agent loop, the
+application isn't there to answer the client's `initialize`. A client
+waits only so long for that answer: Claude Code then marks the server
+failed, and doesn't try again by itself. So a bridge that waits (`--wait`,
+`--reconnect`, `sonde bridge`) gives the application 2 seconds
+(`--answer-after SECONDS` to change it), then answers `initialize` itself
+(design [0038](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0038-bridge-before-the-application.md)):
+
+- with no tools, and instructions saying what Sonde is for, that the
+  application isn't running yet, and to load the `sonde` skill if it is
+  installed;
+- a tool call gets an error saying the application isn't running yet;
+- when the application starts, the bridge sets it up as after a restart
+  (above) and sends `tools/list_changed`. The client fetches the list, and
+  the application's tools are there, on the same connection.
+
+The client reads a server's instructions only when it connects, so it
+never gets the application's own that way. Instead, the bridge adds them to
+the first tool result, once, after the tool's own text. It skips a result
+with `structuredContent`, since a client may show the model only that (design
+[0096](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0096-guidance-that-reaches-the-agent.md)). If the
+application restarts with different instructions, the next tool result
+gives the new ones. `sonde describe` prints them too.
+
+**From its shell with `sonde`,** for agents that can't add an MCP
+server, or whose MCP client refuses it. The agent runs
+`sonde` like any other command:
+
+```bash
+build/sonde input_click '{"object": "saveButton"}'
+```
+
+It finds the application by itself: `sonde start` writes this checkout's
+endpoints to `.sonde/state/endpoint.json`, and every later `sonde` call
+reads the one in its project: the project `--config` names, or the nearest
+`.sonde/config.json` here or above. It uses the file's URL, or, for a project
+whose configuration names only `"local"`, its socket; either way it checks
+that the copy there is this checkout's build
+([0109](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0109-a-project-with-only-a-socket.md)). `SONDE_URL` or
+`--url`, and `SONDE_LOCAL` or `--local`, take precedence.
+`sonde` refuses a file that names a URL on another machine, or (on Linux
+and macOS) one another user owns: `sonde` writes neither, and `SONDE_TOKEN`
+goes to that URL ([0069](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0069-trusting-the-endpoint-file.md)).
+Delete the file, or give `--url`.
+
+- It survives restarts: when the application restarts, `sonde`
+  notices the old session is gone and starts a new one.
+- It needs nothing in the agent's MCP configuration.
+- It uses HTTP on localhost. That is the agent's *shell* making the request,
+  so it works even with agents whose MCP client refuses HTTP servers.
+
+If the application listens only on its local socket, give `sonde` the
+socket instead: `--local NAME`, or `SONDE_LOCAL` in the environment (used
+when neither `--url` nor `SONDE_URL` is). For an application in a
+container, `--docker CONTAINER [SOCKET]` runs `sonde-bridge` in it, as
+[containers.md](https://github.com/asgeir/sonde/blob/v1.17.0/docs/guide/containers.md#from-the-agents-shell-with-sonde) describes.
+Add `--wait SECONDS` to wait for the application to be there. These go
+before the command:
+
+```bash
+build/sonde --local myapp-mcp --wait 10 app_info
+```
+
+Over a socket, each command is a session of its own: nothing is
+remembered between commands, as it is over HTTP.
+
+Either route works for both ways of running the application. You can set up
+both: the template in the next step tells the agent to use the MCP tools and
+to fall back on `sonde` only when they aren't connected.
+
+## Several checkouts
+
+If you work in several checkouts of the project at once, such as git
+worktrees with an agent in each, each one needs a socket and port of its
+own. Otherwise one agent finds another's copy listening, or worse, drives it
+without noticing. `{instance}` does this with one configuration, committed
+once:
+
+- **The instance key** is three words, such as `amber-falcon-tide`, from a
+  hash of the application's executable path. Each checkout builds its own
+  executable, so each has its own key. The application computes it
+  (`Sonde::instanceKey()`, in `<sonde/instance.h>`), and so do `sonde` and its `bridge`, so they
+  all arrive at the same endpoint without being told.
+- **`SONDE_LOCAL=myapp-mcp-{instance}`** becomes
+  `myapp-mcp-amber-falcon-tide`.
+- **`SONDE_HTTP={instance}`** becomes a port from 28600 to 29599 chosen by
+  the key, and `{instance:9000-9099}` one from that range. A host can come
+  first: `0.0.0.0:{instance}`. If the port is taken, the application takes
+  the next free one in the range, and `sonde` asks it which, so
+  `endpoint.json` has the port it really got.
+- **`app_info`** gives the `executable`, the `workingDirectory`, the
+  `instance` and the `endpoints`, so an agent can check that it is talking to
+  its own checkout's copy.
+
+Socket names won't collide in practice. Ports can, about one time in a
+hundred with five checkouts, and then the second copy simply takes the next
+port ([design 0019](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0019-avoiding-port-clashes.md)). `sonde`
+checks, when it starts a session, that the copy at the URL in
+`endpoint.json` is this checkout's build, and says so if it isn't: a copy
+started from the IDE may since have taken another port. `sonde endpoint`
+then finds the right one.
+
+**Spelling and bundles.** The key comes from the executable's path as the
+system reports it, so `sonde` uses the same: on macOS, the spelling the
+disk has, whatever capitals `.sonde/config.json` uses, and for an `.app` bundle,
+the binary inside it, which it then runs directly so that it gets the
+environment. Run the bundle, not `open`, which starts it through Launch
+Services.
+
+**For development builds only.** `{instance}` belongs to
+`listenFromEnvironment()`, which a release build never calls: see
+[release.md](https://github.com/asgeir/sonde/blob/v1.17.0/docs/guide/release.md). Nothing here changes that.
+[Design 0018](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0018-endpoints-per-checkout.md) has the details.
+
+## Things that go wrong
+
+**"something else is already listening".** Another copy holds the socket
+name or port, and `sonde` says which, from that copy's `app_info`:
+- *this checkout's build:* usually one you started from the IDE. Stop it, or
+  have the agent connect to it instead (way B). Agents should ask before
+  stopping it; the instructions template says so.
+- *another build:* another checkout's copy holds the endpoint. With fixed
+  names, use `{instance}` ([Several checkouts](#several-checkouts)). With
+  `{instance}`, a taken port isn't a problem: the application takes the
+  next one.
+
+**"Something holds the socket … but hasn't answered".** A process has the
+socket name but doesn't answer, so the bridge names it: "Something holds the
+socket 'kde-mcp' but hasn't answered in 5 s: pid 1127 (/build/bin/dolphin).
+It may be stopped in a debugger, paused, hung or busy." Often it is an old
+copy stopped in a debugger, and a newer copy that couldn't listen is named
+too: "pid 1180 (...) couldn't listen on the socket 'kde-mcp' at 12:03:41:
+another process held it." Continue the old copy or stop it, then start the
+application again. `sonde status` says the same. If the old copy answers
+again while the newer one runs, its first answer to a tool call says so,
+with which process to stop
+([design 0105](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0105-a-name-another-copy-holds.md)).
+
+**Tool calls time out.** The application is probably paused in the
+debugger, at a breakpoint or after a crash. Its event loop isn't running,
+so Sonde can't answer. Continue it in the IDE.
+
+**"not listening after 30 s".** The application started but Sonde didn't
+listen. Check that it calls `listenFromEnvironment()`, and look at
+`sonde log` for Sonde warnings. If a listener can't start, `sonde`
+prints Sonde's warning about it.
+
+**The agent's MCP server disappeared.** The application restarted and the
+bridge exited, because it was started without `--reconnect` (see
+[step 3](#3-choose-how-the-agent-connects)). Add `--reconnect`, then
+reconnect the server once (in Claude Code, `/mcp`).
+
+**A tool call failed with "The application closed the connection before
+answering".** The application exited or restarted while the call was in
+progress. That's expected after a restart; send it again. If it happens
+without a restart, the application crashed: check `sonde log`.
+
+**`sonde status` says "not running" while the copy it started runs.**
+`sonde` stops only the process it started: it records the process's id with
+when it started, and an id whose process started at another time now
+belongs to someone else. Before 1.15, `sonde` on Linux and macOS recorded
+that time as local time, so run with another time zone (`TZ`), or on Linux
+after the clock was corrected, it didn't recognise its own copy. Stop that
+copy yourself once; `sonde` 1.15 records a time that neither changes.
+
+**Windows pop up on your screen while the agent works.** Set
+`"env": {"QT_QPA_PLATFORM": "offscreen"}` in `.sonde/config.json`. Screenshots
+still work, because Sonde renders them itself. Leave it out when you want to
+watch what the agent does.
+
+**The application runs in a container.** Use [containers.md](https://github.com/asgeir/sonde/blob/v1.17.0/docs/guide/containers.md)
+instead. `sonde` starts local processes only.
+
+## If the main thread blocks: WorkerThread mode
+
+By default, Sonde runs on the thread that owns the `Server`. So
+when that thread is blocked (a long computation, a synchronous call, a
+deadlock), clients get no answer at all. Create the server with
+`Sonde::Server mcp(Sonde::ServerThreading::WorkerThread)`, or set
+`SONDE_THREADED=1`, and the transports and the protocol move to a worker
+thread called "sonde-io":
+- `ping`, `initialize` and `tools/list` keep answering while your thread is
+  blocked.
+- Tool handlers, resource readers and cancel callbacks still run on the
+  `Server`'s thread, so your tools need no changes.
+- Tools and resources added before `listen*()` are announced on the
+  server's thread's next turn. A session, or a `subscriptions/listen`, is
+  told only of changes made after it began, so a client isn't told of what
+  its first list already had.
+- A tool call made during a block waits. If your thread doesn't start it
+  within 5 s (`ServerLimits::guiResponseTimeout`), the call fails with an
+  error that says the main thread seems blocked, and the handler never runs.
+  Resource reads, and Sonde's own methods that need your thread, work the
+  same way.
+- A call that started in time may take as long as it needs, while your
+  thread keeps responding. If your thread stops responding while the call
+  is in flight, such as a method `object_invoke` called that deadlocks,
+  Sonde answers the call itself after 30 s
+  (`ServerLimits::blockedCallTimeout`): an error that says the call started,
+  how long the main thread has been blocked, and where it is now (its stack
+  samples). The call goes on. If it finishes after all, what it does still
+  happens, its result is not sent, and the `stalls` event that ends the
+  block says how it ended (design
+  [0058](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0058-a-call-that-blocks-the-main-thread.md)). Resource
+  reads work the same way.
+- The `app_status` tool answers on the worker thread, even during a block:
+  whether the main thread is responding, how long it has been blocked, how
+  many calls are waiting for it, where the main thread is now
+  ([stack samples](events.md#where-the-main-thread-was-stack-samples)), and the last
+  few stalls. The main thread counts as responding while its heartbeat, a 100 ms
+  timer, is at most 250 ms late; starting a call, and finishing one added with
+  `addTool()`, count as a heartbeat too, so a long call isn't taken for a block
+  once it is over.
+- `event_read`, `event_wait` and the `events://` resources also answer
+  during a block. Events from other threads, such as log messages from a
+  network thread, arrive in the meantime, so an agent can watch what the
+  rest of the application does while the main thread is stuck.
+
+[Design 0015](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0015-threaded-transport.md) describes it.

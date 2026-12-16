@@ -43,7 +43,8 @@ pre-commit checks what is being committed:
     - if a design document is staged, the design documents are consistent
     - if a file in tools/planted.json, or the file itself, is staged, it is as recorded
     - if Markdown, code or build files are staged, every feature is in a guide, the
-      skills meet the Agent Skills format (tests/check_skill.py),
+      skills meet the Agent Skills format (tests/check_skill.py), the skill's reference
+      files match the guides they are copied from (tools/skill_references.py),
       and the website's agent files and design pages are whole (tests/check_coverage.py,
       tests/check_site.py)
     - if code or build files are staged: build and unit tests. If they pass and
@@ -482,6 +483,7 @@ def coverage():
     start = step("every feature in a guide")
     ok = run([sys.executable, "tests/check_coverage.py"])
     ok = run([sys.executable, "tests/check_skill.py"]) and ok  # design 0088
+    ok = run([sys.executable, "tools/skill_references.py", "--check"]) and ok  # design 0123
     return done(start, run([sys.executable, "tests/check_site.py"]) and ok)
 
 

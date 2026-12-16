@@ -185,7 +185,11 @@ on its description alone
 ([design 0096](../design/0096-guidance-that-reaches-the-agent.md)). The
 screenshot is named because agents that never called a Sonde tool took one as
 enough to call a fix done
-([design 0098](../design/0098-checking-through-sonde.md)). In Claude Code, either of:
+([design 0098](../design/0098-checking-through-sonde.md)). Beside `SKILL.md`, in
+`references/`, are sections of these guides that the skill points to for what it
+doesn't cover itself, such as input that doesn't land or a call that isn't answered,
+for the agent to read only when needed
+([design 0123](../design/0123-guidance-agents-reach.md)). In Claude Code, either of:
 
 ```bash
 mkdir -p .claude/skills && cp -R build/_deps/sonde-src/templates/skills/sonde .claude/skills/

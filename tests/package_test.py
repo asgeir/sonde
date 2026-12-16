@@ -201,6 +201,9 @@ def main():
         check(os.path.isfile(os.path.join(prefix, "share", "sonde", "templates", "skills", "sonde",
                                           "SKILL.md")),
               "the sonde skill is installed in share/sonde/templates/skills/ (design 0088)")
+        check(os.path.isfile(os.path.join(prefix, "share", "sonde", "templates", "skills", "sonde",
+                                          "references", "driving.md")),
+              "the sonde skill's reference files are installed beside it (design 0123)")
         if mcptest.failures():
             return 1
 

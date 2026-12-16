@@ -7,6 +7,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **The `sonde` skill has reference files,** sections of the guides in `references/`
+  beside `SKILL.md`, which it names with when to read each
+  ([for agents](docs/guide/for-agents.md#5-tell-the-next-agent-how-to-use-it), design
+  [0123](docs/design/0123-guidance-agents-reach.md)). Agents using Sonde read the skill
+  every time but almost never found the guides, so what the skill didn't say, they didn't
+  know. Both ways of installing the skill copy its folder whole. The skill also starts
+  with three checks before acting: whether the application is this checkout's, whether
+  the user is running it, and whether it is a crash.
+
 - **A waiting bridge holds a tool call until the application answers it,** instead of
   refusing it once it has answered `initialize` itself
   ([the agent loop](docs/guide/agent-loop.md#3-choose-how-the-agent-connects), design

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; the new task and versions K and F done |
+| **Status** | Accepted; the new task, versions K and F, the reference files and "Before you act" done |
 | **Created** | 2026-12-16 |
 | **Updated** | 2026-12-16 |
 | **Related** | [0122](0122-guidance-agents-find.md) (the measure and the baseline), [0088](0088-a-skill-for-checking-work.md) (the `sonde` skill), [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0054](0054-every-feature-in-a-guide.md) and [0056](0056-a-website-for-people-and-agents.md) (`llms.txt` and `llms-full.txt`) |
@@ -233,6 +233,19 @@ See each decision.
     answered (they don't); with it, F is pointed to its guidance as the new skill points
     to its reference files, so the two are compared on what they hold.
   - The sentence check (0122) also looks in the skill's `references/`.
+- "Give the sonde skill reference files copied from the guides (0123)" (2026-12-16):
+  - Nine reference files, 545 to 3,558 words each, 21,600 in all: driving, finding,
+    changes, layout, qml, events, connecting, troubleshooting and repro-scripts. A
+    section may be a `###` heading too, as `bridge-hold`'s answer is in agent-loop.md's
+    "3. Choose how the agent connects"; `""` takes the part of a guide before its first
+    section.
+  - Links to a section that a reference file holds stay within the references; others
+    go to the repository at the tag of `metadata.sonde-version`, not the website, which
+    follows `master`.
+  - The check also compares each file's "when" line with its line in `SKILL.md`, so the
+    list and the skill can't drift apart.
+  - The skill grew from 1,425 words to 1,727, more than "a few lines": "Before you act"
+    is three lines, and the list of nine files with when to read each is the rest.
 
 ## References
 
