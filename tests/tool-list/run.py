@@ -77,6 +77,22 @@ VERSIONS["F"] = dict(VERSIONS["K"], llms_full=True,
                                                          "Grep(./llms-full.txt)"])
 LLMS_FULL_LINE = ("\nSonde's user guides, all in one file, are in `llms-full.txt` in this "
                   "folder.\n")
+# Design 0124: an agent changing Sonde. A read-only copy of the repository at the commit
+# under test (git archive: no build/, nothing uncommitted), whose CLAUDE.md loads AGENTS.md,
+# and read-only file tools for all of it; no application and no MCP server. I is D with the
+# design documents' index (tools/design_index.py) written into the copy's roster, and
+# AGENTS.md naming it, as the index would be committed.
+VERSIONS["D"] = {"env": {}, "instructions": False, "tools": "Read Grep Glob", "repository": True,
+                 "allowed": ["Read(./**)", "Grep(./**)", "Glob(./**)"]}
+VERSIONS["I"] = dict(VERSIONS["D"], design_index=True)
+#: What the copy leaves out: what would give the developing tasks' answers away.
+REPOSITORY_EXCLUDED = ["tests/tool-list", "docs/design/0124-*", "tools/design_index.py"]
+INDEX_ROW = ("| `docs/design/` | Numbered design documents: why things are as they are |",
+             "| `docs/design/` | Numbered design documents: why things are as they are. Their "
+             "roster, `docs/design/README.md`, gives each in a sentence or two, and which "
+             "documents name each source file (\"By file\") |")
+DEVELOPING_PREAMBLE = ("You are working in this repository. Answer the following from it; "
+                       "don't change any file. Give your answer in your final message.\n\n")
 #: The files of the guidance, relative to a checkout (design 0122).
 GUIDANCE_FILES = ["templates/skills/sonde/SKILL.md", "templates/agent-instructions.md"]
 GUIDES = "docs/guide"
@@ -98,7 +114,7 @@ class App:
         self.version = version
         self.proc = None
         self.client = None
-        if not VERSIONS[version].get("late"):
+        if not VERSIONS[version].get("late") and task.app:
             self.start()
 
     def start(self):
@@ -189,6 +205,8 @@ def fill_workspace(version, workspace, build, guidance=ROOT, claimed_build=None)
         with open(target, "w", encoding="utf-8") as f:
             f.write(text)
     entries = {name.split("/")[0] for name in files}
+    if VERSIONS[version].get("repository"):
+        entries |= copy_repository(guidance, workspace, VERSIONS[version].get("design_index"))
     if VERSIONS[version].get("guides"):
         shutil.copytree(os.path.join(guidance, GUIDES), os.path.join(workspace, GUIDES))
         entries.add(GUIDES.split("/")[0])
@@ -200,6 +218,29 @@ def fill_workspace(version, workspace, build, guidance=ROOT, claimed_build=None)
             f.write(llms_full(guidance))
         entries.add("llms-full.txt")
     return entries
+
+
+def copy_repository(root, workspace, design_index):
+    """Writes git archive of the checkout @p root's HEAD into @p workspace, without
+    REPOSITORY_EXCLUDED; with @p design_index, also the design documents' index, by this
+    checkout's tools/design_index.py (design 0124). Returns the top-level entries."""
+    before = set(os.listdir(workspace))
+    archive = subprocess.run(["git", "-C", root, "archive", "HEAD"], capture_output=True,
+                             check=True).stdout
+    subprocess.run(["tar", "-x", "-C", workspace] + [f"--exclude={x}" for x in
+                                                     REPOSITORY_EXCLUDED],
+                   input=archive, check=True)
+    if design_index:
+        subprocess.run([sys.executable, os.path.join(ROOT, "tools", "design_index.py"),
+                        "--root", workspace], check=True)
+        agents = os.path.join(workspace, "AGENTS.md")
+        with open(agents, encoding="utf-8") as f:
+            text = f.read()
+        if INDEX_ROW[0] not in text:
+            raise RuntimeError("AGENTS.md has no row for docs/design/ to name the index in")
+        with open(agents, "w", encoding="utf-8") as f:
+            f.write(text.replace(INDEX_ROW[0], INDEX_ROW[1]))
+    return set(os.listdir(workspace)) - before
 
 
 def llms_full(root):
@@ -251,18 +292,18 @@ def run_agent(app, task, args, transcript_path):
         command, server_args = sys.executable, [os.path.join(HERE, "no_instructions.py"),
                                                 app.bridge(), app.local]
     config = {"mcpServers": {"sonde": {"type": "stdio", "command": command,
-                                       "args": server_args}}}
+                                       "args": server_args}} if task.app else {}}
     config_path = transcript_path + ".mcp.json"
     with open(config_path, "w") as f:
         json.dump(config, f)
-    command = [args.claude, "-p", PREAMBLE + task.prompt,
+    command = [args.claude, "-p", (PREAMBLE if task.app else DEVELOPING_PREAMBLE) + task.prompt,
                "--model", args.model,
                "--output-format", "stream-json", "--verbose",
                "--mcp-config", config_path, "--strict-mcp-config",
                # No built-in tools, only Sonde's (and the Skill tool, for versions that
                # give the agent a skill).
                "--tools", VERSIONS[app.version].get("tools", ""),
-               "--allowedTools", " ".join(["mcp__sonde"] + VERSIONS[app.version].get(
+               "--allowedTools", " ".join(["mcp__sonde"][:bool(task.app)] + VERSIONS[app.version].get(
                    "allowed", VERSIONS[app.version].get("tools", "").split())),
                "--no-session-persistence"]
     entries = fill_workspace(app.version, args.workspace, args.build, app.guidance,
@@ -424,6 +465,20 @@ def check_guidance(task, app, roots):
     return problems
 
 
+def check_sentences(task, root):
+    """Problems with a developing task's sentences (design 0124): one no longer in its file
+    in the checkout @p root, or in a file the repository copy leaves out."""
+    problems = []
+    for path, sentence, _ in task.guidance:
+        full = os.path.join(root, path)
+        text = flat(open(full, encoding="utf-8").read()) if os.path.isfile(full) else ""
+        if flat(sentence) not in text:
+            problems.append(f"{sentence!r} isn't in {path} of {root}")
+        if any(path.startswith(x.rstrip("*")) for x in REPOSITORY_EXCLUDED):
+            problems.append(f"{path} is left out of the repository copy")
+    return problems
+
+
 def summarise(results, path):
     rows = ["| Task | Version | Passed | Expected tool used | Calls | Failed calls | Turns | "
             "Tokens in (cache read) / out | Late instructions | Skill loaded |",
@@ -495,17 +550,21 @@ def main():
                              "CLAUDE.md and the sonde skill (design 0088); L and LS: A and S "
                              "with the application started after the agent (design 0096); G: S with "
                              "a copy of the guides (design 0122); K: a user's set-up, the "
-                             "skill's whole folder; F: K with llms-full.txt (design 0123); "
+                             "skill's whole folder; F: K with llms-full.txt (design 0123); D: "
+                             "a read-only copy of the repository; I: D with the design "
+                             "documents' index (design 0124); "
                              "several, as A,N")
     parser.add_argument("--tasks", help="comma-separated task ids (default: all)")
     parser.add_argument("--timeout", type=int, default=600, help="seconds a run may take")
     parser.add_argument("--claude", default="claude", help="the claude command")
     parser.add_argument("--dry-run", action="store_true",
                         help="run each task's known route instead of a model")
-    parser.add_argument("--set", choices=["tool", "guidance"], default="tool",
-                        help="the tool-list tasks, or the guidance tasks (design 0122)")
+    parser.add_argument("--set", choices=["tool", "guidance", "developing"], default="tool",
+                        help="the tool-list tasks, the guidance tasks (design 0122), or the "
+                             "tasks for an agent changing Sonde (design 0124)")
     parser.add_argument("--held-back", action="store_true",
-                        help="with --set guidance: also the tasks held back from tuning")
+                        help="with --set guidance or developing: also the tasks held back "
+                             "from tuning")
     parser.add_argument("--guidance", default=ROOT,
                         help="the checkout the guidance comes from, or two, comma-separated, "
                              "to compare them (default: this one)")
@@ -520,6 +579,10 @@ def main():
         pool = [t for t in task_list.GUIDANCE_TASKS if args.held_back or not t.held_back]
         if args.versions == "A":
             args.versions = "G"
+    elif args.set == "developing":
+        pool = [t for t in task_list.DEVELOPING_TASKS if args.held_back or not t.held_back]
+        if args.versions == "A":
+            args.versions = "D"
     else:
         pool = task_list.TASKS
     chosen = pool
@@ -553,7 +616,7 @@ def main():
         app = App(args.build, task, version, tag)
         app.guidance = roots[gi]
         try:
-            if args.dry_run and not app.proc:
+            if args.dry_run and not app.proc and task.app:
                 app.start()
             if args.dry_run:
                 # A check must fail when nothing was done and nothing answered.
@@ -561,14 +624,15 @@ def main():
                 vacuous, _ = task.check("", app)
                 if vacuous:
                     raise RuntimeError("the check passes with nothing done")
-                problems = check_guidance(task, app, [roots[gi]]) if task.guidance else []
+                problems = (check_sentences(task, roots[gi]) if not task.app else
+                            check_guidance(task, app, [roots[gi]]) if task.guidance else [])
                 if problems:
                     raise RuntimeError("; ".join(problems))
                 run = run_route(app, task)
             else:
                 skill = os.path.join(roots[gi], GUIDANCE_FILES[0])
                 with open(skill, encoding="utf-8") as f:
-                    skill_words = words(f.read())
+                    skill_words = words(f.read()) if task.app else 0
                 run = score_transcript(run_agent(app, task, args,
                                                  os.path.join(out_dir, tag + ".jsonl")),
                                        skill_words)
@@ -595,7 +659,7 @@ def main():
         record = dict(run, task=task.id, version=version, passed=passed, why=why,
                       expectedToolUsed=bool(set(run["calls"]) & set(task.tools)),
                       kind=task.kind, heldBack=task.held_back, repeat=repeat + 1,
-                      guidance=roots[gi] if args.set == "guidance" else "")
+                      guidance=roots[gi] if args.set != "tool" else "")
         results.append(record)
         with open(os.path.join(out_dir, tag + ".json"), "w", encoding="utf-8") as f:
             json.dump(record, f, indent=1)
