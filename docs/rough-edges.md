@@ -12,6 +12,17 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-16: an agent can't learn what a button does without pressing it.** In the
+  guidance test's `users-copy` task ([field test](field-tests/guidance.md)), a Sonnet
+  agent told not to touch the user's running copy said the Greet button's `clicked()`
+  connections weren't visible, and asked to press it. It was right: no tool lists what a
+  signal is connected to. `signal_watch` and `signal_trace_start` count connections
+  (`connected`) only at an emission, so the button has to be clicked first. A fix: a
+  read-only listing of an object's signals and their receivers, each receiver's object
+  and, where Qt keeps one, its method. Lambdas and member-function pointers have no
+  method name (as with `slots`, above), but the receiving object is still known. Needs a
+  design: it reads Qt's private connection lists, across threads.
+
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on
