@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
 | **Implemented in** | "Record a call's log before its reply (0110)" (2026-12-14) |

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Implemented in** | "Build QuickJS from our own target, without its compiler checks (0115)" (2026-12-15) |
 | **Created** | 2026-12-15 |
 | **Updated** | 2026-12-15 |

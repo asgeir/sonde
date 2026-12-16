@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Implemented in** | "Start Sonde in an application that doesn't embed it (0117)" (2026-12-15) |
 | **Created** | 2026-12-15 |
 | **Updated** | 2026-12-16 |

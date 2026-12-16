@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Created** | 2026-12-14 |
 | **Updated** | 2026-12-14 |
 | **Implemented in** | "Tell the rows a Qt Quick view let go from live ones (0108)" (2026-12-14) |

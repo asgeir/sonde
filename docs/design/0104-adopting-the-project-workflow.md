@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented (unreleased) |
+| **Status** | Implemented (released in 1.17.0) |
 | **Implemented in** | "Make the design documents consistent for their check (0104)" (2026-12-13), "Check the design documents, the changelog and the branch (0104)" (2026-12-13), "Rules, a roadmap and the guides for the project workflow (0104)" (2026-12-13) |
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |

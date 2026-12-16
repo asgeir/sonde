@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Implemented |
+| **Status** | Implemented (released in 1.17.0) |
 | **Implemented in** | "Name the calls a stall was in (0116)" (2026-12-15) |
 | **Created** | 2026-12-15 |
 | **Updated** | 2026-12-15 |
