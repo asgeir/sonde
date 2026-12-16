@@ -11,7 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the maintainer picks the next item from "Next".
+- **Requests sent before the application is there**
+  ([0121](design/0121-requests-before-the-application.md)): the rough edge of
+  `sonde-bridge --wait-timeout 20` refusing a tool call after 2 s.
 
 ## Next
 
