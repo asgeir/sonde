@@ -17,6 +17,41 @@ application's MCP server. Below, `sonde` means that command. If they give their 
 to build and start the application (a script, a container), use theirs where this
 skill says `sonde restart` and `sonde stop`; the MCP tools work the same.
 
+## Before you act
+
+- **Is it this checkout's application?** `app_info` gives the `executable`. If it isn't
+  in this checkout's build, stop and tell the user, whatever the task asks.
+- **Is the user running it?** On a copy the user started (from their IDE, perhaps in
+  the debugger), look with read-only tools, and don't click or change anything until
+  they say so.
+- **Is it a crash?** Use the debugger; Sonde can't pause the application.
+
+## When you need more
+
+The files in `references/`, beside this one, are sections of Sonde's guides. Read the
+one you need, when you need it:
+
+- `references/driving.md`: input that doesn't land, focus, menus and shortcuts, native
+  dialogs, a window in the background, or a user using the application while you work
+- `references/finding.md`: an object spec that matches nothing or too much, rows and
+  cells of views and models, Graphics View items, coordinates and screenshots
+- `references/changes.md`: waiting for the application, what a step changed, whether a
+  value changes smoothly, whether a signal fired and what fired, and applications with
+  worker threads
+- `references/layout.md`: why something is the size it is, and what sticks out of its
+  parent or the window
+- `references/qml.md`: QML state and bindings, and windows of your own in QML: writing
+  them, and saved templates
+- `references/events.md`: reading the application's log and Sonde's other events,
+  filtering them, and stalls
+- `references/connecting.md`: what happens to calls while the application restarts or
+  isn't there yet, several checkouts or copies of the application, and a main thread
+  that blocks
+- `references/troubleshooting.md`: a call that fails or isn't answered, something Sonde
+  can't do, or what an environment variable does
+- `references/repro-scripts.md`: turning the steps that show a bug into a script the
+  user can run again with `sonde run`, recording one, and stress-testing the UI
+
 ## Running it
 
 - **Build and (re)start:** `sonde restart`. It builds, replaces the copy it started

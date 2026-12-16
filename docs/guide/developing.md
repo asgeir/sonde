@@ -1056,6 +1056,12 @@ the home page (`src/content/docs/index.mdx`), the session player
 (`src/components/SessionPlayer.astro`), the sidebar (`astro.config.mjs`) and
 the colours (`src/styles/sonde.css`).
 
+The `sonde` skill's reference files (`templates/skills/sonde/references/`) are sections
+of the guides too, copied by `tools/skill_references.py`, whose list says which
+(design [0123](../design/0123-guidance-agents-reach.md)). After editing a guide, run it;
+the pre-commit check fails while a copy is out of date. To change which sections a file
+takes, change the list, and the file's line in `SKILL.md`, which the check compares.
+
 To build and look at it, with Node 26 (it downloads the packages in
 `package-lock.json` the first time):
 
