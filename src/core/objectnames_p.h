@@ -93,6 +93,9 @@ private:
         std::function<void()> then; ///< What runs when they are in.
     };
 
+    /// @brief m_context, made on first use and counted as one of Sonde's own receivers: the
+    ///        copies' connections go to it. GUI thread.
+    QObject *ownContext();
     /// @brief @p object's entry, unless there is none or it is of an object now gone. Locked.
     QHash<const QObject *, Entry>::const_iterator liveEntry(const QObject *object) const;
     /// @brief Starts keeping the copy asked for of the object @p key, an object of this, the

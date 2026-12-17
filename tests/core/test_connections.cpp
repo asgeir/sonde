@@ -1,8 +1,11 @@
 // What an object's signals are connected to, read from Qt's connection lists (design 0125).
 
 #include "connections_p.h"
+#include "objectnames_p.h"
 #include "signalcapture_p.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QDeadlineTimer>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMetaMethod>
@@ -196,4 +199,58 @@ TEST(Connections, ListingWhileAnotherThreadConnectsDisconnectsAndDestroysIsSafe)
     stop.store(true);
     thread.quit();
     thread.wait();
+}
+
+TEST(Connections, ANameCopysConnectionsAreSondesOwnByTheirReceiver)
+{
+    // The 1.19.0 review: told apart by their receiver, not by their function's name, which
+    // a build without symbols can't give.
+    QThread thread;
+    thread.start();
+    auto *object = new QObject;
+    object->moveToThread(&thread);
+    Sonde::Detail::ObjectNames::get().watch(object);
+    QList<ConnectionFacts> facts;
+    QMetaObject::invokeMethod(
+            object, [&facts, object] { facts = nameChangedOf(object); },
+            Qt::BlockingQueuedConnection);
+    QMetaObject::invokeMethod(object, &QObject::deleteLater);
+    thread.quit();
+    thread.wait();
+    ASSERT_FALSE(facts.isEmpty());
+    for (const ConnectionFacts &fact : std::as_const(facts)) {
+        EXPECT_TRUE(Sonde::SlotRecording::isOwnReceiver(fact.receiver));
+        EXPECT_TRUE(fact.sondes);
+    }
+}
+
+TEST(Connections, AReadOnAThreadThatHasEndedSaysSoAtOnce)
+{
+    // With no limit, as a limit of 0 means: the answer mustn't wait for a thread that can't
+    // run the read (the 1.19.0 review).
+    QThread thread;
+    thread.start();
+    auto *object = new QObject;
+    object->moveToThread(&thread);
+    thread.quit();
+    thread.wait();
+    QObject context;
+    Sonde::Detail::ConnectionRequest request;
+    request.sender = object;
+    request.signalIndexes = { nameChanged() };
+    request.thread = &thread;
+    bool answered = false;
+    QString why;
+    Sonde::Detail::readConnections(
+            { request }, &context, std::chrono::milliseconds::zero(),
+            [&answered, &why](const QList<Sonde::Detail::ConnectionAnswer> &answers) {
+                answered = true;
+                why = answers.value(0).why;
+            });
+    const QDeadlineTimer deadline(5000);
+    while (!answered && !deadline.hasExpired())
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    delete object;
+    EXPECT_TRUE(answered);
+    EXPECT_EQ(why, QStringLiteral("its thread has ended"));
 }

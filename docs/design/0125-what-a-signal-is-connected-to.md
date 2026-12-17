@@ -332,6 +332,14 @@ edge moves to fixed.
 - **The tool list's budget went up by 100 bytes,** to 23,700: the option's description
   was cut to "Each signal's connections." and the list was still 70 bytes over.
 
+"Fix what the 1.19.0 review found" (2026-12-17):
+
+- **Sonde's name copies are told apart by their receiver.** 0119's copies connected with
+  the application's object as the context, so only their function's name, starting
+  `Sonde::`, marked them as Sonde's; in a build without symbols that name is a module and
+  an offset, and they were listed as the application's. They now connect to an object of
+  Sonde's own, counted as one of its receivers.
+
 ## References
 
 - [Rough edges](../rough-edges.md): "an agent can't learn what a button does without

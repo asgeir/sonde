@@ -241,6 +241,17 @@ public:
 
     /// @brief The traced object.
     QObject *traced() const { return m_sender.data(); }
+    /// @brief A request for the connections of the traced object (design 0126), copied from
+    ///        the handler's own guard: not read if the object moved to another thread.
+    Detail::ConnectionRequest connectionRequest() const
+    {
+        Detail::ConnectionRequest request;
+        request.sender = m_sender;
+        request.thread = m_senderThread;
+        if (!m_senderThread)
+            request.why = QStringLiteral("it moved to another thread");
+        return request;
+    }
     /// @brief How far below the trace's root it is.
     int depth() const { return m_depth; }
     /// @brief How many of its signals are connected.
@@ -1132,15 +1143,18 @@ struct NamedUnseen
     QString why; ///< Why none could be read, or empty.
 };
 
-/// @brief Requests for the connections of @p unseen, one each, of the senders
-///        @p senderOf gives (null: not named).
+/// @brief Requests for the connections of @p unseen, one each, as @p requestFor makes them
+///        for each sender (its sender null: not named).
 QList<Detail::ConnectionRequest>
 unseenRequests(const std::vector<UnseenSignal> &unseen,
-               const std::function<QPointer<QObject>(const QObject *)> &senderOf)
+               const std::function<Detail::ConnectionRequest(const QObject *)> &requestFor)
 {
     QList<Detail::ConnectionRequest> requests;
-    for (const UnseenSignal &u : unseen)
-        requests.append({ senderOf(u.signal.first), { u.signal.second } });
+    for (const UnseenSignal &u : unseen) {
+        Detail::ConnectionRequest request = requestFor(u.signal.first);
+        request.signalIndexes = { u.signal.second };
+        requests.append(request);
+    }
     return requests;
 }
 
@@ -1406,7 +1420,8 @@ public:
                 unseenRequests(unseen, [this](const QObject *sender) {
                     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): a key only
                     const auto it = m_handlers.constFind(const_cast<QObject *>(sender));
-                    return QPointer<QObject>(it != m_handlers.cend() ? (*it)->traced() : nullptr);
+                    return it != m_handlers.cend() ? (*it)->connectionRequest()
+                                                   : Detail::ConnectionRequest{ };
                 });
         for (TraceHandler *handler : std::as_const(m_handlers))
             handler->retire();
@@ -3379,8 +3394,9 @@ void stopWatch(WatchSlots &records)
     registry.release();
 }
 
-void nameUnseen(const WatchSlots &records, const QPointer<QObject> &sender, QObject *context,
-                std::chrono::milliseconds limit, std::function<void(const QStringList &)> done)
+void nameUnseen(const WatchSlots &records, const QPointer<QObject> &sender,
+                const QPointer<QThread> &thread, QObject *context, std::chrono::milliseconds limit,
+                std::function<void(const QStringList &)> done)
 {
     std::vector<UnseenSignal> unseen = records.log->unseenSignals();
     unseen.erase(std::remove_if(unseen.begin(), unseen.end(),
@@ -3389,7 +3405,12 @@ void nameUnseen(const WatchSlots &records, const QPointer<QObject> &sender, QObj
                                 }),
                  unseen.end());
     const QList<Detail::ConnectionRequest> requests =
-            unseenRequests(unseen, [&sender](const QObject *) { return sender; });
+            unseenRequests(unseen, [&sender, &thread](const QObject *) {
+                Detail::ConnectionRequest request;
+                request.sender = sender;
+                request.thread = thread;
+                return request;
+            });
     Detail::readConnections(requests, context, limit,
                             [log = records.log, unseen, done = std::move(done)](
                                     const QList<Detail::ConnectionAnswer> &answers) {

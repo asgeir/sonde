@@ -13,6 +13,7 @@
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
 #include <QtCore/QString>
+#include <QtCore/QThread>
 
 #include <atomic>
 #include <chrono>
@@ -145,6 +146,11 @@ struct ConnectionRequest
 {
     QPointer<QObject> sender; ///< Taken on the main thread; null if it has gone.
     QList<int> signalIndexes; ///< Qt's signal indexes.
+    /// @brief The sender's thread, as recorded on this thread when the sender was set up: the
+    ///        read goes there without touching the sender here, where another thread may be
+    ///        destroying it. Null once that thread's QThread is gone.
+    QPointer<QThread> thread;
+    QString why; ///< When set, not read, for this reason.
 };
 
 /// @brief What came back for one ConnectionRequest.
