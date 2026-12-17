@@ -59,6 +59,18 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-17: a first-time user's build warns, and the README doesn't say how to build.**
+  Following the "try it" paths from a fresh clone of v1.19.0, as a reader of a public
+  post would: the README's "Try the tour" said "Build Sonde (below)", and nothing below
+  says how; an application adding Sonde with using.md's FetchContent block got Qt's
+  warning, twice, that the target `Qt6::Network` doesn't exist, since Sonde finds Qt in
+  its own directory scope; and a fresh build of Sonde on Linux with GCC printed 20
+  warnings, one for each of Sonde's C++-only warning options on each of QuickJS's four C
+  files. The tour itself held on macOS and Linux (`sonde run tour.js`). Fixed in "Build
+  Sonde cleanly for a first-time user": the README has the two commands, Sonde's found
+  targets are global when it is part of another build, and QuickJS gets none of Sonde's
+  warning options.
+
 - **2026-12-17: `layout_explain` says a widget in a nested layout isn't in a layout.**
   Found by a run of the [whole-change test](field-tests/changes.md), and checked on
   acme-orders: `sonde layout_explain '{"object":"#couponEdit"}' --json` gave `inLayout`
