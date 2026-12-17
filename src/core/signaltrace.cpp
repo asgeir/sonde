@@ -282,8 +282,10 @@ private:
     /// @brief Takes its connections out of the count of Sonde's own (design 0103), once.
     void releaseOwn()
     {
-        for (const int index : std::as_const(m_ownIndexes))
+        for (const int index : std::as_const(m_ownIndexes)) {
             SlotRecording::ownConnection(m_senderKey, index, -1);
+            SlotRecording::ownReceiver(this, -1);
+        }
         m_ownIndexes.clear();
     }
 
@@ -393,6 +395,8 @@ public:
     /// @brief Sonde's own connections to each signal (traces' and watches'), which the
     ///        count of connections leaves out (design 0103, section 8).
     QHash<SignalKey, int> own;
+    /// @brief Sonde's own receivers of those connections, by how many each has (design 0125).
+    QHash<const QObject *, int> ownReceivers;
     /// @brief Counts installations, so a callback can tell its thread's stack of emissions
     ///        from one left over from an earlier one (a set removed mid-emission).
     std::atomic<quint64> epoch{ 0 };
@@ -1676,6 +1680,7 @@ TraceHandler::TraceHandler(Trace *trace, QObject *sender, int depth, QList<QMeta
             ++m_connections;
             m_ownIndexes << signalIndexOf(m_signals.at(i));
             SlotRecording::ownConnection(sender, m_ownIndexes.constLast(), 1);
+            SlotRecording::ownReceiver(this, 1);
         }
     }
     m_senderThread = sender->thread();
@@ -2456,13 +2461,12 @@ QJsonValue functionName(quintptr impl)
 ///        pointer the member function's, where the layout check read one back (design 0113):
 ///        "Player::Stage::input(QVideoFrame const&)"; else "a member function of X", or "a
 ///        virtual member function of X".
-QJsonValue slotFunctionName(const void *slotObject)
+QJsonValue slotFunctionNameWith(const void *slotObject, bool memberReadable)
 {
     QJsonValue name = functionName(
             reinterpret_cast<quintptr>(static_cast<const SlotObjectLayout *>(slotObject)->impl));
     static const QString memberOf = QStringLiteral("a member function of ");
-    if (!memberSlotsReadable().load(std::memory_order_relaxed) || !name.isString()
-        || !name.toString().startsWith(memberOf)) {
+    if (!memberReadable || !name.isString() || !name.toString().startsWith(memberOf)) {
         return name;
     }
     const QString owner = name.toString().mid(memberOf.size());
@@ -2477,6 +2481,12 @@ QJsonValue slotFunctionName(const void *slotObject)
     if (member.toString().contains(QLatin1String("vcall")))
         return virtualOne;
     return member;
+}
+
+/// @brief slotFunctionNameWith(), with what the layout check of queued calls found.
+QJsonValue slotFunctionName(const void *slotObject)
+{
+    return slotFunctionNameWith(slotObject, memberSlotsReadable().load(std::memory_order_relaxed));
 }
 
 /// @brief Delivers a queued call of a sender a trace or watch records slots of, itself,
@@ -3220,6 +3230,24 @@ void ownConnection(const QObject *sender, int signalIndex, int delta)
         registry.own.remove({ sender, signalIndex });
 }
 
+void ownReceiver(const QObject *receiver, int delta)
+{
+    SpyRegistry &registry = SpyRegistry::get();
+    const std::unique_lock lock(registry.lock);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): inserts
+    int &count = registry.ownReceivers[receiver];
+    count += delta;
+    if (count <= 0)
+        registry.ownReceivers.remove(receiver);
+}
+
+bool isOwnReceiver(const QObject *receiver)
+{
+    SpyRegistry &registry = SpyRegistry::get();
+    const std::shared_lock lock(registry.lock);
+    return registry.ownReceivers.contains(receiver);
+}
+
 int signalIndexOf(const QMetaMethod &signal)
 {
     return ::Sonde::signalIndexOf(signal);
@@ -3284,6 +3312,21 @@ void registerAtLoad()
     registeredAtLoadFlag().store(true);
 }
 } // namespace
+
+QJsonValue slotObjectFunction(const void *slotObject, bool memberReadable)
+{
+    return slotFunctionNameWith(slotObject, memberReadable);
+}
+
+bool isSondesReceiver(const QObject *receiver, int methodIndex)
+{
+    return isSondes(receiver, methodIndex);
+}
+
+int connectionCount(const QObject *sender, const QMetaMethod &signal)
+{
+    return receiversOf(sender, signal);
+}
 
 } // namespace SlotRecording
 

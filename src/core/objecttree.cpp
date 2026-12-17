@@ -3,6 +3,7 @@
 
 #include <sonde/objecttree.h>
 
+#include "connections_p.h"
 #include "objectnames_p.h"
 #include "jsvalues_p.h"
 #include "objectspec_p.h"
@@ -2093,3 +2094,19 @@ QString uniqueSpecFor(const QObject *object)
 }
 
 } // namespace Sonde::ObjectTree
+
+namespace Sonde::Detail {
+
+QString idForAddress(const void *address)
+{
+    const auto key = reinterpret_cast<quintptr>(address);
+    ObjectTree::Names &n = ObjectTree::names();
+    const QMutexLocker lock(&n.mutex);
+    const auto it = n.byAddress.constFind(key);
+    if (it == n.byAddress.cend())
+        return ObjectTree::formatId(key, 1);
+    // A live object here is the one named; a gone one's successor is next.
+    return ObjectTree::formatId(key, it->object ? it->generation : it->generation + 1);
+}
+
+} // namespace Sonde::Detail

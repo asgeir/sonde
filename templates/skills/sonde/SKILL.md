@@ -36,8 +36,8 @@ one you need, when you need it:
 - `references/finding.md`: an object spec that matches nothing or too much, rows and
   cells of views and models, Graphics View items, coordinates and screenshots
 - `references/changes.md`: waiting for the application, what a step changed, whether a
-  value changes smoothly, whether a signal fired and what fired, and applications with
-  worker threads
+  value changes smoothly, what a signal is connected to, whether it fired and what fired,
+  and applications with worker threads
 - `references/layout.md`: why something is the size it is, and what sticks out of its
   parent or the window
 - `references/qml.md`: QML state and bindings, and windows of your own in QML: writing

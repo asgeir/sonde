@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "List what each signal is connected to, in object_inspect (0125)" (2026-12-17) |
 | **Created** | 2026-12-17 |
 | **Updated** | 2026-12-17 |
 | **Related** | [0103](0103-slots-in-signal-traces.md) (slots in traces, and the Qt layouts Sonde copies), [0107](0107-counting-connections-safely.md) (counting connections safely), [0113](0113-naming-a-member-function-slot.md) (naming a member-function slot), [0119](0119-names-of-other-threads-objects.md) (names of other threads' objects), [0059](0059-objects-on-worker-threads.md) (objects on worker threads) |
@@ -160,7 +161,13 @@ it runs; one on another thread can, at any moment.
 The thread's name comes from the connection's `receiverThreadData`, which the connection
 holds a reference to, so it stays valid while the connection does.
 
-*Decided (2026-12-17):* A, as recommended.
+*Decided (2026-12-17):* A, as recommended. **Revised to A′ (2026-12-17),** before any code:
+the paragraph above is wrong (open question 2). A disconnect on another thread drops the
+connection's reference on the thread data, so neither it nor its `QThread` may be read
+during the walk. A receiver of another thread is therefore "an object of another
+thread", with its id, and its class and name where 0119 keeps a live copy; no thread
+name. Whether a receiver is of the sender's thread is told by comparing the connection's
+thread-data pointer with the sender's own, as values, never read through.
 
 ### D4. What is connected to an object's slots
 
@@ -207,13 +214,13 @@ signals:
     -> @0x708c3a2c0 QStatusBar  clearMessage()  queued
   void clicked()
   void pressed()
-    -> @0x70a1b0010 an object of thread decoder  Decoder::wake()  queued
+    -> @0x70a1b0010 an object of another thread
 ```
 
 A signal with only QML handlers says "(2 QML handlers)" after it; one with Sonde's own
 says "(and 1 of Sonde's own)". The structured result gives each signal a `connections`
-array of `{ receiver, description, slot, type, thread }` (thread only when not the
-sender's), and `qmlHandlers` and `sondes` counts where non-zero. With `filter`, only
+array of `{ receiver, description, slot, type, otherThread }` (`otherThread` true when
+the receiver isn't of the sender's thread), and `qmlHandlers` and `sondes` counts where non-zero. With `filter`, only
 matching signals are listed, so `"filter": "clicked", "connections": true` answers "what
 does this button do?" in a few lines.
 
@@ -232,7 +239,8 @@ the time limit applies as there.
    `isSlotObject`, the method index or the slot object's function name (0113), and
    whether the receiver is Sonde's.
 4. Drop the reference (`ref.deref()`, never to zero, by step 2).
-5. Describe each receiver: of this thread, as `describeBrief()` does; otherwise as D3 A.
+5. Describe each receiver: of this thread (its thread-data pointer is the sender's), as
+   `describeBrief()` does; otherwise as D3 A′.
 
 The connection type is Qt's: `auto` resolves at each emission, so it is shown as made.
 
@@ -283,12 +291,46 @@ edge moves to fixed.
 
 1. Incoming connections (D4): whether Qt could offer a public reader. QTBUG search
    before a later design.
-2. Whether every Qt from 6.8 holds a reference on a connection's `receiverThreadData`
-   (`Connection::~Connection()` releasing it), which D3's thread name relies on; and that
-   the thread's `QThread`, whose name it reads, is of the main thread, as `threadOf()`
-   assumes. To check in Qt's `qobject.cpp` before implementing.
+2. ~~Whether every Qt from 6.8 holds a reference on a connection's `receiverThreadData`
+   for as long as the connection, which D3's thread name relies on.~~ It doesn't. Read in
+   `qobject.cpp` at v6.8.0 and v6.12.0 (2026-12-17): `connect()` takes a reference, but
+   `ConnectionData::removeConnection()` drops it and stores null at the disconnect,
+   while the connection itself lives on in the orphaned list; and `doActivate()` reads
+   the thread data's `threadId` only under the receiver's lock. So the thread data can be
+   freed during the walk, and its `QThread` sooner. See the maintainer's answer on D3.
 3. Whether `object_tree` should mark objects with connections. Not now: it would read
    every object's lists in every tree.
+
+## Implementation notes
+
+"List what each signal is connected to, in object_inspect (0125)" (2026-12-17):
+
+- **Nothing of a connection to another thread's receiver is read but its receiver and
+  thread data, as addresses;** not its type nor its method, as the design had it. The
+  receiver's destructor, on its own thread, clears the connection's `isSlotObject`, which
+  shares a word with the type, and frees the slot object at once, without waiting for the
+  orphans (`~QObject`, at v6.8.0 and v6.12.0). Reading the word would race with it, and the
+  slot object could be gone. A connection to this thread's receiver is safe: its
+  destructor would run on this thread, and a disconnect from another thread leaves the
+  slot object to the orphans, which the reference held keeps.
+- **QML's count is of handlers and bindings,** "(2 from QML)", not "QML handlers":
+  `receivers()` counts every QML notifier endpoint, and on the bindings test's root item a
+  property seven bindings depend on said "7 QML handlers". The structured field is
+  `fromQml`, not `qmlHandlers`.
+- **A cloned signal (`clicked()` beside `clicked(bool)`) is given no connections,** and
+  left out of the structured list: Qt keeps a clone's connections under the signal it was
+  cloned from, while `receivers()` counts them for both, so the first version said
+  `clicked()` had a QML handler.
+- **Sonde's own receivers are known by address,** recorded as watches and traces connect
+  (`SlotRecording::ownReceiver()`), not only by `isSondes()`, which reads the receiver: a
+  watch of a worker object's signal has its watcher on the main thread. A lambda whose
+  name starts with `Sonde::` (0119's name copies) is Sonde's own too.
+- **The check connects a receiver moved to a thread that never starts,** and expects it
+  to be told apart, besides the three ways of connecting the design names; and it reads a
+  member-function pointer's connection back as 0113's check does, before naming member
+  functions.
+- **The tool list's budget went up by 100 bytes,** to 23,700: the option's description
+  was cut to "Each signal's connections." and the list was still 70 bytes over.
 
 ## References
 

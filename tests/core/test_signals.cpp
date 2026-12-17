@@ -4,6 +4,7 @@
 #include <sonde/introspectiontools.h>
 #include <sonde/server.h>
 
+#include "connections_p.h"
 #include "signalspy_p.h"
 #include "testobject.h"
 #include "testsupport.h"
@@ -744,4 +745,87 @@ TEST(SignalWatchLifetime, AnEmissionQueuedBeforeTheSourceWentIsDropped)
     QCoreApplication::processEvents(); // the queued emission, with no source left
     delete object;
     QCoreApplication::processEvents(); // the watcher goes with its object
+}
+
+// --- object_inspect's connections (design 0125) ---------------------------------------------
+
+TEST_F(SignalTest, InspectListsWhatASignalIsConnectedTo)
+{
+    QObject receiver;
+    receiver.setObjectName(QStringLiteral("listener"));
+    QObject::connect(object, SIGNAL(poked()), &receiver, SLOT(deleteLater()), Qt::QueuedConnection);
+    QObject::connect(object, &TestObject::poked, &receiver, [] { });
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("emitter") },
+                             { QStringLiteral("filter"), QStringLiteral("poked") },
+                             { QStringLiteral("connections"), true } });
+    const QString id = ObjectTree::idFor(&receiver);
+    EXPECT_TRUE(t.contains(QStringLiteral("  void poked()\n    -> %1 QObject#listener  "
+                                          "deleteLater()  queued\n    -> %1 QObject#listener  ")
+                                   .arg(id)))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("  auto"))) << t.toStdString();
+}
+
+TEST_F(SignalTest, InspectWithoutConnectionsListsNone)
+{
+    const QObject receiver;
+    QObject::connect(object, &TestObject::poked, &receiver, &QObject::deleteLater);
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("emitter") },
+                             { QStringLiteral("filter"), QStringLiteral("poked") } });
+    EXPECT_FALSE(t.contains(QStringLiteral("->"))) << t.toStdString();
+}
+
+TEST_F(SignalTest, InspectCountsAWatchsConnectionAsSondesOwn)
+{
+    const QObject receiver;
+    QObject::connect(object, &TestObject::poked, &receiver, &QObject::deleteLater);
+    ASSERT_FALSE(watch(QStringLiteral("emitter"), QStringLiteral("poked()")).isEmpty());
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("emitter") },
+                             { QStringLiteral("filter"), QStringLiteral("poked") },
+                             { QStringLiteral("connections"), true } });
+    EXPECT_TRUE(t.contains(QStringLiteral("  void poked() (and 1 of Sonde's own)\n    -> ")))
+            << t.toStdString();
+    EXPECT_EQ(t.count(QStringLiteral("->")), 1) << t.toStdString();
+}
+
+TEST_F(SignalTest, InspectGivesConnectionsAsData)
+{
+    const QObject receiver;
+    QObject::connect(object, SIGNAL(nudged(int)), &receiver, SLOT(deleteLater()));
+    const QJsonObject r =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("emitter") },
+                                       { QStringLiteral("filter"), QStringLiteral("nudged") },
+                                       { QStringLiteral("connections"), true } },
+                                     { { QStringLiteral("sonde/structured"), true } });
+    const QJsonArray signalList = r.value(QStringLiteral("structuredContent"))
+                                          .toObject()
+                                          .value(QStringLiteral("signals"))
+                                          .toArray();
+    // nudged() is a clone of nudged(int): Qt keeps its connections there, and it isn't listed.
+    ASSERT_EQ(signalList.size(), 1) << QJsonDocument(r).toJson().toStdString();
+    const QJsonObject nudged = signalList.at(0).toObject();
+    EXPECT_EQ(nudged.value(QStringLiteral("signature")), QStringLiteral("nudged(int)"));
+    const QJsonArray rows = nudged.value(QStringLiteral("connections")).toArray();
+    ASSERT_EQ(rows.size(), 1);
+    const QJsonObject row = rows.at(0).toObject();
+    EXPECT_EQ(row.value(QStringLiteral("receiver")), ObjectTree::idFor(&receiver));
+    EXPECT_EQ(row.value(QStringLiteral("slot")), QStringLiteral("deleteLater()"));
+    EXPECT_EQ(row.value(QStringLiteral("type")), QStringLiteral("auto"));
+    EXPECT_FALSE(row.contains(QStringLiteral("otherThread")));
+}
+
+TEST_F(SignalTest, InspectSaysWhyConnectionsCantBeListed)
+{
+    Sonde::Detail::forceConnectionsProblemForTest(QStringLiteral("a test said so"));
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("emitter") },
+                             { QStringLiteral("connections"), true } });
+    Sonde::Detail::forceConnectionsProblemForTest({ });
+    EXPECT_TRUE(t.contains(QStringLiteral("Note: connections aren't listed: a test said so.")))
+            << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("->"))) << t.toStdString();
 }

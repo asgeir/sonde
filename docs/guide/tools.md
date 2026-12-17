@@ -198,6 +198,7 @@ property, and take the screenshot again.
 | What is on screen? | `window_list`, `window_screenshot` |
 | What objects are there, and what are they called? | `object_tree` (closed menus and dialogs are listed at the end) |
 | What is this object's state? | `object_inspect` |
+| What does this button do, without pressing it? | `object_inspect` with `connections` ([what a signal is connected to](#what-is-a-signal-connected-to)) |
 | What commands does the application have? | `action_list` |
 | What is in this table, list, tree or combo box? | `model_read` |
 | Where is that row on screen? | `model_locate`, then `input_click` |
@@ -234,7 +235,7 @@ Every tool, in one line each:
 | `object_at` | What object is at a window coordinate |
 | `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end, and each object's actions are counted on one line |
 | `action_list` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
-| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods, or only those whose names contain `filter`. `BINDABLE` properties set by a binding are marked `(bound)`. With `property`, one value, or a path into it, a part at a time from `from` ([long values](#reading-a-long-value-a-part-at-a-time)) |
+| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods, or only those whose names contain `filter`. `BINDABLE` properties set by a binding are marked `(bound)`. With `property`, one value, or a path into it, a part at a time from `from` ([long values](#reading-a-long-value-a-part-at-a-time)). With `connections`, what each signal is connected to ([more](#what-is-a-signal-connected-to)) |
 | `layout_explain` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
 | `layout_overflow` | Which widgets or items below an object stick out of it: side, amount, cause, clipping; and open popups that leave their window or screen |
 | `object_set` | Change a property |
@@ -1399,6 +1400,46 @@ Note: @0x... QWidgetWindow "Sonde tour" wasn't active (the application is in the
 - After the first note, the reply says only "(Window inactive.)". The full
   note comes again when a shortcut is missed, and the first time after the
   window was active again.
+
+## What is a signal connected to?
+
+`object_inspect` with `"connections": true` lists, under each signal, what it
+is connected to: the receiving object, the method or function it calls, and
+the connection's type. With `filter`, only the signals you name, so it
+answers "what does this button do?" without pressing it:
+
+```text
+signals:
+  void clicked(bool)
+    -> @0x16eed94a0 QMainWindow#mainWindow  MainWindow::MainWindow()::'lambda'()  auto
+  void clicked()
+```
+
+- **The order** is the order Qt calls them in.
+- **A method** is given by its signature; **a lambda, a function or a
+  member-function pointer** by its function's name, as a trace names slots
+  ([which slots ran](#which-slots-ran-slots)): where the binary has no symbols, by
+  its module and offset.
+- **A receiver of another thread** is "an object of another thread", with its
+  id, and its name if Sonde keeps a copy of it
+  ([worker threads](#applications-with-worker-threads)). Sonde reads nothing
+  else of it: that thread may disconnect it, or destroy it, at any moment.
+- **QML's handlers and bindings** aren't in Qt's lists: a signal says how many
+  there are, "(2 from QML)". `qml_binding` says which bindings depend on what.
+- **Sonde's own** connections, a watch's or a trace's, are counted, "(and 1 of
+  Sonde's own)", not listed.
+- **A clone,** `clicked()` beside `clicked(bool)`, has no connections of its
+  own: Qt keeps them under the signal with every argument.
+
+It reads Qt's private lists, through a copy of their layout that Sonde
+checks against the running Qt before it relies on it. If the check fails, the
+reply says that connections aren't listed, and why, and gives the rest (design
+[0125](../design/0125-what-a-signal-is-connected-to.md)).
+
+In structured content each signal is `{"signature", "connections": [...]}`,
+with `fromQml` and `sondes` counts where there are any; each connection is
+`{"receiver", "description", "slot", "type"}`, or `{"receiver",
+"description", "otherThread": true}`.
 
 ## Did the signal fire?
 

@@ -711,3 +711,20 @@ TEST(ObjectSpecs, ABareNameWithDotsIsAnObjectName)
                                 { { QStringLiteral("object"), QStringLiteral("a b[") } });
     EXPECT_TRUE(bad.contains(QStringLiteral("is written '#name'"))) << bad.toStdString();
 }
+
+TEST_F(WorkerObjectsTest, InspectListsAWorkerSignalsConnectionsWithoutReadingOtherThreads)
+{
+    // Read on the worker's thread (design 0125): a receiver of this thread is only an id.
+    const QObject listener;
+    QObject::connect(&counter, &WorkerObject::counted, &listener, &QObject::deleteLater,
+                     Qt::QueuedConnection);
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("counter") },
+                             { QStringLiteral("filter"), QStringLiteral("counted") },
+                             { QStringLiteral("connections"), true } });
+    EXPECT_TRUE(t.contains(QStringLiteral("    -> %1 an object of another thread\n")
+                                   .arg(ObjectTree::idFor(&listener)))
+                || t.endsWith(QStringLiteral("    -> %1 an object of another thread")
+                                      .arg(ObjectTree::idFor(&listener))))
+            << t.toStdString();
+}

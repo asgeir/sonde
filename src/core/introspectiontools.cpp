@@ -1,9 +1,12 @@
 /// @file introspectiontools.cpp
 /// @brief The object_tree / object_inspect / object_set / object_invoke tools.
 
+#include "connections_p.h"
 #include "modelargs_p.h"
+#include "objectnames_p.h"
 #include "objectspec_p.h"
 #include "server_p.h"
+#include "signalcapture_p.h"
 
 #include "standin_p.h"
 #include "tablerows_p.h"
@@ -542,9 +545,133 @@ QStringList propertyLines(QObject *o, const QString &filter, ValueBudget &budget
     return out;
 }
 
+/// @brief Whether @p m is a clone, a signal with a default argument left out, which has no
+///        connections of its own: Qt keeps them under the signal it was cloned from.
+bool isClone(const QMetaMethod &m)
+{
+    return (static_cast<unsigned>(m.attributes()) & static_cast<unsigned>(QMetaMethod::Cloned))
+            != 0;
+}
+
+/// @brief A connection's type, as Qt::ConnectionType names it.
+QString connectionTypeName(int type)
+{
+    switch (type) {
+    case Qt::DirectConnection:
+        return QStringLiteral("direct");
+    case Qt::QueuedConnection:
+        return QStringLiteral("queued");
+    case Qt::BlockingQueuedConnection:
+        return QStringLiteral("blocking queued");
+    default:
+        return QStringLiteral("auto");
+    }
+}
+
+/// @brief What connection @p fact calls: a method's signature, or a function's name.
+QString connectionSlot(const Detail::ConnectionFacts &fact)
+{
+    if (!fact.sameThread)
+        return { };
+    if (!fact.isSlotObject) {
+        const QMetaMethod m = fact.receiver->metaObject()->method(fact.method);
+        return m.isValid() ? QString::fromLatin1(m.methodSignature())
+                           : QStringLiteral("method %1").arg(fact.method);
+    }
+    if (fact.function.isString())
+        return fact.function.toString();
+    const QJsonObject where = fact.function.toObject();
+    if (where.contains(QStringLiteral("module"))) {
+        return QStringLiteral("a function in %1, at %2")
+                .arg(where.value(QStringLiteral("module")).toString(),
+                     where.value(QStringLiteral("offset")).toVariant().toString());
+    }
+    return QStringLiteral("a function at %1")
+            .arg(where.value(QStringLiteral("address")).toVariant().toString());
+}
+
+/// @brief Connection @p fact's receiver: as briefOnAnyThread() gives it when it is of this
+///        thread; else, unread, its id and the copy of its name 0119 keeps, if any (design
+///        0125, D3′).
+QString connectionReceiver(const Detail::ConnectionFacts &fact)
+{
+    if (fact.sameThread)
+        return briefOnAnyThread(fact.receiver);
+    QString s =
+            Detail::idForAddress(fact.receiver) + QStringLiteral(" an object of another thread");
+    const std::optional<QString> name = Detail::ObjectNames::get().name(fact.receiver);
+    if (name && !name->isEmpty())
+        s += QStringLiteral(" #") + *name;
+    return s;
+}
+
+/// @brief One signal's connections, as object_inspect shows them.
+struct SignalConnections
+{
+    QList<Detail::ConnectionFacts> shown; ///< The application's, in the order Qt calls them.
+    int sondes = 0; ///< Sonde's own, left out.
+    int fromQml = 0; ///< QML's handlers and bindings, which aren't in the list.
+};
+
+/// @brief The connections of @p signals of @p o, read on @p o's thread (design 0125).
+QList<SignalConnections> connectionsOf(const QObject *o, const QList<QMetaMethod> &signalList)
+{
+    QList<int> indexes;
+    for (const QMetaMethod &signal : signalList)
+        indexes << SlotRecording::signalIndexOf(signal);
+    const QList<QList<Detail::ConnectionFacts>> read = Detail::connectionsOf(o, indexes);
+    QList<SignalConnections> out;
+    for (qsizetype i = 0; i < signalList.size(); ++i) {
+        SignalConnections one;
+        for (const Detail::ConnectionFacts &fact : read.at(i)) {
+            if (fact.sondes) {
+                ++one.sondes;
+            } else {
+                one.shown << fact;
+            }
+        }
+        // receivers() counts QML's handlers and bindings too. Another thread may connect
+        // between the two reads, so never below none.
+        one.fromQml = std::max<int>(0,
+                                    SlotRecording::connectionCount(o, signalList.at(i))
+                                            - static_cast<int>(read.at(i).size()));
+        out << one;
+    }
+    return out;
+}
+
+/// @brief What follows a signal's line for @p c: QML's handlers and bindings, and Sonde's
+///        own.
+QString connectionCounts(const SignalConnections &c)
+{
+    QString s;
+    if (c.fromQml > 0)
+        s += QStringLiteral(" (%1 from QML)").arg(c.fromQml);
+    if (c.sondes > 0)
+        s += QStringLiteral(" (and %1 of Sonde's own)").arg(c.sondes);
+    return s;
+}
+
+/// @brief The lines under a signal for @p c, one per connection.
+QStringList connectionLines(const SignalConnections &c)
+{
+    QStringList lines;
+    for (const Detail::ConnectionFacts &fact : c.shown) {
+        QString line = QStringLiteral("  -> ") + connectionReceiver(fact);
+        if (const QString slot = connectionSlot(fact); !slot.isEmpty())
+            line += QStringLiteral("  ") + slot;
+        if (fact.sameThread)
+            line += QStringLiteral("  ") + connectionTypeName(fact.type);
+        lines << line;
+    }
+    return lines;
+}
+
 /// @brief The "signals:", "slots:" and "invokables:" sections for @p mo (QObject's own
-///        methods omitted), with only the methods whose names contain @p filter.
-QStringList methodLines(const QMetaObject *mo, const QString &filter)
+///        methods omitted), with only the methods whose names contain @p filter; with each
+///        signal's connections under it if @p connectionsOf is the object (design 0125).
+QStringList methodLines(const QMetaObject *mo, const QString &filter,
+                        const QObject *connectionsOfObject = nullptr)
 {
     QStringList sigList;
     QStringList slotList;
@@ -558,7 +685,13 @@ QStringList methodLines(const QMetaObject *mo, const QString &filter)
                 + QString::fromLatin1(m.methodSignature());
         switch (m.methodType()) {
         case QMetaMethod::Signal:
-            sigList << sig;
+            if (connectionsOfObject && !isClone(m)) {
+                const SignalConnections c = connectionsOf(connectionsOfObject, { m }).constFirst();
+                sigList << sig + connectionCounts(c);
+                sigList << connectionLines(c);
+            } else {
+                sigList << sig;
+            }
             break;
         case QMetaMethod::Slot:
             slotList << sig;
@@ -591,8 +724,10 @@ QStringList inspectBody(QObject *o, const QJsonObject &args, QStringList out)
     ValueBudget budget;
     bool cut = false;
     const QStringList properties = propertyLines(o, filter, budget, &cut);
+    const bool connections = args.value(QStringLiteral("connections")).toBool();
+    const QString problem = connections ? Detail::connectionsProblem() : QString();
     const QStringList methods = args.value(QStringLiteral("methods")).toBool(true)
-            ? methodLines(o->metaObject(), filter)
+            ? methodLines(o->metaObject(), filter, connections && problem.isEmpty() ? o : nullptr)
             : QStringList();
     if (!filter.isEmpty() && properties.isEmpty() && methods.isEmpty()) {
         out << QString() << QStringLiteral("No property or method name contains '%1'.").arg(filter);
@@ -600,6 +735,9 @@ QStringList inspectBody(QObject *o, const QJsonObject &args, QStringList out)
         if (!properties.isEmpty() || filter.isEmpty())
             out << QString() << QStringLiteral("properties:") << properties;
         out << methods;
+    }
+    if (!problem.isEmpty()) {
+        out << QString() << QStringLiteral("Note: connections aren't listed: %1.").arg(problem);
     }
     if (cut) {
         out << QString()
@@ -626,11 +764,55 @@ QString declaringClass(const QMetaObject *mo, int index)
     return QString::fromLatin1(mo->className());
 }
 
+/// @brief The signals of @p o whose names contain @p filter, with their connections, as
+///        data (design 0125).
+QJsonArray signalConnections(const QObject *o, const QString &filter)
+{
+    const QMetaObject *mo = o->metaObject();
+    QList<QMetaMethod> signalList;
+    for (int i = QObject::staticMetaObject.methodCount(); i < mo->methodCount(); ++i) {
+        const QMetaMethod m = mo->method(i);
+        if (m.methodType() == QMetaMethod::Signal && m.access() != QMetaMethod::Private
+            && !isClone(m) && !m.name().startsWith("_q_")
+            && QLatin1StringView(m.name()).contains(filter, Qt::CaseInsensitive)) {
+            signalList << m;
+        }
+    }
+    const QList<SignalConnections> read = connectionsOf(o, signalList);
+    QJsonArray out;
+    for (qsizetype i = 0; i < signalList.size(); ++i) {
+        const SignalConnections &c = read.at(i);
+        QJsonArray rows;
+        for (const Detail::ConnectionFacts &fact : c.shown) {
+            QJsonObject row{ { QStringLiteral("receiver"),
+                               fact.sameThread ? idFor(fact.receiver)
+                                               : Detail::idForAddress(fact.receiver) },
+                             { QStringLiteral("description"), connectionReceiver(fact) } };
+            if (fact.sameThread) {
+                row.insert(QStringLiteral("slot"), connectionSlot(fact));
+                row.insert(QStringLiteral("type"), connectionTypeName(fact.type));
+            } else {
+                row.insert(QStringLiteral("otherThread"), true);
+            }
+            rows.append(row);
+        }
+        QJsonObject signal{ { QStringLiteral("signature"),
+                              QString::fromLatin1(signalList.at(i).methodSignature()) },
+                            { QStringLiteral("connections"), rows } };
+        if (c.fromQml > 0)
+            signal.insert(QStringLiteral("fromQml"), c.fromQml);
+        if (c.sondes > 0)
+            signal.insert(QStringLiteral("sondes"), c.sondes);
+        out.append(signal);
+    }
+    return out;
+}
+
 /// @brief object_inspect's structured content (design 0071): @p spec, @p className and
 ///        the name of @p o, and its properties whose names contain @p filter (ignoring
 ///        case). Read on @p o's thread; it doesn't touch the object tree.
 ToolResult inspectStructure(const QObject *o, const QString &spec, const QString &className,
-                            const QString &filter)
+                            const QString &filter, bool connections)
 {
     const auto wanted = [&filter](const char *name) {
         return QLatin1StringView(name).contains(filter, Qt::CaseInsensitive);
@@ -663,10 +845,18 @@ ToolResult inspectStructure(const QObject *o, const QString &spec, const QString
                 { QStringLiteral("writable"), true },
                 { QStringLiteral("dynamic"), true } });
     }
-    return ToolResult::structured(QJsonObject{ { QStringLiteral("spec"), spec },
-                                               { QStringLiteral("class"), className },
-                                               { QStringLiteral("name"), o->objectName() },
-                                               { QStringLiteral("properties"), properties } });
+    QJsonObject result{ { QStringLiteral("spec"), spec },
+                        { QStringLiteral("class"), className },
+                        { QStringLiteral("name"), o->objectName() },
+                        { QStringLiteral("properties"), properties } };
+    if (connections) {
+        if (const QString problem = Detail::connectionsProblem(); !problem.isEmpty()) {
+            result.insert(QStringLiteral("connectionsProblem"), problem);
+        } else {
+            result.insert(QStringLiteral("signals"), signalConnections(o, filter));
+        }
+    }
+    return ToolResult::structured(result);
 }
 
 /// @brief The class @p o says it is: a stand-in's, else its meta-object's.
@@ -1042,17 +1232,18 @@ void objectInspect(const ToolCall &call, const Server &server)
         const QString spec = idFor(o);
         const QString className = classOf(o);
         const QString filter = args.value(QStringLiteral("filter")).toString();
+        const bool connections = args.value(QStringLiteral("connections")).toBool();
         const auto portObject = threadOf(o).isEmpty() ? Detail::portObjectOf(o)
                                                       : decltype(Detail::portObjectOf(o)){ };
         if (portObject) {
             onPortObject(call, server, o, portObject->first, portObject->second, { }, std::nullopt,
-                         [call, o, spec, className, filter](bool) {
-                             call.finish(inspectStructure(o, spec, className, filter));
+                         [call, o, spec, className, filter, connections](bool) {
+                             call.finish(inspectStructure(o, spec, className, filter, connections));
                          });
             return;
         }
-        runOnObjectThread(call, server, o, [o, spec, className, filter] {
-            return inspectStructure(o, spec, className, filter);
+        runOnObjectThread(call, server, o, [o, spec, className, filter, connections] {
+            return inspectStructure(o, spec, className, filter, connections);
         });
         return;
     }
@@ -1112,6 +1303,9 @@ void installObjectInspect(Server &server)
                     { QStringLiteral("properties"),
                       Schema::arrayProperty(Schema::property(JsonType::String, { }),
                                             QStringLiteral("Only these.")) },
+                    { QStringLiteral("connections"),
+                      Schema::property(JsonType::Boolean,
+                                       QStringLiteral("Each signal's connections.")) },
             },
             { QStringLiteral("object") });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };

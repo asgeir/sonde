@@ -100,6 +100,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     introspectiontools.cpp
     signaltools.cpp
     signaltrace.cpp
+    connections_p.h
+    connections.cpp
     signalspy_p.h
     signalspy.cpp
     trace_p.h

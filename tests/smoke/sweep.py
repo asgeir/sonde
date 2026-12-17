@@ -26,7 +26,11 @@ CALLS = {
                        {"object": "<worker>", "property": "queued", "from": 0},
                        {"object": "<main>", "property": "objectName"},
                        {"object": "<ported>", "property": "extraCostUs"},
-                       {"object": "<snapshot>", "property": "tickMs"}],
+                       {"object": "<snapshot>", "property": "tickMs"},
+                       # Each signal's connections (design 0125), read on the object's thread.
+                       {"object": "<worker>", "connections": True},
+                       {"object": "<main>", "connections": True},
+                       {"object": "<ported>", "connections": True}],
     "object_at": [{"x": 20, "y": 20}],
     "input_move": [{"object": "<worker>"}, {"object": "<main>"}],
     "input_click": [{"object": "<worker>"}, {"object": "<main>"}],

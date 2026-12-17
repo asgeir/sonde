@@ -83,6 +83,8 @@ interface ObjectTreeArgs {
 declare function object_tree(args?: ObjectTreeArgs): SondeResult;
 
 interface ObjectInspectArgs {
+    /** Each signal's connections. */
+    connections?: boolean;
     /** Only names containing this, any case. */
     filter?: string;
     /** Where the part starts. */
