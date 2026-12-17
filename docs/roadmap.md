@@ -11,10 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Guidance that agents using Sonde find, and how to tell**
-  ([0122](design/0122-guidance-agents-find.md)): guidance tasks in the tool-list test,
-  run on the current guidance first; the first part of the documentation item below.
-  Its baseline is [recorded](field-tests/guidance.md).
+- **What a signal is connected to** ([0125](design/0125-what-a-signal-is-connected-to.md)):
+  an option of `object_inspect` that lists each signal's connections without emitting it,
+  from the rough edge of 2026-12-16. Accepted; the implementation is next.
 
 ## Next
 
