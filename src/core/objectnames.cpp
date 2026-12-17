@@ -4,6 +4,7 @@
 #include "threadport_p.h"
 
 #include <QtCore/QAbstractEventDispatcher>
+#include <QtCore/QCoreApplication>
 #include <QtCore/QMutexLocker>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
@@ -64,6 +65,52 @@ void ObjectNames::watch(QObject *object)
     }
 }
 
+void ObjectNames::askForGuiCopy(const QObject *object)
+{
+    QCoreApplication *app = QCoreApplication::instance();
+    if (!object || !app || object->thread() != app->thread())
+        return;
+    {
+        const QMutexLocker lock(&m_mutex);
+        if (liveEntry(object) != m_entries.cend() || m_asked.contains(object))
+            return;
+        m_asked.insert(object);
+    }
+    // The object is alive here (the caller's contract): the guard tells the GUI thread
+    // whether it still is.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): a guard only
+    const QPointer<QObject> guard(const_cast<QObject *>(object));
+    QMetaObject::invokeMethod(
+            app, [this, object, guard] { keepGuiCopy(object, guard); }, Qt::QueuedConnection);
+}
+
+void ObjectNames::keepGuiCopy(const QObject *key, const QPointer<QObject> &guard)
+{
+    {
+        const QMutexLocker lock(&m_mutex);
+        m_asked.remove(key);
+    }
+    QObject *object = guard.data();
+    if (!object)
+        return; // gone before the GUI thread got to it
+    if (!m_context)
+        m_context = new QObject; // NOLINT(cppcoreguidelines-owning-memory): never freed
+    {
+        const QMutexLocker lock(&m_mutex);
+        if (liveEntry(object) != m_entries.cend())
+            return;
+        m_entries.insert(object,
+                         Entry{ QPointer<QObject>(object), object->objectName(), State::Known });
+    }
+    // Both on this thread, as the object's own are: a rename updates the copy at once.
+    QObject::connect(
+            object, &QObject::objectNameChanged, object,
+            [this, object](const QString &name) { arrived(object, name); }, Qt::DirectConnection);
+    QObject::connect(
+            object, &QObject::destroyed, object, [this, object] { forget(object); },
+            Qt::DirectConnection);
+}
+
 QHash<const QObject *, ObjectNames::Entry>::const_iterator
 ObjectNames::liveEntry(const QObject *object) const
 {
@@ -119,12 +166,7 @@ QStringList ObjectNames::unanswerableThreads(const QList<QObject *> &candidates)
     for (const QObject *o : candidates) {
         if (state(o) != State::Unanswerable)
             continue;
-        // The QThread object lives on the thread that made it, usually this one, and its
-        // name is set before it starts (as threadOf() reads it).
-        const QThread *t = o->thread();
-        QString name = t ? t->objectName() : QString();
-        if (name.isEmpty())
-            name = QStringLiteral("an unnamed thread");
+        const QString name = threadName(o->thread());
         if (!out.contains(name))
             out << name;
     }
@@ -204,7 +246,26 @@ QString nameOf(const QObject *object)
 {
     if (object->thread() == QThread::currentThread())
         return object->objectName();
-    return ObjectNames::get().name(object).value_or(QString());
+    ObjectNames &names = ObjectNames::get();
+    if (std::optional<QString> name = names.name(object))
+        return *name;
+    names.askForGuiCopy(object);
+    return { };
+}
+
+QString threadName(const QThread *thread)
+{
+    if (!thread)
+        return QStringLiteral("an unnamed thread");
+    std::optional<QString> name;
+    if (thread->thread() == QThread::currentThread()) {
+        name = thread->objectName();
+    } else {
+        name = ObjectNames::get().name(thread);
+    }
+    if (!name)
+        return QStringLiteral("a thread whose name isn't known");
+    return name->isEmpty() ? QStringLiteral("an unnamed thread") : *name;
 }
 
 } // namespace Sonde::Detail

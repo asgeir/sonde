@@ -7,6 +7,7 @@
 #include "bridge.h"
 #include "bridgecommand.h"
 #include "common.h"
+#include "localname_p.h"
 
 #include <QtCore/QEventLoop>
 #include <QtCore/QJsonDocument>
@@ -97,6 +98,9 @@ bool Stream::isOpen() const
 void Stream::connectLocal()
 {
     const QDeadlineTimer deadline(std::chrono::seconds(m_target.waitSeconds));
+    // Qt reports a name no socket can have as one nothing listens on: don't wait for it.
+    if (const QString problem = LocalName::nameProblem(m_target.local); !problem.isEmpty())
+        fail(QStringLiteral("cannot connect to %1: %2").arg(describe(), problem), 1);
     bool announced = false;
     while (true) {
         m_socket = std::make_unique<QLocalSocket>();

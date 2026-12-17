@@ -90,8 +90,9 @@ bool LocalTransport::listen(const QString &name)
             return true;
         }
     }
+    const QString problem = LocalName::nameProblem(name);
     qWarning("Sonde: cannot listen on local socket '%s': %s", qPrintable(name),
-             qPrintable(m_server->errorString()));
+             qPrintable(problem.isEmpty() ? m_server->errorString() : problem));
     return false;
 }
 

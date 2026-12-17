@@ -510,6 +510,19 @@ def run_requests_before_the_application(env):
     check(ok, f"with --hold 1, the call is refused when the hold runs out ({r})")
     ok, r = refused(["--wait-timeout", "2", "--answer-after", "0"], "nothing listens there yet")
     check(ok, f"and with --wait-timeout 2, when the wait gives up ({r})")
+    if os.name != "nt":
+        # A name no socket can have is refused, saying why, not waited for: the bridge
+        # answers initialize with the error and exits, as for any failure it won't wait out.
+        client = StdioClient([program(BRIDGE), "--wait-timeout", "30", "--answer-after", "0",
+                              "x" * 200], stderr=subprocess.DEVNULL)
+        try:
+            client.send(initialize("smoke", protocol="2025-06-18"))
+            r, _ = client.receive(lambda m: m.get("id") == 1)
+        finally:
+            client.close()
+        check(r is not None
+              and "a local socket's path can have" in r.get("error", {}).get("message", ""),
+              f"a socket path that is too long is refused, saying so ({r})")
 
 
 def run_answer_early_no_text(env):

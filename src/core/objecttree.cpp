@@ -263,8 +263,10 @@ QObjectList roots()
                 // Only an object without a parent can move, so only a root comes from
                 // another thread.
                 syncWithMoveHere(o);
-                // Its name is read on its own thread, and kept (design 0119).
+                // Its name is read on its own thread, and kept (design 0119), and so is its
+                // thread's, when the QThread object is another thread's.
                 Detail::ObjectNames::get().watch(o);
+                Detail::ObjectNames::get().watch(o->thread());
                 out.append(o);
             }
         }
@@ -279,10 +281,8 @@ QString threadOf(const QObject *object)
     const QThread *t = object->thread();
     if (t == QThread::currentThread())
         return { };
-    // The QThread object lives on the thread that made it, usually this one; its name is
-    // set once, before the thread starts.
-    const QString name = t ? t->objectName() : QString();
-    return name.isEmpty() ? QStringLiteral("an unnamed thread") : name;
+    // Read from its copy when the QThread object is another thread's (roots() watches it).
+    return Detail::threadName(t);
 }
 
 QObjectList children(QObject *object)

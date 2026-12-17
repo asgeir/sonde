@@ -1236,6 +1236,23 @@ TEST(LocalCalls, WaitsForAServerThatComesLater)
     EXPECT_NE(out.find("test_echo "), std::string::npos) << out;
 }
 
+#if !defined(Q_OS_WIN)
+TEST(LocalCalls, ANameNoSocketCanHaveIsRefusedAtOnceSayingWhy)
+{
+    // Qt reports a path too long for a socket's address as one nothing listens on: this
+    // says why, before any wait (with one, a wait's end says "(waited 30 s)").
+    const QString name = QString(200, u'x');
+    Options options = localOptions(name);
+    options.wait = 30;
+    const QString why = failure([&] { toolsCommand(options, QStringLiteral("tools"), { }); });
+    EXPECT_TRUE(why.startsWith(
+            QStringLiteral("cannot connect to the local socket '%1': its path, ").arg(name)))
+            << why.toStdString();
+    EXPECT_TRUE(why.contains(QStringLiteral("a local socket's path can have")))
+            << why.toStdString();
+}
+#endif
+
 TEST(LocalCalls, WaitGivesUpWithAClearError)
 {
     const QString name = SondeTest::uniqueName(QStringLiteral("cli-local-nobody"));

@@ -104,17 +104,24 @@ public:
                              if (m_socket.state() == QLocalSocket::ConnectedState
                                  || error == QLocalSocket::PeerClosedError)
                                  return;
-                             // Only "not there (yet)" is worth waiting for.
+                             // Only "not there (yet)" is worth waiting for: not a name no
+                             // socket can have, which Qt reports as not found too.
+                             const QString problem = LocalName::nameProblem(m_name);
                              Failure f;
-                             f.transient = error == QLocalSocket::ServerNotFoundError
-                                     || error == QLocalSocket::ConnectionRefusedError
-                                     || error == QLocalSocket::SocketTimeoutError;
+                             f.transient = problem.isEmpty()
+                                     && (error == QLocalSocket::ServerNotFoundError
+                                         || error == QLocalSocket::ConnectionRefusedError
+                                         || error == QLocalSocket::SocketTimeoutError);
                              f.accessDenied = error == QLocalSocket::SocketAccessError;
                              // Qt calls a name nothing listens on "Invalid name", which reads
                              // as if the name were wrong (design 0121).
-                             f.message = error == QLocalSocket::ServerNotFoundError
-                                     ? QStringLiteral("nothing listens there yet")
-                                     : m_socket.errorString();
+                             if (!problem.isEmpty()) {
+                                 f.message = problem;
+                             } else if (error == QLocalSocket::ServerNotFoundError) {
+                                 f.message = QStringLiteral("nothing listens there yet");
+                             } else {
+                                 f.message = m_socket.errorString();
+                             }
                              failed(f);
                          });
     }
