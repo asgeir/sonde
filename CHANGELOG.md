@@ -3,6 +3,21 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **What a signal is connected to,** without emitting it: `object_inspect` with
+  `"connections": true` lists under each signal its receivers, the method or function
+  each calls, and the connection's type
+  ([what a signal is connected to](docs/guide/tools.md#what-is-a-signal-connected-to),
+  design [0125](docs/design/0125-what-a-signal-is-connected-to.md)). An agent asked
+  what a button does had to press it to find out. QML's handlers and bindings, and
+  Sonde's own connections, are counted rather than listed; a receiver of another
+  thread is given only by its id, and its name where Sonde keeps a copy. Sonde reads
+  Qt's private connection lists through a copy of their layout, which it checks
+  against the running Qt first.
+
 ## 1.18.0 (2026-12-17)
 
 ### Changed

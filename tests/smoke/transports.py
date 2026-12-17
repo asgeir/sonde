@@ -78,9 +78,17 @@ def run_http():
     r, text = c.call("object_inspect", object="nameEdit", methods=False)
     check('text: QString = "Ada"' in text, "line edit received typed text")
 
+    # What the button does (design 0125): the window's lambda, and the watch counted apart.
+    r, text = c.call("object_inspect", object="greetButton", filter="clicked", connections=True)
+    # The lambda is named where the binary has symbols, else by module and offset.
+    check("void clicked(bool)\n    -> " in text and "QMainWindow#mainWindow  " in text and "  auto" in text,
+          f"object_inspect lists what clicked(bool) is connected to: {text}")
     r, text = c.call("signal_watch", object="greetButton", signal="clicked")
     check(not r.get("isError"), f"signal_watch: {text}")
     watch = r["structuredContent"]["watch"]
+    r, text = c.call("object_inspect", object="greetButton", filter="clicked", connections=True)
+    check("void clicked(bool) (and 1 of Sonde's own)\n    -> " in text and text.count("->") == 1,
+          f"object_inspect counts the watch as Sonde's own: {text}")
     r, text = c.call("event_read")
     last = r["structuredContent"]["lastSequence"]
 

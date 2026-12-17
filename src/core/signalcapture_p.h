@@ -106,6 +106,12 @@ std::pair<qint64, qint64> watchEmission(const WatchSlots &records, const QObject
 /// @brief Notes that Sonde connected (@p delta 1) or disconnected (-1) one of its own
 ///        objects to @p signalIndex of @p sender, which the count of connections leaves out.
 void ownConnection(const QObject *sender, int signalIndex, int delta);
+/// @brief Notes that @p receiver, one of Sonde's objects, gained (@p delta 1) or lost (-1)
+///        a connection to an object of the application (design 0125).
+void ownReceiver(const QObject *receiver, int delta);
+/// @brief Whether @p receiver is one of Sonde's, connected to an object of the application.
+///        Compares addresses only, so any thread.
+bool isOwnReceiver(const QObject *receiver);
 /// @brief @p signal's index among all the signals of its class, as Qt's callbacks give it.
 int signalIndexOf(const QMetaMethod &signal);
 /// @brief What a trace or watch with slots can't see (design 0103, section 8), as it says it.
@@ -116,6 +122,15 @@ SONDE_CORE_EXPORT void forceLayoutProblemForTest(const QString &problem);
 /// @brief Tests only: makes the layout check report that it can't read a slot object's
 ///        member-function pointer (design 0113) when @p problem, as if it had failed.
 SONDE_CORE_EXPORT void forceMemberSlotProblemForTest(bool problem);
+/// @brief The name of slot object @p slotObject's function, as traces name it (design 0113);
+///        a member-function pointer's own name only if @p memberReadable.
+QJsonValue slotObjectFunction(const void *slotObject, bool memberReadable);
+/// @brief Whether @p receiver's method @p methodIndex is one of Sonde's own (a trace's
+///        handler, a watch's watcher). On @p receiver's thread.
+bool isSondesReceiver(const QObject *receiver, int methodIndex);
+/// @brief QObject::receivers() of @p signal of @p sender: its connections, QML's handlers
+///        included.
+int connectionCount(const QObject *sender, const QMetaMethod &signal);
 /// @brief Registers the event-notify callback (design 0103, decision 3), once.
 void registerEventNotify();
 /// @brief Whether the event-notify callback was registered as Sonde's library loaded, because

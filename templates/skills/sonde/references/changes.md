@@ -2,7 +2,7 @@
 
 # Checking changes over steps and time
 
-Read this for waiting for the application, what a step changed, whether a value changes smoothly, whether a signal fired and what fired, and applications with worker threads. Sections of Sonde's guides, as of Sonde 1.18.0.
+Read this for waiting for the application, what a step changed, whether a value changes smoothly, what a signal is connected to, whether it fired and what fired, and applications with worker threads. Sections of Sonde's guides, as of Sonde 1.18.0.
 
 ## Waiting for the application
 
@@ -101,6 +101,46 @@ by default, at most 60) and reports how they changed:
 A stall (the main thread blocked) shows in `app_status` and the stack
 samples; a hitch here can happen while the main thread runs fine, such as
 when the application pauses its own clock.
+
+## What is a signal connected to?
+
+`object_inspect` with `"connections": true` lists, under each signal, what it
+is connected to: the receiving object, the method or function it calls, and
+the connection's type. With `filter`, only the signals you name, so it
+answers "what does this button do?" without pressing it:
+
+```text
+signals:
+  void clicked(bool)
+    -> @0x16eed94a0 QMainWindow#mainWindow  MainWindow::MainWindow()::'lambda'()  auto
+  void clicked()
+```
+
+- **The order** is the order Qt calls them in.
+- **A method** is given by its signature; **a lambda, a function or a
+  member-function pointer** by its function's name, as a trace names slots
+  ([which slots ran](#which-slots-ran-slots)): where the binary has no symbols, by
+  its module and offset.
+- **A receiver of another thread** is "an object of another thread", with its
+  id, and its name if Sonde keeps a copy of it
+  ([worker threads](#applications-with-worker-threads)). Sonde reads nothing
+  else of it: that thread may disconnect it, or destroy it, at any moment.
+- **QML's handlers and bindings** aren't in Qt's lists: a signal says how many
+  there are, "(2 from QML)". `qml_binding` says which bindings depend on what.
+- **Sonde's own** connections, a watch's or a trace's, are counted, "(and 1 of
+  Sonde's own)", not listed.
+- **A clone,** `clicked()` beside `clicked(bool)`, has no connections of its
+  own: Qt keeps them under the signal with every argument.
+
+It reads Qt's private lists, through a copy of their layout that Sonde
+checks against the running Qt before it relies on it. If the check fails, the
+reply says that connections aren't listed, and why, and gives the rest (design
+[0125](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0125-what-a-signal-is-connected-to.md)).
+
+In structured content each signal is `{"signature", "connections": [...]}`,
+with `fromQml` and `sondes` counts where there are any; each connection is
+`{"receiver", "description", "slot", "type"}`, or `{"receiver",
+"description", "otherThread": true}`.
 
 ## Did the signal fire?
 

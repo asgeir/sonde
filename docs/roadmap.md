@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **What a signal is connected to** ([0125](design/0125-what-a-signal-is-connected-to.md)):
-  an option of `object_inspect` that lists each signal's connections without emitting it,
-  from the rough edge of 2026-12-16. Accepted; the implementation is next.
+Nothing: the next item comes from *Next*, when the maintainer picks it.
 
 ## Next
 

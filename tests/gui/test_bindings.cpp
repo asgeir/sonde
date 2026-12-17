@@ -34,6 +34,7 @@ protected:
                 property int count: 3
                 property int doubled: count * 2      // declared in QML, bound
                 property int plain: 7                // declared in QML, a literal
+                onPlainChanged: console.log("plain")  // a handler, for object_inspect
                 Rectangle {
                     id: box
                     objectName: "bindingBox"
@@ -231,4 +232,21 @@ TEST_F(BindingTest, TellsDelegatesApartByTheirValues)
     ASSERT_NE(inner, nullptr);
     const QString t = binding(ObjectTree::idFor(inner), QStringLiteral("enabled"));
     EXPECT_TRUE(t.contains(QStringLiteral("enabled: bound"))) << t.toStdString();
+}
+
+TEST_F(BindingTest, InspectCountsQmlsConnectionsWithoutListingThem)
+{
+    // Design 0125: QML's handlers and bindings aren't in Qt's connection lists.
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("bindingRoot") },
+                             { QStringLiteral("filter"), QStringLiteral("Changed") },
+                             { QStringLiteral("connections"), true } });
+    // A handler...
+    EXPECT_TRUE(t.contains(QStringLiteral("  void plainChanged() (1 from QML)")))
+            << t.toStdString();
+    // ...and bindings that depend on the property: Qt counts them alike.
+    EXPECT_TRUE(t.contains(QStringLiteral("  void countChanged() (1 from QML)\n")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("  void doubledChanged()\n"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("->"))) << t.toStdString();
 }

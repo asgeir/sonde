@@ -348,6 +348,8 @@ public:
                                             Qt::DirectConnection, nullptr);
         if (m_connection && !m_counted.exchange(true))
             SlotRecording::ownConnection(m_senderKey, m_signalIndex, 1);
+        if (m_connection)
+            SlotRecording::ownReceiver(this, 1);
         return static_cast<bool>(m_connection);
     }
     Q_DISABLE_COPY_MOVE(SignalWatcher)
@@ -393,8 +395,10 @@ private:
     /// @brief Takes the connection out of the count of Sonde's own, once.
     void uncount()
     {
-        if (m_counted.exchange(false))
+        if (m_counted.exchange(false)) {
             SlotRecording::ownConnection(m_senderKey, m_signalIndex, -1);
+            SlotRecording::ownReceiver(this, -1);
+        }
     }
 
     /// @brief Emits one event for an emission whose arguments are argv[1..n].

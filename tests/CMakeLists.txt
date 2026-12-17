@@ -64,6 +64,7 @@ sonde_add_test(sonde_core_tests
     core/test_httpparser.cpp
     core/test_limits.cpp
     core/test_protocollimits.cpp
+    core/test_connections.cpp
     core/test_signals.cpp
     core/test_slots.cpp
     core/test_state.cpp
@@ -95,7 +96,8 @@ if(TARGET Qt6::CorePrivate)
     endforeach()
 endif()
 if(_sonde_qobject_p)
-    target_sources(sonde_core_tests PRIVATE core/test_signalspylayout.cpp)
+    target_sources(sonde_core_tests PRIVATE core/test_signalspylayout.cpp
+                                            core/test_connectionslayout.cpp)
     target_link_libraries(sonde_core_tests PRIVATE Qt6::CorePrivate)
 else()
     message(STATUS "Qt's private headers aren't installed: the signal-spy layout test is left out")

@@ -49,10 +49,12 @@ REFERENCES = [
       ("docs/guide/tools.md", "Coordinates and screenshots")]),
     ("changes.md", "Checking changes over steps and time",
      "waiting for the application, what a step changed, whether a value changes smoothly, "
-     "whether a signal fired and what fired, and applications with worker threads",
+     "what a signal is connected to, whether it fired and what fired, and applications "
+     "with worker threads",
      [("docs/guide/tools.md", "Waiting for the application"),
       ("docs/guide/tools.md", "What did that change?"),
       ("docs/guide/tools.md", "Does it change smoothly? `state_record`"),
+      ("docs/guide/tools.md", "What is a signal connected to?"),
       ("docs/guide/tools.md", "Did the signal fire?"),
       ("docs/guide/tools.md", "What fired? `signal_trace_start`"),
       ("docs/guide/tools.md", "Applications with worker threads")]),

@@ -28,6 +28,9 @@ for [the tour](using.md#the-tour).
 - **An object's state:** properties, signals, slots and invokables, which
   properties are bound, and where a QML object is declared
   (`object_inspect`; [which tool](tools.md#which-tool-answers-my-question))
+- **What a signal is connected to,** each receiver and the method or function
+  it calls, without emitting it (`object_inspect` with `connections`;
+  [what a signal is connected to](tools.md#what-is-a-signal-connected-to))
 - **Long values cut to fit:** a long string, list or map, and a reply's values
   past a megabyte, with a note on how to read the rest
   ([long values](tools.md#long-values))
