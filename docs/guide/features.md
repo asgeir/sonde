@@ -126,8 +126,9 @@ for [the tour](using.md#the-tour).
   the one it happened inside (`signal_trace_start`;
   [what fired?](tools.md#what-fired-signal_trace_start))
 - **Which slots each signal ran,** queued ones too, on which thread and for how long,
-  as a tree by cause across threads (`slots` on `signal_trace_start` and
-  `signal_watch`; [which slots ran?](tools.md#which-slots-ran-slots))
+  as a tree by cause across threads, and at the end, the connections it couldn't see
+  run, by name (`slots` on `signal_trace_start` and `signal_watch`;
+  [which slots ran?](tools.md#which-slots-ran-slots))
 - **The application's log as events,** from before the agent connected
   (`event_read`, `event_wait`; [events](tools.md#the-application-log-and-other-events))
 - **Stalls:** each time the main thread was blocked, and for how long

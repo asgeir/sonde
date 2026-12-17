@@ -18,6 +18,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   Qt's private connection lists through a copy of their layout, which it checks
   against the running Qt first.
 
+- **A trace or watch with `slots` names the connections it didn't see,** when it
+  ends: the lambdas and member-function pointers called directly, which Qt gives
+  Sonde no hook for, are listed by receiver and function after the summary, and in
+  each signal's `unseenConnections`
+  ([which slots ran](docs/guide/tools.md#which-slots-ran-slots), design
+  [0126](docs/design/0126-naming-the-unseen-slots.md)). Before, the end said only
+  how many deliveries weren't seen. `signal_trace_stop` and `signal_unwatch` now wait
+  for the sender's thread to read them, up to the server's response limit.
+
 ## 1.18.0 (2026-12-17)
 
 ### Changed

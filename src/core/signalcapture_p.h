@@ -8,9 +8,12 @@
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaMethod>
+#include <QtCore/QPointer>
 #include <QtCore/QStringList>
 #include <QtCore/QVariantList>
 
+#include <chrono>
+#include <functional>
 #include <memory>
 #include <mutex>
 
@@ -97,6 +100,12 @@ std::shared_ptr<WatchSlots> startWatch(int watch, QObject *sender,
                                        const std::shared_ptr<SignalSink> &sink, QString *why);
 /// @brief Stops @p slots recording (once). Main thread.
 void stopWatch(WatchSlots &records);
+/// @brief Names what the deliveries @p records didn't see could have been (design 0126):
+///        reads the connections of @p sender, the watched object, on its thread, and calls
+///        @p done here with the note's lines, empty if there is nothing to name. Main thread,
+///        after stopWatch(); dropped if @p context goes first.
+void nameUnseen(const WatchSlots &records, const QPointer<QObject> &sender, QObject *context,
+                std::chrono::milliseconds limit, std::function<void(const QStringList &)> done);
 /// @brief What @p slots recorded, for signal_unwatch's reply.
 QString watchCounts(const WatchSlots &records);
 /// @brief The number of the emission of @p signalIndex of @p sender under way on this thread,

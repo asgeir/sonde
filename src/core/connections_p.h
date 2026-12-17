@@ -7,12 +7,16 @@
 
 #include <sonde/sonde_core_export.h>
 
+#include <QtCore/QJsonObject>
 #include <QtCore/QJsonValue>
 #include <QtCore/QList>
 #include <QtCore/QObject>
+#include <QtCore/QPointer>
 #include <QtCore/QString>
 
 #include <atomic>
+#include <chrono>
+#include <functional>
 
 namespace Sonde::Detail {
 
@@ -112,5 +116,52 @@ SONDE_CORE_EXPORT void forceConnectionsProblemForTest(const QString &problem);
 ///        object or remembering it: for an object of another thread, which may be going.
 ///        Defined with idFor(), in objecttree.cpp.
 QString idForAddress(const void *address);
+
+/// @brief One connection, described: what object_inspect shows of it (design 0125), and what
+///        a trace's unseen deliveries are named by (design 0126).
+struct ConnectionRow
+{
+    QString receiver; ///< The receiver's id.
+    QString description; ///< The receiver, described; "an object of another thread" for one.
+    QString slot; ///< A method's signature; empty for a function, or another thread's.
+    QJsonValue function; ///< A slot object's function, as traces name it; else undefined.
+    QString type; ///< auto, direct, queued or blocking queued; empty for another thread's.
+    bool otherThread = false; ///< Its receiver is of another thread: only its id is known.
+
+    /// @brief What is called, as text: the slot, or the function's name, or its module and
+    ///        offset; empty for another thread's receiver.
+    QString callee() const;
+    /// @brief "-> receiver  callee  type", as object_inspect lists it.
+    QString line() const;
+    /// @brief As data: receiver, description, then slot and type, or otherThread.
+    QJsonObject toJson() const;
+};
+
+/// @brief @p fact, described. On the sender's thread, where it was read.
+ConnectionRow describeConnection(const ConnectionFacts &fact);
+
+/// @brief The connections of some signals of one object, to be read on its thread.
+struct ConnectionRequest
+{
+    QPointer<QObject> sender; ///< Taken on the main thread; null if it has gone.
+    QList<int> signalIndexes; ///< Qt's signal indexes.
+};
+
+/// @brief What came back for one ConnectionRequest.
+struct ConnectionAnswer
+{
+    /// @brief For each signal, its connections less Sonde's own, in the order Qt calls them.
+    QList<QList<ConnectionRow>> rows;
+    QString why; ///< Why there are none, when they couldn't be read; else empty.
+};
+
+/// @brief Reads @p requests, each on its sender's thread: at once for this thread's, else
+///        through the thread's port (design 0062) or its event loop. Calls @p done on this
+///        thread, with the answers in order, when all have come, or after @p limit (0: no limit),
+///        when those not come say why; at once if every sender is of this thread. Dropped if
+///        @p context goes first. Main thread.
+void readConnections(const QList<ConnectionRequest> &requests, QObject *context,
+                     std::chrono::milliseconds limit,
+                     std::function<void(const QList<ConnectionAnswer> &)> done);
 
 } // namespace Sonde::Detail

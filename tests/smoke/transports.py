@@ -83,7 +83,7 @@ def run_http():
     # The lambda is named where the binary has symbols, else by module and offset.
     check("void clicked(bool)\n    -> " in text and "QMainWindow#mainWindow  " in text and "  auto" in text,
           f"object_inspect lists what clicked(bool) is connected to: {text}")
-    r, text = c.call("signal_watch", object="greetButton", signal="clicked")
+    r, text = c.call("signal_watch", object="greetButton", signal="clicked", slots=True)
     check(not r.get("isError"), f"signal_watch: {text}")
     watch = r["structuredContent"]["watch"]
     r, text = c.call("object_inspect", object="greetButton", filter="clicked", connections=True)
@@ -99,6 +99,10 @@ def run_http():
     check(r["structuredContent"]["matched"] and "clicked(false)" in text, f"signal_watch saw clicked(): {text}")
     r, text = c.call("signal_unwatch", watch=watch)
     check(not r.get("isError"), f"signal_unwatch: {text}")
+    # The lambda's delivery isn't seen: the end names it (design 0126).
+    check("Not seen, of the connections there at the end:\n" in text
+          and "clicked(bool), 1 not seen:\n    -> " in text and "QMainWindow#mainWindow  " in text,
+          f"signal_unwatch names the connection it didn't see: {text}")
     r, text = c.call("state_wait", object="greetingLabel", property="text", contains="Ada", timeoutMs=2000)
     check(r["structuredContent"]["met"], f"state_wait sees the greeting: {text}")
     r, text = c.call("object_inspect", object="greetingLabel", methods=False)
