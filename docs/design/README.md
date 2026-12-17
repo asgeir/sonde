@@ -137,6 +137,7 @@ supersedes it.
 | [0122](0122-guidance-agents-find.md) | Guidance that agents using Sonde find, and how to tell | Accepted | |
 | [0123](0123-guidance-agents-reach.md) | Guidance that reaches agents using Sonde | Implemented | 2026-12-16 |
 | [0124](0124-documentation-agents-developing-sonde-find.md) | Documentation that agents developing Sonde find, and how to tell | Implemented | 2026-12-16 |
+| [0125](0125-what-a-signal-is-connected-to.md) | What a signal is connected to | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

@@ -21,7 +21,7 @@ the entry links to it.
   read-only listing of an object's signals and their receivers, each receiver's object
   and, where Qt keeps one, its method. Lambdas and member-function pointers have no
   method name (as with `slots`, above), but the receiving object is still known. Needs a
-  design: it reads Qt's private connection lists, across threads.
+  design: it reads Qt's private connection lists, across threads. Design [0125](design/0125-what-a-signal-is-connected-to.md).
 
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
@@ -44,7 +44,11 @@ the entry links to it.
   build-and-check section.
   Changed in "Name the screenshot in the skill's trigger (0098)": the trigger now names
   the screenshot and what it misses ([0098](design/0098-checking-through-sonde.md)).
-  Whether that is enough is for its four measuring runs.
+  Whether that is enough is for its four measuring runs. They were run (0098's
+  implementation notes): with the new wording, three of four agents loaded the skill and
+  checked their fix through Sonde, against none of four before; the fourth again judged
+  screenshots enough. Four runs suggest it, not prove it, so it stays open until a field
+  test sees it again.
 
 ## Fixed
 
