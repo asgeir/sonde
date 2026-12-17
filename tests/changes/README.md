@@ -74,7 +74,8 @@ Options:
   those.
 - `--repeats 3`: run each task three times.
 - `--max-turns` (400), `--max-budget` (15 USD) and `--minutes` (90): the limits of one
-  run. The trial run of `implement-0112` took 11 minutes and about 3 USD.
+  run. The trial run of `implement-0112` took 11 minutes and about 3 USD; the baseline's 18 runs
+  took 80 minutes and 21 USD ([the results](../../docs/field-tests/changes.md)).
 - `--memory 6g`, `--cpus 8`: the container's limits.
 - `--no-build`: use the images as they are.
 - `--rescore DIR`: score a finished batch's transcripts again, after changing how
@@ -112,7 +113,8 @@ scored:
   - the task's hidden checks pass;
   - it added tests of its own (a design or a fix).
 - **docs:**
-  - the changelog has an entry that links a guide (a design or a fix);
+  - the changelog has an entry, and the entry it is in links a guide (a design or a fix): a
+    line added to an Unreleased entry counts;
   - `features.md` has a line, and a guide names the feature (a new feature);
   - the design document says Implemented and names its commit, and so does the roster
     (an accepted design);

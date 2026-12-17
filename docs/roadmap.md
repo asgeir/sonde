@@ -11,11 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Whole changes by agents changing Sonde** (the second part of
-  [0124](design/0124-documentation-agents-developing-sonde-find.md)): design
-  [0127](design/0127-whole-changes-by-agents-changing-sonde.md). The runner and its six
-  tasks are built ([tests/changes](../tests/changes/README.md)), and a trial run passed
-  every step; next, the baseline: 3 runs of each task on Opus.
+- Nothing started; the next item is the maintainer's choice from "Next".
 
 ## Next
 

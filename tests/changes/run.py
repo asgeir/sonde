@@ -256,8 +256,10 @@ class Run:
             added = [line for line in changelog.splitlines() if line.startswith("+")
                      and not line.startswith("+++")]
             add("docs", "the changelog has an entry", bool(added))
+            entries = changelog_entries(self.exec(f"git diff -U0 {start} -- CHANGELOG.md")[1],
+                                        self.exec("cat CHANGELOG.md")[1])
             add("docs", "the changelog entry links a guide",
-                any("guide/" in line for line in added), "\n".join(added))
+                any("guide/" in entry for entry in entries), "\n\n".join(entries))
         if t.feature:
             add("docs", "features.md has a line", "docs/guide/features.md" in changed)
         for phrase in t.guide_mentions:
@@ -428,6 +430,26 @@ class Run:
         finally:
             self.stop_container()
             self.empty_copy()
+
+
+def changelog_entries(diff, text):
+    """The whole changelog entries the diff's added lines are in. Extending an Unreleased
+    entry is as good as adding one: its link to a guide may be on a line the diff kept."""
+    lines = text.splitlines()
+    entries = []
+    for match in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        first, count = int(match.group(1)), int(match.group(2) or 1)
+        for number in range(first, first + count):
+            begin = number - 1
+            while begin > 0 and not lines[begin].startswith(("- ", "#")) and lines[begin]:
+                begin -= 1
+            end = number
+            while end < len(lines) and lines[end].startswith("  "):
+                end += 1
+            entry = "\n".join(lines[begin:end])
+            if entry not in entries:
+                entries.append(entry)
+    return entries
 
 
 def summary(records):
