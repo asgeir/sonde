@@ -407,8 +407,8 @@ void ServerPrivate::startResourceRead(const QJsonValue &id, const QJsonObject &p
                     error.isEmpty() ? QStringLiteral("read") : QStringLiteral("error: ") + error });
     };
     // Names of other threads' new objects first, as for a tool call (design 0119).
-    homeLink->run([this, read = std::move(read)] {
-        if (!waitForNames(read))
+    homeLink->run([this, read = std::move(read), posted = nowMs()] {
+        if (!waitForNames(posted, read))
             read();
     });
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
@@ -647,16 +647,18 @@ bool ServerPrivate::noteIsNew(const QString &sessionId, const QString &part,
     return true;
 }
 
-bool ServerPrivate::waitForNames(std::function<void()> then) const
+bool ServerPrivate::waitForNames(qint64 postedAtMs, std::function<void()> then) const
 {
     if (!QCoreApplication::instance())
         return false;
     (void)ObjectTree::roots(); // asks each new object of another thread for its name
-    // Half the start limit, so a slow thread's name can't make the call itself time out.
-    const std::chrono::milliseconds limit =
-            limits.guiResponseTimeout > std::chrono::milliseconds::zero()
-            ? limits.guiResponseTimeout / 2
-            : std::chrono::milliseconds(2500);
+    // Half of what is left of the start limit, which counts from when the call was posted:
+    // a slow thread's name must not make the call time out as if the main thread had.
+    std::chrono::milliseconds limit(2500);
+    if (limits.guiResponseTimeout > std::chrono::milliseconds::zero()) {
+        const qint64 left = limits.guiResponseTimeout.count() - (nowMs() - postedAtMs);
+        limit = std::chrono::milliseconds(std::max<qint64>(left, 0) / 2);
+    }
     return Detail::ObjectNames::get().waitForComing(limit, q, std::move(then));
 }
 
@@ -665,7 +667,7 @@ void ServerPrivate::startToolCall(const std::shared_ptr<ToolCallPrivate> &call) 
     if (!call->namesAsked) {
         // Names of other threads' new objects first, so its specs match them (design 0119).
         call->namesAsked = true;
-        if (waitForNames([this, call] { startToolCall(call); }))
+        if (waitForNames(call->postedAtMs, [this, call] { startToolCall(call); }))
             return;
     }
     const auto it = tools.constFind(call->toolName);

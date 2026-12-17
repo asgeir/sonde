@@ -56,8 +56,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   `objectName()` is a bindable property, which no other thread may read: Sonde's read
   raced with the object's moves between worker threads, and could register itself in a
   binding that the worker was evaluating. Sonde now reads the name on the object's own
-  thread and follows `objectNameChanged`; the first call after such an object appears
-  waits for it, usually a few milliseconds. On a thread that runs no event loop and pumps
+  thread and follows `objectNameChanged`; the calls made as such an object appears wait
+  for it together, usually a few milliseconds, and never so long that the wait alone
+  makes a call time out. On a thread that runs no event loop and pumps
   no port, objects are found by class or id, and a spec by name says why. This was
   1.17.0's known issue.
 

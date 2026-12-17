@@ -606,9 +606,11 @@ public:
     ///        handler hasn't started within limits.guiResponseTimeout.
     void armStartTimeout(const std::shared_ptr<ToolCallPrivate> &call) const;
     /// @brief Asks the roots providers' new objects of other threads their names, and, if any
-    ///        is coming, calls @p then once they are in or after a limit (design 0119).
+    ///        is coming, calls @p then once they are in or after a limit (design 0119): half
+    ///        of what is left of limits.guiResponseTimeout for a call posted at
+    ///        @p postedAtMs (nowMs()), so that the wait can't make it time out.
     ///        @return false, without calling @p then, if there is nothing to wait for.
-    bool waitForNames(std::function<void()> then) const;
+    bool waitForNames(qint64 postedAtMs, std::function<void()> then) const;
 
     // --- a call that blocks the main thread (design 0058)
     /// @brief A resource read the server's thread has started (sessions' thread).
