@@ -29,6 +29,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`layout_explain` finds a widget in a nested layout**
+  ([why is it that size?](docs/guide/tools.md#why-is-it-that-size)). A widget in a
+  layout inside its parent's layout, such as a form row, was said to be "not managed by
+  its parent's layout", with the outer layout and index -1. Now `inLayout` is the
+  layout that holds it, at any depth, with its index.
 - **A socket path too long for a Unix socket is said to be,** by `sonde-bridge`, `sonde`
   and the application ([containers](docs/guide/containers.md#troubleshooting)). Qt
   reports it as a name nothing listens on, so the bridge waited, saying "nothing listens

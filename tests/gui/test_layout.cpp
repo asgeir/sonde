@@ -4,6 +4,9 @@
 
 #include <sonde/objecttree.h>
 
+#include <QtWidgets/QFormLayout>
+#include <QtWidgets/QHBoxLayout>
+
 using namespace Sonde;
 using namespace SondeTest;
 
@@ -134,6 +137,65 @@ TEST_F(GuiTest, WidgetsDrawnOverFromAnotherSubtreeAreListed)
     const QJsonObject clear = layoutOf(client.get(), QStringLiteral("cityField"));
     EXPECT_TRUE(clear.value(QStringLiteral("siblingsAbove")).toArray().isEmpty())
             << QJsonDocument(clear).toJson().toStdString();
+}
+
+TEST_F(GuiTest, WidgetInANestedLayoutIsInThatLayout)
+{
+    // QLayout::indexOf() doesn't look in child layouts: a field in a form inside the
+    // window's box layout was once said to be "not managed by its parent's layout".
+    QWidget window;
+    auto *outer = new QVBoxLayout(&window);
+    auto *title = new QLabel(QStringLiteral("Order"));
+    title->setObjectName(QStringLiteral("orderTitle"));
+    outer->addWidget(title);
+    auto *fields = new QFormLayout;
+    fields->setObjectName(QStringLiteral("orderFields"));
+    outer->addLayout(fields);
+    auto *coupon = new QLineEdit;
+    coupon->setObjectName(QStringLiteral("couponField"));
+    fields->addRow(QStringLiteral("Coupon"), coupon);
+    auto *row = new QHBoxLayout;
+    row->setObjectName(QStringLiteral("quantityRow"));
+    fields->addRow(QStringLiteral("Quantity"), row);
+    auto *quantity = new QLineEdit;
+    quantity->setObjectName(QStringLiteral("quantityField"));
+    row->addWidget(quantity);
+    auto *loose = new QLabel(QStringLiteral("loose"), &window);
+    loose->setObjectName(QStringLiteral("looseLabel"));
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    const auto inLayoutOf = [this](const QString &spec) {
+        return layoutOf(client.get(), spec).value(QStringLiteral("inLayout")).toObject();
+    };
+    const QJsonObject inForm = inLayoutOf(QStringLiteral("couponField"));
+    EXPECT_TRUE(inForm.value(QStringLiteral("object"))
+                        .toString()
+                        .contains(QStringLiteral("QFormLayout#orderFields")))
+            << QJsonDocument(inForm).toJson().toStdString();
+    EXPECT_EQ(inForm.value(QStringLiteral("index")).toInt(), fields->indexOf(coupon));
+    EXPECT_FALSE(inForm.contains(QStringLiteral("note")));
+
+    // Two layouts down.
+    const QJsonObject inRow = inLayoutOf(QStringLiteral("quantityField"));
+    EXPECT_TRUE(inRow.value(QStringLiteral("object"))
+                        .toString()
+                        .contains(QStringLiteral("QHBoxLayout#quantityRow")))
+            << QJsonDocument(inRow).toJson().toStdString();
+    EXPECT_EQ(inRow.value(QStringLiteral("index")).toInt(), 0);
+    EXPECT_FALSE(inRow.contains(QStringLiteral("note")));
+
+    // In the outer layout itself, and in none.
+    const QJsonObject inOuter = inLayoutOf(QStringLiteral("orderTitle"));
+    EXPECT_TRUE(inOuter.value(QStringLiteral("object"))
+                        .toString()
+                        .contains(QStringLiteral("QVBoxLayout")));
+    EXPECT_EQ(inOuter.value(QStringLiteral("index")).toInt(), 0);
+    const QJsonObject inNone = inLayoutOf(QStringLiteral("looseLabel"));
+    EXPECT_EQ(inNone.value(QStringLiteral("index")).toInt(), -1);
+    EXPECT_TRUE(inNone.value(QStringLiteral("note"))
+                        .toString()
+                        .contains(QStringLiteral("not managed")));
 }
 
 TEST_F(GuiTest, QuickItemsDrawnOverFromAnotherSubtreeAreListed)

@@ -19,8 +19,8 @@ come first, as its message, and again in `notes`:
 
 The rest is the data:
 - For a widget: size hints, minimum and maximum sizes, size policy, the
-  layout it is in (or that its parent's layout doesn't manage it), and its
-  own layout.
+  layout it is in, even one nested in its parent's layout (or that no
+  layout manages it), and its own layout.
 - For a Qt Quick item: its implicit size, anchors, `z` and the clipping
   ancestor.
 

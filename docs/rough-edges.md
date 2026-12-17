@@ -12,15 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-17: `layout_explain` says a widget in a nested layout isn't in a layout.**
-  Found by a run of the [whole-change test](field-tests/changes.md), and checked on
-  acme-orders: `sonde layout_explain '{"object":"#couponEdit"}' --json` gives `inLayout`
-  as the window's `QVBoxLayout`, with `"index": -1` and "this widget is not managed by its
-  parent's layout", though the line edit is in a `QFormLayout` inside it.
-  `QLayout::indexOf()` doesn't look into nested layouts. A fix: in
-  `widgetsintegration.cpp`, search the parent's layout and the layouts in it, and give the
-  one that holds the widget as `inLayout`.
-
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on
@@ -53,6 +44,16 @@ the entry links to it.
   test sees it again.
 
 ## Fixed
+
+- **2026-12-17: `layout_explain` says a widget in a nested layout isn't in a layout.**
+  Found by a run of the [whole-change test](field-tests/changes.md), and checked on
+  acme-orders: `sonde layout_explain '{"object":"#couponEdit"}' --json` gave `inLayout`
+  as the window's `QVBoxLayout`, with `"index": -1` and "this widget is not managed by its
+  parent's layout", though the line edit is in a `QHBoxLayout` row of a `QFormLayout`
+  inside it. `QLayout::indexOf()` doesn't look into nested layouts. Fixed in "Find a
+  widget's layout among nested layouts in layout_explain": the parent's layout and those
+  nested in it are searched, and `inLayout` is the one that holds the widget, with its
+  index.
 
 - **2026-12-16: an agent can't learn what a button does without pressing it.** In the
   guidance test's `users-copy` task ([field test](field-tests/guidance.md)), a Sonnet

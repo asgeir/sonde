@@ -160,6 +160,21 @@ QJsonObject layoutJson(const QLayout *layout)
                        layout->sizeConstraint())) } };
 }
 
+/// @brief The layout that holds @p w: @p layout or one nested in it, at any depth, or null.
+const QLayout *layoutHolding(const QLayout *layout, const QWidget *w)
+{
+    if (layout->indexOf(w) >= 0)
+        return layout;
+    for (int i = 0; i < layout->count(); ++i) {
+        const QLayout *child = layout->itemAt(i)->layout();
+        if (!child)
+            continue;
+        if (const QLayout *found = layoutHolding(child, w))
+            return found;
+    }
+    return nullptr;
+}
+
 /// @brief The most widgets siblingsAbove() lists.
 constexpr qsizetype kMaxDrawnOver = 10;
 
@@ -606,8 +621,10 @@ public:
             { QStringLiteral("notes"), sizeNotes(w) },
         };
         if (const QWidget *parent = w->parentWidget(); parent && parent->layout()) {
-            QJsonObject in = layoutJson(parent->layout());
-            const int at = parent->layout()->indexOf(w);
+            // QLayout::indexOf() doesn't look in child layouts: find the one that holds w.
+            const QLayout *holder = layoutHolding(parent->layout(), w);
+            QJsonObject in = layoutJson(holder ? holder : parent->layout());
+            const int at = holder ? holder->indexOf(w) : -1;
             in.insert(QStringLiteral("index"), at);
             if (at < 0) {
                 in.insert(QStringLiteral("note"),
