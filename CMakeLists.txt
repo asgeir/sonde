@@ -37,6 +37,14 @@ else()
     set(SONDE_LIBRARY_TYPE STATIC)
 endif()
 
+# Part of another build, Sonde finds packages in its own directory scope, where the
+# application's can't see their targets: Qt's finalizer, walking the application's
+# dependencies, then warns that Qt6::Network doesn't exist, and with a static Qt it can't
+# import that module's plugins. Global, they are visible to the application too.
+if(NOT PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_FIND_PACKAGE_TARGETS_GLOBAL ON)
+endif()
+
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network)
 if(SONDE_BUILD_GRPC_EXAMPLE)
     # Only for the example and the tests: <sonde/grpc.h> is header-only, and no Sonde

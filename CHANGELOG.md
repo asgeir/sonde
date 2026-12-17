@@ -3,6 +3,15 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **An application that adds Sonde with FetchContent or `add_subdirectory` no longer gets
+  a CMake warning** that the target `Qt6::Network` doesn't exist: the Qt targets Sonde
+  finds are visible to the application too, as Qt's finalizer needs, also to import a
+  static Qt's plugins ([adding Sonde to your build](docs/guide/using.md#step-1-add-sonde-to-your-build)).
+
 ## 1.19.0 (2026-12-17)
 
 ### Added

@@ -99,9 +99,17 @@ screenshots, and has to guess the rest. With Sonde, it can ask the app:
 
 ## Try the tour
 
-Build Sonde (below), then start your agent in `examples/tour` and ask it for the tour. It
-starts a small application made for it, and shows you each part of Sonde working in it,
-chapter by chapter, as you choose ([how](docs/guide/using.md#the-tour)).
+Build Sonde with its examples, from a clone of this repository (Qt 6.8 or later, CMake
+3.24 or later):
+
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+Then start your agent in `examples/tour` and ask it for the tour. It starts a small
+application made for it, and shows you each part of Sonde working in it, chapter by
+chapter, as you choose ([how](docs/guide/using.md#the-tour)).
 
 ## See it in action
 
