@@ -13,10 +13,9 @@ is the order of work; the maintainer decides it.
 
 - **Whole changes by agents changing Sonde** (the second part of
   [0124](design/0124-documentation-agents-developing-sonde-find.md)): design
-  [0127](design/0127-whole-changes-by-agents-changing-sonde.md), accepted. Its
-  [first run](field-tests/developing.md) found agents find the documentation when asked
-  directly; what this project's history shows going wrong happens during long changes,
-  which 0127 measures in a disposable copy.
+  [0127](design/0127-whole-changes-by-agents-changing-sonde.md). The runner and its first
+  task are built ([tests/changes](../tests/changes/README.md)); next, the trial run on
+  Opus, then the other five tasks and the baseline.
 
 ## Next
 

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; the runner and its first task built |
 | **Created** | 2026-12-17 |
 | **Updated** | 2026-12-17 |
-| **Implemented in** | |
+| **Implemented in** | "Add the whole-change test's runner and its first task (0127)" (2026-12-17) |
 | **Related** | [0124](0124-documentation-agents-developing-sonde-find.md) (its second part), [0122](0122-guidance-agents-find.md) (the scoring rules), [0076](0076-the-tour-with-an-agent-as-the-user.md) (an agent on the host, the application in a container), [0029](0029-randomised-tests.md) (a locked-down container), [0104](0104-adopting-the-project-workflow.md) (the workflow being followed) |
 
 ## Summary
@@ -247,7 +247,27 @@ the batch; the write-up in `docs/field-tests/`; then a later document for what t
 
 ## Implementation notes
 
-None yet.
+- "Add the whole-change test's runner and its first task (0127)" (2026-12-17):
+  - **A runner of its own,** `tests/changes/`, not a set in the tool-list runner: the
+    image, the copy and the container are most of it, and share nothing with that runner
+    but `claude -p`. Its [README](../../tests/changes/README.md) says how to run it.
+  - **A hook keeps the file tools in the copy,** besides their allow rules. A command run
+    in the container could make a symbolic link in the copy to anywhere on the host, and
+    whether Claude Code's rules follow links can't be found out by trying. `confine.py`
+    resolves every path a file tool is given, refuses any outside the copy, and refuses any
+    tool but the five; it comes from settings outside the copy (`--settings`).
+  - **No ccache:** each run's `build/` is a Docker volume of its own, filled from the
+    image's build, and every file of the copy is given the image's source's old time, so
+    only what the agent changes is built again.
+  - **The copy has only the starting commit's history** (`git fetch` of that commit into a
+    new repository), so the real change can't be found among its objects.
+  - **No clang-tidy or Doxygen in the image:** Debian's Doxygen isn't the pinned 1.17.0,
+    and `check.py` skips both steps when they are missing. An agent's `check.py pre-push`
+    says so; the GCC build, the unit tests and the smoke test still run.
+  - **A `check.py` command the starting commit doesn't have isn't scored:** `planted`
+    came after 0112's commit.
+  - **The first task, `implement-0112`:** the dry run passes every step on the real change;
+    with nothing changed, all six hidden checks fail.
 
 ## Alternatives considered
 
