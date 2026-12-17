@@ -3,11 +3,18 @@
 
 #include "connections_p.h"
 
+#include "objectnames_p.h"
 #include "signalcapture_p.h"
 #include "signalspy_p.h"
+#include "threadport_p.h"
+
+#include <sonde/objecttree.h>
 
 #include <QtCore/QMutex>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QMetaMethod>
 #include <QtCore/QThread>
+#include <QtCore/QTimer>
 
 #include <cstddef>
 #include <cstring>
@@ -214,6 +221,233 @@ void forceConnectionsProblemForTest(const QString &problem)
 {
     const QMutexLocker lock(&forced().mutex);
     forced().problem = problem;
+}
+
+} // namespace Sonde::Detail
+
+// --- Describing and reading on each sender's thread (designs 0125, 0126) -------------------
+
+namespace Sonde::Detail {
+
+namespace {
+
+/// @brief A connection's type, as Qt::ConnectionType names it.
+QString connectionTypeName(int type)
+{
+    switch (type) {
+    case Qt::DirectConnection:
+        return QStringLiteral("direct");
+    case Qt::QueuedConnection:
+        return QStringLiteral("queued");
+    case Qt::BlockingQueuedConnection:
+        return QStringLiteral("blocking queued");
+    default:
+        return QStringLiteral("auto");
+    }
+}
+
+/// @brief Id, class and objectName of @p o, an object of this thread.
+QString briefHere(const QObject *o)
+{
+    QString s = ObjectTree::idFor(o) + QLatin1Char(' ')
+            + QString::fromLatin1(o->metaObject()->className());
+    if (!o->objectName().isEmpty())
+        s += QLatin1Char('#') + o->objectName();
+    return s;
+}
+
+/// @brief What readConnections() is waiting for.
+struct Reading
+{
+    QList<ConnectionAnswer> answers; ///< In the requests' order.
+    QList<bool> come; ///< Which have.
+    qsizetype pending = 0; ///< How many haven't.
+    bool done = false; ///< done() has been called.
+    std::function<void(const QList<ConnectionAnswer> &)> then; ///< Called once.
+
+    /// @brief Calls then(), once, saying for those not come that their thread didn't answer.
+    void finish()
+    {
+        if (done)
+            return;
+        done = true;
+        qsizetype i = 0;
+        for (ConnectionAnswer &answer : answers) {
+            if (!come.at(i++))
+                answer.why = QStringLiteral("its thread didn't answer in time");
+        }
+        then(answers);
+    }
+    /// @brief Takes answer @p i, and finishes if it was the last.
+    void take(qsizetype i, ConnectionAnswer answer)
+    {
+        if (done || come.at(i))
+            return;
+        answers.replace(i, std::move(answer));
+        come.replace(i, true);
+        if (--pending == 0)
+            finish();
+    }
+};
+
+/// @brief The connections of @p indexes of @p sender, described; on its thread.
+ConnectionAnswer readHere(const QObject *sender, const QList<int> &indexes)
+{
+    ConnectionAnswer answer;
+    const QList<QList<ConnectionFacts>> read = connectionsOf(sender, indexes);
+    for (const QList<ConnectionFacts> &list : read) {
+        QList<ConnectionRow> rows;
+        for (const ConnectionFacts &fact : list) {
+            if (!fact.sondes)
+                rows << describeConnection(fact);
+        }
+        answer.rows << rows;
+    }
+    return answer;
+}
+
+/// @brief Gives @p reading its answer @p i, on this (the main) thread, unless @p guard has
+///        gone.
+void answerHere(const std::shared_ptr<Reading> &reading, qsizetype i, ConnectionAnswer answer,
+                const QPointer<QObject> &guard)
+{
+    // To the application, which outlives the context; the guard is checked there.
+    QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [reading, guard, i, answer = std::move(answer)] {
+                if (guard)
+                    reading->take(i, answer);
+            },
+            Qt::QueuedConnection);
+}
+
+/// @brief Reads @p request on its sender's thread, another than this one, for answer @p i.
+void readThere(const std::shared_ptr<Reading> &reading, qsizetype i,
+               const ConnectionRequest &request, const QPointer<QObject> &guard)
+{
+    const auto work = [reading, guard, i, sender = request.sender,
+                       indexes = request.signalIndexes] {
+        if (!sender)
+            return; // gone on its thread: the limit answers
+        answerHere(reading, i, readHere(sender.data(), indexes), guard);
+    };
+    QObject *sender = request.sender.data();
+    if (const auto port = portForThread(sender->thread())) {
+        // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): owned by the queue
+        port->post({ work, [reading, guard, i] {
+                        ConnectionAnswer ended;
+                        ended.why = QStringLiteral("its thread has ended");
+                        answerHere(reading, i, ended, guard);
+                    } });
+        // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+    } else {
+        QMetaObject::invokeMethod(sender, work, Qt::QueuedConnection);
+    }
+}
+
+} // namespace
+
+QString ConnectionRow::callee() const
+{
+    if (!slot.isEmpty())
+        return slot;
+    if (function.isString())
+        return function.toString();
+    const QJsonObject where = function.toObject();
+    if (where.contains(QStringLiteral("module"))) {
+        return QStringLiteral("a function in %1, at %2")
+                .arg(where.value(QStringLiteral("module")).toString(),
+                     where.value(QStringLiteral("offset")).toVariant().toString());
+    }
+    if (where.contains(QStringLiteral("address"))) {
+        return QStringLiteral("a function at %1")
+                .arg(where.value(QStringLiteral("address")).toVariant().toString());
+    }
+    return { };
+}
+
+QString ConnectionRow::line() const
+{
+    QString s = QStringLiteral("-> ") + description;
+    if (const QString what = callee(); !what.isEmpty())
+        s += QStringLiteral("  ") + what;
+    if (!type.isEmpty())
+        s += QStringLiteral("  ") + type;
+    return s;
+}
+
+QJsonObject ConnectionRow::toJson() const
+{
+    QJsonObject row{ { QStringLiteral("receiver"), receiver },
+                     { QStringLiteral("description"), description } };
+    if (otherThread) {
+        row.insert(QStringLiteral("otherThread"), true);
+    } else {
+        row.insert(QStringLiteral("slot"), callee());
+        row.insert(QStringLiteral("type"), type);
+    }
+    return row;
+}
+
+ConnectionRow describeConnection(const ConnectionFacts &fact)
+{
+    ConnectionRow row;
+    if (!fact.sameThread) {
+        // Unread (design 0125, D3′): its id, and the copy of its name 0119 keeps, if any.
+        row.otherThread = true;
+        row.receiver = idForAddress(fact.receiver);
+        row.description = row.receiver + QStringLiteral(" an object of another thread");
+        const std::optional<QString> name = ObjectNames::get().name(fact.receiver);
+        if (name && !name->isEmpty())
+            row.description += QStringLiteral(" #") + *name;
+        return row;
+    }
+    row.receiver = ObjectTree::idFor(fact.receiver);
+    row.description = briefHere(fact.receiver);
+    row.type = connectionTypeName(fact.type);
+    if (fact.isSlotObject) {
+        row.function = fact.function;
+    } else {
+        const QMetaMethod m = fact.receiver->metaObject()->method(fact.method);
+        row.slot = m.isValid() ? QString::fromLatin1(m.methodSignature())
+                               : QStringLiteral("method %1").arg(fact.method);
+    }
+    return row;
+}
+
+void readConnections(const QList<ConnectionRequest> &requests, QObject *context,
+                     std::chrono::milliseconds limit,
+                     std::function<void(const QList<ConnectionAnswer> &)> done)
+{
+    const auto reading = std::make_shared<Reading>();
+    reading->answers.resize(requests.size());
+    reading->come.fill(false, requests.size());
+    reading->pending = requests.size();
+    reading->then = std::move(done);
+    if (requests.isEmpty()) {
+        reading->finish();
+        return;
+    }
+    const QString problem = connectionsProblem();
+    const QPointer<QObject> guard(context);
+    for (qsizetype i = 0; i < requests.size(); ++i) {
+        const ConnectionRequest &request = requests.at(i);
+        const QObject *sender = request.sender.data();
+        if (!problem.isEmpty() || !sender) {
+            ConnectionAnswer none;
+            none.why = !problem.isEmpty() ? problem : QStringLiteral("the object is gone");
+            reading->take(i, none);
+            continue;
+        }
+        if (sender->thread() == QThread::currentThread()) {
+            reading->take(i, readHere(sender, request.signalIndexes));
+            continue;
+        }
+        readThere(reading, i, request, guard);
+    }
+    if (reading->done || limit <= std::chrono::milliseconds::zero())
+        return; // 0: no limit, as for the server's other waits
+    QTimer::singleShot(limit, context, [reading] { reading->finish(); });
 }
 
 } // namespace Sonde::Detail

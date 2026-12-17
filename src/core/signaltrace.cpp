@@ -4,6 +4,7 @@
 
 #include "objectnames_p.h"
 #include "server_p.h"
+#include "connections_p.h"
 #include "signalcapture_p.h"
 #include "signalspy_p.h"
 #include "stackcapture_p.h"
@@ -17,6 +18,7 @@
 #include <QtCore/QEvent>
 #include <QtCore/QHash>
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QMap>
 #include <QtCore/QMutex>
 #include <QtCore/QPointer>
@@ -32,6 +34,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -84,6 +87,8 @@ constexpr int kMaxHops = 3;
 constexpr int kMaxWatchDeliveries = 500;
 /// @brief Most (receiver, slot) rows in a summary.
 constexpr int kMaxSlotRows = 200;
+/// @brief Most connections named for one signal's deliveries not seen (design 0126, D4).
+constexpr int kMaxUnseenNamed = 5;
 /// @brief The line Sonde adds wherever slots are recorded: what it can't see.
 constexpr QLatin1StringView kDirectFunctorGap(
         "Direct connections to member-function pointers and lambdas aren't seen; what "
@@ -510,6 +515,26 @@ struct DeliveryStart
     qint64 startNs = 0; ///< When it began, on the log's clock.
 };
 
+/// @brief A signal with deliveries not seen (design 0126).
+struct UnseenSignal
+{
+    SignalKey signal; ///< Sender, as a key, and signal index.
+    QString objectId; ///< The sender's id.
+    QString signature; ///< The signal's.
+    qint64 unseen = 0; ///< Deliveries not seen.
+};
+
+/// @brief What identifies a delivery's callee: a slot's signature, else its function as
+///        compact JSON, which 0113's naming makes the same for the same function.
+QString calleeKey(const QString &slot, const QJsonValue &function)
+{
+    if (!slot.isEmpty())
+        return slot;
+    return function.isString()
+            ? function.toString()
+            : QString::fromUtf8(QJsonDocument(function.toObject()).toJson(QJsonDocument::Compact));
+}
+
 /// @brief What a queued delivery is tied to (design 0103, section 4).
 struct Tie
 {
@@ -760,6 +785,10 @@ public:
                 signal->atMost = true;
             }
         }
+        // What was seen of the signal's connections, to tell which weren't (design 0126).
+        std::set<std::pair<QString, QString>> &seenSlots = m_seenSlots[d.signal];
+        seenSlots.insert({ d.objectId, calleeKey(d.slot, d.function) });
+        seenSlots.insert({ d.objectId, QString() });
         const auto key = std::make_tuple(d.objectId, slot, d.connection);
         auto row = m_rowIndex.find(key);
         if (row == m_rowIndex.end()) {
@@ -954,6 +983,27 @@ public:
         return counts;
     }
 
+    /// @brief The live signals with deliveries not seen (design 0126): by sender and signal,
+    ///        with the object's id and the signal's signature.
+    std::vector<UnseenSignal> unseenSignals() const
+    {
+        const std::scoped_lock lock(m_mutex);
+        std::vector<UnseenSignal> out;
+        for (auto it = m_signals.cbegin(); it != m_signals.cend(); ++it) {
+            if (const qint64 unseen = it->unseen(); unseen > 0)
+                out.push_back({ it.key(), it->objectId, it->signature, unseen });
+        }
+        return out;
+    }
+    /// @brief Whether a delivery of @p signal to @p receiverId was seen: of @p callee (a slot's
+    ///        signature, or a function's key), or with @p callee empty, of any (design 0126).
+    bool delivered(const SignalKey &signal, const QString &receiverId, const QString &callee) const
+    {
+        const std::scoped_lock lock(m_mutex);
+        const auto it = m_seenSlots.find(signal);
+        return it != m_seenSlots.end() && it->second.count({ receiverId, callee }) > 0;
+    }
+
     /// @brief Its order lines: the lowest-numbered kMaxOrderLines.
     std::vector<OrderLine> orderLines() const
     {
@@ -1045,6 +1095,8 @@ private:
     /// @brief Deliveries so far, by connection: (sender, signal, receiver, slot).
     std::map<std::tuple<const QObject *, int, const QObject *, quintptr>, qint64> m_delivered;
     std::vector<SlotRow> m_rows; ///< In the order first delivered.
+    /// @brief The (receiver id, callee key) of each signal's deliveries, and (receiver id, "").
+    std::map<SignalKey, std::set<std::pair<QString, QString>>> m_seenSlots;
     std::map<std::tuple<QString, QString, QString>, std::size_t> m_rowIndex; ///< Into m_rows.
     std::vector<TraceRow> m_followedRows; ///< Followed signals, in the order first emitted.
     std::map<std::pair<QString, QString>, std::size_t> m_followedIndex; ///< Into it.
@@ -1068,6 +1120,99 @@ struct TraceSummary
     QString message; ///< What json doesn't say: the tool result's `$message` (design 0040).
 };
 
+/// @brief The connections of a signal with deliveries not seen that no seen delivery
+///        matches (design 0126): the ones that could have been them.
+struct NamedUnseen
+{
+    QString objectId; ///< The sender's id.
+    QString signature; ///< The signal's.
+    qint64 unseen = 0; ///< Deliveries not seen.
+    QList<Detail::ConnectionRow> rows; ///< At most kMaxUnseenNamed.
+    qsizetype more = 0; ///< Those past it.
+    QString why; ///< Why none could be read, or empty.
+};
+
+/// @brief Requests for the connections of @p unseen, one each, of the senders
+///        @p senderOf gives (null: not named).
+QList<Detail::ConnectionRequest>
+unseenRequests(const std::vector<UnseenSignal> &unseen,
+               const std::function<QPointer<QObject>(const QObject *)> &senderOf)
+{
+    QList<Detail::ConnectionRequest> requests;
+    for (const UnseenSignal &u : unseen)
+        requests.append({ senderOf(u.signal.first), { u.signal.second } });
+    return requests;
+}
+
+/// @brief Matches @p answers, one for each of @p unseen, against what @p log saw.
+std::vector<NamedUnseen> matchUnseen(const SlotLog &log, const std::vector<UnseenSignal> &unseen,
+                                     const QList<Detail::ConnectionAnswer> &answers)
+{
+    std::vector<NamedUnseen> named;
+    for (std::size_t i = 0; i < unseen.size(); ++i) {
+        const UnseenSignal &u = unseen.at(i);
+        NamedUnseen n{ u.objectId, u.signature, u.unseen, { }, 0, { } };
+        const Detail::ConnectionAnswer answer = answers.value(static_cast<qsizetype>(i));
+        n.why = answer.why;
+        for (const Detail::ConnectionRow &row : answer.rows.value(0)) {
+            // Another thread's receiver is only an id: any delivery to it matches.
+            const QString callee = row.otherThread ? QString() : calleeKey(row.slot, row.function);
+            if (log.delivered(u.signal, row.receiver, callee))
+                continue;
+            if (n.rows.size() < kMaxUnseenNamed) {
+                n.rows << row;
+            } else {
+                ++n.more;
+            }
+        }
+        named.push_back(std::move(n));
+    }
+    return named;
+}
+
+/// @brief The note naming @p named, after a heading; empty if none has a row or a reason.
+///        @p describe gives a sender's description from its id.
+QStringList unseenLines(const std::vector<NamedUnseen> &named,
+                        const std::function<QString(const QString &)> &describe)
+{
+    QStringList lines;
+    for (const NamedUnseen &n : named) {
+        if (n.rows.isEmpty() && n.why.isEmpty())
+            continue; // each connection had a delivery seen: QML's, or a tie (0103, section 8)
+        const QString head = QStringLiteral("  %1 %2, %3 not seen")
+                                     .arg(describe(n.objectId), n.signature)
+                                     .arg(n.unseen);
+        if (!n.why.isEmpty()) {
+            lines << head + QStringLiteral(": not named, %1").arg(n.why);
+            continue;
+        }
+        lines << head + QLatin1Char(':');
+        for (const Detail::ConnectionRow &row : n.rows)
+            lines << QStringLiteral("    ") + row.line();
+        if (n.more > 0) {
+            lines << QStringLiteral("    and %1 more; object_inspect with connections lists "
+                                    "them all")
+                             .arg(n.more);
+        }
+    }
+    if (!lines.isEmpty())
+        lines.prepend(QStringLiteral("Not seen, of the connections there at the end:"));
+    return lines;
+}
+
+/// @brief @p n as data, for a signal's row: unseenConnections, and unseenMore or unseenWhy.
+void insertUnseen(QJsonObject *row, const NamedUnseen &n)
+{
+    QJsonArray rows;
+    for (const Detail::ConnectionRow &r : n.rows)
+        rows.append(r.toJson());
+    row->insert(QStringLiteral("unseenConnections"), rows);
+    if (n.more > 0)
+        row->insert(QStringLiteral("unseenMore"), n.more);
+    if (!n.why.isEmpty())
+        row->insert(QStringLiteral("unseenWhy"), n.why);
+}
+
 /// @brief How a trace is set up: the signal_trace_start arguments.
 struct TraceOptions
 {
@@ -1079,6 +1224,8 @@ struct TraceOptions
     int durationMs = kDefaultDurationMs; ///< When it ends by itself.
     bool recordSlots = false; ///< Also record the slots each signal ran (design 0103).
     std::shared_ptr<SignalSink> sink; ///< Where slot records go, from any thread.
+    /// @brief How long the end waits for another thread's connections (design 0126).
+    std::chrono::milliseconds namesLimit{ 0 };
 };
 
 /// @brief One running trace: its handlers, counts and timer.
@@ -1250,9 +1397,31 @@ public:
         m_hasEnded = true;
         m_timer.stop();
         stopSpying();
+        // The signals with deliveries not seen, and their senders, while the handlers have
+        // them (design 0126). A followed signal's sender has no handler: not named.
+        std::vector<UnseenSignal> unseen;
+        if (m_slots)
+            unseen = m_slots->unseenSignals();
+        const QList<Detail::ConnectionRequest> requests =
+                unseenRequests(unseen, [this](const QObject *sender) {
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): a key only
+                    const auto it = m_handlers.constFind(const_cast<QObject *>(sender));
+                    return QPointer<QObject>(it != m_handlers.cend() ? (*it)->traced() : nullptr);
+                });
         for (TraceHandler *handler : std::as_const(m_handlers))
             handler->retire();
         m_handlers.clear();
+        Detail::readConnections(requests, this, m_options.namesLimit,
+                                [this, reason, unseen](const QList<Detail::ConnectionAnswer> &a) {
+                                    if (m_slots)
+                                        m_named = matchUnseen(*m_slots, unseen, a);
+                                    finishEnd(reason);
+                                });
+    }
+
+    /// @brief Makes the summary, tells the events and the trace's owner, and goes.
+    void finishEnd(const QString &reason)
+    {
         const TraceSummary summary = makeSummary(reason);
         m_events->emitEvent(LogLevel::Info, summary.text, QStringLiteral("trace_end"),
                             summary.json);
@@ -1523,6 +1692,24 @@ private:
         return json;
     }
 
+    /// @brief Adds to @p json, @p row's, what could have been its deliveries not seen.
+    void addUnseen(QJsonObject *json, const TraceRow &row) const
+    {
+        for (const NamedUnseen &n : m_named) {
+            if (n.objectId == row.objectId && n.signature == row.signature)
+                insertUnseen(json, n);
+        }
+    }
+    /// @brief The note naming what wasn't seen, its senders described as in @p rows.
+    QStringList unseenNote(const std::vector<TraceRow> &rows) const
+    {
+        QHash<QString, QString> described;
+        for (const TraceRow &row : rows)
+            described.insert(row.objectId, row.object);
+        return unseenLines(m_named,
+                           [&described](const QString &id) { return described.value(id, id); });
+    }
+
     /// @brief The summary, for the event and for signal_trace_stop.
     TraceSummary makeSummary(const QString &reason) const
     {
@@ -1558,8 +1745,10 @@ private:
         for (std::size_t i = 0; i < shown; ++i) {
             const TraceRow &row = rows.at(i);
             const auto count = counts.constFind({ row.objectId, row.signature });
-            rowsJson.append(rowSummary(row, count != counts.cend() ? &*count : nullptr,
-                                       i >= ownRows, &lines));
+            QJsonObject json = rowSummary(row, count != counts.cend() ? &*count : nullptr,
+                                          i >= ownRows, &lines);
+            addUnseen(&json, row);
+            rowsJson.append(json);
         }
         notes << lines.constFirst();
         QJsonArray slotRows;
@@ -1609,6 +1798,7 @@ private:
         }
         if (emissions == 0)
             notes << QStringLiteral("Nothing was emitted.");
+        notes << unseenNote(rows);
         lines << notes.mid(1);
         QJsonObject json{
             { QStringLiteral("trace"), m_options.id },
@@ -1629,6 +1819,7 @@ private:
     }
 
     TraceOptions m_options; ///< What to trace.
+    std::vector<NamedUnseen> m_named; ///< What could have been its deliveries not seen (0126).
     QPointer<EventSource> m_events; ///< The "signals" source.
     EndedCallback m_ended; ///< Told when the trace ends.
     QHash<QObject *, TraceHandler *> m_handlers; ///< Handlers by traced object.
@@ -2953,15 +3144,20 @@ struct Traces
     std::shared_ptr<SignalSink> sink; ///< The same, for other threads.
     QMap<int, QPointer<Trace>> active; ///< Running traces by id.
     QMap<int, TraceSummary> ended; ///< Summaries of the last kKeptEnded traces.
+    /// @brief signal_trace_stop calls waiting while their trace ends (design 0126).
+    QMap<int, QList<ToolCall>> stopping;
     int nextId = 1; ///< Id of the next trace.
 
-    /// @brief Moves trace @p id to the ended ones.
+    /// @brief Moves trace @p id to the ended ones, and answers the calls stopping it.
     void finished(int id, const TraceSummary &summary)
     {
         active.remove(id);
         ended.insert(id, summary);
         while (ended.size() > kKeptEnded)
             ended.erase(ended.begin());
+        const QList<ToolCall> calls = stopping.take(id);
+        for (const ToolCall &call : calls)
+            call.finish(ToolResult::structured(summary.json).setMessage(summary.message));
     }
 };
 
@@ -3015,6 +3211,7 @@ ToolResult signalTrace(Server &server, const std::shared_ptr<Traces> &traces,
                                          .arg(ids.join(QStringLiteral(", "))));
     }
     TraceOptions options;
+    options.namesLimit = server.limits().guiResponseTimeout;
     const QString spec = args.value(QStringLiteral("object")).toString();
     if (spec != QLatin1String("all")) {
         const auto root = find(spec);
@@ -3092,12 +3289,9 @@ ToolResult signalTrace(Server &server, const std::shared_ptr<Traces> &traces,
     return ToolResult::structured(result).setMessage(text);
 }
 
-/// @brief The signal_trace_stop tool.
-ToolResult signalTraceStop(const std::shared_ptr<Traces> &traces, const QJsonObject &args)
+/// @brief What signal_trace_stop answers for trace @p id, which isn't running.
+ToolResult endedTrace(const std::shared_ptr<Traces> &traces, int id)
 {
-    const int id = args.value(QStringLiteral("trace")).toInt();
-    if (const QPointer<Trace> trace = traces->active.value(id); trace)
-        trace->end(QStringLiteral("stopped"));
     if (traces->ended.contains(id)) {
         const TraceSummary summary = traces->ended.value(id);
         return ToolResult::structured(summary.json).setMessage(summary.message);
@@ -3111,6 +3305,20 @@ ToolResult signalTraceStop(const std::shared_ptr<Traces> &traces, const QJsonObj
                                      .arg(id)
                                      .arg(known.isEmpty() ? QStringLiteral("none")
                                                           : known.join(QStringLiteral(", "))));
+}
+
+/// @brief The signal_trace_stop tool. Answered when the trace has ended, which may wait for
+///        another thread's connections (design 0126).
+void signalTraceStop(const ToolCall &call, const std::shared_ptr<Traces> &traces)
+{
+    const int id = call.arguments().value(QStringLiteral("trace")).toInt();
+    if (const QPointer<Trace> trace = traces->active.value(id); trace) {
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): inserts
+        traces->stopping[id] << call; // answered by finished(), perhaps at once
+        trace->end(QStringLiteral("stopped"));
+        return;
+    }
+    call.finish(endedTrace(traces, id));
 }
 
 } // namespace
@@ -3169,6 +3377,26 @@ void stopWatch(WatchSlots &records)
     registry.remove(records.counter.get());
     registry.removeSlotUser();
     registry.release();
+}
+
+void nameUnseen(const WatchSlots &records, const QPointer<QObject> &sender, QObject *context,
+                std::chrono::milliseconds limit, std::function<void(const QStringList &)> done)
+{
+    std::vector<UnseenSignal> unseen = records.log->unseenSignals();
+    unseen.erase(std::remove_if(unseen.begin(), unseen.end(),
+                                [&records](const UnseenSignal &u) {
+                                    return u.objectId != records.objectId;
+                                }),
+                 unseen.end());
+    const QList<Detail::ConnectionRequest> requests =
+            unseenRequests(unseen, [&sender](const QObject *) { return sender; });
+    Detail::readConnections(requests, context, limit,
+                            [log = records.log, unseen, done = std::move(done)](
+                                    const QList<Detail::ConnectionAnswer> &answers) {
+                                // The watch's line names the object: the note gives its id.
+                                done(unseenLines(matchUnseen(*log, unseen, answers),
+                                                 [](const QString &id) { return id; }));
+                            });
 }
 
 QString watchCounts(const WatchSlots &records)
@@ -3380,8 +3608,7 @@ void installSignalTraceTools(Server &server, EventSource *events,
             { { QStringLiteral("trace"),
                 Schema::property(JsonType::Integer, QStringLiteral("From signal_trace_start.")) } },
             { QStringLiteral("trace") });
-    server.addTool(stop,
-                   [traces](const QJsonObject &args) { return signalTraceStop(traces, args); });
+    server.addAsyncTool(stop, [traces](const ToolCall &call) { signalTraceStop(call, traces); });
 }
 
 } // namespace Sonde

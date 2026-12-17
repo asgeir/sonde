@@ -553,62 +553,10 @@ bool isClone(const QMetaMethod &m)
             != 0;
 }
 
-/// @brief A connection's type, as Qt::ConnectionType names it.
-QString connectionTypeName(int type)
-{
-    switch (type) {
-    case Qt::DirectConnection:
-        return QStringLiteral("direct");
-    case Qt::QueuedConnection:
-        return QStringLiteral("queued");
-    case Qt::BlockingQueuedConnection:
-        return QStringLiteral("blocking queued");
-    default:
-        return QStringLiteral("auto");
-    }
-}
-
-/// @brief What connection @p fact calls: a method's signature, or a function's name.
-QString connectionSlot(const Detail::ConnectionFacts &fact)
-{
-    if (!fact.sameThread)
-        return { };
-    if (!fact.isSlotObject) {
-        const QMetaMethod m = fact.receiver->metaObject()->method(fact.method);
-        return m.isValid() ? QString::fromLatin1(m.methodSignature())
-                           : QStringLiteral("method %1").arg(fact.method);
-    }
-    if (fact.function.isString())
-        return fact.function.toString();
-    const QJsonObject where = fact.function.toObject();
-    if (where.contains(QStringLiteral("module"))) {
-        return QStringLiteral("a function in %1, at %2")
-                .arg(where.value(QStringLiteral("module")).toString(),
-                     where.value(QStringLiteral("offset")).toVariant().toString());
-    }
-    return QStringLiteral("a function at %1")
-            .arg(where.value(QStringLiteral("address")).toVariant().toString());
-}
-
-/// @brief Connection @p fact's receiver: as briefOnAnyThread() gives it when it is of this
-///        thread; else, unread, its id and the copy of its name 0119 keeps, if any (design
-///        0125, D3′).
-QString connectionReceiver(const Detail::ConnectionFacts &fact)
-{
-    if (fact.sameThread)
-        return briefOnAnyThread(fact.receiver);
-    QString s =
-            Detail::idForAddress(fact.receiver) + QStringLiteral(" an object of another thread");
-    const std::optional<QString> name = Detail::ObjectNames::get().name(fact.receiver);
-    if (name && !name->isEmpty())
-        s += QStringLiteral(" #") + *name;
-    return s;
-}
-
 /// @brief One signal's connections, as object_inspect shows them.
 struct SignalConnections
 {
-    QList<Detail::ConnectionFacts> shown; ///< The application's, in the order Qt calls them.
+    QList<Detail::ConnectionRow> shown; ///< The application's, in the order Qt calls them.
     int sondes = 0; ///< Sonde's own, left out.
     int fromQml = 0; ///< QML's handlers and bindings, which aren't in the list.
 };
@@ -627,7 +575,7 @@ QList<SignalConnections> connectionsOf(const QObject *o, const QList<QMetaMethod
             if (fact.sondes) {
                 ++one.sondes;
             } else {
-                one.shown << fact;
+                one.shown << Detail::describeConnection(fact);
             }
         }
         // receivers() counts QML's handlers and bindings too. Another thread may connect
@@ -656,14 +604,8 @@ QString connectionCounts(const SignalConnections &c)
 QStringList connectionLines(const SignalConnections &c)
 {
     QStringList lines;
-    for (const Detail::ConnectionFacts &fact : c.shown) {
-        QString line = QStringLiteral("  -> ") + connectionReceiver(fact);
-        if (const QString slot = connectionSlot(fact); !slot.isEmpty())
-            line += QStringLiteral("  ") + slot;
-        if (fact.sameThread)
-            line += QStringLiteral("  ") + connectionTypeName(fact.type);
-        lines << line;
-    }
+    for (const Detail::ConnectionRow &row : c.shown)
+        lines << QStringLiteral("  ") + row.line();
     return lines;
 }
 
@@ -783,19 +725,8 @@ QJsonArray signalConnections(const QObject *o, const QString &filter)
     for (qsizetype i = 0; i < signalList.size(); ++i) {
         const SignalConnections &c = read.at(i);
         QJsonArray rows;
-        for (const Detail::ConnectionFacts &fact : c.shown) {
-            QJsonObject row{ { QStringLiteral("receiver"),
-                               fact.sameThread ? idFor(fact.receiver)
-                                               : Detail::idForAddress(fact.receiver) },
-                             { QStringLiteral("description"), connectionReceiver(fact) } };
-            if (fact.sameThread) {
-                row.insert(QStringLiteral("slot"), connectionSlot(fact));
-                row.insert(QStringLiteral("type"), connectionTypeName(fact.type));
-            } else {
-                row.insert(QStringLiteral("otherThread"), true);
-            }
-            rows.append(row);
-        }
+        for (const Detail::ConnectionRow &row : c.shown)
+            rows.append(row.toJson());
         QJsonObject signal{ { QStringLiteral("signature"),
                               QString::fromLatin1(signalList.at(i).methodSignature()) },
                             { QStringLiteral("connections"), rows } };

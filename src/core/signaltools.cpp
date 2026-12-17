@@ -328,6 +328,7 @@ public:
           m_signal(signal),
           m_signalIndex(SlotRecording::signalIndexOf(signal)),
           m_senderKey(sender),
+          m_senderGuard(sender),
           m_sink(std::move(sink)),
           m_sender(describeBrief(sender)),
           m_senderId(idFor(sender)),
@@ -372,6 +373,8 @@ public:
         QObject::disconnect(m_connection);
         uncount();
     }
+    /// @brief The sender; null once it has gone.
+    QPointer<QObject> watched() const { return m_senderGuard; }
     /// @brief The watched signal's signature, e.g. "clicked(bool)".
     QString signature() const { return QString::fromLatin1(m_signal.methodSignature()); }
     /// @brief What is watched, e.g. "@0x.. QPushButton#ok clicked(bool)".
@@ -456,6 +459,7 @@ private:
     QMetaMethod m_signal; ///< The watched signal.
     int m_signalIndex; ///< Its index, as Qt's callbacks give it.
     const QObject *m_senderKey; ///< The sender, as a key only.
+    QPointer<QObject> m_senderGuard; ///< The sender, to read its connections (design 0126).
     std::atomic<bool> m_counted{ false }; ///< Counted as one of Sonde's own connections.
     std::shared_ptr<SlotRecording::WatchSlots> m_slots; ///< With `slots` (design 0103).
     std::shared_ptr<Sink> m_sink; ///< Where emissions go: the source, while it lives.
@@ -814,41 +818,119 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
 }
 
 /// @brief The signal_unwatch tool.
-ToolResult signalUnwatch(const std::shared_ptr<Watches> &watches, const QJsonObject &args)
+/// @brief A watch ended by signal_unwatch: what it watched, and with `slots`, what to read
+///        to name the deliveries it didn't see (design 0126).
+struct EndedWatch
 {
+    int id = 0; ///< Its id.
+    QString what; ///< What remove() said; empty if there was no such watch.
+    std::shared_ptr<SlotRecording::WatchSlots> records; ///< With `slots`.
+    QPointer<QObject> sender; ///< The watched object.
+};
+
+/// @brief Ends watch @p id of @p watches.
+EndedWatch endWatch(Watches &watches, int id)
+{
+    EndedWatch ended{ id, { }, watches.slotRecords.value(id), { } };
+    if (const QList<SignalWatcher *> watchers = watches.active.value(id); !watchers.isEmpty())
+        ended.sender = watchers.constFirst()->watched();
+    ended.what = watches.remove(id);
+    return ended;
+}
+
+/// @brief Names what each of @p ended didn't see, then calls @p done with the note's lines
+///        for each, in order.
+void nameAll(const QList<EndedWatch> &ended, QObject *context, std::chrono::milliseconds limit,
+             std::function<void(const QList<QStringList> &)> done)
+{
+    struct State
+    {
+        QList<QStringList> lines; ///< By watch.
+        qsizetype pending = 0; ///< Not answered yet.
+        std::function<void(const QList<QStringList> &)> done; ///< Called once.
+    };
+    const auto state = std::make_shared<State>();
+    state->lines.resize(ended.size());
+    state->done = std::move(done);
+    for (const EndedWatch &e : ended) {
+        if (e.records && !e.what.isEmpty())
+            ++state->pending;
+    }
+    if (state->pending == 0) {
+        state->done(state->lines);
+        return;
+    }
+    for (qsizetype i = 0; i < ended.size(); ++i) {
+        const EndedWatch &e = ended.at(i);
+        if (!e.records || e.what.isEmpty())
+            continue;
+        SlotRecording::nameUnseen(*e.records, e.sender, context, limit,
+                                  [state, i](const QStringList &lines) {
+                                      state->lines.replace(i, lines);
+                                      if (--state->pending == 0)
+                                          state->done(state->lines);
+                                  });
+    }
+}
+
+/// @brief The signal_unwatch tool. With `slots`, answered once the connections of the
+///        watched object are read, on its thread (design 0126).
+void signalUnwatch(const ToolCall &call, const std::shared_ptr<Watches> &watches,
+                   std::chrono::milliseconds limit)
+{
+    const QJsonObject args = call.arguments();
     if (args.value(QStringLiteral("all")).toBool()) {
         const QList<int> ids = watches->active.keys();
-        QStringList withSlots; // their slot counts would be lost otherwise
-        for (const int id : ids) {
-            const bool slotted = watches->slotRecords.contains(id);
-            const QString what = watches->remove(id);
-            if (slotted)
-                withSlots << QStringLiteral("watch %1 (%2)").arg(id).arg(what);
-        }
-        return ToolResult::text(
-                QStringLiteral("Ended %1 watch(es)%2")
-                        .arg(ids.size())
-                        .arg(withSlots.isEmpty() ? QString()
-                                                 : QStringLiteral(": ")
-                                             + withSlots.join(QStringLiteral("; "))));
+        QList<EndedWatch> ended;
+        for (const int id : ids)
+            ended << endWatch(*watches, id);
+        nameAll(ended, call.context(), limit, [call, ended](const QList<QStringList> &lines) {
+            QStringList withSlots; // their slot counts would be lost otherwise
+            QStringList notes;
+            for (qsizetype i = 0; i < ended.size(); ++i) {
+                if (!ended.at(i).records)
+                    continue;
+                withSlots << QStringLiteral("watch %1 (%2)")
+                                     .arg(ended.at(i).id)
+                                     .arg(ended.at(i).what);
+                notes << lines.at(i);
+            }
+            QString text = QStringLiteral("Ended %1 watch(es)%2")
+                                   .arg(ended.size())
+                                   .arg(withSlots.isEmpty() ? QString()
+                                                            : QStringLiteral(": ")
+                                                        + withSlots.join(QStringLiteral("; ")));
+            if (!notes.isEmpty())
+                text += QLatin1Char('\n') + notes.join(QLatin1Char('\n'));
+            call.finish(ToolResult::text(text));
+        });
+        return;
     }
     if (!args.contains(QStringLiteral("watch"))) {
-        return ToolResult::error(
-                QStringLiteral("Give 'watch' (an id from signal_watch) or 'all': true"));
+        call.finish(ToolResult::error(
+                QStringLiteral("Give 'watch' (an id from signal_watch) or 'all': true")));
+        return;
     }
     const double requested = args.value(QStringLiteral("watch")).toDouble();
     const int id = requested >= 1 && requested <= watches->nextId ? static_cast<int>(requested) : 0;
-    const QString what = watches->remove(id);
-    if (what.isEmpty()) {
+    const EndedWatch ended = endWatch(*watches, id);
+    if (ended.what.isEmpty()) {
         QStringList ids;
         for (const int active : watches->active.keys())
             ids << QString::number(active);
-        return ToolResult::error(QStringLiteral("No watch %1. Active watches: %2")
-                                         .arg(requested)
-                                         .arg(ids.isEmpty() ? QStringLiteral("none")
-                                                            : ids.join(QStringLiteral(", "))));
+        call.finish(
+                ToolResult::error(QStringLiteral("No watch %1. Active watches: %2")
+                                          .arg(requested)
+                                          .arg(ids.isEmpty() ? QStringLiteral("none")
+                                                             : ids.join(QStringLiteral(", ")))));
+        return;
     }
-    return ToolResult::text(QStringLiteral("Ended watch %1 (%2)").arg(id).arg(what));
+    nameAll({ ended }, call.context(), limit, [call, ended](const QList<QStringList> &lines) {
+        QString text = QStringLiteral("Ended watch %1 (%2)").arg(ended.id).arg(ended.what);
+        if (!lines.constFirst().isEmpty())
+            text += QLatin1Char('\n') + lines.constFirst().join(QLatin1Char('\n'));
+        call.finish(ToolResult::text(text));
+    });
 }
 
 } // namespace
@@ -901,8 +983,9 @@ void installSignalTools(Server &server)
             { QStringLiteral("all"),
               Schema::property(JsonType::Boolean, QStringLiteral("End every watch.")) },
     });
-    server.addTool(unwatch,
-                   [watches](const QJsonObject &args) { return signalUnwatch(watches, args); });
+    server.addAsyncTool(unwatch, [&server, watches](const ToolCall &call) {
+        signalUnwatch(call, watches, server.limits().guiResponseTimeout);
+    });
 
     // Once, as the server is set up, and never taken away (design 0103, decision 3).
     SlotRecording::registerEventNotify();

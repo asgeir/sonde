@@ -781,3 +781,164 @@ TEST_F(SlotsTest, AFollowedObjectsAddressReusedStartsAfresh)
 }
 
 #include "test_slots.moc"
+
+// --- Naming what wasn't seen (design 0126) ---------------------------------------------------
+
+TEST_F(SlotsTest, AStoppedTraceNamesTheConnectionsItDidntSee)
+{
+    Receiver receiver(QStringLiteral("receiver"));
+    QObject::connect(emitter, SIGNAL(poked()), &receiver, SLOT(onPoked())); // seen
+    QObject::connect(emitter, &TestObject::poked, &receiver, [] { }); // not seen
+    QObject::connect(emitter, &TestObject::poked, &receiver, &Receiver::onPokedVirtually);
+    const QJsonObject started = start();
+    emitter->poke();
+    const QJsonObject stopped = stop(started);
+    const QString text = resultText(stopped);
+    const QString id = ObjectTree::idFor(&receiver);
+    EXPECT_TRUE(
+            text.contains(QStringLiteral("Not seen, of the connections there at the end:\n"
+                                         "  %1 SondeTest::TestObject#emitter poked(), 2 not seen:\n"
+                                         "    -> %2 Receiver#receiver  ")
+                                  .arg(ObjectTree::idFor(emitter), id)))
+            << text.toStdString();
+    EXPECT_EQ(text.count(QStringLiteral("    -> ")), 2) << text.toStdString();
+    EXPECT_FALSE(text.contains(QStringLiteral("onPoked()  auto"))) << text.toStdString();
+
+    QJsonArray unseen;
+    for (const auto &row : content(stopped).value(QStringLiteral("signals")).toArray()) {
+        if (row.toObject().value(QStringLiteral("signal")) == QStringLiteral("poked()"))
+            unseen = row.toObject().value(QStringLiteral("unseenConnections")).toArray();
+    }
+    ASSERT_EQ(unseen.size(), 2) << QJsonDocument(content(stopped)).toJson().toStdString();
+    EXPECT_EQ(unseen.at(0).toObject().value(QStringLiteral("receiver")), id);
+    EXPECT_EQ(unseen.at(0).toObject().value(QStringLiteral("type")), QStringLiteral("auto"));
+}
+
+TEST_F(SlotsTest, ATraceThatSawEveryDeliveryNamesNothing)
+{
+    Receiver receiver(QStringLiteral("receiver"));
+    QObject::connect(emitter, SIGNAL(poked()), &receiver, SLOT(onPoked()));
+    const QJsonObject started = start();
+    emitter->poke();
+    EXPECT_FALSE(resultText(stop(started)).contains(QStringLiteral("Not seen")));
+}
+
+TEST_F(SlotsTest, ASignalWithManyUnseenConnectionsNamesFive)
+{
+    Receiver receiver(QStringLiteral("receiver"));
+    for (int i = 0; i < 7; ++i)
+        QObject::connect(emitter, &TestObject::poked, &receiver, [] { });
+    const QJsonObject started = start();
+    emitter->poke();
+    const QJsonObject stopped = stop(started);
+    const QString text = resultText(stopped);
+    EXPECT_EQ(text.count(QStringLiteral("    -> ")), 5) << text.toStdString();
+    EXPECT_TRUE(text.contains(
+            QStringLiteral("    and 2 more; object_inspect with connections lists them all")))
+            << text.toStdString();
+}
+
+TEST_F(SlotsTest, AnUnwatchNamesTheConnectionsTheWatchDidntSee)
+{
+    Receiver receiver(QStringLiteral("receiver"));
+    QObject::connect(emitter, &TestObject::poked, &receiver, [] { });
+    const QJsonObject watch =
+            client->callTool(QStringLiteral("signal_watch"),
+                             { { QStringLiteral("object"), QStringLiteral("emitter") },
+                               { QStringLiteral("signal"), QStringLiteral("poked") },
+                               { QStringLiteral("slots"), true } });
+    ASSERT_FALSE(watch.value(QStringLiteral("isError")).toBool())
+            << resultText(watch).toStdString();
+    emitter->poke();
+    spin(30);
+    const QString text = resultText(client->callTool(
+            QStringLiteral("signal_unwatch"),
+            { { QStringLiteral("watch"), content(watch).value(QStringLiteral("watch")) } }));
+    EXPECT_TRUE(
+            text.contains(QStringLiteral("1 not seen over 1 emission(s))\n"
+                                         "Not seen, of the connections there at the end:\n"
+                                         "  %1 poked(), 1 not seen:\n    -> %2 Receiver#receiver")
+                                  .arg(ObjectTree::idFor(emitter), ObjectTree::idFor(&receiver))))
+            << text.toStdString();
+}
+
+TEST_F(SlotsTest, AnUnwatchOfAWorkersObjectReadsItsConnectionsOnItsThread)
+{
+    Worker thread(QStringLiteral("worker"));
+    auto *worker = new WorkerObject(QStringLiteral("counter"));
+    worker->moveToThread(&thread);
+    // A direct connection with the worker as context: on its thread, not seen.
+    QObject::connect(worker, &WorkerObject::counted, worker, [](int) { }, Qt::DirectConnection);
+    const QPointer<QObject> exposed(worker);
+    ObjectTree::addRootsProvider(QStringLiteral("test-slots"), [exposed] {
+        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+    });
+    const auto unregister =
+            qScopeGuard([] { ObjectTree::addRootsProvider(QStringLiteral("test-slots"), { }); });
+    const QJsonObject watch =
+            client->callTool(QStringLiteral("signal_watch"),
+                             { { QStringLiteral("object"), ObjectTree::idFor(worker) },
+                               { QStringLiteral("signal"), QStringLiteral("counted") },
+                               { QStringLiteral("slots"), true } });
+    if (watch.value(QStringLiteral("isError")).toBool())
+        GTEST_SKIP() << resultText(watch).toStdString();
+    QMetaObject::invokeMethod(worker, [worker] { worker->bump(1); }, Qt::QueuedConnection);
+    ASSERT_TRUE(waitUntil([&] { return !events(watch, QStringLiteral("counted")).isEmpty(); }));
+    const QString text = resultText(client->callTool(
+            QStringLiteral("signal_unwatch"),
+            { { QStringLiteral("watch"), content(watch).value(QStringLiteral("watch")) } }));
+    EXPECT_TRUE(text.contains(QStringLiteral("    -> %1 SondeTest::WorkerObject#counter  ")
+                                      .arg(ObjectTree::idFor(worker))))
+            << text.toStdString();
+    QMetaObject::invokeMethod(worker, &QObject::deleteLater);
+    thread.quit();
+    thread.wait();
+}
+
+TEST_F(SlotsTest, AnUnwatchWhoseThreadIsBusySaysItsThreadDidntAnswer)
+{
+    using namespace std::chrono_literals;
+    ServerLimits limits;
+    limits.guiResponseTimeout = 200ms;
+    server.setLimits(limits);
+    Worker thread(QStringLiteral("worker"));
+    auto *worker = new WorkerObject(QStringLiteral("busy"));
+    worker->moveToThread(&thread);
+    QObject::connect(worker, &WorkerObject::counted, worker, [](int) { }, Qt::DirectConnection);
+    const QPointer<QObject> exposed(worker);
+    ObjectTree::addRootsProvider(QStringLiteral("test-slots"), [exposed] {
+        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+    });
+    const auto unregister =
+            qScopeGuard([] { ObjectTree::addRootsProvider(QStringLiteral("test-slots"), { }); });
+    const QJsonObject watch =
+            client->callTool(QStringLiteral("signal_watch"),
+                             { { QStringLiteral("object"), ObjectTree::idFor(worker) },
+                               { QStringLiteral("signal"), QStringLiteral("counted") },
+                               { QStringLiteral("slots"), true } });
+    if (watch.value(QStringLiteral("isError")).toBool())
+        GTEST_SKIP() << resultText(watch).toStdString();
+    QMetaObject::invokeMethod(worker, [worker] { worker->bump(1); }, Qt::QueuedConnection);
+    ASSERT_TRUE(waitUntil([&] { return !events(watch, QStringLiteral("counted")).isEmpty(); }));
+    // The worker's thread busy until the unwatch has answered.
+    QSemaphore busy;
+    QSemaphore release;
+    QMetaObject::invokeMethod(
+            worker,
+            [&busy, &release] {
+                busy.release();
+                release.acquire();
+            },
+            Qt::QueuedConnection);
+    busy.acquire();
+    const QString text = resultText(client->callTool(
+            QStringLiteral("signal_unwatch"),
+            { { QStringLiteral("watch"), content(watch).value(QStringLiteral("watch")) } }));
+    release.release();
+    EXPECT_TRUE(text.contains(QStringLiteral(
+            "counted(int), 1 not seen: not named, its thread didn't answer in time")))
+            << text.toStdString();
+    QMetaObject::invokeMethod(worker, &QObject::deleteLater);
+    thread.quit();
+    thread.wait();
+}

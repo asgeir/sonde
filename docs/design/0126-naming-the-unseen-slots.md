@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Name the connections a trace or watch didn't see (0126)" (2026-12-17) |
 | **Created** | 2026-12-17 |
 | **Updated** | 2026-12-17 |
 | **Updates** | [0103](0103-slots-in-signal-traces.md) (section 8: what the trace says about what it can't see) |
@@ -224,3 +225,27 @@ an "Updated by" link.
   member-function pointers shows only counts" (2026-12-13).
 - [0103](0103-slots-in-signal-traces.md), section 8, and its alternatives.
 - [0125](0125-what-a-signal-is-connected-to.md): the walk.
+
+## Implementation notes
+
+"Name the connections a trace or watch didn't see (0126)" (2026-12-17):
+
+- **A trace's read is always at once.** A trace spies only on objects of its own thread
+  (0103), so every sender with a handler is the main thread's, and its connections are
+  read before the summary, with no wait. Only a watch, which can be on a worker's object,
+  posts to another thread and waits.
+- **A followed signal isn't named.** Its sender has no handler, so the trace holds no
+  guard on it, and its address alone can't be read safely. The guide says so.
+- **The count line says "N not seen",** not the sketch's "1 of 1 delivery": it is the
+  same count the watch's end line gives, and a delivery that was seen isn't part of it.
+  A signal whose every connection matched a seen delivery (QML's, or a tie) gets no line.
+- **"its thread didn't answer in time",** and a limit of 0 waits without one, as the
+  server's other waits do.
+- **A watch's block names the sender by id only:** the end line before it names it in
+  full.
+- **`object_inspect` shares the description.** The connection lines and rows moved to
+  `describeConnection()` in `connections.cpp`, so the inspector and the note can't drift
+  apart.
+- **The answer from another thread goes to the application object,** and the trace's or
+  call's guard is checked there: posting to the context itself, checked on the worker,
+  could race with its deletion.

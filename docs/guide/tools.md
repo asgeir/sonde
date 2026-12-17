@@ -1591,6 +1591,27 @@ slot with its count, and each signal's row says how many connections it had
   Sonde can hook: it is counted in `unseen`, and what it emits is still
   nested in its signal. A watch says the same when it ends: "10 not seen
   over 10 emission(s)".
+- **What wasn't seen is named.** When a trace or watch ends with deliveries
+  not seen, Sonde reads the signal's connections, as
+  [`object_inspect` does](#what-is-a-signal-connected-to), and names those
+  that no seen delivery matches: they are what ran unseen. On the widgets
+  demo, a watch on the Greet button's `clicked` ends with
+
+  ```text
+  Ended watch 1 (@0xaad248f30 QPushButton#greetButton clicked(bool); slots: 0 deliveries recorded, 0 only counted, 1 not seen over 1 emission(s))
+  Not seen, of the connections there at the end:
+    @0xaad248f30 clicked(bool), 1 not seen:
+      -> @0x16cf954a0 QMainWindow#mainWindow  MainWindow::MainWindow()::'lambda'()  auto
+  ```
+
+  These are the connections there at the end, not at each emission, and they
+  are not calls: a list of 3 for 10 unseen deliveries says what could have
+  run, not what did each time. A trace's summary puts the same note after its
+  order lines, and each signal's row has `unseenConnections`. At most 5 are
+  named a signal, then "and N more". The connections are read on the
+  sender's thread; if it doesn't answer within the server's response limit,
+  the note says so instead of naming them, and the stop or unwatch answers
+  then. A signal followed across threads isn't named.
 - **Naming.** A slot with a name in the meta-object is named
   (`onPoked()`). Otherwise the delivery has `function`: on macOS its
   demangled name, shortened ("lambda in MainWindow::setUp()"), and for a

@@ -20,8 +20,11 @@ the entry links to it.
   a lambda, which call no hook ([0103](design/0103-slots-in-signal-traces.md), section
   8). It is the gap the design accepted, and the counts are what keep it from reading as
   "no receivers"; queued deliveries are all seen. Seeing direct calls needs the slot
-  object's function replaced, which 0103 rejected for now. Naming what wasn't seen, from
-  the signal's connections (0125's walk), is design [0126](design/0126-naming-the-unseen-slots.md).
+  object's function replaced, which 0103 rejected for now. Since design
+  [0126](design/0126-naming-the-unseen-slots.md), the end of the trace or watch names the
+  connections no delivery matched (the demo's watch names `MainWindow`'s lambda), so the
+  counts have names; the calls themselves, when each ran and what it took, are still
+  unseen, and this stays open for them.
 
 - **2026-12-12: the skill's "before saying a change works" doesn't fire on its own.** In
   the KDE skill-arm rerun, every agent that called a Sonde tool loaded the skill first,
