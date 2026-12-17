@@ -11,7 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item comes from *Next*, when the maintainer picks it.
+- **Naming the slots a trace didn't see** ([0126](design/0126-naming-the-unseen-slots.md)):
+  when a trace or watch with `slots` ends, name the connections no delivery was seen for,
+  from the open rough edge of 2026-12-13. Accepted; the implementation is next.
 
 ## Next
 
