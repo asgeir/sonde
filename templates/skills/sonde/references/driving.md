@@ -2,7 +2,7 @@
 
 # Driving the application
 
-Read this for input that doesn't land, focus, menus and shortcuts, native dialogs, a window in the background, or a user using the application while you work. Sections of Sonde's guides, as of Sonde 1.17.0.
+Read this for input that doesn't land, focus, menus and shortcuts, native dialogs, a window in the background, or a user using the application while you work. Sections of Sonde's guides, as of Sonde 1.18.0.
 
 ## Driving the application
 
@@ -68,7 +68,7 @@ opened with `exec()` runs an event loop of its own inside the click, which
 doesn't return until the dialog closes; the tool answers anyway, once that
 loop has run for the settle time (at least 100 ms), and the rest of its
 events are delivered when the dialog closes
-([0092](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0092-tools-that-do-what-they-say.md)):
+([0092](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0092-tools-that-do-what-they-say.md)):
 
 ```
 Clicked at (160, 52.5) in @0x... QWidget "Form Window" on @0x... QPushButton#button text="&Press"
@@ -99,7 +99,7 @@ How to read it:
   last candidate: Qt doesn't say which, so neither does the report. For a
   wheel event, `input_scroll` says instead what moved, which is certain: every
   scroll bar, slider and Qt Quick `Flickable` in the window whose position
-  changed, or that nothing did ([0099](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0099-what-input-did.md)).
+  changed, or that nothing did ([0099](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0099-what-input-did.md)).
   In parts-bin, the table at its top, one notch up, then two down:
 
   ```
@@ -122,7 +122,7 @@ How to read it:
   objects. When they didn't, each has its own: a widget that acts on the
   release, such as `QTabBar` closing a tab on a middle click, may ignore the
   press, which goes on to its parents, and take the release
-  ([0099](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0099-what-input-did.md)).
+  ([0099](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0099-what-input-did.md)).
 - **"(sent on, not passed up)"** before a widget means it didn't get the
   event from Qt passing it to the parent: the application sent it on, usually
   from the previous widget's handler (a smooth scroller forwarding a wheel
@@ -158,7 +158,7 @@ How to read it:
 Qt's focus object is often not where the keys go. In a Graphics View it is
 the view, while the keys go to the scene's focus item, and, if that is a
 proxied widget, to that widget's own focus widget. Sonde follows focus down
-to where it really is (design [0053](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0053-focus-and-hover.md)):
+to where it really is (design [0053](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0053-focus-and-hover.md)):
 
 - **`app_info`** keeps `focusObject` as Qt reports it, and adds `focus`: the
   chain from the deepest object up, each with how it holds focus ("the
@@ -166,7 +166,7 @@ to where it really is (design [0053](https://github.com/asgeir/sonde/blob/v1.17.
 - **The keyboard tools' replies** name the deepest object, with the chain
   in brackets when it is longer than one. They say whether the keys moved
   it, and give `focusBefore` and `focusAfter` (object ids, null for none)
-  in the structured content (design [0099](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0099-what-input-did.md)):
+  in the structured content (design [0099](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0099-what-input-did.md)):
 
   ```
   Focus: unchanged, @0x... QLineEdit#firstEditor (the focus widget of the proxy's widget, in @0x... QGraphicsProxyWidget; the scene's focus item, in @0x... QGraphicsView#focusView)
@@ -208,7 +208,7 @@ The line is worked out from what is under the pointer, so before it says
 "entered", the tool checks what would stop hover being delivered: an item
 that has grabbed the mouse in its scene, a widget that has grabbed it, or an
 open popup. Then the line names it instead
-(design [0070](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0070-hover-that-was-delivered.md)):
+(design [0070](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0070-hover-that-was-delivered.md)):
 
 ```
 Hover: none delivered: @0x... Ruler has grabbed the mouse in @0x... QGraphicsScene; under the pointer and accepting hover: @0x... QGraphicsItem
@@ -224,7 +224,7 @@ usually not active, and Qt treats an inactive window differently: it
 matches no shortcuts, and a Qt Quick item gets no key focus.
 
 **The keyboard tools make the window active inside Qt only** (design
-[0079](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0079-activating-a-window-inside-qt.md)). When the
+[0079](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0079-activating-a-window-inside-qt.md)). When the
 application is in the background, `input_keys` and `input_text` tell Qt
 that the target window is active for the length of the call, and give the
 focus back afterwards. The platform isn't told, so the keyboard stays with
@@ -256,7 +256,7 @@ or `unavailable` in a Qt that doesn't export the function Sonde uses), and
 **Sonde doesn't ask the platform to activate the application.** On X11 that
 would take the keyboard from the terminal, and on macOS, Wayland and Windows
 it is usually refused (design
-[0078](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0078-acting-on-an-inactive-window.md)). The keyboard tools
+[0078](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0078-acting-on-an-inactive-window.md)). The keyboard tools
 ask it only when another of the application's windows is active, as a click
 in the application would.
 
@@ -265,7 +265,7 @@ or unavailable,** act on the inactive window. Clicks, moves, drags and
 scrolls arrive as usual, but a click doesn't activate the window, as a
 person's would. Their structured content has `windowActive: false`. Only the
 keyboard tools add a note, since focus is what it is about
-([0099](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0099-what-input-did.md)); the first in a session ends
+([0099](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0099-what-input-did.md)); the first in a session ends
 with it in full:
 
 ```
@@ -346,7 +346,7 @@ focus behaves as in real use only while the application's window is active,
 so the application is in front, and the agent's own window, with everything
 it says, is behind it. `app_handover` shows a small panel in the
 application's window for taking turns (design
-[0048](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0048-handing-control-between-user-and-agent.md)):
+[0048](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0048-handing-control-between-user-and-agent.md)):
 
 ```
 app_handover {"to": "user", "message": "Fixed the caret. Type in the editor and tell me if it blinks."}
@@ -360,7 +360,7 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   back" button is at the top, away from where the user just pressed. A press
   in the half second after the panel changed is ignored, so a double-click
   doesn't hand control straight back (design
-  [0084](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0084-a-take-back-button-out-of-the-way.md)).
+  [0084](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0084-a-take-back-button-out-of-the-way.md)).
 - `to` is `"user"` to hand over, `"question"` to hand over with a question,
   `"show"` to hand over and record what the user does (below), `"agent"` to
   say what the agent is doing (the user can take control back with the
@@ -369,7 +369,7 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
 - If the panel's window closes during the user's turn, control goes back to
   the agent, and the `handover` event says so, with `"windowClosed": true`
   and what a "show me" turn recorded until then
-  ([0092](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0092-tools-that-do-what-they-say.md)).
+  ([0092](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0092-tools-that-do-what-they-say.md)).
 - When the user presses "Hand to agent", the `handover` source has an event
   with their reply: `The user handed control to the agent: "done, it
   blinks"`. Pressing the button is a click in the application's window, so
@@ -382,7 +382,7 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   started recording a bug". Only the user hands control back; the agent
   closes the panel only on its own turn.
 - **"Show me"** (design
-  [0049](https://github.com/asgeir/sonde/blob/v1.17.0/docs/design/0049-show-me-recording-the-users-turn.md)): with
+  [0049](https://github.com/asgeir/sonde/blob/v1.18.0/docs/design/0049-show-me-recording-the-users-turn.md)): with
   `"to": "show"`, the user's turn is recorded, with the recorder `sonde
   record` uses. The panel says so for the whole turn ("Show me
   (recording)"), and that passwords aren't recorded. When the user presses
@@ -398,7 +398,7 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   ```
 
   Call the same tools to reproduce it, or put them in a
-  [repro script](https://github.com/asgeir/sonde/blob/v1.17.0/docs/guide/repro-scripts.md) with a check. "Hand back without it"
+  [repro script](https://github.com/asgeir/sonde/blob/v1.18.0/docs/guide/repro-scripts.md) with a check. "Hand back without it"
   ends the turn and throws the recording away. While `sonde record`
   records, `"show"` is refused, and the other way round.
 - The panel is Sonde's, not the application's: `object_tree`, `object_at`,
