@@ -11,15 +11,15 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item comes from *Next*, when the maintainer picks it.
+- **Whole changes by agents changing Sonde** (the second part of
+  [0124](design/0124-documentation-agents-developing-sonde-find.md)): design
+  [0127](design/0127-whole-changes-by-agents-changing-sonde.md), accepted. Its
+  [first run](field-tests/developing.md) found agents find the documentation when asked
+  directly; what this project's history shows going wrong happens during long changes,
+  which 0127 measures in a disposable copy.
 
 ## Next
 
-- **Whole changes by agents changing Sonde** (the second part of
-  [0124](design/0124-documentation-agents-developing-sonde-find.md)): its
-  [first run](field-tests/developing.md) found agents find the documentation when asked
-  directly; what this project's history shows going wrong happens during long changes,
-  which a later document would measure in a disposable copy.
 - **The open [rough edges](rough-edges.md#open),** smallest first.
 - **Guidance for agents using Sonde, what is left** ([field test](field-tests/guidance.md)):
   `other-checkout` still fails one run in three on Haiku with "Before you act", the only
