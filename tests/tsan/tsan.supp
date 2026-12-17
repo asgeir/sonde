@@ -73,3 +73,13 @@ race:SlotObjectGuard
 # Waiting for the handshake can't avoid it: Sonde's client answers it on the main thread.
 # Found on 2026-12-07. objectCreated, on top of its stack, calls no code of Sonde's.
 race:QQmlEngineDebugServiceImpl::objectCreated
+
+# Qt Core: timer ids come from a QFreeList shared by every thread. When the next id is in a
+# block not yet allocated, QFreeList::next() allocates it, initialising it with plain and
+# relaxed writes, and publishes it with testAndSetRelease (qfreelist_p.h:205-215). A thread
+# that loses that race takes the winner's block from the failed exchange, whose ordering is
+# relaxed, and reads its element with loadRelaxed (qfreelist_p.h:221), so nothing orders the
+# block's initialisation before the read. Reached when two threads start timers as the list
+# grows: on 2026-12-17, the stream-player example's GUI thread (QWindow::requestUpdate) and
+# Sonde's I/O thread, in the smoke test. allocateTimerId calls no code of Sonde's.
+race:QAbstractEventDispatcherPrivate::allocateTimerId
