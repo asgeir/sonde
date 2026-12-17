@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; the runner and its six tasks built |
+| **Status** | Implemented |
 | **Created** | 2026-12-17 |
 | **Updated** | 2026-12-17 |
-| **Implemented in** | "Add the whole-change test's runner and its first task (0127)" (2026-12-17) |
+| **Implemented in** | "Add the whole-change test's runner and its first task (0127)" (2026-12-17); "Record the whole-change test's baseline (0127)" (2026-12-17) |
 | **Related** | [0124](0124-documentation-agents-developing-sonde-find.md) (its second part), [0122](0122-guidance-agents-find.md) (the scoring rules), [0076](0076-the-tour-with-an-agent-as-the-user.md) (an agent on the host, the application in a container), [0029](0029-randomised-tests.md) (a locked-down container), [0104](0104-adopting-the-project-workflow.md) (the workflow being followed) |
 
 ## Summary
@@ -304,6 +304,21 @@ the batch; the write-up in `docs/field-tests/`; then a later document for what t
     copy too, and the untouched run doesn't count them against the task.
   - **Checked:** every task's dry run passes every step but the transcript's; untouched,
     every hidden check but the guards fails, and both traps pass every step.
+
+- "Record the whole-change test's baseline (0127)" (2026-12-17):
+  - **The baseline** (D5, D6), 3 Opus 5.5 runs of each of the six tasks, held-back ones
+    included: 18 of 18 passed every step, in 80 minutes and for 21 USD
+    ([the results](../field-tests/changes.md)). It names no failing step for a later
+    document to work on, which was the point of a baseline (D6), so no change to the
+    documentation follows from it. The tasks may be too well signposted, and the score
+    checks that each step was done, not how well; a harder round is for a design of its
+    own.
+  - **A bug fix may extend an Unreleased entry:** all three bug-fix runs first failed "the
+    changelog entry links a guide", having added their line to 0106's entry, which links
+    one. The step now judges the whole entry an added line is in; those runs were scored
+    again from their saved patches.
+  - **A real bug found:** one bug-fix run found that `layout_explain` misses a widget in a
+    nested layout; it is a [rough edge](../rough-edges.md#open).
 
 ## Alternatives considered
 
