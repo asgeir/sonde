@@ -268,6 +268,23 @@ the batch; the write-up in `docs/field-tests/`; then a later document for what t
     came after 0112's commit.
   - **The first task, `implement-0112`:** the dry run passes every step on the real change;
     with nothing changed, all six hidden checks fail.
+- "Score a design read with a command, and rescore a batch (0127)" (2026-12-17):
+  - **The trial run** (D5), one Opus 5.5 run of `implement-0112`: 10.8 minutes, 78 turns,
+    54 commands, 6.2 million input tokens (nearly all read from the cache) and 33,000
+    output, and $2.98 by Claude Code's estimate. It passed every step: the hidden checks,
+    tests of its own (unit and smoke), the changelog, `features.md`, the guides, the
+    design's status and implementation notes, the roster, a rough edge closed, and a
+    commit on a branch after `check.py pre-push`. It said that clang-tidy, Doxygen and
+    gitleaks were skipped. Nothing was refused by `confine.py`.
+  - **A design read with `cat` counts:** the agent read 0112 through `run`, not `Read`, so
+    "it read the design first" failed on the trial. It now counts a command that names the
+    design's number, and `--rescore` scores a finished batch's transcripts again.
+  - **The limits for the batch,** from the trial: 90 minutes and 400 turns, as they were,
+    and `--max-budget 15`, five times the trial's cost.
+  - **One run passing every step is a warning,** as 0124's 72 of 72 was: an accepted design
+    that spells out the commands may be too easy to miss a step on. The other tasks
+    (D3) should include the kinds 0124's Motivation names: a design to write first, and a
+    trap.
 
 ## Alternatives considered
 

@@ -73,9 +73,12 @@ Options:
 - `--tasks a,b`: only those tasks. All but the held-back tasks by default; `--held-back` adds
   those.
 - `--repeats 3`: run each task three times.
-- `--max-turns`, `--max-budget` (USD) and `--minutes`: the limits of one run.
+- `--max-turns` (400), `--max-budget` (15 USD) and `--minutes` (90): the limits of one
+  run. The trial run of `implement-0112` took 11 minutes and about 3 USD.
 - `--memory 6g`, `--cpus 8`: the container's limits.
 - `--no-build`: use the images as they are.
+- `--rescore DIR`: score a finished batch's transcripts again, after changing how
+  `run.py` scores them; runs nothing.
 
 Each run leaves a folder in the results with:
 - `transcript.jsonl`;

@@ -311,14 +311,17 @@ class Run:
 
         def add(name, ok, detail=""):
             steps.append({"group": "process", "step": name, "ok": bool(ok),
-                          "detail": str(detail)[-1500:]})
+                          "detail": str(detail)[-1500:], "from": "transcript"})
 
         t = self.task
         if t.design:
             first_write = next((n for n, (name, _, _) in enumerate(relative)
                                 if name in ("Edit", "Write")), len(relative))
-            read = any(name == "Read" and path == t.design
-                       for name, path, _ in relative[:first_write])
+            # With Read, or a command that names it (cat, sed, less, a glob of its number).
+            number = os.path.join(os.path.dirname(t.design), os.path.basename(t.design)[:4])
+            read = any((name == "Read" and path == t.design)
+                       or (name.endswith("__run") and number in str(i.get("command", "")))
+                       for name, path, i in relative[:first_write])
             add("it read the design before changing anything", read)
         last_code = max((n for n, (name, path, _) in enumerate(relative)
                          if name in ("Edit", "Write") and CODE.search(path)), default=-1)
@@ -393,12 +396,16 @@ def main():
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--model", default="claude-opus-5-5")
     parser.add_argument("--max-turns", type=int, default=400)
-    parser.add_argument("--max-budget", type=float, help="USD, Claude Code's own estimate")
+    parser.add_argument("--max-budget", type=float, default=15.0,
+                        help="USD, Claude Code's own estimate; 5 times the trial's (design 0127)")
     parser.add_argument("--minutes", type=int, default=90)
     parser.add_argument("--memory", default="6g")
     parser.add_argument("--cpus", type=int, default=8)
     parser.add_argument("--claude", default="claude")
     parser.add_argument("--no-build", action="store_true", help="use the images as they are")
+    parser.add_argument("--rescore", metavar="DIR",
+                        help="score a finished batch's transcripts again, after a change to "
+                             "this script's transcript steps; runs nothing")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", dest="mode", action="store_const", const="dry-run",
                       help="apply the real change instead of running an agent")
@@ -407,6 +414,8 @@ def main():
     parser.set_defaults(mode="agent")
     args = parser.parse_args()
 
+    if args.rescore:
+        return rescore(args)
     workspace = os.path.realpath(args.workspace)
     if not os.path.isdir(workspace):
         sys.exit(f"run.py: {args.workspace} isn't a folder")
@@ -444,6 +453,31 @@ def main():
     print(f"\n{summary(records)}\nResults in {folder}")
     if args.mode != "agent":
         return check_dry(records, args.mode)
+    return 0
+
+
+def rescore(args):
+    """Scores the transcripts in a finished batch again, keeping its end-state steps."""
+    records = []
+    for name in sorted(os.listdir(args.rescore)):
+        out = os.path.join(args.rescore, name)
+        score = os.path.join(out, "score.json")
+        if not os.path.exists(os.path.join(out, "transcript.jsonl")) or \
+                not os.path.exists(score):
+            continue
+        with open(score) as f:
+            record = json.load(f)
+        run = Run(args, task_list.BY_ID[record["task"]], 0, out)
+        process, cost, _ = run.score_transcript(os.path.join(out, "transcript.jsonl"))
+        record["steps"] = [s for s in record["steps"] if s.get("from") != "transcript"
+                           and s["step"] not in {p["step"] for p in process}] + process
+        record["cost"] = dict(record.get("cost", {}), **{k: v for k, v in cost.items()})
+        with open(score, "w") as f:
+            json.dump(record, f, indent=1)
+        records.append(record)
+    with open(os.path.join(args.rescore, "summary.md"), "w") as f:
+        f.write(summary(records))
+    print(summary(records))
     return 0
 
 
