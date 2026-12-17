@@ -22,9 +22,12 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <functional>
 #include <memory>
+#include <new>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -562,6 +565,131 @@ TEST(WorkerObjects, AnObjectMovingBetweenWorkersKeepsItsName)
     }
     EXPECT_GT(moves.load(), 0);
     delete mover; // both threads have ended
+}
+
+namespace {
+
+/// @brief A tools/call request for @p tool with @p arguments.
+QJsonObject toolCall(const QString &tool, const QJsonObject &arguments)
+{
+    return { { QStringLiteral("name"), tool }, { QStringLiteral("arguments"), arguments } };
+}
+
+} // namespace
+
+TEST(WorkerObjects, ACallMadeWhileAnotherWaitsForANameWaitsWithIt)
+{
+    // Two calls sent together, as an agent's parallel calls are: the first waits for a new
+    // worker object's name, and the second, which names it, once ran at once without it.
+    ServedTree served;
+    QThread thread; // not started yet: the request for the name waits in its queue
+    thread.setObjectName(QStringLiteral("late"));
+    auto *late = new QObject;
+    late->setObjectName(QStringLiteral("lateObject"));
+    late->moveToThread(&thread);
+    ObjectTree::addRootsProvider(provider(), [late] { return QObjectList{ late }; });
+    const int tree = served.client->sendRequest(QStringLiteral("tools/call"),
+                                                toolCall(QStringLiteral("object_tree"), { }));
+    const int inspect = served.client->sendRequest(
+            QStringLiteral("tools/call"),
+            toolCall(QStringLiteral("object_inspect"),
+                     { { QStringLiteral("object"), QStringLiteral("lateObject") } }));
+    // Both reach the server and wait (if the second came later, it would find the name in:
+    // this can't fail for a slow machine, only miss the case).
+    spin(300);
+    thread.start();
+    const QJsonObject inspected = served.client->waitForResponse(inspect, 10000);
+    EXPECT_TRUE(resultText(inspected.value(QStringLiteral("result")).toObject())
+                        .contains(QStringLiteral("QObject#lateObject")))
+            << QJsonDocument(inspected).toJson().toStdString();
+    EXPECT_TRUE(served.client->waitForResponse(tree, 10000).contains(QStringLiteral("result")));
+    ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
+    QMetaObject::invokeMethod(late, [late] { delete late; }, Qt::BlockingQueuedConnection);
+    thread.quit();
+    thread.wait();
+}
+
+TEST(WorkerObjects, WaitingForANameLeavesTheCallTimeToStart)
+{
+    // The start limit counts from when the call was posted; the wait for a name counts from
+    // when the main thread starts it. A main thread late to it, and a wait of half the whole
+    // limit, made a call that would have started in time fail as "not responding".
+    Server server(ServerThreading::WorkerThread);
+    ServerLimits limits;
+    limits.guiResponseTimeout = std::chrono::milliseconds(3000);
+    server.setLimits(limits);
+    installIntrospectionTools(server);
+    const QString name = uniqueName(QStringLiteral("names-limit"));
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient client(name);
+    client.initialize();
+    NoLoopThread thread; // never answers the request for the name
+    thread.setObjectName(QStringLiteral("busy-loop"));
+    thread.start();
+    auto *stuck = new QObject;
+    stuck->moveToThread(&thread);
+    ObjectTree::addRootsProvider(provider(), [stuck] { return QObjectList{ stuck }; });
+    const int id = client.sendRequest(QStringLiteral("tools/call"),
+                                      toolCall(QStringLiteral("object_tree"), { }));
+    // The main thread is late to the call by 60% of the limit: once it starts it, a wait of
+    // half the limit would take it past the limit; half of what is left doesn't.
+    QThread::msleep(1800);
+    const QJsonObject r = client.waitForResponse(id, 10000);
+    const QString text = resultText(r.value(QStringLiteral("result")).toObject());
+    EXPECT_TRUE(text.contains(QStringLiteral("thread busy-loop"))) << text.toStdString();
+    EXPECT_FALSE(
+            r.value(QStringLiteral("result")).toObject().value(QStringLiteral("isError")).toBool())
+            << text.toStdString();
+    ObjectTree::addRootsProvider(provider(), [] { return QObjectList{ }; });
+    thread.finish();
+    thread.wait();
+    delete stuck;
+}
+
+TEST(WorkerObjects, AnObjectAtAGoneObjectsAddressIsAskedItsOwnName)
+{
+    // An object destroyed before its destroyed was connected left its entry behind, and the
+    // next object at its address was given its name. Its connection is taken away here, as
+    // if it had died in that moment, and the next object made in the same place.
+    QThread thread;
+    thread.start();
+    auto *runner = new QObject; // runs work on the thread
+    runner->moveToThread(&thread);
+    const auto onThread = [runner](const std::function<void()> &work) {
+        QMetaObject::invokeMethod(runner, work, Qt::BlockingQueuedConnection);
+    };
+    alignas(QObject) std::array<std::byte, sizeof(QObject)> place{ };
+    auto &names = Detail::ObjectNames::get();
+    const auto knownAs = [&names](const QObject *o, const QString &expected) {
+        const QDeadlineTimer limit(30000);
+        while (names.state(o) == Detail::ObjectNames::State::Coming && !limit.hasExpired())
+            spin(5);
+        return names.name(o).value_or(QStringLiteral("(none)")) == expected;
+    };
+    QObject *first = nullptr;
+    onThread([&] {
+        first = new (place.data()) QObject; // NOLINT(cppcoreguidelines-owning-memory)
+        first->setObjectName(QStringLiteral("first"));
+    });
+    names.watch(first);
+    EXPECT_TRUE(knownAs(first, QStringLiteral("first")));
+    onThread([&] {
+        QObject::disconnect(first, &QObject::destroyed, first, nullptr);
+        first->~QObject();
+    });
+    QObject *second = nullptr;
+    onThread([&] {
+        second = new (place.data()) QObject; // NOLINT(cppcoreguidelines-owning-memory)
+        second->setObjectName(QStringLiteral("second"));
+    });
+    ASSERT_EQ(static_cast<void *>(second), static_cast<void *>(first));
+    names.watch(second);
+    EXPECT_TRUE(knownAs(second, QStringLiteral("second")))
+            << names.name(second).value_or(QStringLiteral("(none)")).toStdString();
+    onThread([&] { second->~QObject(); });
+    QMetaObject::invokeMethod(runner, [runner] { delete runner; }, Qt::BlockingQueuedConnection);
+    thread.quit();
+    thread.wait();
 }
 
 TEST(ObjectSpecs, ABareNameWithDotsIsAnObjectName)

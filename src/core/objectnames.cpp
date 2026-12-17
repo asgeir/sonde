@@ -25,9 +25,11 @@ void ObjectNames::watch(QObject *object)
         return;
     {
         const QMutexLocker lock(&m_mutex);
-        if (m_entries.contains(object))
+        // An entry whose object is gone is another object's that died before its destroyed
+        // was connected: this one, at the same address, starts afresh.
+        if (liveEntry(object) != m_entries.cend())
             return;
-        m_entries.insert(object, Entry{ });
+        m_entries.insert(object, Entry{ QPointer<QObject>(object), { }, State::Coming });
     }
     if (!m_context)
         m_context = new QObject; // NOLINT(cppcoreguidelines-owning-memory): never freed
@@ -62,10 +64,17 @@ void ObjectNames::watch(QObject *object)
     }
 }
 
+QHash<const QObject *, ObjectNames::Entry>::const_iterator
+ObjectNames::liveEntry(const QObject *object) const
+{
+    const auto it = m_entries.constFind(object);
+    return it == m_entries.cend() || it->object.isNull() ? m_entries.cend() : it;
+}
+
 std::optional<QString> ObjectNames::name(const QObject *object) const
 {
     const QMutexLocker lock(&m_mutex);
-    const auto it = m_entries.constFind(object);
+    const auto it = liveEntry(object);
     if (it == m_entries.cend() || it->state != State::Known)
         return std::nullopt;
     return it->name;
@@ -74,7 +83,7 @@ std::optional<QString> ObjectNames::name(const QObject *object) const
 ObjectNames::State ObjectNames::state(const QObject *object) const
 {
     const QMutexLocker lock(&m_mutex);
-    const auto it = m_entries.constFind(object);
+    const auto it = liveEntry(object);
     return it == m_entries.cend() ? State::Unwatched : it->state;
 }
 
@@ -84,11 +93,11 @@ bool ObjectNames::waitForComing(std::chrono::milliseconds limit, QObject *contex
     Waiter waiter;
     {
         const QMutexLocker lock(&m_mutex);
-        for (auto it = m_entries.begin(); it != m_entries.end(); ++it) {
-            if (it->state == State::Coming && !it->waited) {
-                it->waited = true;
-                waiter.objects.push_back(it.key());
-            }
+        // Every copy still coming, those another call waits for too: that call's limit
+        // gives up on them no later than its own, and this one is no slower than it.
+        for (auto it = m_entries.cbegin(); it != m_entries.cend(); ++it) {
+            if (it->state == State::Coming && !it->object.isNull())
+                waiter.objects.push_back({ it.key(), it->object });
         }
     }
     if (waiter.objects.empty())
@@ -163,17 +172,21 @@ void ObjectNames::runWaiters(std::uint64_t timedOut)
         const QMutexLocker lock(&m_mutex);
         for (auto w = m_waiters.begin(); w != m_waiters.end();) {
             const bool expired = w->id == timedOut;
-            const bool in =
-                    std::none_of(w->objects.cbegin(), w->objects.cend(), [this](const QObject *o) {
-                        const auto it = m_entries.constFind(o);
-                        return it != m_entries.cend() && it->state == State::Coming;
-                    });
+            const auto coming = [this](const Awaited &a) {
+                if (a.object.isNull())
+                    return false; // gone: its address may be another object's now
+                const auto it = m_entries.constFind(a.key);
+                return it != m_entries.cend() && it->state == State::Coming;
+            };
+            const bool in = std::none_of(w->objects.cbegin(), w->objects.cend(), coming);
             if (!in && !expired) {
                 ++w;
                 continue;
             }
-            for (const QObject *o : w->objects) {
-                if (const auto it = m_entries.find(o);
+            for (const Awaited &a : w->objects) {
+                if (a.object.isNull())
+                    continue;
+                if (const auto it = m_entries.find(a.key);
                     it != m_entries.end() && it->state == State::Coming) {
                     it->state = State::Unanswerable; // until it answers
                 }

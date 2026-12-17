@@ -292,6 +292,26 @@ call starts when the last one answers or the limit passes. Resource reads do the
   Qt's callback table (`QInternal::registerCallback()`), as the first versions of these
   tests showed. It's older than this design, and in the rough edges.
 
+"Fix what the 1.18.0 review found in the names' copies (0119)" (2026-12-17), from the
+release review:
+
+- **A call made while another waited for a name ran without it.** Each copy was waited
+  for once, so two calls sent together, as an agent's parallel calls are, didn't wait
+  alike: the second found the object nameless. A call now waits for every copy still
+  coming, those another call waits for too; the first call's limit gives up on them, so
+  the second waits no longer than it. `WorkerObjects.ACallMadeWhileAnotherWaitsForANameWaitsWithIt`.
+- **The wait could make a call time out after all.** The first note above was half the
+  start limit, counted from when the main thread starts the call; the limit counts from
+  when it was posted. A main thread late to a call by more than half the limit, and a
+  thread that never answered, then had the call answered "not responding", blaming the
+  main thread. The wait is now half of what is left.
+  `WorkerObjects.WaitingForANameLeavesTheCallTimeToStart`.
+- **An object destroyed before its `destroyed` was connected left its entry,** and the
+  next object at its address inherited its name, unasked. Each entry, and each waiter's
+  list, now keeps a `QPointer` to its object, and an entry whose object is gone counts
+  as none. `WorkerObjects.AnObjectAtAGoneObjectsAddressIsAskedItsOwnName` takes the
+  connection away and makes the next object in the same place.
+
 ## Open questions
 
 1. Whether calling the roots providers before every tool call costs enough to matter in a

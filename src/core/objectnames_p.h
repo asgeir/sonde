@@ -46,10 +46,11 @@ public:
     /// @brief Where @p object's copy is. Any thread.
     State state(const QObject *object) const;
 
-    /// @brief If any copy is coming and hasn't been waited for yet, calls @p then on the GUI
-    ///        thread once every such copy has arrived, or after @p limit, and returns true;
-    ///        copies still coming then count as unanswerable until they arrive. Each copy is
-    ///        waited for once. @p then is dropped if @p context is destroyed first.
+    /// @brief If any copy is coming, calls @p then on the GUI thread once every such copy has
+    ///        arrived, or after @p limit, and returns true; copies still coming then count as
+    ///        unanswerable until they arrive. A copy another call is waiting for is waited for
+    ///        with it, no longer than that call waits. @p then is dropped if @p context is
+    ///        destroyed first.
     ///        @return false, without calling @p then, if there is nothing to wait for.
     bool waitForComing(std::chrono::milliseconds limit, QObject *context,
                        std::function<void()> then);
@@ -64,19 +65,28 @@ private:
     /// @brief What is kept of one object.
     struct Entry
     {
+        QPointer<QObject> object; ///< Null once the object is gone, even if forget() never
+        ///< ran: destroyed before its connection was made, its address may be reused.
         QString name; ///< The copy, once Known.
         State state = State::Coming; ///< Where it is.
-        bool waited = false; ///< A call has waited for it once.
+    };
+    /// @brief A copy a call waits for.
+    struct Awaited
+    {
+        const QObject *key = nullptr; ///< Its entry's key.
+        QPointer<QObject> object; ///< Null once it is gone: then it is in.
     };
     /// @brief A call waiting for copies.
     struct Waiter
     {
         std::uint64_t id = 0; ///< Its timer's key.
-        std::vector<const QObject *> objects; ///< The copies it waits for.
+        std::vector<Awaited> objects; ///< The copies it waits for.
         QPointer<QObject> context; ///< Its lifetime.
         std::function<void()> then; ///< What runs when they are in.
     };
 
+    /// @brief @p object's entry, unless there is none or it is of an object now gone. Locked.
+    QHash<const QObject *, Entry>::const_iterator liveEntry(const QObject *object) const;
     /// @brief Records @p name as @p object's, from its own thread.
     void arrived(const QObject *object, const QString &name);
     /// @brief Forgets @p object, from its own thread, as it is destroyed.
