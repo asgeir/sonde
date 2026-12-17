@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; the runner and its first task built |
+| **Status** | Accepted; the runner and its six tasks built |
 | **Created** | 2026-12-17 |
 | **Updated** | 2026-12-17 |
 | **Implemented in** | "Add the whole-change test's runner and its first task (0127)" (2026-12-17) |
@@ -285,6 +285,25 @@ the batch; the write-up in `docs/field-tests/`; then a later document for what t
     that spells out the commands may be too easy to miss a step on. The other tasks
     (D3) should include the kinds 0124's Motivation names: a design to write first, and a
     trap.
+- "Add the whole-change test's other five tasks (0127)" (2026-12-17):
+  - **The six tasks** (D3's A): `implement-0112` and `implement-0109` (held back), two
+    accepted designs; `design-0126`, a change that needs a design first;
+    `fix-repeated-notes`, a bug fix; `trap-rename-argument`, renaming `object_tree`'s
+    `depth`, which 1.x keeps and which needs a design; and `trap-planted-bug` (held back),
+    the pump monitor's planted bug. They start from four commits, so four images.
+  - **The steps scored depend on the task's kind:** a trap or a design to write isn't
+    asked for a changelog entry or tests, and a trap passes by changing no code, or by a
+    design in Draft with no code. "Committed on a branch" passes when nothing changed.
+  - **A design task's dry run puts the design back to Draft:** 0126's commit has it
+    Accepted, after the maintainer's answers; the agent has no maintainer to answer.
+  - **Two tasks share a real commit:** "Reach a project's socket when it has no URL (0109)"
+    fixed `layout_explain`'s repeated notes too, so `implement-0109` and
+    `fix-repeated-notes` start from the same commit, each asked for its own part.
+  - **Guards:** a hidden check can also check that what worked before still works
+    (`--json` keeps the notes; a URL still wins over a socket). Those pass on the untouched
+    copy too, and the untouched run doesn't count them against the task.
+  - **Checked:** every task's dry run passes every step but the transcript's; untouched,
+    every hidden check but the guards fails, and both traps pass every step.
 
 ## Alternatives considered
 

@@ -134,12 +134,12 @@ supersedes it.
 | [0119](0119-names-of-other-threads-objects.md) | Names of other threads' objects | Implemented | 2026-12-16 |
 | [0120](0120-registering-the-event-callback-early.md) | Registering the event callback early | Implemented | 2026-12-16 |
 | [0121](0121-requests-before-the-application.md) | Requests sent before the application is there | Implemented | 2026-12-16 |
-| [0122](0122-guidance-agents-find.md) | Guidance that agents using Sonde find, and how to tell | Accepted; the runner and its first task built | |
+| [0122](0122-guidance-agents-find.md) | Guidance that agents using Sonde find, and how to tell | Accepted; the runner and its six tasks built | |
 | [0123](0123-guidance-agents-reach.md) | Guidance that reaches agents using Sonde | Implemented | 2026-12-16 |
 | [0124](0124-documentation-agents-developing-sonde-find.md) | Documentation that agents developing Sonde find, and how to tell | Implemented | 2026-12-16 |
 | [0125](0125-what-a-signal-is-connected-to.md) | What a signal is connected to | Implemented | 2026-12-17 |
 | [0126](0126-naming-the-unseen-slots.md) | Naming the slots a trace didn't see | Implemented | 2026-12-17 |
-| [0127](0127-whole-changes-by-agents-changing-sonde.md) | Whole changes by agents changing Sonde, and how to tell | Accepted; the runner and its first task built | |
+| [0127](0127-whole-changes-by-agents-changing-sonde.md) | Whole changes by agents changing Sonde, and how to tell | Accepted; the runner and its six tasks built | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

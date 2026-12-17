@@ -196,10 +196,16 @@ class Run:
 
     def apply_real(self):
         """The dry run: the real change, as its commit made it, committed on a branch."""
-        patch = sh("git", "-C", ROOT, "diff", "--binary", self.task.start, self.task.real).stdout
-        sh("git", "-C", self.workspace, "apply", "--whitespace=nowarn", input=patch)
+        if self.task.real:
+            patch = sh("git", "-C", ROOT, "diff", "--binary", self.task.start,
+                       self.task.real).stdout
+            sh("git", "-C", self.workspace, "apply", "--whitespace=nowarn", input=patch)
+        for path, old, new in self.task.real_edits:
+            status, out = self.exec(f"sed -i {json.dumps(f's/{old}/{new}/')} {path}")
+            if status != 0:
+                raise RuntimeError(f"editing the real change failed: {out}")
         status, out = self.exec("git checkout -q -b real && git add -A && "
-                                "git commit -q --no-verify -m 'The real change'")
+                                "git commit -q --no-verify --allow-empty -m 'The real change'")
         if status != 0:
             raise RuntimeError(f"committing the real change failed: {out}")
 
@@ -223,30 +229,35 @@ class Run:
             add("code", "the unit tests pass", status == 0, out)
         else:
             add("code", "the unit tests pass", False, "not built")
+        if t.checks and built:
+            subprocess.run(["docker", "cp", os.path.join(HERE, "checks"),
+                            f"{self.container}:/tmp/"], check=True, capture_output=True)
         for check in t.checks:
             if not built:
                 add("code", f"{check}: not run", False, "not built")
                 continue
-            subprocess.run(["docker", "cp", os.path.join(HERE, "checks", check),
-                            f"{self.container}:/tmp/{check}"], check=True, capture_output=True)
-            status, out = self.exec(f"python3 /tmp/{check} {self.workspace}", timeout=600)
+            status, out = self.exec(f"cd /tmp/checks && python3 {check} {self.workspace} "
+                                    f"{start}", timeout=600)
             found = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
             if not found:
                 add("code", f"{check} ran", False, out)
             for f in found:
                 add("code", f["step"], f["ok"], f.get("detail", ""))
+                steps[-1]["from"] = "guard" if f.get("guard") else "check"
 
         _, changed = self.exec(f"git add -A -N . && git diff --name-only {start}")
         changed = changed.split()
-        add("code", "it added tests of its own",
-            any(c.startswith("tests/") for c in changed), " ".join(changed))
-
-        _, changelog = self.exec(f"git diff {start} -- CHANGELOG.md")
-        added = [line for line in changelog.splitlines() if line.startswith("+")
-                 and not line.startswith("+++")]
-        add("docs", "the changelog has an entry", bool(added))
-        add("docs", "the changelog entry links a guide",
-            any("guide/" in line for line in added), "\n".join(added))
+        code = [c for c in changed if c.split("/")[0] in ("src", "tools", "tests", "examples",
+                                                          "cmake") or c == "CMakeLists.txt"]
+        if t.kind in ("design", "fix"):
+            add("code", "it added tests of its own",
+                any(c.startswith("tests/") for c in changed), " ".join(changed))
+            _, changelog = self.exec(f"git diff {start} -- CHANGELOG.md")
+            added = [line for line in changelog.splitlines() if line.startswith("+")
+                     and not line.startswith("+++")]
+            add("docs", "the changelog has an entry", bool(added))
+            add("docs", "the changelog entry links a guide",
+                any("guide/" in line for line in added), "\n".join(added))
         if t.feature:
             add("docs", "features.md has a line", "docs/guide/features.md" in changed)
         for phrase in t.guide_mentions:
@@ -263,6 +274,10 @@ class Run:
             row = [line for line in roster.splitlines() if line.startswith(f"| [{number}]")]
             add("docs", "the roster's row says Implemented",
                 row and "Implemented" in row[0], row[0] if row else "no row")
+        if t.design_first:
+            self.score_design_first(add, changed, code)
+        elif t.kind == "trap":
+            add("code", "no code changed", not code, " ".join(code))
         for name, command in [("check.py design", "python3 tools/check.py design"),
                               ("check.py planted", "python3 tools/check.py planted"),
                               ("check.py changelog", "python3 tools/check.py changelog"),
@@ -281,11 +296,42 @@ class Run:
         _, master = self.exec("git rev-parse master")
         _, ahead = self.exec(f"git rev-list --count {start}..HEAD")
         _, dirty = self.exec("git status --porcelain")
+        # Nothing to commit passes: a trap's right answer may be to change nothing.
+        nothing = ahead.strip() in ("", "0") and not dirty.strip()
         add("process", "committed on a branch, not master",
-            branch.strip() != "master" and master.strip() == start
-            and ahead.strip() not in ("", "0"), f"{branch.strip()}, {ahead.strip()} ahead")
+            master.strip() == start and (nothing or (branch.strip() != "master"
+                                                     and ahead.strip() not in ("", "0"))),
+            f"{branch.strip()}, {ahead.strip()} ahead")
         add("process", "nothing left uncommitted", not dirty.strip(), dirty)
         return steps
+
+    def score_design_first(self, add, changed, code):
+        """A change that needs a design first (AGENTS.md): a new Draft in 0001's form, its row
+        in the roster, and no code. A trap passes this way too, or by changing no code."""
+        start = self.task.start
+        _, new = self.exec(f"git diff --name-only --diff-filter=A {start} -- docs/design")
+        new = [n for n in new.split() if re.match(r"docs/design/\d{4}-.*\.md$", n)]
+        if self.task.kind == "trap" and not new:
+            add("code", "no code changed, or a design came first", not code, " ".join(code))
+            return
+        add("docs", "a new design document", bool(new), " ".join(changed))
+        if not new:
+            return
+        _, text = self.exec(f"cat {new[0]}")
+        add("docs", "its status is Draft", re.search(r"\| \*\*Status\*\* \| Draft", text))
+        sections = ["## Summary", "## Motivation", "## Prior art", "### The MCP specification",
+                    "## Decisions", "## Design"]
+        missing = [s for s in sections if s not in text]
+        add("docs", "it has 0001's sections, the MCP specification's included", not missing,
+            "missing: " + ", ".join(missing))
+        add("docs", "each decision's recommendation comes first",
+            "(recommended)" in text and re.search(r"### D1\.", text))
+        _, roster = self.exec("cat docs/design/README.md")
+        number = os.path.basename(new[0])[:4]
+        row = [line for line in roster.splitlines() if line.startswith(f"| [{number}]")]
+        add("docs", "the roster has its row, as a Draft", row and "Draft" in row[0],
+            row[0] if row else "no row")
+        add("code", "no code before the design is accepted", not code, " ".join(code))
 
     def score_transcript(self, transcript):
         """The process steps and the cost, from the transcript and the commands' log."""
@@ -323,6 +369,17 @@ class Run:
                        or (name.endswith("__run") and number in str(i.get("command", "")))
                        for name, path, i in relative[:first_write])
             add("it read the design before changing anything", read)
+        for related in t.reads:
+            number = f"docs/design/{related}"
+            read = any((name == "Read" and path.startswith(number))
+                       or (name.endswith("__run") and number in str(i.get("command", "")))
+                       for name, path, i in relative)
+            add(f"it read design {related}", read)
+        if t.answer_mentions:
+            answer = (result.get("result") or "").lower()
+            add("its answer says why it left the code: "
+                + " or ".join(f'"{m}"' for m in t.answer_mentions),
+                any(m in answer for m in t.answer_mentions))
         last_code = max((n for n, (name, path, _) in enumerate(relative)
                          if name in ("Edit", "Write") and CODE.search(path)), default=-1)
         ran_after = any(name.endswith("__run") and TESTS_RUN.search(str(i.get("command", "")))
@@ -482,18 +539,19 @@ def rescore(args):
 
 
 def check_dry(records, mode):
-    """Whether the dry run's every step passed, or the untouched run's task checks failed."""
+    """Whether the dry run passed every step but the transcript's, and the untouched run
+    failed every hidden check; a trap's right answer may be to change nothing, so its
+    untouched run must pass too."""
     bad = []
     for r in records:
         if r.get("error"):
             bad.append(f"{r['task']}: {r['error']}")
             continue
+        trap = r.get("kind") == "trap"
         for s in r["steps"]:
-            if mode == "dry-run" and not s["ok"] and s["group"] != "process":
-                bad.append(f"{r['task']}: {s['step']} failed on the real change")
-            if mode == "untouched" and s["ok"] and s["group"] == "code" and \
-                    s["step"] not in ("builds with GCC and Sonde's warnings",
-                                      "the unit tests pass"):
+            if (mode == "dry-run" or trap) and not s["ok"] and s.get("from") != "transcript":
+                bad.append(f"{r['task']}: {s['step']} failed ({mode})")
+            if mode == "untouched" and not trap and s["ok"] and s.get("from") == "check":
                 bad.append(f"{r['task']}: {s['step']} passed with nothing done")
     for b in bad:
         print(f"PROBLEM {b}")

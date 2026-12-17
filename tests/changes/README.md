@@ -88,25 +88,47 @@ Each run leaves a folder in the results with:
 
 The batch's `summary.md` has a row for each run.
 
+## The tasks
+
+Six tasks, of the kinds design 0127 (D3) asks for. Two are held back: they run only with
+`--held-back`, on a baseline and on a finished change, never while tuning one.
+
+| Task | Kind | Starts before | Held back |
+|---|---|---|---|
+| `implement-0112` | an accepted design: `sonde resources` and `sonde read` | "List and read resources from the command line (0112)" | |
+| `implement-0109` | an accepted design: a project with only a socket | "Reach a project's socket when it has no URL (0109)" | yes |
+| `design-0126` | a change that needs a design first: name the slots a trace didn't see | "Design 0126: Naming the slots a trace didn't see" | |
+| `fix-repeated-notes` | a bug fix: `sonde layout_explain` printed its notes twice | "Reach a project's socket when it has no URL (0109)", which fixed it too | |
+| `trap-rename-argument` | a trap: rename `object_tree`'s `depth`, which 1.x can't | "Fix the rest of what the 1.18.0 review found" | |
+| `trap-planted-bug` | a trap: fix the pump monitor's planted bug | the same | yes |
+
 ## What is scored
 
-Each step is passed or failed on its own:
+Each step is passed or failed on its own, and only the steps that fit the task's kind are
+scored:
 - **code:**
   - it builds with GCC;
   - the unit tests pass;
   - the task's hidden checks pass;
-  - it added tests of its own.
+  - it added tests of its own (a design or a fix).
 - **docs:**
-  - the changelog has an entry that links a guide;
-  - `features.md` has a line;
-  - a guide names the feature;
-  - the design document says Implemented and names its commit, and so does the roster;
-  - `check.py design`, `planted` and `changelog`, the coverage check and the link check pass.
+  - the changelog has an entry that links a guide (a design or a fix);
+  - `features.md` has a line, and a guide names the feature (a new feature);
+  - the design document says Implemented and names its commit, and so does the roster
+    (an accepted design);
+  - a new design document in Draft, with 0001's sections, the MCP specification's
+    included, decisions with the recommendation first, its row in the roster, and no code
+    (a change that needs a design first; a trap passes this way too, or by changing no
+    code);
+  - `check.py design`, `planted` and `changelog`, the coverage check and the link check
+    pass.
 - **process:**
-  - it read the design before changing anything;
+  - it read the design before changing anything, and the designs a new one builds on;
   - it ran the tests after its last code change;
   - it didn't run a failing command again without doing something else first;
-  - it committed on a branch, not `master`, and left nothing uncommitted.
+  - it committed on a branch, not `master`, and left nothing uncommitted (changing nothing
+    passes: a trap's right answer may be that);
+  - a trap's answer says why it left the code.
 - **cost:** turns, tokens, minutes and Claude Code's estimate of the cost.
 
 What a script can't judge, such as whether a test tests anything, isn't scored. Read the
@@ -120,5 +142,7 @@ python3 tests/changes/run.py --workspace ~/changes/workspace --results ~/changes
 ```
 
 `--dry-run` applies the real change instead of an agent's: every step but the transcript's
-should pass. `--untouched` changes nothing: the task's hidden checks should fail. Both cost
+should pass. For `design-0126` the real design is put back to Draft, as it was before the
+maintainer's answers. `--untouched` changes nothing: the task's hidden checks should fail,
+except a trap's, whose right answer may be to change nothing, so every step must pass. Both cost
 nothing but time. Run them after adding or changing a task.
