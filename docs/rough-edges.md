@@ -12,6 +12,20 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-17: stress.js's "the UI never froze" fails when Windows CI's disk is slow.**
+  In PR 135's Windows MSVC job, `stress.js repeat 30` in the smoke test (run with
+  `SONDE_THREADED=1`) failed: Sonde's stall detector saw acme-orders' main thread
+  blocked for about 481 ms. The stack sample put the block in `placeOrder()`'s
+  `qCInfo`, below Sonde's message handler and Qt's, in the debug C runtime's write to
+  stderr, which `sonde run` sends to `app.log` with `QT_FORCE_STDERR_LOGGING` on Windows.
+  Re-running the job passed. Sonde reported a real stall correctly; the check is what's
+  fragile: the application logs synchronously to a file on its GUI thread, and on a
+  loaded runner one write can take longer than the stall threshold. The planted
+  application can't change, so a fix belongs to the smoke test or to how `sonde run`
+  writes the log: for example, a pipe that `sonde run` drains to the file, so a slow
+  disk doesn't block the application. Making the check ignore the stall would hide what
+  it is for.
+
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on
