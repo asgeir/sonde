@@ -329,3 +329,20 @@ release review:
 - `src/core/dispatch.cpp`: `startToolCall()`.
 - `tests/chaos/main.cpp`: `moveWorker()`.
 - The changelog's 1.17.0 known issues, and the roadmap's "Next".
+
+"Fix the rest of what the 1.18.0 review found" (2026-12-17), from the release review:
+
+- **A thread's name was still read from the main thread.** `threadOf()` and the list of
+  threads that didn't answer read the `QThread` object's name, assuming it belongs to the
+  main thread. One made by a worker belongs to that worker. Both now read it through
+  `threadName()`: directly when the `QThread` object is this thread's, else from a copy,
+  which `roots()` asks for beside the object's. `WorkerObjects.AThreadMadeByAWorkerIsNamedFromItsCopy`
+  renames such a thread on its owner while the main thread reads it.
+- **A main-thread object described from a worker had lost its name.** `describeAnywhere()`
+  used `nameOf()`, which had copies only of other threads' objects, so a slot delivery on
+  a worker to a main-thread receiver was unnamed where 1.17.0 named it (racily). A worker
+  that finds no copy of a main-thread object now asks the main thread to keep one,
+  updated by `objectNameChanged` there: the first delivery is unnamed, later ones are
+  named. Copying every receiver at the start of a trace was the alternative, rejected for
+  its cost and for missing receivers connected later.
+  `SlotsTest.AMainThreadReceiverCalledOnAWorkerIsNamedFromItsCopy`.

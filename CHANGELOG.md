@@ -27,6 +27,25 @@ documents in [docs/design/](docs/design/README.md) say why.
   how many deliveries weren't seen. `signal_trace_stop` and `signal_unwatch` now wait
   for the sender's thread to read them, up to the server's response limit.
 
+### Fixed
+
+- **A socket path too long for a Unix socket is said to be,** by `sonde-bridge`, `sonde`
+  and the application ([containers](docs/guide/containers.md#troubleshooting)). Qt
+  reports it as a name nothing listens on, so the bridge waited, saying "nothing listens
+  there yet", and the application said only "Name error". Now each gives the path, its
+  length and the limit, and the bridge and `sonde` don't wait for it.
+- **A thread's name is no longer read from the main thread when another thread owns
+  it** ([worker threads](docs/guide/tools.md#applications-with-worker-threads), design
+  [0119](docs/design/0119-names-of-other-threads-objects.md#implementation-notes)). A
+  `QThread` object made by a worker belongs to that worker, which may rename it while
+  Sonde reads, the race 0119 removed for objects' names. Its name is now read from a
+  copy, as an object's is.
+- **A main-thread object called from a worker thread is named again** in traces and
+  watches with `slots` ([which slots ran](docs/guide/tools.md#which-slots-ran-slots)). Since
+  0119, a worker couldn't read its name, so "@0x… QLabel" lost its "#statusLabel". The
+  worker now asks the main thread for a copy: the first delivery to an object is still
+  unnamed, the later ones are named.
+
 ## 1.18.0 (2026-12-17)
 
 ### Changed

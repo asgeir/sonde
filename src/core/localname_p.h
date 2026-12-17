@@ -27,9 +27,9 @@
 #  include <cerrno>
 #  include <csignal>
 #  include <unistd.h>
+#  include <sys/un.h>
 #  if defined(Q_OS_MACOS)
 #    include <libproc.h>
-#    include <sys/un.h>
 #  endif
 #endif
 
@@ -118,6 +118,30 @@ inline QString describe(qint64 pid)
     const QString program = executableOf(pid);
     return program.isEmpty() ? QStringLiteral("pid %1").arg(pid)
                              : QStringLiteral("pid %1 (%2)").arg(pid).arg(program);
+}
+
+/// @brief Why no local socket can have the name @p name, or empty: on Unix, a path
+///        longer than a socket's address holds, which Qt reports only as a name it can't
+///        find ("Invalid name") or a "Name error". A name that isn't a path goes in the
+///        temporary directory, as Qt puts it; another process's may be another.
+inline QString nameProblem(const QString &name)
+{
+#if defined(Q_OS_WIN)
+    Q_UNUSED(name);
+    return { };
+#else
+    const QString path = QDir::isAbsolutePath(name) ? name : QDir::tempPath() + u'/' + name;
+    const qsizetype length = QFile::encodeName(path).size();
+    // The address ends with a 0 byte.
+    constexpr qsizetype kMaxPath = sizeof(sockaddr_un::sun_path) - 1;
+    if (length <= kMaxPath)
+        return { };
+    return QStringLiteral("its path, %1, is %2 bytes, longer than the %3 a local socket's "
+                          "path can have; give a shorter name, or an absolute path")
+            .arg(path)
+            .arg(length)
+            .arg(kMaxPath);
+#endif
 }
 
 /// @brief Where the record of a refusal to listen on @p name is: beside the socket, which

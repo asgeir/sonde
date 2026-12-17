@@ -10,6 +10,7 @@
 #include <QtCore/QMutex>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
+#include <QtCore/QSet>
 #include <QtCore/QString>
 
 #include <chrono>
@@ -18,9 +19,12 @@
 #include <optional>
 #include <vector>
 
+QT_FORWARD_DECLARE_CLASS(QThread)
+
 namespace Sonde::Detail {
 
-/// @brief The copies, one per object of another thread that a roots provider returned.
+/// @brief The copies, one per object of another thread that a roots provider returned, and
+///        one per object of the GUI thread that another thread asked about.
 ///        watch() and waitForComing() on the GUI thread; name() and state() on any thread.
 class ObjectNames
 {
@@ -41,6 +45,10 @@ public:
     ///        watched yet: connects its objectNameChanged and destroyed, then asks its thread,
     ///        through the thread's port or its event loop, for the name. GUI thread.
     void watch(QObject *object);
+    /// @brief Has the GUI thread keep a copy of @p object's name, an object of the GUI
+    ///        thread, for other threads to read; once, however often it is asked. Another
+    ///        thread, while @p object is alive.
+    void askForGuiCopy(const QObject *object);
     /// @brief The copy of @p object's name, if one has arrived. Any thread.
     std::optional<QString> name(const QObject *object) const;
     /// @brief Where @p object's copy is. Any thread.
@@ -87,6 +95,9 @@ private:
 
     /// @brief @p object's entry, unless there is none or it is of an object now gone. Locked.
     QHash<const QObject *, Entry>::const_iterator liveEntry(const QObject *object) const;
+    /// @brief Starts keeping the copy asked for of the object @p key, an object of this, the
+    ///        GUI thread, unless @p guard says it is gone.
+    void keepGuiCopy(const QObject *key, const QPointer<QObject> &guard);
     /// @brief Records @p name as @p object's, from its own thread.
     void arrived(const QObject *object, const QString &name);
     /// @brief Forgets @p object, from its own thread, as it is destroyed.
@@ -99,15 +110,24 @@ private:
     ///        giving up on what it still waits for. GUI thread.
     void runWaiters(std::uint64_t timedOut = 0);
 
-    mutable QMutex m_mutex; ///< Guards m_entries.
+    mutable QMutex m_mutex; ///< Guards m_entries and m_asked.
     QHash<const QObject *, Entry> m_entries; ///< By object.
+    QSet<const QObject *> m_asked; ///< GUI-thread objects whose copy is asked for, not made.
     QObject *m_context = nullptr; ///< On the GUI thread, for queued work there; never freed.
     std::vector<Waiter> m_waiters; ///< GUI thread only.
     std::uint64_t m_nextWaiter = 1; ///< GUI thread only.
 };
 
 /// @brief @p object's name, read safely from this thread: objectName() when @p object is this
-///        thread's, else the copy, or an empty string while there is none (design 0119).
+///        thread's, else the copy, or an empty string while there is none (design 0119). On
+///        another thread, an object of the GUI thread with no copy gets one asked for, so a
+///        later call has it.
 QString nameOf(const QObject *object);
+
+/// @brief The name of @p thread, read safely from this thread as nameOf() reads an object's:
+///        "an unnamed thread" if it has none, "a thread whose name isn't known" while there
+///        is no copy. A QThread object belongs to the thread that made it, usually the main
+///        one, which may rename it at any time.
+QString threadName(const QThread *thread);
 
 } // namespace Sonde::Detail

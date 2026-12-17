@@ -470,6 +470,57 @@ TEST(WorkerObjects, AThreadNotYetRunningItsEventsIsAskedAnyway)
     thread.wait();
 }
 
+TEST(WorkerObjects, AThreadMadeByAWorkerIsNamedFromItsCopy)
+{
+    // The QThread object belongs to the worker that made it, which may rename it at any
+    // time: the main thread reads the copy, never the name itself (ThreadSanitizer's test).
+    QThread owner;
+    owner.start();
+    QObject onOwner; // runs the owner's work: the QThread object itself is this thread's
+    onOwner.moveToThread(&owner);
+    QThread *inner = nullptr;
+    auto *object = new QObject;
+    object->setObjectName(QStringLiteral("innerObject"));
+    QMetaObject::invokeMethod(
+            &onOwner,
+            [&inner] {
+                inner = new QThread; // NOLINT(cppcoreguidelines-owning-memory): deleted below
+                inner->setObjectName(QStringLiteral("inner-1"));
+                inner->start();
+            },
+            Qt::BlockingQueuedConnection);
+    ASSERT_EQ(inner->thread(), &owner);
+    object->moveToThread(inner);
+    const QPointer<QObject> exposed(object);
+    ObjectTree::addRootsProvider(QStringLiteral("test-inner"), [exposed] {
+        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+    });
+    const auto unregister =
+            qScopeGuard([] { ObjectTree::addRootsProvider(QStringLiteral("test-inner"), { }); });
+    ServedTree served;
+    QString tree = served.client->callToolText(QStringLiteral("object_tree"), { });
+    EXPECT_TRUE(tree.contains(QStringLiteral("QObject#innerObject  (thread inner-1;")))
+            << tree.toStdString();
+    // Renamed on its owner's thread, while the main thread reads: the copy follows.
+    QMetaObject::invokeMethod(
+            &onOwner, [inner] { inner->setObjectName(QStringLiteral("inner-2")); },
+            Qt::BlockingQueuedConnection);
+    tree = served.client->callToolText(QStringLiteral("object_tree"), { });
+    EXPECT_TRUE(tree.contains(QStringLiteral("QObject#innerObject  (thread inner-2;")))
+            << tree.toStdString();
+    QMetaObject::invokeMethod(object, [object] { delete object; }, Qt::BlockingQueuedConnection);
+    QMetaObject::invokeMethod(
+            &onOwner,
+            [inner] {
+                inner->quit();
+                inner->wait();
+                delete inner; // NOLINT(cppcoreguidelines-owning-memory)
+            },
+            Qt::BlockingQueuedConnection);
+    owner.quit();
+    owner.wait();
+}
+
 TEST(WorkerObjects, ABindingOnTheWorkerIsLeftAlone)
 {
     // ThreadSanitizer's test: the old read registered the name in the worker's binding.

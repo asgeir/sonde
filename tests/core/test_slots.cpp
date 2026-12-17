@@ -942,3 +942,53 @@ TEST_F(SlotsTest, AnUnwatchWhoseThreadIsBusySaysItsThreadDidntAnswer)
     thread.quit();
     thread.wait();
 }
+
+TEST_F(SlotsTest, AMainThreadReceiverCalledOnAWorkerIsNamedFromItsCopy)
+{
+    // The slot runs on the worker, which may not read the receiver's name (design 0119): it
+    // asks the main thread for a copy, so the first delivery is unnamed and later ones aren't.
+    Worker thread(QStringLiteral("worker"));
+    auto *worker = new WorkerObject(QStringLiteral("counter"));
+    worker->moveToThread(&thread);
+    Receiver display(QStringLiteral("display"));
+    QObject::connect(worker, SIGNAL(counted(int)), &display, SLOT(onPoked()), Qt::DirectConnection);
+    const QPointer<QObject> exposed(worker);
+    ObjectTree::addRootsProvider(QStringLiteral("test-slots"), [exposed] {
+        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+    });
+    const auto unregister =
+            qScopeGuard([] { ObjectTree::addRootsProvider(QStringLiteral("test-slots"), { }); });
+    const QJsonObject watch =
+            client->callTool(QStringLiteral("signal_watch"),
+                             { { QStringLiteral("object"), ObjectTree::idFor(worker) },
+                               { QStringLiteral("signal"), QStringLiteral("counted") },
+                               { QStringLiteral("slots"), true } });
+    if (watch.value(QStringLiteral("isError")).toBool())
+        GTEST_SKIP() << resultText(watch).toStdString();
+    const auto texts = [&] {
+        const QJsonObject r = client->callTool(
+                QStringLiteral("event_read"),
+                { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("signals") } },
+                  { QStringLiteral("sinceSequence"),
+                    content(watch).value(QStringLiteral("lastSequence")) } });
+        QStringList found;
+        for (const auto &e : content(r).value(QStringLiteral("events")).toArray()) {
+            if (e.toObject().value(QStringLiteral("category")) == QStringLiteral("delivery"))
+                found << e.toObject().value(QStringLiteral("message")).toString();
+        }
+        return found;
+    };
+    for (int i = 1; i <= 2; ++i) {
+        QMetaObject::invokeMethod(worker, [worker, i] { worker->bump(i); }, Qt::QueuedConnection);
+        ASSERT_TRUE(waitUntil([&] { return texts().size() == i; }))
+                << texts().join(u'\n').toStdString();
+    }
+    const QStringList delivered = texts();
+    const QString named =
+            ObjectTree::idFor(&display) + QStringLiteral(" Receiver#display onPoked()");
+    EXPECT_FALSE(delivered.at(0).contains(named)) << delivered.at(0).toStdString();
+    EXPECT_TRUE(delivered.at(1).contains(named)) << delivered.at(1).toStdString();
+    QMetaObject::invokeMethod(worker, &QObject::deleteLater);
+    thread.quit();
+    thread.wait();
+}
