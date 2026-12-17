@@ -1,6 +1,7 @@
 // Copies of the names of other threads' objects (design 0119).
 
 #include "objectnames_p.h"
+#include "signalcapture_p.h"
 #include "threadport_p.h"
 
 #include <QtCore/QAbstractEventDispatcher>
@@ -20,6 +21,17 @@ ObjectNames &ObjectNames::get()
     return *names;
 }
 
+QObject *ObjectNames::ownContext()
+{
+    if (!m_context) {
+        m_context = new QObject; // NOLINT(cppcoreguidelines-owning-memory): never freed
+        // The copies' connections go to it, so the connection lists tell them from the
+        // application's by their receiver, without naming their functions (designs 0125, 0126).
+        SlotRecording::ownReceiver(m_context, 1);
+    }
+    return m_context;
+}
+
 void ObjectNames::watch(QObject *object)
 {
     if (!object || object->thread() == QThread::currentThread())
@@ -32,16 +44,15 @@ void ObjectNames::watch(QObject *object)
             return;
         m_entries.insert(object, Entry{ QPointer<QObject>(object), { }, State::Coming });
     }
-    if (!m_context)
-        m_context = new QObject; // NOLINT(cppcoreguidelines-owning-memory): never freed
-    // Direct connections, with no context: each runs on the object's own thread, as it
-    // emits. The copy is written there, under the mutex. Connected before the name is asked
+    const QObject *const context = ownContext();
+    // Direct connections, to Sonde's own context: each runs on the object's own thread, as
+    // it emits, and goes with the object. The copy is written there, under the mutex. Connected before the name is asked
     // for, so a rename meanwhile isn't missed; both run on that thread, in order.
     QObject::connect(
-            object, &QObject::objectNameChanged, object,
+            object, &QObject::objectNameChanged, context,
             [this, object](const QString &name) { arrived(object, name); }, Qt::DirectConnection);
     QObject::connect(
-            object, &QObject::destroyed, object, [this, object] { forget(object); },
+            object, &QObject::destroyed, context, [this, object] { forget(object); },
             Qt::DirectConnection);
 
     const QThread *thread = object->thread();
@@ -93,8 +104,7 @@ void ObjectNames::keepGuiCopy(const QObject *key, const QPointer<QObject> &guard
     QObject *object = guard.data();
     if (!object)
         return; // gone before the GUI thread got to it
-    if (!m_context)
-        m_context = new QObject; // NOLINT(cppcoreguidelines-owning-memory): never freed
+    const QObject *const context = ownContext();
     {
         const QMutexLocker lock(&m_mutex);
         if (liveEntry(object) != m_entries.cend())
@@ -104,10 +114,10 @@ void ObjectNames::keepGuiCopy(const QObject *key, const QPointer<QObject> &guard
     }
     // Both on this thread, as the object's own are: a rename updates the copy at once.
     QObject::connect(
-            object, &QObject::objectNameChanged, object,
+            object, &QObject::objectNameChanged, context,
             [this, object](const QString &name) { arrived(object, name); }, Qt::DirectConnection);
     QObject::connect(
-            object, &QObject::destroyed, object, [this, object] { forget(object); },
+            object, &QObject::destroyed, context, [this, object] { forget(object); },
             Qt::DirectConnection);
 }
 

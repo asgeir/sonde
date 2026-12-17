@@ -249,3 +249,17 @@ an "Updated by" link.
 - **The answer from another thread goes to the application object,** and the trace's or
   call's guard is checked there: posting to the context itself, checked on the worker,
   could race with its deletion.
+
+"Fix what the 1.19.0 review found" (2026-12-17):
+
+- **A watch's read goes to its sender's thread, not through the sender.** The thread is
+  the one recorded when the watch began, and the read is posted to an object of Sonde's
+  own moved there: the sender, on its own thread, may be being destroyed as the watch
+  ends. A sender that moved since is "not named, it moved to another thread"; one gone
+  is "the object is gone" at once, not at the limit.
+- **A thread that has ended says so at once,** also when its port ended just as the read
+  was posted (then `post()` calls neither of its callbacks), so a limit of 0 doesn't wait
+  for it. A thread that never runs the read still waits, as the server's other waits do
+  with 0.
+- **A trace's request is copied from its handler's guard,** and an object that moved to
+  another thread during the trace isn't read.

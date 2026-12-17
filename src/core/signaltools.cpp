@@ -329,6 +329,7 @@ public:
           m_signalIndex(SlotRecording::signalIndexOf(signal)),
           m_senderKey(sender),
           m_senderGuard(sender),
+          m_senderThread(sender->thread()),
           m_sink(std::move(sink)),
           m_sender(describeBrief(sender)),
           m_senderId(idFor(sender)),
@@ -375,6 +376,8 @@ public:
     }
     /// @brief The sender; null once it has gone.
     QPointer<QObject> watched() const { return m_senderGuard; }
+    /// @brief The sender's thread, as it was when the watch began; null once it is gone.
+    QPointer<QThread> watchedThread() const { return m_senderThread; }
     /// @brief The watched signal's signature, e.g. "clicked(bool)".
     QString signature() const { return QString::fromLatin1(m_signal.methodSignature()); }
     /// @brief What is watched, e.g. "@0x.. QPushButton#ok clicked(bool)".
@@ -460,6 +463,8 @@ private:
     int m_signalIndex; ///< Its index, as Qt's callbacks give it.
     const QObject *m_senderKey; ///< The sender, as a key only.
     QPointer<QObject> m_senderGuard; ///< The sender, to read its connections (design 0126).
+    /// @brief Its thread, where they are read: the sender itself isn't touched then.
+    QPointer<QThread> m_senderThread;
     std::atomic<bool> m_counted{ false }; ///< Counted as one of Sonde's own connections.
     std::shared_ptr<SlotRecording::WatchSlots> m_slots; ///< With `slots` (design 0103).
     std::shared_ptr<Sink> m_sink; ///< Where emissions go: the source, while it lives.
@@ -826,14 +831,17 @@ struct EndedWatch
     QString what; ///< What remove() said; empty if there was no such watch.
     std::shared_ptr<SlotRecording::WatchSlots> records; ///< With `slots`.
     QPointer<QObject> sender; ///< The watched object.
+    QPointer<QThread> thread; ///< Its thread, as it was when the watch began.
 };
 
 /// @brief Ends watch @p id of @p watches.
 EndedWatch endWatch(Watches &watches, int id)
 {
-    EndedWatch ended{ id, { }, watches.slotRecords.value(id), { } };
-    if (const QList<SignalWatcher *> watchers = watches.active.value(id); !watchers.isEmpty())
+    EndedWatch ended{ id, { }, watches.slotRecords.value(id), { }, { } };
+    if (const QList<SignalWatcher *> watchers = watches.active.value(id); !watchers.isEmpty()) {
         ended.sender = watchers.constFirst()->watched();
+        ended.thread = watchers.constFirst()->watchedThread();
+    }
     ended.what = watches.remove(id);
     return ended;
 }
@@ -864,7 +872,7 @@ void nameAll(const QList<EndedWatch> &ended, QObject *context, std::chrono::mill
         const EndedWatch &e = ended.at(i);
         if (!e.records || e.what.isEmpty())
             continue;
-        SlotRecording::nameUnseen(*e.records, e.sender, context, limit,
+        SlotRecording::nameUnseen(*e.records, e.sender, e.thread, context, limit,
                                   [state, i](const QStringList &lines) {
                                       state->lines.replace(i, lines);
                                       if (--state->pending == 0)

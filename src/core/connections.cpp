@@ -321,28 +321,50 @@ void answerHere(const std::shared_ptr<Reading> &reading, qsizetype i, Connection
             Qt::QueuedConnection);
 }
 
-/// @brief Reads @p request on its sender's thread, another than this one, for answer @p i.
+/// @brief Reads @p request on @p thread, its sender's, another than this one, for answer @p i.
+///        Never touches the sender here: on its thread it may be being destroyed.
 void readThere(const std::shared_ptr<Reading> &reading, qsizetype i,
-               const ConnectionRequest &request, const QPointer<QObject> &guard)
+               const ConnectionRequest &request, QThread *thread, const QPointer<QObject> &guard)
 {
     const auto work = [reading, guard, i, sender = request.sender,
                        indexes = request.signalIndexes] {
-        if (!sender)
-            return; // gone on its thread: the limit answers
-        answerHere(reading, i, readHere(sender.data(), indexes), guard);
+        ConnectionAnswer answer;
+        if (!sender) {
+            answer.why = QStringLiteral("the object is gone");
+        } else if (sender->thread() != QThread::currentThread()) {
+            answer.why = QStringLiteral("it moved to another thread");
+        } else {
+            answer = readHere(sender.data(), indexes);
+        }
+        answerHere(reading, i, answer, guard);
     };
-    QObject *sender = request.sender.data();
-    if (const auto port = portForThread(sender->thread())) {
+    const auto ended = [reading, guard, i] {
+        ConnectionAnswer answer;
+        answer.why = QStringLiteral("its thread has ended");
+        answerHere(reading, i, answer, guard);
+    };
+    if (const auto port = portForThread(thread)) {
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): owned by the queue
-        port->post({ work, [reading, guard, i] {
-                        ConnectionAnswer ended;
-                        ended.why = QStringLiteral("its thread has ended");
-                        answerHere(reading, i, ended, guard);
-                    } });
+        if (!port->post({ work, ended }))
+            ended(); // the port has ended: post() calls neither
         // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
-    } else {
-        QMetaObject::invokeMethod(sender, work, Qt::QueuedConnection);
+        return;
     }
+    if (thread->isFinished()) {
+        ended();
+        return;
+    }
+    // Posted to an object of Sonde's own, moved to that thread, not to the sender. If the
+    // thread never runs it, the limit answers, and the carrier stays.
+    auto *carrier = new QObject; // NOLINT(cppcoreguidelines-owning-memory): deleted there
+    carrier->moveToThread(thread);
+    QMetaObject::invokeMethod(
+            carrier,
+            [work, carrier] {
+                work();
+                carrier->deleteLater();
+            },
+            Qt::QueuedConnection);
 }
 
 } // namespace
@@ -433,17 +455,25 @@ void readConnections(const QList<ConnectionRequest> &requests, QObject *context,
     for (qsizetype i = 0; i < requests.size(); ++i) {
         const ConnectionRequest &request = requests.at(i);
         const QObject *sender = request.sender.data();
-        if (!problem.isEmpty() || !sender) {
-            ConnectionAnswer none;
-            none.why = !problem.isEmpty() ? problem : QStringLiteral("the object is gone");
-            reading->take(i, none);
-            continue;
-        }
-        if (sender->thread() == QThread::currentThread()) {
+        QThread *thread = request.thread.data();
+        ConnectionAnswer none;
+        if (!problem.isEmpty()) {
+            none.why = problem;
+        } else if (!request.why.isEmpty()) {
+            none.why = request.why;
+        } else if (!sender) {
+            none.why = QStringLiteral("the object is gone");
+        } else if (!thread) {
+            none.why = QStringLiteral("its thread has ended");
+        } else if (thread == QThread::currentThread()) {
+            // The sender is this thread's, so it can't be destroyed meanwhile.
             reading->take(i, readHere(sender, request.signalIndexes));
             continue;
+        } else {
+            readThere(reading, i, request, thread, guard);
+            continue;
         }
-        readThere(reading, i, request, guard);
+        reading->take(i, none);
     }
     if (reading->done || limit <= std::chrono::milliseconds::zero())
         return; // 0: no limit, as for the server's other waits
