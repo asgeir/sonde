@@ -978,14 +978,12 @@ int rankOf(const DiffEntry &e, const Snapshot &to)
         || p.startsWith(QLatin1StringView("current"))) {
         return 0;
     }
-    // Sizes, positions and shapes, such as contentWidth, cursorRectangle, a press's pressX
-    // and a focus frame's radius while it animates.
+    // Sizes, positions and shapes, such as contentWidth, cursorRectangle, minimumSize, a
+    // press's pressX and a focus frame's radius while it animates.
     static const std::array<QLatin1StringView, 9> shapeEndings{
-        QLatin1StringView("Width"),    QLatin1StringView("Height"),
-        QLatin1StringView("Rect"),     QLatin1StringView("Rectangle"),
-        QLatin1StringView("Radius"),   QLatin1StringView("radius"),
-        QLatin1StringView("Point"),    QLatin1StringView("SizeHint"),
-        QLatin1StringView("sizeHint"),
+        QLatin1StringView("Width"),     QLatin1StringView("Height"), QLatin1StringView("Rect"),
+        QLatin1StringView("Rectangle"), QLatin1StringView("Radius"), QLatin1StringView("radius"),
+        QLatin1StringView("Point"),     QLatin1StringView("Size"),   QLatin1StringView("sizeHint"),
     };
     if (geometry.contains(p) || p == QLatin1StringView("pressX") || p == QLatin1StringView("pressY")
         || p == QLatin1StringView("advance")

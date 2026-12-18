@@ -222,8 +222,9 @@ Assuming the recommendations:
   switch put `pressX`, `pressY` and the focus frame's `radius`, still animating, among
   the ten, and a QML `Switch` has no user property. So `checked` and `value` rank with
   the values people read, and sizes and positions are matched by name too: any
-  property ending in `Width`, `Height`, `Rect`, `Rectangle`, `Radius` or `Point`, plus
-  `pressX`, `pressY` and `advance`. Derived values such as `sizeHint` stay in, ranked
+  property ending in `Width`, `Height`, `Rect`, `Rectangle`, `Radius`, `Point` or
+  `Size`, plus `pressX`, `pressY` and `advance`. `Size` came from Windows CI, where the
+  test form's `minimumSize` ranked above other values. Derived values such as `sizeHint` stay in, ranked
   last: in the examples they never pushed a telling change out of the ten, which
   answers the open question for now.
 - **Windows that opened or closed come first,** as `+ window ... (opened)` and `- window
