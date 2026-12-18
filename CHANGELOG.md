@@ -16,6 +16,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **An agent's session that starts while the application is stopped in a debugger keeps
+  Sonde:** a bridge that waits (`--wait`, `--reconnect`, `sonde bridge`) now answers
+  `initialize` itself when the application doesn't answer in 5 s, saying which process
+  holds the socket, and gives the client the tools once the application is continued. It
+  used to answer with an error, and the client gave up on the server
+  (1.17.0's known issues; [agent-loop.md](docs/guide/agent-loop.md#3-choose-how-the-agent-connects),
+  design [0129](docs/design/0129-an-application-stopped-in-a-debugger.md)).
 - **A `slots` trace or watch reads only Qt's queued calls as queued calls:** another
   `QEvent::MetaCall` event, such as QtDBus's, sent to a traced object is let through
   unread, where Sonde could have misread it (1.17.0's known issues;

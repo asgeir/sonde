@@ -755,8 +755,9 @@ def run_stale_holder(env):
     """A copy of the application that holds the socket but doesn't answer, stopped as in a
     debugger, and a newer copy refused the name (design 0105): the refused copy, a bridge,
     a relay through a stand-in docker and `sonde status` each say who holds it; once it runs
-    again, the first answer carries a note about the newer copy. POSIX only, for SIGSTOP and
-    the stand-in."""
+    again, the first answer carries a note about the newer copy. A bridge that waits answers
+    initialize itself meanwhile, and gets the tools when the holder answers (design 0129); one
+    that doesn't wait answers it with the error. POSIX only, for SIGSTOP and the stand-in."""
     if os.name == "nt":
         return
     print("a stale copy holds the socket name")
@@ -794,13 +795,17 @@ esac
         check(said is not None and f"pid {holder.pid} (" in said,
               f"the refused copy names the holder on stderr ({said})")
 
-        # Three clients of the stopped holder, started together: each waits out the same
-        # unanswered discover (5 s), which one after another took three times as long.
-        # A bridge: no answer to its discover, so it answers the client with who holds the
-        # socket and which copy couldn't listen.
+        # Four clients of the stopped holder, started together: each waits out the same
+        # unanswered discover (5 s), which one after another took four times as long.
+        # A bridge that waits: no answer to its discover, so it answers initialize itself,
+        # saying who holds the socket and which copy couldn't listen (design 0129).
         second = StdioClient([program(BRIDGE), "--reconnect", local], stderr=subprocess.DEVNULL)
         clients.append(second)
         second.send(initialize("smoke"))
+        # A bridge that doesn't wait answers initialize with that, as an error (0105).
+        once = StdioClient([program(BRIDGE), local], stderr=subprocess.DEVNULL)
+        clients.append(once)
+        once.send(initialize("smoke"))
         # The same through a relay, whose bridge inside answers its probe with that.
         relay = StdioClient([program("sonde"), "bridge", "--docker", "label=app=1", local,
                              "--answer-after", "0"], cwd=work,
@@ -812,14 +817,25 @@ esac
                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
         r = second.wait(1, timeout=30)
-        why = (r or {}).get("error", {}).get("message", "")
+        why = (r or {}).get("result", {}).get("instructions", "")
         check("hasn't answered" in why and f"pid {holder.pid} (" in why and f"pid {newer.pid} (" in why,
-              f"a bridge says the holder doesn't answer, and which copy was refused ({r})")
-        second.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                     "params": {"name": "app_info", "arguments": {}}})
+              f"a bridge that waits answers initialize, saying the holder doesn't answer, and "
+              f"which copy was refused ({r})")
+        second.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        second.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         r = second.wait(2, timeout=5)
+        check(r is not None and r.get("result", {}).get("tools") == [],
+              f"with no tools yet ({r})")
+        second.send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                     "params": {"name": "app_info", "arguments": {}}})
+        r = second.wait(3, timeout=5)
         check(r is not None and "hasn't answered" in r.get("error", {}).get("message", ""),
-              f"and answers what comes next at once ({r})")
+              f"and answers a call at once with why ({r})")
+
+        r = once.wait(1, timeout=30)
+        why = (r or {}).get("error", {}).get("message", "")
+        check("hasn't answered" in why and f"pid {holder.pid} (" in why,
+              f"a bridge that doesn't wait answers initialize with the error ({r})")
 
         check(relay.wait(1) is not None, "a relay answers initialize itself")
         # The bridge inside says so on the relay's stderr first; "waiting for" is the relay's
@@ -851,6 +867,18 @@ esac
         r = first.call("app_info")
         check(r is not None and "Note from sonde-bridge" not in json.dumps(r),
               "and only once")
+
+        # The bridge that answered initialize itself gets the tools now (design 0129).
+        r, _ = second.receive(lambda m: m.get("method") == "notifications/tools/list_changed",
+                              timeout=30)
+        check(r is not None, "the bridge that waited says its tools changed")
+        second.send({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})
+        r = second.wait(4)
+        check(r is not None and any(t["name"] == "app_info" for t in r["result"]["tools"]),
+              "and lists the application's tools")
+        r = second.call("app_info")
+        check(r is not None and r["structuredContent"].get("pid") == holder.pid,
+              f"and its calls reach the application ({r and r['structuredContent'].get('pid')})")
     finally:
         for c in clients:
             c.close()

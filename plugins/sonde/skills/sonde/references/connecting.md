@@ -86,6 +86,16 @@ failed, and doesn't try again by itself. So a bridge that waits (`--wait`,
   (above) and sends `tools/list_changed`. The client fetches the list, and
   the application's tools are there, on the same connection.
 
+**If the application is stopped in a debugger** when the agent starts, its
+socket accepts the connection but nothing answers. After 5 s, a bridge that
+waits answers `initialize` itself in the same way, and its instructions say
+which process holds the socket and that it may be stopped in a debugger. A
+tool call gets that as an error at once, rather than waiting for the
+breakpoint. When you continue the application, the bridge sends
+`tools/list_changed`, and the agent has its tools without reconnecting
+(design [0129](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0129-an-application-stopped-in-a-debugger.md)). A
+bridge that doesn't wait answers `initialize` with the error.
+
 The client reads a server's instructions only when it connects, so it
 never gets the application's own that way. Instead, the bridge adds them to
 the first tool result, once, after the tool's own text. It skips a result
@@ -210,7 +220,9 @@ with which process to stop
 
 **Tool calls time out.** The application is probably paused in the
 debugger, at a breakpoint or after a crash. Its event loop isn't running,
-so Sonde can't answer. Continue it in the IDE.
+so Sonde can't answer. Continue it in the IDE. If it was already stopped
+when the agent's session started, the agent gets no tools until you continue
+it ([above](#3-choose-how-the-agent-connects)).
 
 **"not listening after 30 s".** The application started but Sonde didn't
 listen. Check that it calls `listenFromEnvironment()`, and look at
