@@ -213,7 +213,7 @@ property, and take the screenshot again.
 | What fired when I did that? | `signal_trace_start` before acting, `signal_trace_stop` after |
 | Is the application frozen, or did it freeze, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `event_read {"sources": ["stalls"]}` afterwards |
 | Has the application finished doing it? | `state_wait` (state), `event_wait` (log lines, signals) |
-| What did that action change? | `state_snapshot` before, `state_diff` after |
+| What did that action change? | The reply of the input tool, `object_invoke` or `object_set`; `state_snapshot` before and `state_diff` after for anything else |
 | Does it move smoothly, or does it stutter? | `state_record` on its position: hitches and jumps are flagged |
 | Is it the same for every row, label or window? | A repro script (`sonde run`) that loops, not one command each |
 | What is the state in QML? | `qml_eval` |
@@ -758,11 +758,52 @@ commands sent back to back may otherwise do nothing.
 
 ## What did that change?
 
+The input tools (`input_click`, `input_drag`, `input_keys`, `input_move`,
+`input_scroll`, `input_text`), `object_invoke` and `object_set` end their
+replies with what they changed in the window, compared after the settle time
+(design [0130](../design/0130-what-an-input-changed.md)). In the widgets
+demo, with "Ada" typed and Shout checked, a click on Greet:
+
+```
+Clicked at (210, 189.5) in @0x16ba85400 QMainWindow "Sonde Widgets Demo" on @0x99c423840 QPushButton#greetButton text="&Greet"
+Delivered to (in order; each object before the last ignored it):
+  press, release: @0x99c423840 QPushButton#greetButton
+Changed:
+  ~ @0x99d2e4a20 QLabel#greetingLabel: text "Nobody greeted yet." -> "HELLO, ADA!"
+  ~ @0x99d2e06f0 QListWidget#historyList: count 0 -> 1
+  ~ @0x99c423870 QScrollBar: pageStep 10 -> 400
+  ~ @0x99c423870 QScrollBar: singleStep 1 -> 81
+  ~ @0x99c4238a0 QScrollBar: pageStep 10 -> 2
+  ~ @0x99d2e4a20 QLabel#greetingLabel: minimumSizeHint {"height":15,"width":120} -> {"height":15,"width":75}
+  ~ @0x99d2e4a20 QLabel#greetingLabel: sizeHint {"height":15,"width":120} -> {"height":15,"width":75}
+```
+
+The most telling changes come first: the values people read (text, a
+title, a count, the current item, whether something is shown or enabled, and
+the class's user property, such as a check box's `checked`), then objects
+that are new or gone, then other values, and sizes and positions last. Focus
+is left out, since the reply already says where it went. Windows that open
+or close are named, `+ window ... (opened)`, but not compared. An input that
+changed nothing says "Nothing changed in the window." That is about the
+window only: a click that placed an order may change nothing in it, and
+write a log line, which `event_read` shows.
+
+The reply shows ten changes, and the structured content's `changes` says how
+many there are. The window as it was before the input is kept as the
+snapshot `input`, replaced by the next input: when there are more than ten,
+the reply ends with `(N more: state_diff {"from": "input"})`. A window with
+more than 500 objects isn't compared, and the reply says so: use
+`state_snapshot` and `state_diff`, with `root`, there. `object_invoke` and
+`object_set` compare the window of the object they act on; for an object in
+no window, such as a model, they compare every visible window. On an object
+of another thread they say nothing of what changed.
+
 `state_snapshot` records the readable properties of every object (or of
 those under `root`), hidden ones included, except those that change just
 because time passes (a running `QTimer`'s `remainingTime`). After acting,
-`state_diff` lists the differences. In the widgets demo, after typing a
-name and pressing Greet (some lines left out):
+`state_diff` lists the differences. Use them for what an input's reply
+doesn't cover: a change outside the window, or over several actions. In the
+widgets demo, after typing a name and pressing Greet (some lines left out):
 
 ```
 16 change(s) from s1 to now.
@@ -1205,10 +1246,11 @@ The input tools report which objects actually *received* each press,
 release, wheel turn or key, in the order Qt offered the event to them:
 
 ```
-Clicked at (180, 249) in @0x16b2ad948 QMainWindow "Acme Orders" on @0x8651ffb70 QLabel#toast
+Clicked at (180, 249) in @0x16f941908 QMainWindow "Acme Orders" on @0x8692d5bf0 QLabel#toast
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0x8651ffb70 QLabel#toast -> @0x86515a160 QWidget -> @0x16b2ad948 QMainWindow#orderWindow
-Note: the press did not reach @0x86515a910 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+  press, release: @0x8692d5bf0 QLabel#toast -> @0x8692d6250 QWidget -> @0x16f941908 QMainWindow#orderWindow
+Note: the press did not reach @0x868fbb6f0 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+Nothing changed in the window.
 ```
 
 How to read it:
@@ -1224,16 +1266,18 @@ How to read it:
   In parts-bin, the table at its top, one notch up, then two down:
 
   ```
-  Scrolled (0, -1) notches at (280, 171.5) in @0x16b605970 QMainWindow "Parts Bin" over @0x7b6800b40 QWidget#qt_scrollarea_viewport
+  Scrolled (0, -1) notches at (280, 171.5) in @0x16bb65900 QMainWindow "Parts Bin" over @0x8c3041410 QWidget#qt_scrollarea_viewport
   Delivered to (in order; each object before the last ignored it):
-    wheel: @0x7b6800b40 QWidget#qt_scrollarea_viewport of @0x7b6800ae0 QTableView#partsTable -> (sent on, not passed up) @0x7b740d380 QScrollBar -> @0x7b6800ae0 QTableView#partsTable -> @0x7b6b5f6c0 QWidget -> @0x16b605970 QMainWindow#binWindow
+    wheel: @0x8c3041410 QWidget#qt_scrollarea_viewport of @0x8c30413e0 QTableView#partsTable -> (sent on, not passed up) @0x8c3041470 QScrollBar -> @0x8c30413e0 QTableView#partsTable -> @0x8c3890960 QWidget -> @0x16bb65900 QMainWindow#binWindow
   Nothing scrolled: no scroll bar, slider or Flickable in the window moved.
+  Nothing changed in the window.
 
-  Scrolled (0, 2) notches at (280, 171.5) in @0x16b605970 QMainWindow "Parts Bin" over @0x7b6800b40 QWidget#qt_scrollarea_viewport
+  Scrolled (0, 2) notches at (280, 171.5) in @0x16bb65900 QMainWindow "Parts Bin" over @0x8c3041410 QWidget#qt_scrollarea_viewport
   Delivered to (in order; each object before the last ignored it):
-    wheel: @0x7b6800b40 QWidget#qt_scrollarea_viewport of @0x7b6800ae0 QTableView#partsTable -> (sent on, not passed up) @0x7b740d380 QScrollBar
+    wheel: @0x8c3041410 QWidget#qt_scrollarea_viewport of @0x8c30413e0 QTableView#partsTable -> (sent on, not passed up) @0x8c3041470 QScrollBar
   Scrolled:
-    @0x7b740d380 QScrollBar in @0x7b6800ae0 QTableView#partsTable: value 0 -> 2
+    @0x8c3041470 QScrollBar in @0x8c30413e0 QTableView#partsTable: value 0 -> 2
+  Nothing else changed in the window.
   ```
 
   "Nothing scrolled" after a chain that runs up to the window usually means a

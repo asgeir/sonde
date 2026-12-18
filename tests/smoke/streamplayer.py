@@ -12,6 +12,14 @@ from mcptest import EXE, HttpClient, ModernHttpClient, ModernStdioClient, check,
 from smoke.common import BRIDGE, BUILD, LOCAL, PORT, program
 from smoke.sweep import run_sweep
 
+
+def first_line(result):
+    """The first line of a tool's reply: its $message's, now that object_invoke says what it
+    changed after it (design 0130), else its text's."""
+    message = (result.get("structuredContent") or {}).get("$message")
+    return (message if message is not None else text_of(result)).split("\n")[0]
+
+
 PLAYER = "examples/stream-player/stream-player"
 
 
@@ -166,14 +174,15 @@ def run_stream_player(env):
         check("thread: s1-audio-queue" in queue and "queued: int =" in queue,
               f"stream-player: the audio queue is inspected on its own thread: {queue[:200]}")
 
-        _, said = client.call("object_invoke", object="session1", method="insertStage",
-                              args=["video", 2, "overlay inserted"])
-        check(said.endswith('-> ""'), f"stream-player: a stage goes into a running pipeline: {said}")
+        result, said = client.call("object_invoke", object="session1", method="insertStage",
+                                   args=["video", 2, "overlay inserted"])
+        check(first_line(result).endswith('-> ""'), f"stream-player: a stage goes into a running pipeline: {said}")
         check("overlay inserted" in properties(client, "session1").get("videoPipeline", ""),
               "stream-player: the pipeline's description has the inserted stage")
 
-        _, said = client.call("object_invoke", object="supervisor", method="closeSession", args=[2])
-        check(said.endswith("-> true"), f"stream-player: session 2 closes: {said}")
+        result, said = client.call("object_invoke", object="supervisor", method="closeSession",
+                                   args=[2])
+        check(first_line(result).endswith("-> true"), f"stream-player: session 2 closes: {said}")
         check(number(client, "supervisor", "threadsRunning") == 6,
               "stream-player: closing session 2 stopped its five threads")
         frames = number(client, "session1", "framesShown")

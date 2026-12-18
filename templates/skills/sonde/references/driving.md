@@ -84,10 +84,11 @@ The input tools report which objects actually *received* each press,
 release, wheel turn or key, in the order Qt offered the event to them:
 
 ```
-Clicked at (180, 249) in @0x16b2ad948 QMainWindow "Acme Orders" on @0x8651ffb70 QLabel#toast
+Clicked at (180, 249) in @0x16f941908 QMainWindow "Acme Orders" on @0x8692d5bf0 QLabel#toast
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0x8651ffb70 QLabel#toast -> @0x86515a160 QWidget -> @0x16b2ad948 QMainWindow#orderWindow
-Note: the press did not reach @0x86515a910 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+  press, release: @0x8692d5bf0 QLabel#toast -> @0x8692d6250 QWidget -> @0x16f941908 QMainWindow#orderWindow
+Note: the press did not reach @0x868fbb6f0 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+Nothing changed in the window.
 ```
 
 How to read it:
@@ -103,16 +104,18 @@ How to read it:
   In parts-bin, the table at its top, one notch up, then two down:
 
   ```
-  Scrolled (0, -1) notches at (280, 171.5) in @0x16b605970 QMainWindow "Parts Bin" over @0x7b6800b40 QWidget#qt_scrollarea_viewport
+  Scrolled (0, -1) notches at (280, 171.5) in @0x16bb65900 QMainWindow "Parts Bin" over @0x8c3041410 QWidget#qt_scrollarea_viewport
   Delivered to (in order; each object before the last ignored it):
-    wheel: @0x7b6800b40 QWidget#qt_scrollarea_viewport of @0x7b6800ae0 QTableView#partsTable -> (sent on, not passed up) @0x7b740d380 QScrollBar -> @0x7b6800ae0 QTableView#partsTable -> @0x7b6b5f6c0 QWidget -> @0x16b605970 QMainWindow#binWindow
+    wheel: @0x8c3041410 QWidget#qt_scrollarea_viewport of @0x8c30413e0 QTableView#partsTable -> (sent on, not passed up) @0x8c3041470 QScrollBar -> @0x8c30413e0 QTableView#partsTable -> @0x8c3890960 QWidget -> @0x16bb65900 QMainWindow#binWindow
   Nothing scrolled: no scroll bar, slider or Flickable in the window moved.
+  Nothing changed in the window.
 
-  Scrolled (0, 2) notches at (280, 171.5) in @0x16b605970 QMainWindow "Parts Bin" over @0x7b6800b40 QWidget#qt_scrollarea_viewport
+  Scrolled (0, 2) notches at (280, 171.5) in @0x16bb65900 QMainWindow "Parts Bin" over @0x8c3041410 QWidget#qt_scrollarea_viewport
   Delivered to (in order; each object before the last ignored it):
-    wheel: @0x7b6800b40 QWidget#qt_scrollarea_viewport of @0x7b6800ae0 QTableView#partsTable -> (sent on, not passed up) @0x7b740d380 QScrollBar
+    wheel: @0x8c3041410 QWidget#qt_scrollarea_viewport of @0x8c30413e0 QTableView#partsTable -> (sent on, not passed up) @0x8c3041470 QScrollBar
   Scrolled:
-    @0x7b740d380 QScrollBar in @0x7b6800ae0 QTableView#partsTable: value 0 -> 2
+    @0x8c3041470 QScrollBar in @0x8c30413e0 QTableView#partsTable: value 0 -> 2
+  Nothing else changed in the window.
   ```
 
   "Nothing scrolled" after a chain that runs up to the window usually means a

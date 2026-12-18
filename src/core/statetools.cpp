@@ -2,6 +2,7 @@
 /// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application state.
 
 #include "freeze_p.h"
+#include "inputchanges_p.h"
 #include "objectspec_p.h"
 #include "marks_p.h"
 #include "server_p.h"
@@ -230,6 +231,10 @@ void waitUntil(const ToolCall &call)
 
 // --- state_snapshot / state_diff -----------------------------------------------
 
+} // namespace
+
+namespace Detail {
+
 /// @brief One object in a snapshot.
 struct ObjectState
 {
@@ -238,6 +243,7 @@ struct ObjectState
             className; ///< Class, so a new object at a freed address isn't taken for the old one.
     QMap<QString, QString> values; ///< Property name -> compact JSON text.
     QString parent; ///< The id of the object it was reached from; empty for a root.
+    QString userProperty; ///< The name of its class's user property, if it has one (0130).
 };
 
 /// @brief A snapshot: objects by id, in tree order.
@@ -245,11 +251,19 @@ struct Snapshot
 {
     QString name; ///< "s1", "s2", ...
     QString root; ///< The "root" spec it started from (empty: the whole tree).
+    QList<QPointer<QObject>> start; ///< Or the objects it started from (an input's, 0130).
     int maxObjects = kDefaultSnapshotObjects; ///< The object limit it was taken with.
     QHash<QString, ObjectState> objects; ///< By idFor().
     QStringList order; ///< Ids in tree order.
     bool truncated = false; ///< Whether the object limit was reached.
 };
+
+} // namespace Detail
+
+namespace {
+
+using Detail::ObjectState;
+using Detail::Snapshot;
 
 /// @brief Whether @p p changes just because time passes, so a diff would always report it.
 bool changesWithTime(const QMetaProperty &p)
@@ -313,11 +327,20 @@ Snapshot takeSnapshot(const QObjectList &start, int maxObjects)
         s.order << id;
         s.objects.insert(id,
                          { describeBrief(o), o->metaObject()->className(), propertyValues(o),
-                           queue.at(i).second });
+                           queue.at(i).second,
+                           QString::fromLatin1(o->metaObject()->userProperty().name()) });
         for (QObject *child : children(o))
             queue.append({ child, id });
     }
     return s;
+}
+
+/// @brief The state before the last input, snapshot "input" (design 0130), kept apart from
+///        the ones state_snapshot takes. Only on the GUI thread.
+Snapshot &inputSnapshot()
+{
+    static Snapshot input;
+    return input;
 }
 
 /// @brief The snapshots, oldest first, shared by the two tools.
@@ -333,7 +356,8 @@ struct Snapshots
             if (s.name == name)
                 return &s;
         }
-        return nullptr;
+        const Snapshot &input = inputSnapshot();
+        return !input.name.isEmpty() && input.name == name ? &input : nullptr;
     }
 
     /// @brief The names of the snapshots kept, for error messages.
@@ -342,6 +366,8 @@ struct Snapshots
         QStringList n;
         for (const Snapshot &s : list)
             n << s.name;
+        if (!inputSnapshot().name.isEmpty())
+            n << inputSnapshot().name;
         return n.isEmpty() ? QStringLiteral("none") : n.join(QStringLiteral(", "));
     }
 };
@@ -357,6 +383,17 @@ std::optional<QObjectList> snapshotStart(const QString &root, QString *error)
         return std::nullopt;
     }
     return QObjectList{ *o };
+}
+
+/// @brief The objects @p s started from that still exist.
+QObjectList startObjects(const Snapshot &s)
+{
+    QObjectList objects;
+    for (const QPointer<QObject> &o : s.start) {
+        if (o)
+            objects << o.data();
+    }
+    return objects;
 }
 
 /// @brief The state_snapshot tool.
@@ -484,13 +521,22 @@ void foldChanges(const Snapshot &to, const Changes &changed,
     }
 }
 
+/// @brief One line of a diff.
+struct DiffEntry
+{
+    QChar kind; ///< '+', '-' or '~'.
+    QString id; ///< The object's id.
+    QString property; ///< For '~': the property that changed.
+    QString line; ///< The line as state_diff gives it.
+};
+
 /// @brief The "+", "-" and "~" lines from @p from to @p to, skipping the properties in
 ///        @p ignore. What an object shares with its parent is folded into the parent's line:
 ///        objects new or gone with it, and the same change of the same property, such as
 ///        isActiveWindow on every widget of a window that lost activation.
 /// @return How many changes, folded ones included.
-int diffLines(const Snapshot &from, const Snapshot &to, const QSet<QString> &ignore,
-              QStringList *lines)
+int diffEntries(const Snapshot &from, const Snapshot &to, const QSet<QString> &ignore,
+                QList<DiffEntry> *lines)
 {
     const auto isNew = [&](const QString &id) { return !inBoth(from, to, id); };
     const auto isGone = [&](const QString &id) { return !inBoth(from, to, id); };
@@ -506,24 +552,30 @@ int diffLines(const Snapshot &from, const Snapshot &to, const QSet<QString> &ign
         if (isNew(id)) {
             ++changes;
             if (outermost(to, id, isNew) == id) {
-                *lines << QStringLiteral("+ %1 (new%2)")
-                                  .arg(to.objects.value(id).description,
-                                       foldedNote(newInside.value(id), "more objects"));
+                lines->append({ u'+', id, QString(),
+                                QStringLiteral("+ %1 (new%2)")
+                                        .arg(to.objects.value(id).description,
+                                             foldedNote(newInside.value(id), "more objects")) });
             }
             continue;
         }
         const QHash<QString, Change> own = changed.value(id);
-        for (auto it = own.cbegin(); it != own.cend(); ++it) {
+        // By name: a QHash's order changes from run to run.
+        QStringList names = own.keys();
+        names.sort();
+        for (const QString &name : std::as_const(names)) {
             ++changes;
-            if (folded.contains({ id, it.key() }))
+            if (folded.contains({ id, name }))
                 continue;
-            const int inside = changedInside.value(id).value(it.key());
-            *lines << QStringLiteral("~ %1: %2 %3 -> %4%5")
-                              .arg(to.objects.value(id).description, it.key(), it->first,
-                                   it->second,
+            const Change c = own.value(name);
+            const int inside = changedInside.value(id).value(name);
+            lines->append(
+                    { u'~', id, name,
+                      QStringLiteral("~ %1: %2 %3 -> %4%5")
+                              .arg(to.objects.value(id).description, name, c.first, c.second,
                                    inside == 0 ? QString()
                                                : QStringLiteral(" (the same in %1 objects in it)")
-                                                         .arg(inside));
+                                                         .arg(inside)) });
         }
     }
     for (const QString &id : from.order) {
@@ -531,11 +583,23 @@ int diffLines(const Snapshot &from, const Snapshot &to, const QSet<QString> &ign
             continue;
         ++changes;
         if (outermost(from, id, isGone) == id) {
-            *lines << QStringLiteral("- %1 (gone%2)")
-                              .arg(from.objects.value(id).description,
-                                   foldedNote(goneInside.value(id), "more objects"));
+            lines->append({ u'-', id, QString(),
+                            QStringLiteral("- %1 (gone%2)")
+                                    .arg(from.objects.value(id).description,
+                                         foldedNote(goneInside.value(id), "more objects")) });
         }
     }
+    return changes;
+}
+
+/// @brief diffEntries() as state_diff's lines.
+int diffLines(const Snapshot &from, const Snapshot &to, const QSet<QString> &ignore,
+              QStringList *lines)
+{
+    QList<DiffEntry> entries;
+    const int changes = diffEntries(from, to, ignore, &entries);
+    for (const DiffEntry &e : std::as_const(entries))
+        *lines << e.line;
     return changes;
 }
 
@@ -567,8 +631,13 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
             return ToolResult::error(error);
     } else {
         // Now, from the same place the snapshot started.
-        const auto start = snapshotStart(from->root, &error);
-        if (!start)
+        auto start = snapshotStart(from->root, &error);
+        if (!from->start.isEmpty()) {
+            start = startObjects(*from);
+            if (start->isEmpty())
+                error = QStringLiteral("its window was closed");
+        }
+        if (!start || start->isEmpty())
             return ToolResult::error(QStringLiteral("The snapshot's root is gone: %1").arg(error));
         // With the same limit, or every object past the snapshot's limit would look new.
         now = takeSnapshot(*start, from->maxObjects);
@@ -873,7 +942,206 @@ void installSnapshots(Server &server)
     });
 }
 
+/// @brief How telling a change is, for the order of an input's changes (design 0130, D4):
+///        0 for a value people read (the user property, text, a count, a current item,
+///        whether it is visible or enabled), 1 for objects new or gone, 2 for other values,
+///        3 for geometry and size hints.
+int rankOf(const DiffEntry &e, const Snapshot &to)
+{
+    if (e.kind != u'~')
+        return 1;
+    static const QSet<QString> telling{
+        QStringLiteral("text"),    QStringLiteral("title"),   QStringLiteral("windowTitle"),
+        QStringLiteral("count"),   QStringLiteral("visible"), QStringLiteral("enabled"),
+        QStringLiteral("checked"), QStringLiteral("value"),
+    };
+    static const QSet<QString> geometry{
+        QStringLiteral("geometry"),
+        QStringLiteral("frameGeometry"),
+        QStringLiteral("normalGeometry"),
+        QStringLiteral("rect"),
+        QStringLiteral("childrenRect"),
+        QStringLiteral("childrenRegion"),
+        QStringLiteral("pos"),
+        QStringLiteral("size"),
+        QStringLiteral("frameSize"),
+        QStringLiteral("x"),
+        QStringLiteral("y"),
+        QStringLiteral("width"),
+        QStringLiteral("height"),
+        QStringLiteral("implicitWidth"),
+        QStringLiteral("implicitHeight"),
+        QStringLiteral("baselineOffset"),
+    };
+    const QString &p = e.property;
+    if (p == to.objects.value(e.id).userProperty || telling.contains(p)
+        || p.startsWith(QLatin1StringView("current"))) {
+        return 0;
+    }
+    // Sizes, positions and shapes, such as contentWidth, cursorRectangle, a press's pressX
+    // and a focus frame's radius while it animates.
+    static const std::array<QLatin1StringView, 9> shapeEndings{
+        QLatin1StringView("Width"),    QLatin1StringView("Height"),
+        QLatin1StringView("Rect"),     QLatin1StringView("Rectangle"),
+        QLatin1StringView("Radius"),   QLatin1StringView("radius"),
+        QLatin1StringView("Point"),    QLatin1StringView("SizeHint"),
+        QLatin1StringView("sizeHint"),
+    };
+    if (geometry.contains(p) || p == QLatin1StringView("pressX") || p == QLatin1StringView("pressY")
+        || p == QLatin1StringView("advance")
+        || std::any_of(shapeEndings.begin(), shapeEndings.end(),
+                       [&](QLatin1StringView end) { return p.endsWith(end); })) {
+        return 3;
+    }
+    return 2;
+}
+
+/// @brief The properties an input's changes leave out: focus, which the input tools'
+///        replies give as focusBefore and focusAfter (design 0130, D4).
+const QSet<QString> &focusProperties()
+{
+    static const QSet<QString> focus{
+        QStringLiteral("focus"),
+        QStringLiteral("activeFocus"),
+        QStringLiteral("focusReason"),
+        QStringLiteral("activeFocusItem"),
+        QStringLiteral("activeFocusControl"),
+    };
+    return focus;
+}
+
+/// @brief How many objects are under @p roots, counting no further than @p limit + 1.
+qsizetype countObjects(const QObjectList &roots, int limit)
+{
+    QSet<const QObject *> seen;
+    QObjectList queue = roots;
+    for (qsizetype i = 0; i < queue.size() && seen.size() <= limit; ++i) {
+        QObject *o = queue.at(i);
+        if (seen.contains(o) || comesAndGoes(o))
+            continue;
+        seen.insert(o);
+        queue << children(o);
+    }
+    return seen.size();
+}
+
+/// @brief Whether @p o says it is visible: a window or a widget that is shown.
+bool isShown(const QObject *o)
+{
+    const QVariant visible = o->property("visible");
+    return visible.isValid() && visible.toBool();
+}
+
+/// @brief The text of @p result's text blocks, joined.
+QString textOf(const ToolResult &result)
+{
+    QStringList parts;
+    for (const auto &block : result.content()) {
+        const QJsonObject b = block.toObject();
+        if (b.value(QStringLiteral("type")).toString() == QLatin1StringView("text"))
+            parts << b.value(QStringLiteral("text")).toString();
+    }
+    return parts.join(u'\n');
+}
+
 } // namespace
+
+Detail::InputChanges Detail::InputChanges::record(const QObjectList &roots, const QString &where)
+{
+    InputChanges changes;
+    changes.m_where = where;
+    if (roots.isEmpty())
+        return changes;
+    if (const qsizetype n = countObjects(roots, kMaxInputObjects); n > kMaxInputObjects) {
+        changes.m_tooMany = n;
+        return changes;
+    }
+    auto before = std::make_shared<Snapshot>(takeSnapshot(roots, kDefaultSnapshotObjects));
+    before->name = QStringLiteral("input");
+    for (QObject *o : roots)
+        before->start << o;
+    changes.m_before = std::move(before);
+    return changes;
+}
+
+Detail::InputChanges Detail::InputChanges::recordAround(QObject *o)
+{
+    QObject *top = o;
+    for (QObject *p = treeParent(top); p; p = treeParent(p))
+        top = p;
+    if (isShown(top))
+        return record({ top }, QStringLiteral("the window"));
+    QObjectList shown;
+    for (QObject *root : roots()) {
+        if (isShown(root))
+            shown << root;
+    }
+    return record(shown, QStringLiteral("the visible windows"));
+}
+
+Detail::InputChanges::Report
+Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
+                             const QStringList &first) const
+{
+    Report r;
+    if (m_tooMany > 0) {
+        r.text = QStringLiteral("\nNot compared: %1 objects in %2, more than %3; to see what "
+                                "changed, use state_snapshot and state_diff.")
+                         .arg(m_tooMany)
+                         .arg(m_where)
+                         .arg(kMaxInputObjects);
+        return r;
+    }
+    if (!m_before)
+        return r;
+    const QObjectList start = startObjects(*m_before);
+    Snapshot now;
+    if (!start.isEmpty())
+        now = takeSnapshot(start, m_before->maxObjects);
+    QList<DiffEntry> entries;
+    diffEntries(*m_before, now, focusProperties(), &entries);
+    entries.removeIf([&](const DiffEntry &e) { return skip.contains({ e.id, e.property }); });
+    std::stable_sort(entries.begin(), entries.end(), [&](const DiffEntry &a, const DiffEntry &b) {
+        return rankOf(a, now) < rankOf(b, now);
+    });
+    QStringList lines = first;
+    for (const DiffEntry &e : std::as_const(entries))
+        lines << e.line;
+    inputSnapshot() = *m_before; // state_diff {"from": "input"} (D5)
+    r.compared = true;
+    r.changes = static_cast<int>(lines.size());
+    if (lines.isEmpty()) {
+        r.text = QStringLiteral("\nNothing changed in %1.").arg(m_where);
+        return r;
+    }
+    r.text = QStringLiteral("\nChanged:\n  ")
+            + lines.mid(0, kInputChangeLines).join(QStringLiteral("\n  "));
+    if (lines.size() > kInputChangeLines) {
+        r.text += QStringLiteral("\n  (%1 more: state_diff {\"from\": \"input\"})")
+                          .arg(lines.size() - kInputChangeLines);
+    }
+    return r;
+}
+
+void Detail::finishWithChanges(const ToolCall &call, const ToolResult &result,
+                               const InputChanges &before)
+{
+    if (result.isError()) {
+        call.finish(result);
+        return;
+    }
+    QTimer::singleShot(kInputSettleMs, call.context(), [call, result, before] {
+        const InputChanges::Report r = before.report();
+        if (r.text.isEmpty()) {
+            call.finish(result);
+            return;
+        }
+        QJsonObject structured = result.structuredContent();
+        if (r.compared)
+            structured.insert(QStringLiteral("changes"), r.changes);
+        call.finish(ToolResult::structured(structured).setMessage(textOf(result) + r.text));
+    });
+}
 
 void installStateTools(Server &server)
 {
@@ -883,9 +1151,9 @@ void installStateTools(Server &server)
     ServerPrivate::get(&server)->appendInstructions(
             QStringLiteral("To wait for the application, use state_wait (a property value, an "
                            "object appearing or going) or "
-                           "event_wait (a log line or signal) rather than sleeping. To see what "
-                           "an action changed, take a "
-                           "state_snapshot before it and call state_diff after it."),
+                           "event_wait (a log line or signal) rather than sleeping. "
+                           "Inputs and object_invoke say what they changed; else use "
+                           "state_snapshot, then state_diff."),
             ToolProfile::Observe);
     installWaitUntil(server);
     installStateRecord(server);

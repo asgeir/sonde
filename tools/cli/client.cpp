@@ -251,7 +251,11 @@ QJsonObject fieldsToPrint(QJsonObject fields)
         const bool repeated = inMessage(value)
                 || (value.isArray() && !list.isEmpty()
                     && std::all_of(list.begin(), list.end(), inMessage));
-        if (empty || repeated) {
+        // An input's count of changes, which its "Changed:" block gives (design 0130).
+        const bool counted = it.key() == QLatin1StringView("changes") && value.isDouble()
+                && (message.contains(QLatin1StringView("\nChanged:\n"))
+                    || message.contains(QLatin1StringView("\nNothing changed in ")));
+        if (empty || repeated || counted) {
             it = fields.erase(it);
         } else {
             ++it;

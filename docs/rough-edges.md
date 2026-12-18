@@ -42,6 +42,18 @@ the entry links to it.
   checked their fix through Sonde, against none of four before; the fourth again judged
   screenshots enough. Four runs suggest it, not prove it, so it stays open until a field
   test sees it again.
+  Since "Say what an input changed in its reply (0130)", every input's reply says what
+  it changed, so an agent that drives the application through Sonde sees its fix's
+  effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
+
+- **2026-12-18: "Nothing changed in the window" after a click that worked.** Rerunning
+  the invisible-overlay walkthrough with 0130's replies, the click on Place order that
+  placed an order said "Nothing changed in the window.", as did the click the toast
+  swallowed: placing an order only writes a log line. The delivery lines tell the two
+  apart, and the guide says the sentence is about the window only, but an agent could
+  read it as "nothing happened". A fix could name the log lines the input wrote, as a
+  count with `event_read`'s `sinceSequence`
+  ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
 
