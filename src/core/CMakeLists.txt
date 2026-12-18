@@ -107,6 +107,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     trace_p.h
     trace.cpp
     statetools.cpp
+    inputchanges_p.h
     freeze_p.h
     freeze.cpp
     staterecord_p.h

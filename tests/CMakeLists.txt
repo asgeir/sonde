@@ -230,6 +230,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/guifixture.h
         gui/test_windows.cpp
         gui/test_input.cpp
+        gui/test_inputchanges.cpp
         gui/test_handover.cpp
         gui/test_signaltrace.cpp
         gui/test_eventschemas.cpp

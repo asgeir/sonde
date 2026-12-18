@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-18 |
 | **Updated** | 2026-12-18 |
+| **Implemented in** | "Say what an input changed in its reply (0130)" (2026-12-18) |
 | **Updates** | [0099](0099-what-input-did.md) (what the input tools' replies say), [0013](0013-models-state-and-layout.md) (`state_snapshot` and `state_diff`) |
 | **Related** | [0008](0008-input-delivery-reports.md) (input delivery reports), [0040](0040-what-the-model-sees.md) (what the model sees), [0098](0098-checking-through-sonde.md) (checking through Sonde), [rough edges](../rough-edges.md#open) (2026-12-12) |
 
@@ -212,6 +213,46 @@ Assuming the recommendations:
 - Whether `sizeHint`-like derived values should be left out altogether rather than ranked
   last. The implementation can measure how often they push something useful out of the
   ten in the examples.
+
+## Implementation notes
+
+"Say what an input changed in its reply (0130)" (2026-12-18):
+
+- **The ranking needed more than D4's lists.** In the Qt Quick example a click on a
+  switch put `pressX`, `pressY` and the focus frame's `radius`, still animating, among
+  the ten, and a QML `Switch` has no user property. So `checked` and `value` rank with
+  the values people read, and sizes and positions are matched by name too: any
+  property ending in `Width`, `Height`, `Rect`, `Rectangle`, `Radius` or `Point`, plus
+  `pressX`, `pressY` and `advance`. Derived values such as `sizeHint` stay in, ranked
+  last: in the examples they never pushed a telling change out of the ten, which
+  answers the open question for now.
+- **Windows that opened or closed come first,** as `+ window ... (opened)` and `- window
+  ... (closed)` lines in the same list, before the ranked changes. A modal window the
+  reply already names (0092) isn't repeated.
+- **`object_invoke` and `object_set` wait 100 ms,** the input tools' default `settleMs`,
+  before they compare: they have no `settleMs` argument. On an object of another thread
+  they compare nothing, and their reply is as before: its window, if any, is on another
+  thread, and the call answers from there (0059). For an object in no window the reply
+  says "Nothing changed in the visible windows."
+- **The snapshot `input` is one per process,** not one per server as `state_snapshot`'s
+  five are: the input tools record it in Sonde::Gui, which doesn't see the server's
+  store. With one server per application, as usual, nobody sees a difference.
+- **`changes` is a count, not the lines (D4 changed, 2026-12-18).** A client is sent
+  `$message` followed by the other structured fields as JSON (0040), so 50 lines in
+  `changes` reached the model a second time after the ten in the text: D4's option C,
+  which D4 rejected. Found rerunning the invisible-overlay walkthrough. The maintainer
+  chose a count, as `state_diff`'s `changes` is; a script that wants the lines calls
+  `state_diff {"from": "input"}`. `sonde` leaves the count out when the message has the
+  change block (0106's rule, for a number), so its output is the text alone.
+- **After "Scrolled:", the reply says "Nothing else changed",** not "Nothing changed",
+  and a scroll bar's `sliderPosition` is skipped with its `value`, which "Scrolled:"
+  gives. Found rerunning the scroll example in tools.md.
+- **Each object's changes are in property-name order,** in `state_diff` too: they came
+  in `QHash` order, which differs from run to run, so two runs of the walkthrough
+  ordered the lines of one rank differently.
+- **Every input reply now has structured content,** if only `changes`. One test checked
+  that an input to an active window had none; it now checks that it has no
+  `windowActive` field, which is what it meant.
 
 ## References
 

@@ -5,6 +5,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **The input tools, `object_invoke` and `object_set` say what they changed** in the
+  window, the most telling changes first: a label's new text, a list's count, a check
+  box checked, then objects new or gone, and sizes last
+  ([what changed](docs/guide/tools.md#what-did-that-change),
+  design [0130](docs/design/0130-what-an-input-changed.md)). The rest are a
+  `state_diff {"from": "input"}` away.
+
 ### Changed
 
 - **`sonde start` gives the application a pipe, not `app.log`,** read by a small

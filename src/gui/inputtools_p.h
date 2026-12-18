@@ -4,6 +4,8 @@
 /// @brief Private: what the mouse tools (inputtools.cpp) and the keyboard tools
 ///        (keyboardtools.cpp) share.
 
+#include "inputchanges_p.h"
+
 #include <sonde/guiintegration.h>
 #include <sonde/objecttree.h>
 #include <sonde/server.h>
@@ -419,6 +421,17 @@ struct Inactive
 QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty,
                            const QJsonObject &extra = { });
 
+/// @brief What an input's window was before it, to say what the input changed
+///        (design 0130).
+struct ChangesBefore
+{
+    Detail::InputChanges state; ///< The window's objects and values.
+    QList<std::pair<QPointer<QWindow>, QString>> windows; ///< Visible windows, described.
+};
+
+/// @brief Records @p w's objects, and which windows are visible, just before an input.
+ChangesBefore changesBefore(QWindow *w);
+
 /// @brief describeWindow(), or "(window closed)" for a null window.
 QString windowText(QWindow *w);
 
@@ -435,10 +448,12 @@ QString windowText(QWindow *w);
 ///        content.
 /// @param modalBefore QGuiApplication::modalWindow() when the tool started: a different one
 ///        at the end opened meanwhile, and the reply names it (design 0092).
+/// @param changes changesBefore() when the tool started: the reply says what changed
+///        (design 0130).
 /// @param fields Structured content worked out when the reply is (focusFields()), if any.
 void finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
                        const Inactive &inactive, const QPointer<QWindow> &modalBefore,
-                       std::function<QJsonObject()> fields = { });
+                       const ChangesBefore &changes, std::function<QJsonObject()> fields = { });
 
 /// @brief Answers an input tool's call if, while it delivers, a nested event loop runs for
 ///        the settle time (at least 100 ms): a modal dialog's exec(), a menu's, a drag's

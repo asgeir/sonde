@@ -1,6 +1,7 @@
 /// @file introspectiontools.cpp
 /// @brief The object_tree / object_inspect / object_set / object_invoke tools.
 
+#include "inputchanges_p.h"
 #include "connections_p.h"
 #include "modelargs_p.h"
 #include "objectnames_p.h"
@@ -1302,7 +1303,7 @@ void objectSetProperty(const ToolCall &call, const Server &server)
     const bool here = threadOf(o).isEmpty();
     // A worker object's name is written there too: Sonde's copy follows it (design 0119).
     const QString who = here ? QString() : describeBrief(o);
-    runOnObjectThread(call, server, o, [o, idx, name, converted, here, who] {
+    auto write = [o, idx, name, converted, here, who] {
         if (idx < 0) {
             o->setProperty(name.constData(), converted);
         } else if (!o->metaObject()->property(idx).write(o, converted)) {
@@ -1313,7 +1314,14 @@ void objectSetProperty(const ToolCall &call, const Server &server)
                 QStringLiteral("%1.%2 = %3")
                         .arg(here ? describe(o) : who, QString::fromLatin1(name),
                              echoText(o->property(name.constData()), Echoed::Property)));
-    });
+    };
+    if (here) {
+        // What the write changed in its window (design 0130).
+        const Detail::InputChanges before = Detail::InputChanges::recordAround(o);
+        Detail::finishWithChanges(call, write(), before);
+        return;
+    }
+    runOnObjectThread(call, server, o, std::move(write));
 }
 
 /// @brief Registers object_set.
@@ -1527,6 +1535,12 @@ void objectInvoke(const ToolCall &call, const Server &server)
         if (m.parameterCount() != callArgs.size())
             continue;
         if (auto values = convertArguments(o, m, callArgs, here, &lastError)) {
+            if (here) {
+                // What the call changed in its window (design 0130).
+                const Detail::InputChanges before = Detail::InputChanges::recordAround(o);
+                Detail::finishWithChanges(call, invokeWith(o, m, *values, qmlEval), before);
+                return;
+            }
             runOnObjectThread(call, server, o, [o, m, values = *std::move(values), qmlEval] {
                 return invokeWith(o, m, values, qmlEval);
             });

@@ -620,20 +620,55 @@ QJsonObject waitingFor(QWindow *window)
              { QStringLiteral("title"), window->title() } };
 }
 
+/// @brief The visible top-level windows, each with its description.
+QList<std::pair<QPointer<QWindow>, QString>> visibleWindows()
+{
+    QList<std::pair<QPointer<QWindow>, QString>> windows;
+    const QWindowList all = QGuiApplication::topLevelWindows();
+    for (QWindow *w : all) {
+        if (w->isVisible())
+            windows.append({ w, Gui::describeWindow(w) });
+    }
+    return windows;
+}
+
+/// @brief "+ window ... (opened)" and "- window ... (closed)" lines for the windows that
+///        were shown or hidden since @p before, leaving out @p noted, which the reply names
+///        already.
+QStringList windowChanges(const ChangesBefore &before, const QWindow *noted)
+{
+    QStringList lines;
+    const auto now = visibleWindows();
+    const auto in = [](const QList<std::pair<QPointer<QWindow>, QString>> &list, const QWindow *w) {
+        return std::any_of(list.cbegin(), list.cend(),
+                           [w](const auto &entry) { return entry.first == w; });
+    };
+    for (const auto &[w, description] : now) {
+        if (w != noted && !in(before.windows, w))
+            lines << QStringLiteral("+ window %1 (opened)").arg(description);
+    }
+    for (const auto &[w, description] : before.windows) {
+        if (!w || !in(now, w))
+            lines << QStringLiteral("- window %1 (closed)").arg(description);
+    }
+    return lines;
+}
+
 /// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started,
 ///        naming a modal window that wasn't @p modalBefore.
 void finishWhenStill(const ToolCall &call, const std::function<QString()> &summary,
                      const QElapsedTimer &waited, int maxWaitMs, const Inactive &inactive,
-                     const QPointer<QWindow> &modalBefore,
+                     const QPointer<QWindow> &modalBefore, const ChangesBefore &changes,
                      const std::function<QJsonObject()> &fields)
 {
     const QObjectList moving = movingViews();
     if (!moving.isEmpty() && waited.elapsed() < maxWaitMs) {
-        QTimer::singleShot(kScrollPollMs, call.context(),
-                           [call, summary, waited, maxWaitMs, inactive, modalBefore, fields] {
-                               finishWhenStill(call, summary, waited, maxWaitMs, inactive,
-                                               modalBefore, fields);
-                           });
+        QTimer::singleShot(
+                kScrollPollMs, call.context(),
+                [call, summary, waited, maxWaitMs, inactive, modalBefore, changes, fields] {
+                    finishWhenStill(call, summary, waited, maxWaitMs, inactive, modalBefore,
+                                    changes, fields);
+                });
         return;
     }
     // The fields first: a summary may give back the activation it borrowed (Qt Quick in the
@@ -652,12 +687,34 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     QJsonObject structured = inactive.structured;
     for (auto it = more.begin(); it != more.end(); ++it)
         structured.insert(it.key(), it.value());
+    const QWindow *opened = nullptr;
     if (QWindow *modal = QGuiApplication::modalWindow(); modal && modal != modalBefore) {
         text += QStringLiteral("\nA modal window opened and is waiting for an answer: %1. Its "
                                "controls are reachable with the input tools.")
                         .arg(Gui::describeWindow(modal));
         structured.insert(QStringLiteral("waiting"), waitingFor(modal));
+        opened = modal;
     }
+    // What the input changed in its window (design 0130), less what the reply has already:
+    // what scrolled, and a modal window that opened.
+    QSet<std::pair<QString, QString>> scrolled;
+    for (const auto &v : more.value(QStringLiteral("scrolled")).toArray()) {
+        const QJsonObject c = v.toObject();
+        const QString object = c.value(QStringLiteral("object")).toString();
+        scrolled.insert({ object, c.value(QStringLiteral("property")).toString() });
+        // A slider's sliderPosition follows its value.
+        scrolled.insert({ object, QStringLiteral("sliderPosition") });
+    }
+    const Detail::InputChanges::Report report =
+            changes.state.report(scrolled, windowChanges(changes, opened));
+    // After "Scrolled:", nothing *else* changed.
+    text += !scrolled.isEmpty() && report.compared && report.changes == 0
+            ? QString(report.text)
+                      .replace(QStringLiteral("\nNothing changed"),
+                               QStringLiteral("\nNothing else changed"))
+            : report.text;
+    if (report.compared)
+        structured.insert(QStringLiteral("changes"), report.changes);
     if (structured.isEmpty()) {
         call.finish(ToolResult::text(text));
         return;
@@ -830,6 +887,7 @@ void mouseClick(const ToolCall &call)
         return;
     }
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const ChangesBefore changes = changesBefore(target->window);
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     const int count = qBound(1, args.value(QStringLiteral("count")).toInt(1), 3);
     const QString hit = hitDescription(target->window, target->pos);
@@ -865,7 +923,7 @@ void mouseClick(const ToolCall &call)
                 return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery
                         + hoverLine(hoverBefore, t.window, t.pos);
             },
-            inactive, modalBefore);
+            inactive, modalBefore, changes);
 }
 
 /// @brief The input_move tool.
@@ -880,6 +938,7 @@ void mouseMove(const ToolCall &call)
     }
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const ChangesBefore changes = changesBefore(target->window);
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
     dropModifiers(target->window, mods);
@@ -890,7 +949,7 @@ void mouseMove(const ToolCall &call)
                                .arg(pointText(t), hitDescription(t.window, t.pos))
                         + hoverLine(hoverBefore, t.window, t.pos);
             },
-            pointerInactive(target->window), modalBefore);
+            pointerInactive(target->window), modalBefore, changes);
 }
 
 /// @brief Resolves both ends of a drag; the end is looked up in the start's window.
@@ -982,6 +1041,7 @@ void mouseDrag(const ToolCall &call)
 
     const QPointer<QWindow> w = from.window;
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const ChangesBefore changes = changesBefore(from.window);
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(w, QEvent::MouseMove, from.pos, Qt::NoButton, mods, dblInterval + 1);
@@ -1024,7 +1084,7 @@ void mouseDrag(const ToolCall &call)
                                .arg(windowText(b.window), hitDescription(b.window, b.pos))
                         + delivery + hoverLine(hoverBefore, b.window, b.pos);
             },
-            inactive, modalBefore);
+            inactive, modalBefore, changes);
 }
 
 /// @brief Reads a wheel delta argument (in notches) as an angle delta.
@@ -1061,6 +1121,7 @@ void mouseScroll(const ToolCall &call)
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     QWindow *w = target->window;
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const ChangesBefore changes = changesBefore(w);
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(w, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
     const QString blocked = blockedNote(w);
@@ -1094,7 +1155,7 @@ void mouseScroll(const ToolCall &call)
                         + delivery + scrollChanges(positions).first
                         + hoverLine(hoverBefore, t.window, t.pos);
             },
-            inactive, modalBefore,
+            inactive, modalBefore, changes,
             [positions] {
                 return QJsonObject{ { QStringLiteral("scrolled"),
                                       scrollChanges(positions).second } };
@@ -1183,6 +1244,15 @@ QJsonObject Input::keyboardSchema(const QString &main, const QJsonObject &mainPr
     return Schema::object(props, { main });
 }
 
+ChangesBefore Input::changesBefore(QWindow *w)
+{
+    ChangesBefore before;
+    before.windows = visibleWindows();
+    if (QObject *root = w ? Gui::objectForWindow(w) : nullptr)
+        before.state = Detail::InputChanges::record({ root }, QStringLiteral("the window"));
+    return before;
+}
+
 QString Input::windowText(QWindow *w)
 {
     return w ? Gui::describeWindow(w) : QStringLiteral("(window closed)");
@@ -1190,7 +1260,7 @@ QString Input::windowText(QWindow *w)
 
 void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
                               const Inactive &inactive, const QPointer<QWindow> &modalBefore,
-                              std::function<QJsonObject()> fields)
+                              const ChangesBefore &changes, std::function<QJsonObject()> fields)
 {
     if (call.isFinished())
         return; // answered while a nested event loop ran (NestedLoopAnswer), or cancelled
@@ -1200,16 +1270,16 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
     if (settle == 0) {
         QElapsedTimer waited;
         waited.start();
-        finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore, fields);
+        finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore, changes, fields);
         return;
     }
     QTimer::singleShot(settle, call.context(),
-                       [call, summary = std::move(summary), maxWait, inactive, modalBefore,
+                       [call, summary = std::move(summary), maxWait, inactive, modalBefore, changes,
                         fields = std::move(fields)] {
                            QElapsedTimer waited;
                            waited.start();
                            finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore,
-                                           fields);
+                                           changes, fields);
                        });
 }
 

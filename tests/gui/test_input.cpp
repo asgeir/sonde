@@ -523,7 +523,8 @@ TEST_F(GuiTest, InputToAnInactiveWindowSaysSo)
                       .value(QStringLiteral("windowActive")),
               QJsonValue(false));
 
-    // Active again: no note, and no structured content.
+    // Active again: no note, and no windowActive field (the structured content has only
+    // what changed, design 0130).
     form->activateWindow();
     ASSERT_TRUE(QTest::qWaitForWindowActive(form.get(), 2000));
     r = call(QStringLiteral("input_move"),
@@ -531,7 +532,9 @@ TEST_F(GuiTest, InputToAnInactiveWindowSaysSo)
                { QStringLiteral("settleMs"), 0 } });
     t = resultText(r);
     EXPECT_FALSE(t.contains(QStringLiteral("wasn't active"))) << t.toStdString();
-    EXPECT_FALSE(r.contains(QStringLiteral("structuredContent")));
+    const QJsonObject structured = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(QStringList(structured.keys()),
+              QStringList({ QStringLiteral("$message"), QStringLiteral("changes") }));
 }
 
 /// @brief Puts the application in the background: another window takes activation, then

@@ -132,6 +132,26 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
     };
     EXPECT_EQ(fieldsToPrint(layout).keys(), QStringList{ QStringLiteral("itemsAbove") });
 
+    // An input's count of changes, which its "Changed:" block gives (design 0130); not
+    // state_diff's, whose message says less.
+    const QJsonObject click{
+        { QStringLiteral("$message"),
+          QStringLiteral("Clicked at (1, 2).\nChanged:\n  ~ @0x4 QLabel: text \"a\" -> \"b\"") },
+        { QStringLiteral("changes"), 1 },
+    };
+    EXPECT_TRUE(fieldsToPrint(click).isEmpty());
+    const QJsonObject still{
+        { QStringLiteral("$message"),
+          QStringLiteral("Clicked at (1, 2).\nNothing changed in the window.") },
+        { QStringLiteral("changes"), 0 },
+    };
+    EXPECT_TRUE(fieldsToPrint(still).isEmpty());
+    const QJsonObject diff{
+        { QStringLiteral("$message"), QStringLiteral("3 change(s) from s1 to now.") },
+        { QStringLiteral("changes"), 3 },
+    };
+    EXPECT_EQ(fieldsToPrint(diff).keys(), QStringList{ QStringLiteral("changes") });
+
     // Without a message, every field prints, empty ones too.
     const QJsonObject info{ { QStringLiteral("pid"), 7 },
                             { QStringLiteral("arguments"), QJsonArray{ } } };
