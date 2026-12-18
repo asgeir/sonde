@@ -43,6 +43,16 @@ documents in [docs/design/](docs/design/README.md) say why.
   unread, where Sonde could have misread it (1.17.0's known issues;
   [signal traces](docs/guide/tools.md#which-slots-ran-slots),
   design [0103](docs/design/0103-slots-in-signal-traces.md)).
+- **`sonde` says when `SONDE_LOCAL` named the socket that nothing listens at,** and, in a
+  project, that the variable comes before the project's own endpoint. Set in the
+  environment, it sent calls to another socket than the one `sonde restart` had just
+  reported, with nothing to say why
+  ([agent-loop.md](docs/guide/agent-loop.md#3-choose-how-the-agent-connects)).
+- **The guides add Sonde inside the build option that links it.** As they were, a release
+  build still downloaded Sonde and QuickJS and compiled Sonde, and failed to configure on
+  a build machine without internet access
+  ([adding Sonde](docs/guide/for-agents.md#1-add-it-to-the-build),
+  [only in debug builds](docs/guide/using.md#only-in-debug-builds)).
 
 ## 1.19.1 (2026-12-18)
 

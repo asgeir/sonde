@@ -516,8 +516,10 @@ Client clientFrom(const Options &options)
     if (!options.user.isEmpty() && !options.docker)
         fail(QStringLiteral("--user goes with --docker"));
     const int wait = options.wait.value_or(0);
-    if (options.local)
-        return Client(StreamTarget{ *options.local, { }, { }, { }, wait, std::nullopt, { } });
+    if (options.local) {
+        return Client(
+                StreamTarget{ *options.local, { }, { }, { }, wait, std::nullopt, { }, { }, { } });
+    }
     if (options.docker) {
         QString socket = options.dockerSocket;
         if (socket.isEmpty()) {
@@ -529,7 +531,7 @@ Client clientFrom(const Options &options)
             }
         }
         return Client(StreamTarget{
-                { }, *options.docker, socket, options.user, wait, std::nullopt, { } });
+                { }, *options.docker, socket, options.user, wait, std::nullopt, { }, { }, { } });
     }
     QString url = options.url.value_or(QString());
     if (url.isEmpty())
@@ -537,15 +539,35 @@ Client clientFrom(const Options &options)
     // Set in the environment, as SONDE_URL is, it is meant before this checkout's endpoint.
     if (const QString local = qEnvironmentVariable("SONDE_LOCAL").trimmed();
         url.isEmpty() && !local.isEmpty()) {
-        return Client(StreamTarget{ local, { }, { }, { }, wait, std::nullopt, { } });
+        // Say where the name came from, and that this checkout's own endpoint lost to it:
+        // otherwise `sonde restart` reports one socket and the next call fails at another.
+        // projectHere() fails for a --config that isn't there, which SONDE_LOCAL never needed.
+        const bool project = !options.config.isEmpty() || projectHere(QString());
+        StreamTarget target;
+        target.local = local;
+        target.waitSeconds = wait;
+        target.variable = QStringLiteral("SONDE_LOCAL");
+        if (project) {
+            target.hint = QStringLiteral("SONDE_LOCAL comes before this checkout's endpoint: "
+                                         "unset it to call the application `sonde start` "
+                                         "started here");
+        }
+        return Client(target);
     }
     std::optional<QString> expected;
     if (url.isEmpty()) {
         if (const auto record = endpointRecord(options.config)) {
             // The URL when there is one, as before; else the socket (design 0109).
             if (record->url.isEmpty()) {
-                return Client(StreamTarget{
-                        record->local, { }, { }, { }, wait, record->executable, record->path });
+                return Client(StreamTarget{ record->local,
+                                            { },
+                                            { },
+                                            { },
+                                            wait,
+                                            record->executable,
+                                            record->path,
+                                            { },
+                                            { } });
             }
             url = record->url;
             expected = record->executable;

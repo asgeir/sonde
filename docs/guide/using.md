@@ -120,12 +120,22 @@ only in development builds. One way:
 ```cmake
 option(MYAPP_ENABLE_MCP "Embed the Sonde debug server" OFF)
 if(MYAPP_ENABLE_MCP)
+    add_subdirectory(third_party/sonde)   # or the FetchContent lines from step 1
+endif()
+
+# ... add_executable(myapp ...)
+
+if(MYAPP_ENABLE_MCP)
     target_link_libraries(myapp PRIVATE Sonde::Widgets)
     target_compile_definitions(myapp PRIVATE MYAPP_ENABLE_MCP)
 endif()
 ```
 
-and wrap the code from step 2 in `#ifdef MYAPP_ENABLE_MCP`.
+and wrap the code from step 2 in `#ifdef MYAPP_ENABLE_MCP`. Add Sonde inside
+the option too, not only link it there: added outside, it is still built in
+every configuration, so a release build compiles Sonde, downloads QuickJS
+(which `sonde run` uses) and Sonde too if it is fetched, and fails to
+configure on a build machine without internet access.
 
 If you want an MCP interface in the version you ship, so that users can drive
 your application from their own agent, don't ship the debug tools. Read
