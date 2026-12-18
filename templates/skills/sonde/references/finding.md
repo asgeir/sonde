@@ -2,7 +2,7 @@
 
 # Finding what to look at
 
-Read this for an object spec that matches nothing or too much, rows and cells of views and models, Graphics View items, coordinates and screenshots. Sections of Sonde's guides, as of Sonde 1.19.1.
+Read this for an object spec that matches nothing or too much, rows and cells of views and models, Graphics View items, coordinates and screenshots. Sections of Sonde's guides, as of Sonde 1.20.0.
 
 ## Object specs
 
@@ -23,7 +23,7 @@ Tools that act on an object take an *object spec*:
 | `settingsDialog/QPushButton[text=OK]` | A path: each part is searched below the previous match |
 | `[callsign=ICE123]/FreeTextEditor` | The editor inside the object whose `callsign` is ICE123 |
 | `[coordinate]` | Any object that has a `coordinate` property, whose value isn't null |
-| `#altitudeLabel/^[coordinate]` | Up instead of down: a part starting with `^` is the nearest ancestor of the previous match that fits it, here the nearest one with a `coordinate`. "Ancestor" means as `object_tree` shows it: a Qt Quick item's visual parent. (design [0050](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0050-the-nearest-ancestor-in-a-spec.md)) |
+| `#altitudeLabel/^[coordinate]` | Up instead of down: a part starting with `^` is the nearest ancestor of the previous match that fits it, here the nearest one with a `coordinate`. "Ancestor" means as `object_tree` shows it: a Qt Quick item's visual parent. (design [0050](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0050-the-nearest-ancestor-in-a-spec.md)) |
 | `@0x7f8e4c00a0/^QDialog` | A path can start with an id: the dialog that object is in |
 
 Searches go breadth-first from the top-level windows, so "first" means the
@@ -87,7 +87,7 @@ scrolled out of view, waits in a pool, still visible to Qt but not drawn; a
 removed row's delegate stays while its remove transition runs. `object_tree`
 treats each as hidden: it is left out, and named in the note with
 "(released by its view)" (design
-[0108](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0108-delegates-a-view-let-go.md)):
+[0108](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0108-delegates-a-view-let-go.md)):
 
 ```text
 (1 hidden subtree(s) omitted: @0x814b28e00 ItemDelegate_QMLTYPE_49#reuse-r0 text="r0" (released by its view): 3 object(s). Pass visibleOnly=false, or root=<id>, to include them)
@@ -141,7 +141,7 @@ combo box that shows one; a model of another kind, such as a KDE
   suggests `roles`. For such a table, give `roles: ["display"]` to read
   only what each cell shows: the description of `roles` says so, because
   agents misread the long form
-  ([0087](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0087-roles-a-row-repeats.md)).
+  ([0087](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0087-roles-a-row-repeats.md)).
 - 50 rows by default. Page with `row` and `rows` (at most 500), or use
   `find: "text"` to get only the rows that contain it in some column.
 - `columns: ["Info", 0]` reads only those columns, by header text or
@@ -201,10 +201,10 @@ list of ranges, `{"top", "left", "bottom", "right", "parent", "model"}`, at most
 Some views paint their items from data of their own, with no
 `QAbstractItemModel`: Dolphin's file view, timelines, chat logs. `model_read`
 reads their rows too (design
-[0101](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0101-item-views-without-a-model.md)), from the first of:
+[0101](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0101-item-views-without-a-model.md)), from the first of:
 
 1. **A rows provider** the application registered for the view
-   ([extending](https://github.com/asgeir/sonde/blob/v1.19.1/docs/guide/extending.md#rows-of-a-view-without-a-model)), even if the view
+   ([extending](https://github.com/asgeir/sonde/blob/v1.20.0/docs/guide/extending.md#rows-of-a-view-without-a-model)), even if the view
    also has a model.
 2. **The item model** the view shows, as above.
 3. **What the view tells screen readers,** through `QAccessible`. Sonde reads
@@ -238,7 +238,7 @@ application can give its rows.
 Most of a Graphics View scene isn't QObjects: its items are
 `QGraphicsItem`s. Sonde shows each as a **stand-in**, a QObject it keeps
 for the item, under the view that shows it (design
-[0052](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0052-objects-that-arent-qobjects.md)):
+[0052](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0052-objects-that-arent-qobjects.md)):
 
 - **In the tree and in specs,** by class: the name the application
   registered for the item's `type()`, else its C++ class where the
@@ -260,7 +260,7 @@ for the item, under the view that shows it (design
   view that shows the item. An item outside every view's visible part is an
   error, "... is outside the visible part of the view; scroll it into view
   first": no tool scrolls on its own (design
-  [0092](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0092-tools-that-do-what-they-say.md)).
+  [0092](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0092-tools-that-do-what-they-say.md)).
 - **A missed item is reported.** An item gets its events from the scene, not
   as a QObject, so the delivery report shows the view's viewport. Instead,
   the tool looks at what is on top at the point before it delivers: if that
@@ -268,7 +268,7 @@ for the item, under the view that shows it (design
   reply ends with "the press did not reach ...".
 - **Parts an application paints itself,** such as the fields of a label,
   appear below their item when the application gives them stand-ins
-  ([extending.md](https://github.com/asgeir/sonde/blob/v1.19.1/docs/guide/extending.md#showing-things-that-arent-qobjects)).
+  ([extending.md](https://github.com/asgeir/sonde/blob/v1.20.0/docs/guide/extending.md#showing-things-that-arent-qobjects)).
 
 A large scene is narrowed as a large widget tree is: `object_tree` with
 `root`, `className`, `visibleOnly` and `depth`.
@@ -284,10 +284,10 @@ A large scene is narrowed as a large widget tree is: `object_tree` with
   clicks the box and label instead of the centre.
 - A window `width` wide holds `x` from 0 to `width - 1`: `x` equal to `width`
   (or `y` to `height`) is outside it, and refused
-  ([0092](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0092-tools-that-do-what-they-say.md)). The error says
+  ([0092](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0092-tools-that-do-what-they-say.md)). The error says
   where the window is on the screen, so a point from `xdotool` or a
   screenshot of the whole screen can be converted: subtract the window's
-  position ([0099](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0099-what-input-did.md)).
+  position ([0099](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0099-what-input-did.md)).
 - **A tab of a `QTabBar`** isn't an object. `object_inspect` of the tab bar
   lists each tab with its text, centre and rectangle in window coordinates;
   click the centre with `input_click {"window": ..., "x": ..., "y": ...}`:
@@ -329,7 +329,7 @@ A large scene is narrowed as a large widget tree is: `object_tree` with
   visible, what cuts it off, and where the whole object is; the coordinates are
   those of the visible part. An object none of which is visible is refused.
   `object_at` refuses a point outside the window, as `input_click` does
-  ([0066](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0066-clipped-objects-and-points-outside.md)).
+  ([0066](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0066-clipped-objects-and-points-outside.md)).
 - Screenshots are rendered by the application itself (`QWidget::grab()`,
   `QQuickWindow::grabWindow()`), so they work for windows that are covered by
   other windows, and need no screen-recording permission.
