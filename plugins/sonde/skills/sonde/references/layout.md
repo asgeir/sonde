@@ -2,7 +2,7 @@
 
 # Layout
 
-Read this for why something is the size it is, and what sticks out of its parent or the window. Sections of Sonde's guides, as of Sonde 1.19.1.
+Read this for why something is the size it is, and what sticks out of its parent or the window. Sections of Sonde's guides, as of Sonde 1.20.0.
 
 ## Why is it that size?
 

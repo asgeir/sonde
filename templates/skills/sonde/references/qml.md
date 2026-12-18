@@ -2,7 +2,7 @@
 
 # QML
 
-Read this for QML state and bindings, and windows of your own in QML: writing them, and saved templates. Sections of Sonde's guides, as of Sonde 1.19.1.
+Read this for QML state and bindings, and windows of your own in QML: writing them, and saved templates. Sections of Sonde's guides, as of Sonde 1.20.0.
 
 ## QML state: `qml_eval`
 
@@ -184,10 +184,10 @@ or your own:
 | `model(object)` | The model of a view, or the object if it is a model |
 | `visualiser(typeName)` | The value visualiser for a type, or an empty URL |
 
-[The packet-lag walkthrough](https://github.com/asgeir/sonde/blob/v1.19.1/docs/examples/packet-lag.md) shows it in use:
+[The packet-lag walkthrough](https://github.com/asgeir/sonde/blob/v1.20.0/docs/examples/packet-lag.md) shows it in use:
 the agent plots the age of every network packet as the application handles
 it, which shows a timing bug at a glance. In [the widgets-to-QML
-walkthrough](https://github.com/asgeir/sonde/blob/v1.19.1/docs/examples/widgets-to-qml.md) the agent writes a Qt Quick
+walkthrough](https://github.com/asgeir/sonde/blob/v1.20.0/docs/examples/widgets-to-qml.md) the agent writes a Qt Quick
 version of a widgets window, bound to the same objects, and saves it as a
 template.
 
@@ -260,7 +260,7 @@ components. What it imports from outside the libraries isn't checked
   an import can load a C++ plugin that a `qmldir` names. So a component it
   imports that isn't trusted yet refuses the save, with the same reply as
   opening would give (design
-  [0092](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0092-tools-that-do-what-they-say.md)).
+  [0092](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0092-tools-that-do-what-they-say.md)).
 - **Anything else** (a file that arrived with a `git pull` or a clone, a file
   changed since you trusted it, a file an agent wrote without the tool, a
   user template saved while working in another project) is refused, and the
