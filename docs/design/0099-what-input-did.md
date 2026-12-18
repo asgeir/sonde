@@ -7,6 +7,7 @@
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0008](0008-input-delivery-reports.md) (the delivery report), [0053](0053-focus-and-hover.md) (focus), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) and [0078](0078-acting-on-an-inactive-window.md) (the inactive-window note) |
+| **Updated by** | [0130](0130-what-an-input-changed.md) (the changes an input made) |
 | **Related** | [0092](0092-tools-that-do-what-they-say.md) (input tools), [0098](0098-checking-through-sonde.md) (checking through Sonde) |
 
 ## Summary

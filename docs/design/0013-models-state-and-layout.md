@@ -7,7 +7,7 @@
 | **Updated** | 2026-11-29 |
 | **Implemented in** | "Add model, wait, snapshot, QML eval and layout tools, and stall events" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) and "Update the notes for the new tools and the review fixes" (2026-11-29) |
 | **Updates** | [0003](0003-object-tree.md), [0004](0004-gui-integrations-and-input.md), [0005](0005-events.md) |
-| **Updated by** | [0017](0017-overflow-search.md) |
+| **Updated by** | [0017](0017-overflow-search.md), [0130](0130-what-an-input-changed.md) (a diff in every input reply) |
 | **Related** | [0011](0011-qml-windows.md), [0015](0015-threaded-transport.md) (the stall source stays independent of it) |
 
 ## Summary
