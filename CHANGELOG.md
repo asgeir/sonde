@@ -14,6 +14,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   design [0128](docs/design/0128-the-application-log-without-waiting-on-the-disk.md)).
   The application's last lines, written as it is stopped, are still in the log.
 
+### Fixed
+
+- **A `slots` trace or watch reads only Qt's queued calls as queued calls:** another
+  `QEvent::MetaCall` event, such as QtDBus's, sent to a traced object is let through
+  unread, where Sonde could have misread it (1.17.0's known issues;
+  [signal traces](docs/guide/tools.md#which-slots-ran-slots),
+  design [0103](docs/design/0103-slots-in-signal-traces.md)).
+
 ## 1.19.1 (2026-12-18)
 
 ### Fixed

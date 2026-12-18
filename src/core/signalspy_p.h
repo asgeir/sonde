@@ -9,6 +9,7 @@
 #include <QtCore/QEvent>
 #include <QtCore/QObject>
 
+#include <array>
 #include <atomic>
 
 QT_BEGIN_NAMESPACE
@@ -90,9 +91,20 @@ struct MetaCallFields
     ushort methodRelative = 0; ///< The method's index within its class.
 };
 
-/// @brief Copies the fields Sonde reads out of @p event, a QEvent::MetaCall event, byte by
-///        byte from where MetaCallEventLayout puts them.
+/// @brief Copies the fields Sonde reads out of @p event, a QMetaCallEvent (or, from Qt 6.11,
+///        a QQueuedMetaCallEvent, which adds to it), byte by byte from where
+///        MetaCallEventLayout puts them. Other QEvent::MetaCall events, such as QtDBus's,
+///        aren't laid out so: check with metaCallVtables() first.
 SONDE_CORE_EXPORT MetaCallFields readMetaCall(const QEvent *event);
+
+/// @brief The address of @p event's virtual function table, as the event holds it: equal
+///        for two events of the same class.
+SONDE_CORE_EXPORT const void *vtableOf(const QEvent *event);
+
+/// @brief The virtual function tables of QMetaCallEvent and QQueuedMetaCallEvent (Qt 6.11
+///        on), as their events hold them, found by their exported names; nullptr for each one
+///        not found. Looked up once.
+SONDE_CORE_EXPORT std::array<const void *, 2> metaCallVtables();
 
 /// @brief The start of QtPrivate::QSlotObjectBase: a reference count and the function that
 ///        calls the slot.

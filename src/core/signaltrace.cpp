@@ -50,11 +50,13 @@ using Detail::DeclarativeSignalEmitted;
 using Detail::isVirtualMemberFunction;
 using Detail::MemberFunctionWords;
 using Detail::MetaCallFields;
+using Detail::metaCallVtables;
 using Detail::readMemberFunction;
 using Detail::readMetaCall;
 using Detail::SignalSpyCallbacks;
 using Detail::signalSpyCallbackSet;
 using Detail::SlotObjectLayout;
+using Detail::vtableOf;
 
 namespace {
 
@@ -2536,6 +2538,7 @@ struct LayoutProbe
     int seen = 0; ///< Calls the callback saw.
     int matched = 0; ///< Calls it read back as expected.
     bool memberMatched = false; ///< Whether the member-function pointer read back.
+    const void *vtable = nullptr; ///< The first call's class's table; the others must share it.
 };
 
 /// @brief This thread's layout check, while it runs.
@@ -2559,6 +2562,30 @@ std::atomic<bool> &layoutChecked()
     return checked;
 }
 
+/// @brief The classes of QEvent::MetaCall events read as queued calls, by their tables
+///        (vtableOf()): the one the layout check's calls had, and QMetaCallEvent's and
+///        QQueuedMetaCallEvent's as looked up, if one of them is that one. Others, such as
+///        QtDBus's calls, have another layout, and are let through unread. Set by the layout
+///        check, before it is passed; nullptr where nothing is known.
+std::array<std::atomic<const void *>, 3> &queuedCallVtables()
+{
+    static std::array<std::atomic<const void *>, 3> tables{ };
+    return tables;
+}
+
+/// @brief Whether @p event, a QEvent::MetaCall event, is a queued call of a class the layout
+///        check found, which readMetaCall() can read.
+bool isQueuedCall(const QEvent *event)
+{
+    const void *const vtable = vtableOf(event);
+    const auto &known = queuedCallVtables();
+    return std::any_of(known.begin(), known.end(),
+                       [vtable](const std::atomic<const void *> &table) {
+                           const void *const value = table.load(std::memory_order_relaxed);
+                           return value != nullptr && value == vtable;
+                       });
+}
+
 /// @brief Whether the layout check read a slot object's member-function pointer back
 ///        (design 0113): until it has, a member-function slot is named by its class.
 std::atomic<bool> &memberSlotsReadable()
@@ -2573,8 +2600,10 @@ bool probeLayout(LayoutProbe &probe, const QObject *receiver, const QEvent *even
 {
     const MetaCallFields call = readMetaCall(event);
     ++probe.seen;
+    if (probe.vtable == nullptr)
+        probe.vtable = vtableOf(event);
     bool ok = call.sender == probe.sender && call.signalId == probe.signalIndex
-            && call.latch == nullptr;
+            && call.latch == nullptr && vtableOf(event) == probe.vtable;
     if (call.slotObj) {
         ok = ok && static_cast<const SlotObjectLayout *>(call.slotObj)->impl != nullptr;
         if (ok && receiver == probe.memberReceiver) {
@@ -2796,7 +2825,7 @@ bool eventNotify(void **data) // NOLINT(misc-const-correctness)
         return false;
     auto *event = static_cast<QEvent *>(data[1]);
     if (event->type() != QEvent::MetaCall || resending() == event
-        || !layoutChecked().load(std::memory_order_relaxed)) {
+        || !layoutChecked().load(std::memory_order_relaxed) || !isQueuedCall(event)) {
         return false;
     }
     return deliverRecorded(static_cast<QObject *>(data[0]), event, static_cast<bool *>(data[2]));
@@ -2870,6 +2899,14 @@ QString metaCallLayoutProblem()
                     .arg(probe.matched);
         }
         memberLayoutRead() = probe.memberMatched;
+        // The looked-up tables are trusted when the check's calls had one of them: then the
+        // names and the arithmetic are right for this Qt. From Qt 6.11 the check's calls are
+        // QQueuedMetaCallEvents, and only blocking calls are QMetaCallEvents.
+        const std::array<const void *, 2> found = metaCallVtables();
+        const bool trusted = probe.vtable == found.at(0) || probe.vtable == found.at(1);
+        queuedCallVtables().at(0).store(probe.vtable, std::memory_order_relaxed);
+        queuedCallVtables().at(1).store(trusted ? found.at(0) : nullptr, std::memory_order_relaxed);
+        queuedCallVtables().at(2).store(trusted ? found.at(1) : nullptr, std::memory_order_relaxed);
         return { };
     }();
     layoutChecked().store(problem.isEmpty());

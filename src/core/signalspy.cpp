@@ -100,6 +100,37 @@ MetaCallFields readMetaCall(const QEvent *event)
     return fields;
 }
 
+const void *vtableOf(const QEvent *event)
+{
+    // A QEvent is polymorphic: with one base, its first word is the table's address.
+    const void *vtable = nullptr;
+    std::memcpy(static_cast<void *>(&vtable), static_cast<const void *>(event), sizeof(vtable));
+    return vtable;
+}
+
+std::array<const void *, 2> metaCallVtables()
+{
+    static const std::array<const void *, 2> found = [] {
+        const auto at = [](void *symbol) -> const void * {
+            if (!symbol)
+                return nullptr;
+#if defined(Q_OS_WIN)
+            return symbol; // MSVC's `vftable' symbol is where objects point
+#else
+            // The Itanium ABI's table starts with the offset to the top and the type
+            // information; objects point past them.
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the ABI's layout
+            return static_cast<const char *>(symbol) + 2 * sizeof(void *);
+#endif
+        };
+        return std::array<const void *, 2>{
+            at(lookUp("??_7QMetaCallEvent@@6B@", "_ZTV14QMetaCallEvent")),
+            at(lookUp("??_7QQueuedMetaCallEvent@@6B@", "_ZTV20QQueuedMetaCallEvent")),
+        };
+    }();
+    return found;
+}
+
 MemberFunctionWords readMemberFunction(const void *slotObject)
 {
     MemberFunctionWords words;
