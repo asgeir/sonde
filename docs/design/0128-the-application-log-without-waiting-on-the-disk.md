@@ -209,6 +209,14 @@ Assuming the recommendations.
   the limit makes it fail. The smoke test checks the rest: every line, stdout and stderr
   in the order written, the relay a process of its own, `SIGTERM` ignored, the last line
   written as the application was stopped, and the relay gone after it.
+- **On Windows, each child inherits only its standard handles.** CI's first run found the
+  relay never ending there: for `setStandardOutputProcess`, Qt makes both ends of the pipe
+  inheritable, and `CreateProcess` gives a child every inheritable handle, so the relay,
+  started first, held the end the application writes to. `startInOwnGroup` now passes
+  `CreateProcess` a list of the child's standard handles
+  (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). Starting the application first would also have
+  ended it, but the application would then have held the relay's end, and its writes would
+  wait, not fail, if the relay were gone.
 - **Windows** is checked by CI, as decided (open questions): the smoke test's order and
   exit checks run there; the last-line check doesn't, since `stop` ends a Windows
   application at once.
