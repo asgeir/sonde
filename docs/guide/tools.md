@@ -1590,7 +1590,8 @@ slot with its count, and each signal's row says how many connections it had
   direct connection to a member-function pointer or a lambda calls nothing
   Sonde can hook: it is counted in `unseen`, and what it emits is still
   nested in its signal. A watch says the same when it ends: "10 not seen
-  over 10 emission(s)".
+  over 10 emission(s)". A `MetaCall` event of another class than Qt's queued
+  calls, such as QtDBus's, isn't a delivery: Sonde lets it through unread.
 - **What wasn't seen is named.** When a trace or watch ends with deliveries
   not seen, Sonde reads the signal's connections, as
   [`object_inspect` does](#what-is-a-signal-connected-to), and names those

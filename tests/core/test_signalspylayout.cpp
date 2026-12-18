@@ -5,6 +5,7 @@
 
 #include "signalspy_p.h"
 
+#include <QtCore/QCoreApplication>
 #include <QtCore/private/qobject_p.h>
 
 #include <array>
@@ -123,3 +124,51 @@ TEST(SignalSpyLayout, AVirtualMemberFunctionIsToldApart)
     slot->destroyIfLastRef();
 }
 #endif
+
+namespace {
+
+/// @brief Takes the table of the queued calls that reach its object (vtableOf()).
+class VtableReader : public QObject
+{
+public:
+    const void *vtable = nullptr; ///< The last call's.
+    /// @brief Reads it.
+    bool eventFilter(QObject * /*watched*/, QEvent *event) override
+    {
+        if (event->type() == QEvent::MetaCall)
+            vtable = Sonde::Detail::vtableOf(event);
+        return false;
+    }
+};
+
+} // namespace
+
+TEST(SignalSpyLayout, TheLookupFindsTheQueuedCallsClasses)
+{
+    // Sonde reads a QEvent::MetaCall event as a queued call only if its class is one of
+    // these (QtDBus has others).
+    const std::array<const void *, 2> found = Sonde::Detail::metaCallVtables();
+    const QObject sender;
+    std::array<void *, 1> args{ nullptr };
+    const QMetaCallEvent blocking(3, 5, &callFunction, &sender, 7, args.data(), nullptr);
+    EXPECT_EQ(found.at(0), Sonde::Detail::vtableOf(&blocking));
+
+    QObject source;
+    QObject receiver;
+    VtableReader reader;
+    receiver.installEventFilter(&reader);
+    QObject::connect(&source, &QObject::objectNameChanged, &receiver, [] { }, Qt::QueuedConnection);
+    source.setObjectName(QStringLiteral("queued"));
+    QCoreApplication::sendPostedEvents(&receiver, QEvent::MetaCall);
+    ASSERT_NE(reader.vtable, nullptr);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 11, 0)
+    EXPECT_EQ(found.at(1), reader.vtable); // a QQueuedMetaCallEvent
+#else
+    EXPECT_EQ(found.at(0), reader.vtable); // a QMetaCallEvent
+    EXPECT_EQ(found.at(1), nullptr);
+#endif
+
+    const QEvent other(QEvent::MetaCall);
+    EXPECT_NE(Sonde::Detail::vtableOf(&other), found.at(0));
+    EXPECT_NE(Sonde::Detail::vtableOf(&other), found.at(1));
+}

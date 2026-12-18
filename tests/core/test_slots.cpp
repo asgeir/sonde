@@ -585,6 +585,105 @@ TEST_F(SlotsTest, AWrongLayoutLeavesQueuedSlotsOutSafely)
     EXPECT_EQ(runs.at(0).value(QStringLiteral("connection")).toString(), QStringLiteral("direct"));
 }
 
+namespace {
+
+/// @brief A QEvent::MetaCall event of a class of its own, as QtDBus's are, laid out as a
+///        queued call from @p from's signal @p signal: Sonde must let it through unread.
+class ForeignCall : public Detail::MetaCallEventLayout
+{
+public:
+    /// @brief An event as if from @p from's signal @p signal.
+    ForeignCall(const QObject *from, int signal)
+    {
+        t = QEvent::MetaCall;
+        signalId = signal;
+        sender = from;
+    }
+};
+
+/// @brief Takes the MetaCall events that reach it, counting them, without calling anything:
+///        QObject::event() would call a queued call's slot.
+class MetaCallSink : public QObject
+{
+public:
+    int seen = 0; ///< MetaCall events that reached event().
+    /// @brief Counts MetaCall events, and takes them.
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::MetaCall) {
+            ++seen;
+            return true;
+        }
+        return QObject::event(event);
+    }
+};
+
+/// @brief Reads the signal index of the queued calls that reach its object.
+class SignalIdReader : public QObject
+{
+public:
+    int signalId = -1; ///< The last call's, as the signal-spy callbacks give it.
+    /// @brief Reads it.
+    bool eventFilter(QObject * /*watched*/, QEvent *event) override
+    {
+        if (event->type() == QEvent::MetaCall)
+            signalId = Detail::readMetaCall(event).signalId;
+        return false;
+    }
+};
+
+} // namespace
+
+TEST_F(SlotsTest, AMetaCallEventOfAnotherClassIsLetThroughUnread)
+{
+    // poked()'s index, from a real queued call.
+    Receiver receiver(QStringLiteral("queued"));
+    SignalIdReader reader;
+    receiver.installEventFilter(&reader);
+    QObject::connect(emitter, SIGNAL(poked()), &receiver, SLOT(onPoked()), Qt::QueuedConnection);
+    emitter->poke();
+    spin(30);
+    ASSERT_GE(reader.signalId, 0);
+
+    // The same sender and signal in an event of another class: read as a queued call, it
+    // would be recorded as a delivery of poked().
+    MetaCallSink sink;
+    const QJsonObject started = start();
+    QCoreApplication::postEvent(&sink, new ForeignCall(emitter, reader.signalId));
+    spin(30);
+    stop(started);
+    EXPECT_EQ(sink.seen, 1);
+    EXPECT_TRUE(deliveries(events(started)).isEmpty()) << dump(deliveries(events(started)));
+}
+
+TEST_F(SlotsTest, ABlockingQueuedDeliveryIsRecorded)
+{
+    // From Qt 6.11 a blocking call is a QMetaCallEvent, and other queued calls, which the
+    // layout check sees, are QQueuedMetaCallEvents: the lookup finds the first.
+    Worker io(QStringLiteral("io"));
+    auto *saver = new Receiver(QStringLiteral("saver"));
+    saver->moveToThread(&io);
+    Receiver statusBar(QStringLiteral("statusBar"));
+    QObject::connect(
+            emitter, &TestObject::poked, saver, [saver] { Q_EMIT saver->relayed(); },
+            Qt::QueuedConnection);
+    QObject::connect(saver, SIGNAL(relayed()), &statusBar, SLOT(onPoked()),
+                     Qt::BlockingQueuedConnection);
+
+    const QJsonObject started = start();
+    emitter->poke();
+    ASSERT_TRUE(waitUntil([&] { return statusBar.calls == 1; }));
+    stop(started);
+    const QList<QJsonObject> runs = deliveries(events(started));
+    ASSERT_EQ(runs.size(), 2) << dump(runs);
+    EXPECT_EQ(runs.at(1).value(QStringLiteral("connection")).toString(), QStringLiteral("blocking"))
+            << dump(runs);
+    EXPECT_EQ(runs.at(1).value(QStringLiteral("slot")).toString(), QStringLiteral("onPoked()"));
+    io.quit();
+    io.wait();
+    delete saver;
+}
+
 #if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
 // Design 0113. Only macOS and Windows name this program's functions.
 TEST_F(SlotsTest, AQueuedMemberFunctionIsNamed)

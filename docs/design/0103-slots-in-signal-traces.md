@@ -848,6 +848,19 @@ Implemented in "Record the slots each signal ran (0103)" (2026-12-13), as design
   before its type is checked, a followed object's first ties, Sonde's own count at a
   reused address, and receivers with a meta-object of their own taken for Sonde's.
 
+"Read only Qt's queued calls as queued calls" (2026-12-18):
+
+- The callback read every `QEvent::MetaCall` event as a `QMetaCallEvent` (1.17.0's known issues); QtDBus posts
+  others of that type, laid out differently. It now reads one only if its virtual table is
+  a queued call's: the table of the layout check's own calls, and those of
+  `QMetaCallEvent` and `QQueuedMetaCallEvent`, looked up by their exported names
+  (`_ZTV14QMetaCallEvent`, `??_7QMetaCallEvent@@6B@`), trusted only if the check's calls
+  had one of them. The lookup is needed from Qt 6.11, where queued calls are
+  `QQueuedMetaCallEvent`s and only blocking calls `QMetaCallEvent`s, so the check sees one
+  class of the two; where it fails, blocking calls there go unrecorded, and count as
+  unseen. Neither RTTI (Sonde builds without it) nor QtCore's private headers are needed.
+  Other events are let through unread.
+
 ## References
 
 - `src/core/signalspy.cpp`, `src/core/signalspy_p.h` (the spy set; `slotBegin` unused so far)
