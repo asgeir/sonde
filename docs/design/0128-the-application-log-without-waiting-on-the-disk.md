@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-18 |
 | **Updated** | 2026-12-18 |
+| **Implemented in** | "Write the application's log through a relay (0128)" (2026-12-18) |
 | **Updates** | [0010](0010-agent-loop.md) (where `sonde start` puts the application's output) |
 | **Related** | [0030](0030-sonde-command-in-cpp.md) (the `sonde` command in C++), [rough edges](../rough-edges.md#open) (2026-12-17) |
 
@@ -190,10 +191,52 @@ Assuming the recommendations.
 - **Writing `app.log` to a temporary directory,** which may be faster. It moves the
   problem, and a slow disk is still possible.
 
+## Implementation notes
+
+"Write the application's log through a relay (0128)" (2026-12-18):
+
+- **The relay is `sonde __relay FILE`,** hidden, as `__man` and `__complete` are. Its pid
+  is in `.sonde/state/relay.pid`, with its start time, as the application's is, so a pid
+  the system gave to another process is never waited for or killed.
+- **`start` waits for the relay too when the application exits before it is ready:** the
+  lines it prints from `app.log` are the ones that say why, and they may not have reached
+  the file yet.
+- **The test of a slow disk is a unit test, not the smoke test's `SIGSTOP`.** Stopping the
+  relay stops its reading thread as well as its writing one, so it would test only the
+  pipe's own buffer (D3 is about reading while a write waits). `relay()` takes its read and
+  write as functions; the test gives it a write that doesn't return, and checks that
+  reading goes on until the limit is held, then waits, and that nothing is lost. Removing
+  the limit makes it fail. The smoke test checks the rest: every line, stdout and stderr
+  in the order written, the relay a process of its own, `SIGTERM` ignored, the last line
+  written as the application was stopped, and the relay gone after it.
+- **Windows** is checked by CI, as decided (open questions): the smoke test's order and
+  exit checks run there; the last-line check doesn't, since `stop` ends a Windows
+  application at once.
+
 ## Open questions
 
 - **D2's spike:** does the pipe made by `setStandardOutputProcess()` outlive `sonde`, on
   each platform?
+  *Settled (2026-12-18) for Linux and macOS: it does.* A throwaway launcher started an
+  application and a relay as `start` would (output and error merged, each in a session
+  of its own), and exited without deleting either `QProcess`. On macOS (Qt 6.12) and on
+  Linux (Qt 6.8.2), both outlived it; the relay had every line, in order, and lines
+  arrived within the application's 100 ms between them; and the relay saw the end of
+  its input when the application exited, so the launcher keeps no end of the pipe.
+  Stopping the application's session mid-run lost nothing. The relay has to read with
+  `read()`, which returns what has arrived: `fread()` waits to fill its buffer. Windows
+  is tested by the implementation's own CI, as the maintainer chose: if the pipe
+  doesn't hold there, Windows alone makes it by hand (D2 B).
+- **What if the relay dies?** The spike found that on Linux and macOS, once the relay is
+  gone, the application's next write raises `SIGPIPE`, which ends it, where a file
+  never could.
+  *Settled (2026-12-18): the relay is hard to stop by accident,* as recommended. Besides
+  its own session, which keeps Ctrl+C and `stop` from reaching it, it ignores `SIGTERM`,
+  `SIGINT` and `SIGHUP`, so a `pkill sonde` or a closed terminal doesn't end it; only
+  `SIGKILL` or a crash of its own can. Rejected: Sonde ignoring `SIGPIPE` inside the
+  application, which would make the application behave differently under `sonde`;
+  doing both; and only documenting it. On Windows a write to a pipe without a reader is
+  expected to fail rather than end the application; CI checks it.
 
 ## References
 

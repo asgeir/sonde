@@ -136,7 +136,21 @@ process id and endpoints, and who holds the local socket name), `log -n 100`, `e
 endpoints, with no application needed) and `bridge` (step 3). On Windows,
 `sonde start` sets `QT_FORCE_STDERR_LOGGING=1` for the application, unless
 the configuration sets it, so Qt's messages reach `sonde log` even though
-the application has no console window. `sonde` only
+the application has no console window.
+
+The application's output reaches `.sonde/state/app.log` through a small
+process of `sonde`'s own, the relay (`sonde __relay` in a process list), so
+the application never waits on a slow disk to log a line: from an IDE or a
+terminal it wouldn't, and Sonde would report the wait as a freeze of the
+application's
+([design 0128](../design/0128-the-application-log-without-waiting-on-the-disk.md)).
+The relay exits once the application does, after writing its last lines,
+and `stop` waits up to a second for it. It ignores `SIGTERM`, `SIGINT` and
+`SIGHUP`, since the application's next line would end it once the relay is
+gone: leave it to stop by itself, and don't `kill -9` it while the
+application runs.
+
+`sonde` only
 ever stops the process it started itself. It records the process's start
 time next to its id, so an id that the system later gives to another process
 (after a crash or a reboot) is never mistaken for the application. Output is kept

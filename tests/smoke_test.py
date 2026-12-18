@@ -18,7 +18,7 @@ from smoke.common import DEMO, LOCAL, PORT, program
 from smoke.grpcserver import run_grpc_server
 from smoke.plainserver import run_plain_server
 from smoke.viewer import run_viewer, run_viewer_beside_windows
-from smoke.project import (check_bridge_commands, check_start_failures, run_example_configs, run_instances, run_launcher,
+from smoke.project import (check_bridge_commands, check_log_relay, check_start_failures, run_example_configs, run_instances, run_launcher,
                            run_old_names, run_templates)
 from smoke.scripts import run_repro_example, run_tour
 from smoke.streamplayer import run_stream_player
@@ -67,6 +67,7 @@ def main():
         ("launcher", run_launcher),
         ("instances", run_instances),
         ("start failures", check_start_failures),
+        ("the log's relay", check_log_relay),
         ("bridge commands", check_bridge_commands),
         ("templates", run_templates),
         ("old names", run_old_names),

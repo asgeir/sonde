@@ -47,6 +47,8 @@ add_library(sonde_cli STATIC
     trustcommand.cpp
     record.h
     record.cpp
+    relay.h
+    relay.cpp
     types.h
     types.cpp
 )
