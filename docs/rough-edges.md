@@ -48,6 +48,28 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-18: a release build following the guides still fetched and built Sonde.**
+  Following for-agents.md in a clean, offline container, the release build (with
+  `MYAPP_ENABLE_MCP` off) still cloned Sonde and downloaded QuickJS at configure time,
+  failing without internet access, and with QuickJS given compiled all of Sonde in 177
+  steps, `sonde-viewer` and the injection libraries included. Nothing of it shipped,
+  since Sonde adds no install rules as a subproject, but the guides put
+  `FetchContent_MakeAvailable` outside the option that links it.
+  *Fixed* by "Add Sonde inside the build option, and say when SONDE_LOCAL named the socket" (2026-12-18): for-agents.md
+  and using.md add it inside the same `if()`, and say why; the release build then
+  configured offline and built the application alone, in 4 steps.
+
+- **2026-12-18: `SONDE_LOCAL` in the environment sent calls to another socket than
+  `sonde restart` had just reported.** In a container whose image sets
+  `SONDE_LOCAL=acme-orders-mcp`, `sonde restart` started the application on the
+  project's socket and printed `ready:`; the next `sonde tools` said only "nothing is
+  listening at the local socket 'acme-orders-mcp'". The precedence is documented, but
+  the message didn't say where the name came from.
+  *Fixed* by "Add Sonde inside the build option, and say when SONDE_LOCAL named the socket" (2026-12-18): the
+  message now ends "(from SONDE_LOCAL)" and, in a project, says that the variable comes
+  before the project's endpoint and that unsetting it reaches the application
+  ([agent-loop.md](guide/agent-loop.md#3-choose-how-the-agent-connects)).
+
 - **2026-12-18: "Nothing changed in the window" after a click that worked.** Rerunning
   the invisible-overlay walkthrough with 0130's replies, the click on Place order that
   placed an order said "Nothing changed in the window.", as did the click the toast

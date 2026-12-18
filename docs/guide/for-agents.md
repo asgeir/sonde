@@ -10,17 +10,8 @@ CMake 3.24 or newer and C++17.
 
 ## 1. Add it to the build
 
-Fetch a pinned release in the application's CMake:
-
-```cmake
-include(FetchContent)
-FetchContent_Declare(sonde
-    GIT_REPOSITORY https://github.com/asgeir/sonde.git
-    GIT_TAG        v1.19.1)          # pin a tag; never master
-FetchContent_MakeAvailable(sonde)
-```
-
-Then link the library that matches the application, in debug builds only:
+Fetch a pinned release in the application's CMake, behind an option, and link
+the library that matches the application:
 
 | The application uses | Link | Include |
 |---|---|---|
@@ -32,10 +23,24 @@ Then link the library that matches the application, in debug builds only:
 ```cmake
 option(MYAPP_ENABLE_MCP "Embed the Sonde debug server" OFF)
 if(MYAPP_ENABLE_MCP)
+    include(FetchContent)
+    FetchContent_Declare(sonde
+        GIT_REPOSITORY https://github.com/asgeir/sonde.git
+        GIT_TAG        v1.19.1)      # pin a tag; never master
+    FetchContent_MakeAvailable(sonde)
+endif()
+
+# ... add_executable(myapp ...)
+
+if(MYAPP_ENABLE_MCP)
     target_link_libraries(myapp PRIVATE Sonde::Widgets)
     target_compile_definitions(myapp PRIVATE MYAPP_ENABLE_MCP)
 endif()
 ```
+
+Keep the fetch inside the `if()`. Outside it, a build without Sonde still
+downloads Sonde and QuickJS (which `sonde run` uses) and compiles all of
+Sonde, and a build machine without internet access fails when it configures.
 
 Turn it on in the debug configuration the developer uses (a CMake preset,
 or `-DMYAPP_ENABLE_MCP=ON`). Don't put the debug tools in a release build:

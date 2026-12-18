@@ -82,6 +82,10 @@ QString Stream::describe() const
         return QStringLiteral("the local socket '%1' (this project's, from %2)")
                 .arg(m_target.local, m_target.origin);
     }
+    if (!m_target.local.isEmpty() && !m_target.variable.isEmpty()) {
+        return QStringLiteral("the local socket '%1' (from %2)")
+                .arg(m_target.local, m_target.variable);
+    }
     if (!m_target.local.isEmpty())
         return QStringLiteral("the local socket '%1'").arg(m_target.local);
     return QStringLiteral("sonde-bridge in container %1")
@@ -130,9 +134,11 @@ void Stream::connectLocal()
             fail(QStringLiteral("cannot connect to %1: %2").arg(describe(), reason), 1);
         if (deadline.hasExpired()) {
             // A name sonde found itself: say how to tell whether its application runs.
-            const QString status = m_target.origin.isEmpty()
+            QString status = m_target.origin.isEmpty()
                     ? QString()
                     : QStringLiteral("; `sonde status` says whether it is running");
+            if (!m_target.hint.isEmpty())
+                status += QStringLiteral("; ") + m_target.hint;
             if (m_target.waitSeconds == 0)
                 fail(QStringLiteral("nothing is listening at %1%2").arg(describe(), status), 1);
             fail(QStringLiteral("nothing is listening at %1 (waited %2 s)%3")

@@ -1742,3 +1742,37 @@ TEST(ProjectSocket, NothingAtTheProjectsSocketSaysWhereItsNameCameFrom)
                              "from %2); `sonde status` says whether it is running")
                       .arg(name, shown));
 }
+
+TEST(ProjectSocket, SondeLocalThatWinsOverTheProjectSaysSo)
+{
+    // SONDE_LOCAL comes before the project's endpoint: when nothing listens at it, the
+    // failure says where the name came from, and that the project's own application lost.
+    const QTemporaryDir tmp;
+    const QString ours = SondeTest::uniqueName(QStringLiteral("cli-project-ours"));
+    const QString project = projectWith(tmp, socketRecord(ours, QStringLiteral("/builds/app")));
+    const QString theirs = SondeTest::uniqueName(QStringLiteral("cli-project-theirs"));
+    QString failed;
+    inProject(project, [&] {
+        const EnvironmentVariable variable("SONDE_LOCAL", theirs.toUtf8());
+        failed = failure([] { toolsCommand(Options{ }, QStringLiteral("tools"), { }); });
+    });
+    EXPECT_EQ(failed,
+              QStringLiteral("nothing is listening at the local socket '%1' (from SONDE_LOCAL); "
+                             "SONDE_LOCAL comes before this checkout's endpoint: unset it to "
+                             "call the application `sonde start` started here")
+                      .arg(theirs));
+}
+
+TEST(LocalCalls, SondeLocalOutsideAProjectNamesOnlyTheVariable)
+{
+    const QTemporaryDir tmp;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-local-none"));
+    QString failed;
+    inProject(tmp.path(), [&] {
+        const EnvironmentVariable variable("SONDE_LOCAL", name.toUtf8());
+        failed = failure([] { toolsCommand(Options{ }, QStringLiteral("tools"), { }); });
+    });
+    EXPECT_EQ(failed,
+              QStringLiteral("nothing is listening at the local socket '%1' (from SONDE_LOCAL)")
+                      .arg(name));
+}

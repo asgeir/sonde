@@ -32,6 +32,11 @@ struct StreamTarget
     /// @brief Where the local socket's name came from, for messages, such as
     ///        ".sonde/state/endpoint.json"; empty when it was given.
     QString origin;
+    /// @brief The environment variable that named the local socket, such as "SONDE_LOCAL",
+    ///        for messages; empty when it didn't.
+    QString variable;
+    /// @brief Added to "nothing is listening at ...": what else the user may have meant.
+    QString hint;
 };
 
 /// @brief An MCP session of its own over a local socket or a container's sonde-bridge: it

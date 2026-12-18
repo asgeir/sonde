@@ -119,7 +119,9 @@ reads the one in its project: the project `--config` names, or the nearest
 whose configuration names only `"local"`, its socket; either way it checks
 that the copy there is this checkout's build
 ([0109](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0109-a-project-with-only-a-socket.md)). `SONDE_URL` or
-`--url`, and `SONDE_LOCAL` or `--local`, take precedence.
+`--url`, and `SONDE_LOCAL` or `--local`, take precedence. When nothing listens at
+a socket `SONDE_LOCAL` names, `sonde` says that the name came from it, and, in a
+project, that unsetting it reaches the application `sonde start` started there.
 `sonde` refuses a file that names a URL on another machine, or (on Linux
 and macOS) one another user owns: `sonde` writes neither, and `SONDE_TOKEN`
 goes to that URL ([0069](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0069-trusting-the-endpoint-file.md)).
