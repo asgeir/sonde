@@ -1071,7 +1071,8 @@ Detail::InputChanges Detail::InputChanges::recordAround(QObject *o)
         return record({ top }, QStringLiteral("the window"));
     QObjectList shown;
     for (QObject *root : roots()) {
-        if (isShown(root))
+        // Another thread's root is that thread's to read (design 0059), "visible" included.
+        if (threadOf(root).isEmpty() && isShown(root))
             shown << root;
     }
     return record(shown, QStringLiteral("the visible windows"));

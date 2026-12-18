@@ -655,7 +655,9 @@ Detail::InputEvents::Report Detail::InputEvents::report() const
         if (e.source == QLatin1StringView("focus"))
             continue; // the reply's focus line gives it
         ++r.logged;
-        if (m_steady.contains({ e.source, e.category })) {
+        // A warning or an error is listed whatever its category: a steady one is how an
+        // application says what went wrong, uncategorized qWarning()s among others.
+        if (e.level < LogLevel::Warning && m_steady.contains({ e.source, e.category })) {
             ++steady;
             const QString name = e.category.isEmpty()
                     ? e.source

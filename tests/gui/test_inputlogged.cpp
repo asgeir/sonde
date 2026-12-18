@@ -148,6 +148,25 @@ TEST_F(InputLogged, ACategoryThatLogsSteadilyIsCounted)
     EXPECT_EQ(fieldOf(r, "logged"), 2);
 }
 
+TEST_F(InputLogged, AWarningInASteadyCategoryIsListed)
+{
+    // A category that logs steadily, as uncategorized qDebug()s often do, still has its
+    // warnings listed: they say what went wrong.
+    for (int i = 0; i < 3; ++i)
+        qCInfo(lcSteady) << "poll" << i;
+    onPress([] {
+        qCInfo(lcSteady) << "poll 3";
+        qCWarning(lcSteady) << "save failed";
+    });
+    const QJsonObject r = click();
+    const QStringList lines = loggedOf(r);
+    ASSERT_EQ(lines.size(), 2) << messageOf(r).toStdString();
+    EXPECT_TRUE(lines.at(0).contains(QStringLiteral("warning log[test.steady]: save failed")))
+            << lines.at(0).toStdString();
+    EXPECT_EQ(lines.at(1),
+              QStringLiteral("(and 1 from categories that were logging before: log[test.steady])"));
+}
+
 TEST_F(InputLogged, OneLineBeforeIsNotSteady)
 {
     // The agent's previous action logged once in the same category: that isn't a poller.

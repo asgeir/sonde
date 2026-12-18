@@ -187,3 +187,12 @@ Assuming the recommendations:
   delivers it. Any settle time, the default included, lets it through. Delivering the
   source's queued calls before reading was possible, but would run the server's
   receiver inside the input tool; the guide says to keep a settle time instead.
+
+"Fix what the 1.20.0 review found in input replies" (2026-12-18):
+
+- **A steady category's warnings are listed (D3).** The release review found that D3, as
+  built, hid every event of a steady category, warnings and errors too. An application
+  that prints uncategorized `qDebug()` lines steadily makes `log[default]` steady, and
+  then every uncategorized `qWarning()` an input caused showed only as a count. Only
+  events below Warning are counted now; warnings and errors are listed whatever their
+  category.
