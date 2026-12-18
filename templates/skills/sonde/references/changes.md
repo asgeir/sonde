@@ -80,7 +80,8 @@ and errors first, a log line with the file and line it was written at. It
 counts, rather than lists, the events of a category that was already logging
 steadily before the input (three times in the two seconds before), as a
 poller or a frame counter does: `(and 12 from categories that were logging
-before: log[decoder.stats])`. The structured content's `logged` says how many
+before: log[decoder.stats])`. Warnings and errors are listed whatever their
+category. The structured content's `logged` says how many
 events there were, and `sinceSequence` where they start: the reply ends with
 `(N more: event_read {"sinceSequence": S})` when there are more than five. A
 reply with nothing logged has no block. Events logged after the settle time,

@@ -256,6 +256,14 @@ Assuming the recommendations:
   that an input to an active window had none; it now checks that it has no
   `windowActive` field, which is what it meant.
 
+"Fix what the 1.20.0 review found in input replies" (2026-12-18):
+
+- **Another thread's root isn't read.** For an object in no visible window, object_set
+  and object_invoke compare the visible roots, and asked each root whether it was
+  visible from the main thread, a worker thread's roots included: a data race with that
+  thread (design 0059). The release review found it; a root of another thread is now
+  left out before it is asked.
+
 ## References
 
 - Playwright: `packages/playwright-core/src/tools/backend/response.ts` (the snapshot and

@@ -4,9 +4,14 @@
 
 #include "guifixture.h"
 
+#include <sonde/objecttree.h>
+
 #include <QtCore/QJsonArray>
+#include <QtCore/QThread>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLayout>
+
+#include <atomic>
 
 using namespace SondeTest;
 
@@ -60,6 +65,25 @@ qsizetype indexOf(const QStringList &lines, const QString &part)
     }
     return -1;
 }
+
+/// @brief A root that says it is visible, and notes which threads asked.
+class VisibleRoot : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool visible READ isVisible CONSTANT)
+
+public:
+    /// @brief Whether it is visible: always, noting the thread that asked.
+    bool isVisible() const
+    {
+        if (QThread::currentThread() != thread())
+            readElsewhere.store(true);
+        return true;
+    }
+
+    /// @brief Whether a thread other than its own read `visible`.
+    mutable std::atomic<bool> readElsewhere{ false };
+};
 
 } // namespace
 
@@ -148,6 +172,39 @@ TEST_F(InputChanges, ObjectSetAndObjectInvokeSayWhatTheyChanged)
             << messageOf(invoked).toStdString();
 }
 
+TEST_F(InputChanges, AnotherThreadsRootIsNotRead)
+{
+    // object_set on an object in no window compares the visible roots; a root of another
+    // thread is that thread's to read, its "visible" too (design 0059).
+    auto *far = new VisibleRoot;
+    far->setObjectName(QStringLiteral("farRoot"));
+    QThread thread;
+    thread.start();
+    far->moveToThread(&thread);
+    const QPointer<QObject> exposed(far);
+    Sonde::ObjectTree::addRootsProvider(QStringLiteral("test-far-root"), [exposed] {
+        return exposed ? QObjectList{ exposed.data() } : QObjectList{ };
+    });
+    QObject model;
+    model.setObjectName(QStringLiteral("looseModel"));
+    Sonde::ObjectTree::addRootsProvider(QStringLiteral("test-loose-model"),
+                                        [&model] { return QObjectList{ &model }; });
+    const QJsonObject set = call(QStringLiteral("object_set"),
+                                 { { QStringLiteral("object"), QStringLiteral("looseModel") },
+                                   { QStringLiteral("property"), QStringLiteral("objectName") },
+                                   { QStringLiteral("value"), QStringLiteral("looseModel2") } });
+    EXPECT_TRUE(messageOf(set).contains(QStringLiteral("the visible windows")))
+            << messageOf(set).toStdString();
+    Sonde::ObjectTree::addRootsProvider(QStringLiteral("test-far-root"),
+                                        [] { return QObjectList{ }; });
+    Sonde::ObjectTree::addRootsProvider(QStringLiteral("test-loose-model"),
+                                        [] { return QObjectList{ }; });
+    thread.quit();
+    thread.wait();
+    EXPECT_FALSE(far->readElsewhere.load()) << "the main thread read another thread's root";
+    delete far;
+}
+
 TEST_F(InputChanges, TheRestAreInStateDiffFromInput)
 {
     QList<QLabel *> labels;
@@ -217,3 +274,5 @@ TEST_F(InputChanges, AWindowWithTooManyObjectsIsNotCompared)
     EXPECT_TRUE(message.contains(QStringLiteral("more than 500"))) << message.toStdString();
     EXPECT_EQ(countOf(r), -1) << "no count for a window not compared";
 }
+
+#include "test_inputchanges.moc"
