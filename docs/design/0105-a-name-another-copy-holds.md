@@ -6,6 +6,7 @@
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Implemented in** | "Say who holds a refused socket name (0105)" (2026-12-13) |
+| **Updated by** | [0129](0129-an-application-stopped-in-a-debugger.md) (what a waiting bridge answers while the holder is silent) |
 | **Related** | [0010](0010-agent-loop.md) (the agent loop, `bridge --reconnect`), [0018](0018-endpoints-per-checkout.md) (endpoints per checkout), [0038](0038-bridge-before-the-application.md) (a bridge started before the application), [0069](0069-trusting-the-endpoint-file.md) (trusting a file `sonde` reads) |
 
 ## Summary
