@@ -146,6 +146,22 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
         { QStringLiteral("changes"), 0 },
     };
     EXPECT_TRUE(fieldsToPrint(still).isEmpty());
+    // And its count of events, with where they start, which its "Logged:" block gives
+    // (design 0131).
+    const QJsonObject logged{
+        { QStringLiteral("$message"),
+          QStringLiteral("Clicked at (1, 2).\nNothing changed in the window.\nLogged:\n  #5 "
+                         "12:00:00.000 info log[a]: b") },
+        { QStringLiteral("changes"), 0 },
+        { QStringLiteral("logged"), 1 },
+        { QStringLiteral("sinceSequence"), 4 },
+    };
+    EXPECT_TRUE(fieldsToPrint(logged).isEmpty());
+    const QJsonObject read{
+        { QStringLiteral("$message"), QStringLiteral("1 event(s)") },
+        { QStringLiteral("sinceSequence"), 4 },
+    };
+    EXPECT_EQ(fieldsToPrint(read).keys(), QStringList{ QStringLiteral("sinceSequence") });
     const QJsonObject diff{
         { QStringLiteral("$message"), QStringLiteral("3 change(s) from s1 to now.") },
         { QStringLiteral("changes"), 3 },

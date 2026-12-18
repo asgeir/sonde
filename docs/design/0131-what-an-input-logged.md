@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-18 |
 | **Updated** | 2026-12-18 |
+| **Implemented in** | "Say what an input logged in its reply (0131)" (2026-12-18) |
 | **Updates** | [0130](0130-what-an-input-changed.md) (what an input's reply says), [0005](0005-events.md) (events) |
 | **Related** | [0099](0099-what-input-did.md) (what input did), [0110](0110-a-calls-log-before-its-reply.md) (a call's log before its reply), [rough edges](../rough-edges.md#open) (2026-12-18) |
 
@@ -157,3 +158,32 @@ Assuming the recommendations:
 - Playwright: `packages/playwright-core/src/tools/backend/response.ts`, `tab.ts`, in
   `microsoft/playwright` (Apache-2.0)
 - [invisible-overlay.md](../examples/invisible-overlay.md), [rough edges](../rough-edges.md)
+
+## Implementation notes
+
+"Say what an input logged in its reply (0131)" (2026-12-18):
+
+- **"Logging before" needed a count, not one event (D3).** With any event in the second
+  before counting, the invisible-overlay walkthrough's Apply click reported its
+  "Coupon applied" line only as "(and 1 from categories that were logging before:
+  log[acme.order])", because the agent's previous action had logged in the same
+  category a moment earlier. A category now counts as logging steadily when it logged
+  at least three times in the two seconds before the input (`kSteadyLoggingEvents`,
+  `kSteadyLoggingMs`). The open question is answered for now; a poller that logs less
+  often than that is listed, and its lines show where it is.
+- **A log line shows where it was written, not its data.** The `log` source's data holds
+  the full path of the source file, which made each line some 200 characters long. The
+  reply gives the file's name and line instead, "(main.cpp:122)"; `event_read` keeps
+  the data in full.
+- **Recorded where 0130 records.** `InputEvents::record()` takes the call, whose server
+  it reaches through the call's private state, so the input tools needed no new
+  argument: the server stays out of `installInputTools()`'s signature, unlike the
+  design's sketch.
+- **A reply with `settleMs: 0` lists no log line from the main thread.** In the
+  walkthrough's step 9 the click placed an order during its own release, yet its reply
+  said nothing was logged: the log source hands a main thread's line to the buffer
+  through a queued call (`post()` in `logeventsource.cpp`, so the message handler never
+  re-enters the server), and a reply with no settle time is built before the event loop
+  delivers it. Any settle time, the default included, lets it through. Delivering the
+  source's queued calls before reading was possible, but would run the server's
+  receiver inside the input tool; the guide says to keep a settle time instead.

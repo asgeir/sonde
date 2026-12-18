@@ -715,6 +715,10 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
             : report.text;
     if (report.compared)
         structured.insert(QStringLiteral("changes"), report.changes);
+    // And what was logged meanwhile (design 0131).
+    const Detail::InputEvents::Report logged = changes.events.report();
+    text += logged.text;
+    Detail::addLogged(&structured, logged);
     if (structured.isEmpty()) {
         call.finish(ToolResult::text(text));
         return;
@@ -887,7 +891,7 @@ void mouseClick(const ToolCall &call)
         return;
     }
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-    const ChangesBefore changes = changesBefore(target->window);
+    const ChangesBefore changes = changesBefore(call, target->window);
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     const int count = qBound(1, args.value(QStringLiteral("count")).toInt(1), 3);
     const QString hit = hitDescription(target->window, target->pos);
@@ -938,7 +942,7 @@ void mouseMove(const ToolCall &call)
     }
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-    const ChangesBefore changes = changesBefore(target->window);
+    const ChangesBefore changes = changesBefore(call, target->window);
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     mouse(target->window, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
     dropModifiers(target->window, mods);
@@ -1041,7 +1045,7 @@ void mouseDrag(const ToolCall &call)
 
     const QPointer<QWindow> w = from.window;
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-    const ChangesBefore changes = changesBefore(from.window);
+    const ChangesBefore changes = changesBefore(call, from.window);
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(w, QEvent::MouseMove, from.pos, Qt::NoButton, mods, dblInterval + 1);
@@ -1121,7 +1125,7 @@ void mouseScroll(const ToolCall &call)
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     QWindow *w = target->window;
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-    const ChangesBefore changes = changesBefore(w);
+    const ChangesBefore changes = changesBefore(call, w);
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
     mouse(w, QEvent::MouseMove, target->pos, Qt::NoButton, mods);
     const QString blocked = blockedNote(w);
@@ -1244,9 +1248,10 @@ QJsonObject Input::keyboardSchema(const QString &main, const QJsonObject &mainPr
     return Schema::object(props, { main });
 }
 
-ChangesBefore Input::changesBefore(QWindow *w)
+ChangesBefore Input::changesBefore(const ToolCall &call, QWindow *w)
 {
     ChangesBefore before;
+    before.events = Detail::InputEvents::record(call);
     before.windows = visibleWindows();
     if (QObject *root = w ? Gui::objectForWindow(w) : nullptr)
         before.state = Detail::InputChanges::record({ root }, QStringLiteral("the window"));

@@ -251,10 +251,16 @@ QJsonObject fieldsToPrint(QJsonObject fields)
         const bool repeated = inMessage(value)
                 || (value.isArray() && !list.isEmpty()
                     && std::all_of(list.begin(), list.end(), inMessage));
-        // An input's count of changes, which its "Changed:" block gives (design 0130).
-        const bool counted = it.key() == QLatin1StringView("changes") && value.isDouble()
-                && (message.contains(QLatin1StringView("\nChanged:\n"))
-                    || message.contains(QLatin1StringView("\nNothing changed in ")));
+        // An input's count of changes, which its "Changed:" block gives (design 0130), and
+        // of events, with where they start, which its "Logged:" block gives (design 0131).
+        const bool counted = value.isDouble()
+                && ((it.key() == QLatin1StringView("changes")
+                     && (message.contains(QLatin1StringView("\nChanged:\n"))
+                         || message.contains(QLatin1StringView("\nNothing changed in "))
+                         || message.contains(QLatin1StringView("\nNothing else changed in "))))
+                    || ((it.key() == QLatin1StringView("logged")
+                         || it.key() == QLatin1StringView("sinceSequence"))
+                        && message.contains(QLatin1StringView("\nLogged:\n"))));
         if (empty || repeated || counted) {
             it = fields.erase(it);
         } else {

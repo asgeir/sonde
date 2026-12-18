@@ -1316,9 +1316,10 @@ void objectSetProperty(const ToolCall &call, const Server &server)
                              echoText(o->property(name.constData()), Echoed::Property)));
     };
     if (here) {
-        // What the write changed in its window (design 0130).
+        // What the write changed in its window, and what it logged (designs 0130, 0131).
         const Detail::InputChanges before = Detail::InputChanges::recordAround(o);
-        Detail::finishWithChanges(call, write(), before);
+        const Detail::InputEvents events = Detail::InputEvents::record(call);
+        Detail::finishWithChanges(call, write(), before, events);
         return;
     }
     runOnObjectThread(call, server, o, std::move(write));
@@ -1536,9 +1537,11 @@ void objectInvoke(const ToolCall &call, const Server &server)
             continue;
         if (auto values = convertArguments(o, m, callArgs, here, &lastError)) {
             if (here) {
-                // What the call changed in its window (design 0130).
+                // What the call changed in its window, and what it logged (designs 0130,
+                // 0131).
                 const Detail::InputChanges before = Detail::InputChanges::recordAround(o);
-                Detail::finishWithChanges(call, invokeWith(o, m, *values, qmlEval), before);
+                const Detail::InputEvents events = Detail::InputEvents::record(call);
+                Detail::finishWithChanges(call, invokeWith(o, m, *values, qmlEval), before, events);
                 return;
             }
             runOnObjectThread(call, server, o, [o, m, values = *std::move(values), qmlEval] {

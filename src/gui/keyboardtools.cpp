@@ -267,7 +267,7 @@ void keyPress(const ToolCall &call)
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
     whenActive(call, w, [call, w, seq = *seq, repeat, focused](const Activation &activation) {
         const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-        const ChangesBefore changes = changesBefore(w);
+        const ChangesBefore changes = changesBefore(call, w);
         const FocusBefore before = focused ? *focused : focusBefore(w);
         QString delivery;
         bool shortcutFired = false;
@@ -352,7 +352,7 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
               const Activation &activation, const std::optional<FocusBefore> &focused)
 {
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-    const ChangesBefore changes = changesBefore(w);
+    const ChangesBefore changes = changesBefore(call, w);
     const FocusBefore before = focused ? *focused : focusBefore(w);
     int typed = 0;
     QString delivery;

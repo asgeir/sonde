@@ -1122,23 +1122,34 @@ Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
 }
 
 void Detail::finishWithChanges(const ToolCall &call, const ToolResult &result,
-                               const InputChanges &before)
+                               const InputChanges &before, const InputEvents &events)
 {
     if (result.isError()) {
         call.finish(result);
         return;
     }
-    QTimer::singleShot(kInputSettleMs, call.context(), [call, result, before] {
+    QTimer::singleShot(kInputSettleMs, call.context(), [call, result, before, events] {
         const InputChanges::Report r = before.report();
-        if (r.text.isEmpty()) {
+        const InputEvents::Report logged = events.report();
+        if (r.text.isEmpty() && logged.text.isEmpty()) {
             call.finish(result);
             return;
         }
         QJsonObject structured = result.structuredContent();
         if (r.compared)
             structured.insert(QStringLiteral("changes"), r.changes);
-        call.finish(ToolResult::structured(structured).setMessage(textOf(result) + r.text));
+        addLogged(&structured, logged);
+        call.finish(ToolResult::structured(structured)
+                            .setMessage(textOf(result) + r.text + logged.text));
     });
+}
+
+void Detail::addLogged(QJsonObject *structured, const InputEvents::Report &logged)
+{
+    if (logged.logged == 0)
+        return;
+    structured->insert(QStringLiteral("logged"), logged.logged);
+    structured->insert(QStringLiteral("sinceSequence"), static_cast<qint64>(logged.since));
 }
 
 void installStateTools(Server &server)

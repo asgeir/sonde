@@ -1,12 +1,13 @@
 #pragma once
 
 /// @file inputchanges_p.h
-/// @brief Private: what an input changed in its window (design 0130), for the input tools,
-///        object_invoke and object_set.
+/// @brief Private: what an input changed in its window (design 0130) and what it logged
+///        (design 0131), for the input tools, object_invoke and object_set.
 
 #include <sonde/sonde_core_export.h>
 #include <sonde/types.h>
 
+#include <QtCore/QJsonObject>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
 #include <QtCore/QSet>
@@ -16,7 +17,11 @@
 #include <memory>
 #include <utility>
 
-namespace Sonde::Detail {
+namespace Sonde {
+
+class EventBuffer;
+
+namespace Detail {
 
 struct Snapshot;
 
@@ -67,9 +72,56 @@ private:
     qsizetype m_tooMany = 0; ///< How many objects there were, if more than kMaxInputObjects.
 };
 
-/// @brief After kInputSettleMs, adds what changed since @p before to @p result, unless it is
-///        an error, and finishes @p call with it: object_invoke and object_set.
-SONDE_CORE_EXPORT void finishWithChanges(const ToolCall &call, const ToolResult &result,
-                                         const InputChanges &before);
+/// @brief Most events an input's reply lists (0131, D2).
+constexpr int kInputEventLines = 5;
+/// @brief How long before an input a category is looked at, to tell whether it logs
+///        steadily (0131, D3).
+constexpr int kSteadyLoggingMs = 2000;
+/// @brief How many events in kSteadyLoggingMs make a category steady: more than one action
+///        logs in a few seconds of an agent's calls.
+constexpr int kSteadyLoggingEvents = 3;
 
-} // namespace Sonde::Detail
+/// @brief Where the server's event buffer was before an input, to say afterwards what the
+///        input logged (design 0131). Copied cheaply.
+class SONDE_CORE_EXPORT InputEvents
+{
+public:
+    /// @brief Nothing recorded: report() says nothing.
+    InputEvents() = default;
+
+    /// @brief Notes the buffer's newest event, and the categories that logged at least
+    ///        kSteadyLoggingEvents times in the kSteadyLoggingMs before, of @p call's server.
+    ///        On the server's thread.
+    static InputEvents record(const ToolCall &call);
+
+    /// @brief What the reply says.
+    struct Report
+    {
+        QString text; ///< A "Logged:" block starting with a line break, or empty.
+        int logged = 0; ///< How many events since the record, steady ones included.
+        quint64 since = 0; ///< The buffer's newest sequence at the record.
+    };
+
+    /// @brief The events since the record, `focus` left out (the reply gives focus): up
+    ///        to kInputEventLines, warnings and errors first, those of steady categories
+    ///        counted, not listed.
+    Report report() const;
+
+private:
+    std::shared_ptr<const EventBuffer> m_buffer; ///< The server's buffer, or null.
+    quint64 m_since = 0; ///< The newest sequence at the record.
+    QSet<std::pair<QString, QString>> m_steady; ///< (source, category) logging before.
+};
+
+/// @brief After kInputSettleMs, adds what changed since @p before and what was logged since
+///        @p events to @p result, unless it is an error, and finishes @p call with it:
+///        object_invoke and object_set.
+SONDE_CORE_EXPORT void finishWithChanges(const ToolCall &call, const ToolResult &result,
+                                         const InputChanges &before, const InputEvents &events);
+
+/// @brief Adds `logged` and `sinceSequence` to @p structured, if anything was logged.
+SONDE_CORE_EXPORT void addLogged(QJsonObject *structured, const InputEvents::Report &logged);
+
+} // namespace Detail
+
+} // namespace Sonde

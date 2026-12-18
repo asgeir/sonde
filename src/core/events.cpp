@@ -3,6 +3,7 @@
 
 // Event buffer, event tools and event resources.
 
+#include "inputchanges_p.h"
 #include "server_p.h"
 #include "stalleventsource_p.h"
 #include "threadcheck_p.h"
@@ -593,6 +594,99 @@ int Server::eventBufferCapacity() const
 {
     SONDE_CHECK_THREAD(this);
     return d->eventBuffer->capacity();
+}
+
+namespace {
+
+/// @brief @p e as an input's reply lists it: Event::toLine(), but a log line's place in the
+///        code as "(main.cpp:122)" rather than its data, whose file is a full path.
+QString shortLine(const Event &e)
+{
+    Event shown = e;
+    QString where;
+    const QString file = e.data.value(QStringLiteral("file")).toString();
+    if (e.source == QLatin1StringView("log") && !file.isEmpty()) {
+        where = QStringLiteral(" (%1:%2)")
+                        .arg(file.section(u'/', -1).section(u'\\', -1))
+                        .arg(e.data.value(QStringLiteral("line")).toInt());
+        shown.data = { };
+    }
+    return (shown.toLine() + where).replace(u'\n', QStringLiteral("\n    "));
+}
+
+} // namespace
+
+Detail::InputEvents Detail::InputEvents::record(const ToolCall &call)
+{
+    InputEvents events;
+    const ToolCallPrivate *state = ServerPrivate::state(call);
+    Server *server = state ? state->server.data() : nullptr;
+    if (!server)
+        return events;
+    events.m_buffer = ServerPrivate::get(server)->eventBuffer;
+    events.m_since = events.m_buffer->lastSequence();
+    // The categories that logged steadily before (0131, D3): a few times in two seconds,
+    // so the one line the agent's previous action logged doesn't count.
+    const QDateTime from = QDateTime::currentDateTime().addMSecs(-kSteadyLoggingMs);
+    QHash<std::pair<QString, QString>, int> recent;
+    for (const Event &e : events.m_buffer->query(EventFilter(), 500, true)) {
+        if (e.timestamp >= from)
+            recent.insert({ e.source, e.category }, recent.value({ e.source, e.category }) + 1);
+    }
+    for (auto it = recent.cbegin(); it != recent.cend(); ++it) {
+        if (it.value() >= kSteadyLoggingEvents)
+            events.m_steady.insert(it.key());
+    }
+    return events;
+}
+
+Detail::InputEvents::Report Detail::InputEvents::report() const
+{
+    Report r;
+    if (!m_buffer)
+        return r;
+    r.since = m_since;
+    EventFilter after;
+    after.since = m_since;
+    QList<Event> listed;
+    QStringList steadyNames;
+    int steady = 0;
+    for (const Event &e : m_buffer->query(after, 1000, false)) {
+        if (e.source == QLatin1StringView("focus"))
+            continue; // the reply's focus line gives it
+        ++r.logged;
+        if (m_steady.contains({ e.source, e.category })) {
+            ++steady;
+            const QString name = e.category.isEmpty()
+                    ? e.source
+                    : QStringLiteral("%1[%2]").arg(e.source, e.category);
+            if (!steadyNames.contains(name))
+                steadyNames << name;
+            continue;
+        }
+        listed << e;
+    }
+    if (r.logged == 0)
+        return r;
+    // Warnings and errors first, then in order (0131, D2).
+    std::stable_sort(listed.begin(), listed.end(), [](const Event &a, const Event &b) {
+        return (a.level >= LogLevel::Warning) > (b.level >= LogLevel::Warning);
+    });
+    QStringList lines;
+    for (const Event &e : listed.mid(0, kInputEventLines))
+        lines << shortLine(e);
+    if (steady > 0) {
+        lines << QStringLiteral("(and %1 from categories that were logging before: %2)")
+                         .arg(steady)
+                         .arg(steadyNames.join(QStringLiteral(", ")));
+    }
+    if (listed.size() > kInputEventLines) {
+        lines << QStringLiteral("(%1 more: event_read {\"sinceSequence\": %2})")
+                         .arg(listed.size() - kInputEventLines)
+                         .arg(m_since);
+    }
+    r.text = QStringLiteral("\nLogged:\n  ") + lines.join(QStringLiteral("\n  "));
+    return r;
 }
 
 } // namespace Sonde

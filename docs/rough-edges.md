@@ -46,6 +46,8 @@ the entry links to it.
   it changed, so an agent that drives the application through Sonde sees its fix's
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
+## Fixed
+
 - **2026-12-18: "Nothing changed in the window" after a click that worked.** Rerunning
   the invisible-overlay walkthrough with 0130's replies, the click on Place order that
   placed an order said "Nothing changed in the window.", as did the click the toast
@@ -54,8 +56,10 @@ the entry links to it.
   read it as "nothing happened". A fix could name the log lines the input wrote, as a
   count with `event_read`'s `sinceSequence`
   ([0130](design/0130-what-an-input-changed.md)).
-
-## Fixed
+  *Fixed* by "Say what an input logged in its reply (0131)" (2026-12-18): the click
+  that placed an order now ends with `Logged:` and the order's log line, and the
+  swallowed click with nothing logged
+  ([0131](design/0131-what-an-input-logged.md)).
 
 - **2026-12-17: stress.js's "the UI never froze" fails when Windows CI's disk is slow.**
   In PR 135's Windows MSVC job, `stress.js repeat 30` in the smoke test (run with

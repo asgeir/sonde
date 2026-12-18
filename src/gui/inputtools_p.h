@@ -426,11 +426,13 @@ QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty,
 struct ChangesBefore
 {
     Detail::InputChanges state; ///< The window's objects and values.
+    Detail::InputEvents events; ///< Where the event buffer was (design 0131).
     QList<std::pair<QPointer<QWindow>, QString>> windows; ///< Visible windows, described.
 };
 
-/// @brief Records @p w's objects, and which windows are visible, just before an input.
-ChangesBefore changesBefore(QWindow *w);
+/// @brief Records @p w's objects, which windows are visible, and where @p call's server's
+///        event buffer is, just before an input.
+ChangesBefore changesBefore(const ToolCall &call, QWindow *w);
 
 /// @brief describeWindow(), or "(window closed)" for a null window.
 QString windowText(QWindow *w);
@@ -449,7 +451,7 @@ QString windowText(QWindow *w);
 /// @param modalBefore QGuiApplication::modalWindow() when the tool started: a different one
 ///        at the end opened meanwhile, and the reply names it (design 0092).
 /// @param changes changesBefore() when the tool started: the reply says what changed
-///        (design 0130).
+///        (design 0130) and what was logged (design 0131).
 /// @param fields Structured content worked out when the reply is (focusFields()), if any.
 void finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
                        const Inactive &inactive, const QPointer<QWindow> &modalBefore,
