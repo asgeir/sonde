@@ -4,10 +4,10 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
-| **Updated** | 2026-12-13 |
+| **Updated** | 2026-12-18 |
 | **Implemented in** | "Add input-delivery reports, signal_watch, qtmcp-run and bridge --reconnect" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0002](0002-core-server.md) (the bridge), [0006](0006-containers.md) |
-| **Updated by** | [0018](0018-endpoints-per-checkout.md) (an endpoint for each checkout), [0038](0038-bridge-before-the-application.md) (a bridge started before the application), [0028](0028-one-command-and-one-directory.md) (`qtmcp-run`), [0030](0030-sonde-command-in-cpp.md) (`sonde-bridge`) |
+| **Updated by** | [0018](0018-endpoints-per-checkout.md) (an endpoint for each checkout), [0038](0038-bridge-before-the-application.md) (a bridge started before the application), [0028](0028-one-command-and-one-directory.md) (`qtmcp-run`), [0030](0030-sonde-command-in-cpp.md) (`sonde-bridge`), [0128](0128-the-application-log-without-waiting-on-the-disk.md) (the application's output through a pipe) |
 | **Related** | [0014](0014-code-style-and-hooks.md) |
 
 ## Summary
