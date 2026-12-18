@@ -7,7 +7,7 @@
 | **Updated** | 2026-12-03 |
 | **Implemented in** | "Implement design 0038: a bridge started before the application" (2026-12-03) |
 | **Updates** | [0010](0010-agent-loop.md) (the bridge's `--reconnect`) |
-| **Updated by** | [0096](0096-guidance-that-reaches-the-agent.md) (the instructions while it waits), [0121](0121-requests-before-the-application.md) (requests sent before the application is there) |
+| **Updated by** | [0096](0096-guidance-that-reaches-the-agent.md) (the instructions while it waits), [0121](0121-requests-before-the-application.md) (requests sent before the application is there), [0129](0129-an-application-stopped-in-a-debugger.md) (a silent holder answered as an absent application) |
 | **Related** | [0006](0006-containers.md) (bridging into containers), [0030](0030-sonde-command-in-cpp.md) (`sonde bridge`) |
 
 ## Summary
