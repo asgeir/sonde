@@ -56,13 +56,16 @@ tools' output alone is wrong. They run on version **G**: S, plus a copy of `docs
 in the workspace and `Read`, `Grep` and `Glob` for it. Design
 [0122](../../docs/design/0122-guidance-agents-find.md) says why.
 
-- Four are **held back** (`held_back=True`) and run only with `--held-back`: on the
+- Five are **held back** (`held_back=True`) and run only with `--held-back`: on the
   current guidance and on a finished change, never while tuning one. `activate-inside-qt`
   replaced `offscreen-cursor`, which agents answered without the guidance (design 0123).
+  `sibling-checkout` (design 0132) is `other-checkout` with a build directory that differs
+  from the real one only in the checkout's folder name.
 - `--guidance DIR` takes the skill, the agent template and `docs/guide/` from another
   checkout, such as a branch's worktree; `--guidance OLD,NEW` runs each task on both, in
   turn, and `summary.md` adds a table by task: runs passed, and the means of the words of
-  guidance read, the guide files opened and the tokens.
+  guidance read, the guide files opened and the tokens. When the change is in the server
+  too, `--build OLD,NEW` gives each its own build (design 0132).
 - `--repeats 3` runs each three times, as 0122 asks. The baseline is in
   [the field test](../../docs/field-tests/guidance.md).
 - Words of guidance read: the skill's, once the agent loads it, and everything `Read`

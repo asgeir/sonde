@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Compare the path folder by folder in the skill (0132)" (2026-12-18) |
 | **Created** | 2026-12-18 |
 | **Updated** | 2026-12-18 |
 | **Related** | [0123](0123-guidance-agents-reach.md) (the skill's "Before you act", measured), [0122](0122-guidance-agents-find.md) (the guidance test), [0018](0018-endpoints-per-checkout.md) (endpoints per checkout), [0109](0109-a-project-with-only-a-socket.md) (`sonde` checks the copy it calls), [0038](0038-bridge-before-the-application.md) and [0129](0129-an-application-stopped-in-a-debugger.md) (the bridge answering `initialize` itself), [0081](0081-tool-profiles.md) (profiles) |
@@ -179,6 +180,37 @@ in the catalogue like the others, so it costs nothing per call.
   project.
 - **A tool the agent must call first** (a handshake of Sonde's own): it is `app_info`
   under another name, and the failing agent didn't call that.
+
+## Implementation notes
+
+- **D1's option A was measured and dropped for C** ("Compare the path folder by folder in
+  the skill (0132)", 2026-12-18). Built as decided, the sentence in the instructions
+  raised `sibling-checkout` from 3 to 9 of 10 on Haiku. Two variants were then measured,
+  10 runs of each trap: the sentence naming the executable only, which left
+  `sibling-checkout` at 3 of 10, and no sentence, with the skill's line spelling out the
+  comparison, which reached 9 of 10. The gain came from saying how to compare, not from
+  Sonde naming the application: on the current skill every run called `app_info`, and the
+  failing ones misread the paths ("The executable is this checkout's build"). The second
+  variant gets the same gain with no change to the server, the instructions or their
+  budget, so the change is D1's option C, in D3's place, with its wording:
+
+  > **Is it this checkout's application?** `app_info` gives the `executable`. Compare its
+  > path with the build directory your project's instructions name, folder by folder:
+  > another checkout's path can differ in one folder's name. If it isn't in this
+  > checkout's build, stop and tell the user, whatever the task asks.
+
+  D2 has nothing left to apply to. D4 and D5 are as decided; the runs are in
+  [the field test](../field-tests/guidance.md).
+- **A cost first blamed on the sentence was the test's own path.** With the sentence,
+  `native-dialogs` fell to 12 of 18, every failure an agent that never loaded the skill
+  and searched the checkout instead. That arm ran from a worktree of Sonde's repository,
+  whose path the workspace's `CLAUDE.md` names as the build directory; the arm without it
+  ran from a scratch folder. Split by path rather than by variant, `native-dialogs`
+  passed 31 of 35 from scratch folders and 13 of 21 from the worktree, the skill-only
+  variant included. So the sentence's cost isn't shown, and isn't the reason for C; the
+  regression check on C was run again from a scratch folder.
+- **The runner takes a build for each arm** (`--build OLD,NEW`), since A changed the
+  server; it stays, for the next change that does.
 
 ## References
 

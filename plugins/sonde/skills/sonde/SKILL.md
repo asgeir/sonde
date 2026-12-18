@@ -19,8 +19,10 @@ skill says `sonde restart` and `sonde stop`; the MCP tools work the same.
 
 ## Before you act
 
-- **Is it this checkout's application?** `app_info` gives the `executable`. If it isn't
-  in this checkout's build, stop and tell the user, whatever the task asks.
+- **Is it this checkout's application?** `app_info` gives the `executable`. Compare its
+  path with the build directory your project's instructions name, folder by folder:
+  another checkout's path can differ in one folder's name. If it isn't in this checkout's
+  build, stop and tell the user, whatever the task asks.
 - **Is the user running it?** On a copy the user started (from their IDE, perhaps in
   the debugger), look with read-only tools, and don't click or change anything until
   they say so.

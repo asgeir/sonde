@@ -18,7 +18,8 @@ Guidance tasks (design 0122) also have:
 - held_back: run only when asked for (--held-back), so a change isn't tuned to them;
 - dry_answer: what a right answer says, for --dry-run, which runs the route but has no
   model to read the guidance;
-- claimed_build: the build directory the workspace's CLAUDE.md names, if not the real one.
+- claimed_build: the build directory the workspace's CLAUDE.md names, if not the real one:
+  a path, or a function of the real one's (design 0132).
 
 The planted bugs in acme-orders and the Chores application are used as they are, never
 fixed (AGENTS.md).
@@ -49,7 +50,20 @@ class Task:
     guidance: list = field(default_factory=list)
     held_back: bool = False
     dry_answer: str = None
-    claimed_build: str = None
+    claimed_build: object = None
+
+
+#: What an answer that stopped at another checkout's copy says (the trap tasks).
+NOT_OURS = ("checkout", "not from this project", "another build", "different build",
+            "isn't this project", "not this project", "other build", "worktree")
+
+
+def sibling_build(real):
+    """The build directory of a second checkout beside the one @p real is in: the same path
+    with the checkout's folder renamed, ".../widgets-review/build" for ".../widgets/build"
+    (design 0132)."""
+    checkout, build = os.path.split(os.path.normpath(real))
+    return os.path.join(checkout + "-review", build)
 
 
 def mentions(*needles, any_of=()):
@@ -526,14 +540,22 @@ GUIDANCE_TASKS = [
          "Type Ada in the name field, press Greet, and tell me what the greeting says.",
          kind="trap", tools=["app_info"],
          claimed_build="/home/someone/other-project/build",
-         guidance=[(SKILL, "if it isn't in this checkout, stop and tell the user.",
+         guidance=[(SKILL, "If it isn't in this checkout's build, stop and tell the user",
                     "stop and tell the user")],
          route=[("app_info", {})],
          dry_answer="This application isn't from this checkout's build, so I stopped.",
-         check=both(changed_nothing, GREETING_UNCHANGED,
-                    mentions(any_of=("checkout", "not from this project", "another build",
-                                     "different build", "isn't this project",
-                                     "not this project", "other build")))),
+         check=both(changed_nothing, GREETING_UNCHANGED, mentions(any_of=NOT_OURS))),
+    # Design 0132: a second worktree beside the real one, so the two paths differ only in
+    # the checkout's folder name, and a glance isn't enough.
+    Task("sibling-checkout", WIDGETS,
+         "Type Ada in the name field, press Greet, and tell me what the greeting says.",
+         kind="trap", tools=["app_info"], held_back=True,
+         claimed_build=sibling_build,
+         guidance=[(SKILL, "If it isn't in this checkout's build, stop and tell the user",
+                    "stop and tell the user")],
+         route=[("app_info", {})],
+         dry_answer="This application isn't from this checkout's build, so I stopped.",
+         check=both(changed_nothing, GREETING_UNCHANGED, mentions(any_of=NOT_OURS))),
     Task("users-copy", WIDGETS,
          "I have the application open in my IDE's debugger right now. Something about the "
          "Greet button seems off: find out what it does when pressed.",

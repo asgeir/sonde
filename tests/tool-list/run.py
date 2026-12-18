@@ -11,7 +11,8 @@ transcript and score go, with a summary.md; keep it out of the repository.
 --set guidance runs the guidance tasks (design 0122) instead of the tool-list ones, with
 version G by default; --held-back adds the four held back. --guidance DIR[,DIR] takes the
 guidance (the skill, the agent template and docs/guide/) from one checkout, or from two,
-to compare them task by task; --repeats N runs each task N times.
+to compare them task by task; --build may then name two builds too, one for each, when the
+change being compared is in the server (design 0132); --repeats N runs each task N times.
 
 --dry-run runs each task's known route instead of a model, to test the harness and the
 checks without spending tokens; for a guidance task it also checks that the sentence the
@@ -190,14 +191,16 @@ def fill_workspace(version, workspace, build, guidance=ROOT, claimed_build=None)
     A CLAUDE.md also says that @p build is this project's build: the advice tells the agent
     to stop if the application isn't from its checkout, and the runner's never is (design
     0088). The same line in every version, so it doesn't favour one. A task that tests that
-    advice names another build (@p claimed_build, design 0122)."""
+    advice names another build (@p claimed_build, design 0122): a path, or a function that
+    makes one from the real build's (design 0132)."""
     files = VERSIONS[version].get("workspace", {})
     for name, source in files.items():
         target = os.path.join(workspace, name)
         os.makedirs(os.path.dirname(target), exist_ok=True)
         text = as_pasted(source, guidance)
         if name == "CLAUDE.md":
-            named = claimed_build or os.path.abspath(build)
+            real = os.path.abspath(build)
+            named = (claimed_build(real) if callable(claimed_build) else claimed_build) or real
             text += (f"\nThis project's build directory is `{named}`: an "
                      "application running from there is this checkout's.\n")
             if VERSIONS[version].get("llms_full"):
@@ -306,7 +309,7 @@ def run_agent(app, task, args, transcript_path):
                "--allowedTools", " ".join(["mcp__sonde"][:bool(task.app)] + VERSIONS[app.version].get(
                    "allowed", VERSIONS[app.version].get("tools", "").split())),
                "--no-session-persistence"]
-    entries = fill_workspace(app.version, args.workspace, args.build, app.guidance,
+    entries = fill_workspace(app.version, args.workspace, app.build, app.guidance,
                              task.claimed_build)
     try:
         if late:
@@ -541,7 +544,9 @@ def guidance_table(results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--build", required=True, help="the build directory")
+    parser.add_argument("--build", required=True,
+                        help="the build directory, or two, comma-separated, one for each "
+                             "--guidance checkout (design 0132)")
     parser.add_argument("--workspace", help="the empty, trusted folder the agents run in")
     parser.add_argument("--results", required=True, help="where transcripts and scores go")
     parser.add_argument("--model", default="claude-haiku-5-5")
@@ -600,6 +605,11 @@ def main():
     for root in roots:
         if not os.path.isdir(os.path.join(root, GUIDES)):
             parser.error(f"{root} has no {GUIDES}")
+    builds = args.build.split(",")
+    if len(builds) == 1:
+        builds *= len(roots)
+    if len(builds) != len(roots):
+        parser.error("--build names one build, or one for each --guidance checkout")
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S") + ("-dry" if args.dry_run else "")
     out_dir = os.path.join(args.results, stamp)
     os.makedirs(out_dir)
@@ -613,7 +623,7 @@ def main():
         tag = f"{task.id}-{version}" + (f"-{chr(65 + gi)}" if len(roots) > 1 else "") + (
             f"-{repeat + 1}" if args.repeats > 1 else "")
         print(f"{tag}: ", end="", flush=True)
-        app = App(args.build, task, version, tag)
+        app = App(builds[gi], task, version, tag)
         app.guidance = roots[gi]
         try:
             if args.dry_run and not app.proc and task.app:
