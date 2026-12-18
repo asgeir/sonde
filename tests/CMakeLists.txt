@@ -108,6 +108,7 @@ if(TARGET sonde_cli)
     sonde_add_test(sonde_cli_tests
         core/main.cpp
         cli/test_cli.cpp
+        cli/test_relay.cpp
     )
     target_link_libraries(sonde_cli_tests PRIVATE sonde_cli)
     target_include_directories(sonde_cli_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/core)

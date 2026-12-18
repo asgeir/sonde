@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -851,6 +852,77 @@ def check_start_failures():
             if holder:
                 holder.terminate()
                 holder.wait(5)
+
+
+def check_log_relay():
+    """The application's output goes to .sonde/state/app.log through sonde's relay (design
+    0128): every line, stdout and stderr in the order written; the relay is a process of its
+    own, which a stop leaves to write the application's last lines, and which ignores
+    SIGTERM (POSIX), since the application's next write would end it once the relay is
+    gone."""
+    print("the log's relay")
+    python = [sys.executable, "-c"]
+    # Writes 500 lines to each of stdout and stderr, in turn, then waits; on SIGTERM, writes
+    # a last line and exits. It doesn't listen: start says so after readyTimeout, and leaves
+    # it running, as for "an application that doesn't listen" above.
+    app = ("import signal, sys, time\n"
+           "def bye(*_):\n"
+           "    print('last words', flush=True); sys.exit(0)\n"
+           "signal.signal(signal.SIGTERM, bye)\n"
+           "for i in range(500):\n"
+           "    print(f'out {i}', flush=True); print(f'err {i}', file=sys.stderr, flush=True)\n"
+           "print('written', flush=True)\n"
+           "time.sleep(60)\n")
+    with tempfile.TemporaryDirectory() as work:
+        env = {k: v for k, v in os.environ.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
+        with open(config_file(work), "w") as f:
+            json.dump({"run": [*python, app], "local": f"sonde-relay-{os.getpid()}", "readyTimeout": 1}, f)
+        state = os.path.join(work, ".sonde", "state")
+        log = os.path.join(state, "app.log")
+
+        def pid_in(name):
+            with open(os.path.join(state, name), encoding="utf-8") as f:
+                return json.load(f)["pid"]
+
+        def alive(pid):
+            if os.name == "nt":
+                out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+                return str(pid) in out
+            try:
+                os.kill(pid, 0)
+                return True
+            except OSError:
+                return False
+
+        def lines():
+            with open(log, encoding="utf-8", errors="replace") as f:
+                return f.read().splitlines()
+
+        try:
+            subprocess.run([program("sonde"), "start"], cwd=work, env=env, capture_output=True, timeout=60)
+            app_pid, relay_pid = pid_in("pid"), pid_in("relay.pid")
+            check(app_pid != relay_pid and alive(relay_pid),
+                  f"the relay is a process of its own (application {app_pid}, relay {relay_pid})")
+            deadline = time.time() + 15
+            while time.time() < deadline and "written" not in lines():
+                time.sleep(0.1)
+            expected = [f"{stream} {i}" for i in range(500) for stream in ("out", "err")] + ["written"]
+            got = [line for line in lines() if line.startswith(("out ", "err ", "written"))]
+            check(got == expected, f"app.log has every line, stdout and stderr in the order written "
+                                   f"({len(got)} of {len(expected)}; first difference at "
+                                   f"{next((i for i, (a, b) in enumerate(zip(got, expected)) if a != b), min(len(got), len(expected)))})")
+            if os.name != "nt":
+                os.kill(relay_pid, signal.SIGTERM)
+                time.sleep(0.5)
+                check(alive(relay_pid), "the relay ignores SIGTERM, as a pkill would send it")
+            subprocess.run([program("sonde"), "stop"], cwd=work, env=env, capture_output=True, timeout=60)
+            if os.name != "nt":
+                # Windows ends the application at once (taskkill /F): it has no last words.
+                check(lines()[-1:] == ["last words"],
+                      f"the application's last line, written as it was stopped, is in app.log: {lines()[-3:]}")
+            check(not alive(relay_pid), "the relay exits once the application has")
+        finally:
+            subprocess.run([program("sonde"), "stop"], cwd=work, env=env, capture_output=True, timeout=60)
 
 
 def check_bridge_commands():

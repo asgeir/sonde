@@ -3,6 +3,17 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Changed
+
+- **`sonde start` gives the application a pipe, not `app.log`,** read by a small
+  process of `sonde`'s own that writes the file, so the application never waits on a
+  slow disk to log a line, and Sonde doesn't report that wait as a freeze of the
+  application's ([agent-loop.md](docs/guide/agent-loop.md#2-describe-the-application-to-sonde),
+  design [0128](docs/design/0128-the-application-log-without-waiting-on-the-disk.md)).
+  The application's last lines, written as it is stopped, are still in the log.
+
 ## 1.19.1 (2026-12-18)
 
 ### Fixed

@@ -34,6 +34,9 @@ namespace {
 constexpr int kStopChecks = 50;
 /// @brief How long to wait between checks, in milliseconds.
 constexpr int kCheckIntervalMs = 100;
+/// @brief How long to wait for the relay to write the application's last lines: 10 checks,
+///        0.1 s apart (design 0128, D5).
+constexpr int kRelayChecks = 10;
 /// @brief How long to wait for a connection to the local socket, in milliseconds.
 constexpr int kLocalConnectTimeoutMs = 1000;
 
@@ -91,10 +94,17 @@ qint64 exitStatusOf(const QProcess &process)
 #endif
 }
 
-/// @brief Records @p pid, with when it started, as the one `sonde` started.
-void writePid(const Project &project, qint64 pid)
+/// @brief `.sonde/state/relay.pid`: the relay writing the application's output to its log
+///        (design 0128), and when it started.
+QString relayPidFile(const Project &project)
 {
-    QFile f(pidFile(project));
+    return project.state() + QStringLiteral("/relay.pid");
+}
+
+/// @brief Records @p pid, with when it started, in @p path.
+void writePidTo(const QString &path, qint64 pid)
+{
+    QFile f(path);
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
         const QJsonObject record{ { QStringLiteral("pid"), pid },
                                   { QStringLiteral("started"), processStartTime(pid) } };
@@ -102,10 +112,10 @@ void writePid(const Project &project, qint64 pid)
     }
 }
 
-/// @brief The pid `sonde` started, if that process is still the one running under it.
-std::optional<qint64> readPid(const Project &project)
+/// @brief The pid recorded in @p path, if that process is still the one running under it.
+std::optional<qint64> readPidFrom(const QString &path)
 {
-    QFile f(pidFile(project));
+    QFile f(path);
     if (!f.open(QIODevice::ReadOnly))
         return std::nullopt;
     const QJsonObject record = QJsonDocument::fromJson(f.readAll()).object();
@@ -121,6 +131,34 @@ std::optional<qint64> readPid(const Project &project)
     if (!processStartedAt(pid, started))
         return std::nullopt; // the pid now belongs to another process
     return pid;
+}
+
+/// @brief Records @p pid, with when it started, as the one `sonde` started.
+void writePid(const Project &project, qint64 pid)
+{
+    writePidTo(pidFile(project), pid);
+}
+
+/// @brief The pid `sonde` started, if that process is still the one running under it.
+std::optional<qint64> readPid(const Project &project)
+{
+    return readPidFrom(pidFile(project));
+}
+
+/// @brief Waits up to a second for the relay of an earlier start to write what is left and
+///        exit, as it does once the application and everything that inherited its output have
+///        closed the pipe (design 0128, D5). With @p kill, ends it if it hasn't by then: a child
+///        that left the application's group may still hold the pipe, and `start` is about to
+///        empty the log, so two runs' lines must not mix.
+void finishRelay(const Project &project, bool kill)
+{
+    const std::optional<qint64> pid = readPidFrom(relayPidFile(project));
+    if (!pid)
+        return;
+    for (int i = 0; i < kRelayChecks && processAlive(*pid); ++i)
+        QThread::msleep(kCheckIntervalMs);
+    if (kill && processAlive(*pid))
+        signalGroup(*pid, true); // its own group; SIGKILL, which it doesn't ignore
 }
 
 /// @brief Whether something accepts connections on local socket @p name.
@@ -319,29 +357,47 @@ QProcessEnvironment applicationEnvironment(const QJsonObject &config)
     return env;
 }
 
-/// @brief Starts the application with its output in @p log; exits with 1 if it can't.
+/// @brief Starts the application with its output in @p log, through a relay of `sonde`'s own
+///        (design 0128), so the application waits on a pipe, never on the disk; exits with 1
+///        if either can't start.
 QProcess *startApplication(const QJsonObject &config, const Project &project, const QString &log)
 {
     const QStringList command = runCommand(config, project.root);
     const QProcessEnvironment env = applicationEnvironment(config);
+    finishRelay(project, true);
     {
         QFile emptied(log); // even if the application doesn't start
         static_cast<void>(emptied.open(QIODevice::WriteOnly | QIODevice::Truncate));
     }
-    // Never deleted: QProcess's destructor would kill the application, which must keep running
-    // after sonde exits. A new one each time: a script's restart() starts it again after `stop`
-    // ended the earlier copy from outside, and the earlier QProcess, not having noticed, would
-    // refuse to start and report that copy's pid and exit as the new one's.
+    // Neither is ever deleted: QProcess's destructor would kill them, and both must keep
+    // running after sonde exits. New ones each time: a script's restart() starts the
+    // application again after `stop` ended the earlier copy from outside, and the earlier
+    // QProcess, not having noticed, would refuse to start and report that copy's pid and exit
+    // as the new one's. The pipe between them is Qt's (D2): it outlives sonde, which keeps no
+    // end of it, so the relay sees the end of the output when the application's is closed.
+    auto *const relay = new QProcess;
     auto *const application = new QProcess;
+    relay->setProgram(QCoreApplication::applicationFilePath());
+    relay->setArguments({ QStringLiteral("__relay"), log });
+    relay->setStandardOutputFile(QProcess::nullDevice());
+    relay->setStandardErrorFile(QProcess::nullDevice());
+    startInOwnGroup(*relay); // not stopped with the application (D5)
     application->setProgram(programFor(command.first(), project.root, env));
     application->setArguments(command.mid(1));
     application->setWorkingDirectory(project.root);
     application->setProcessEnvironment(env);
     application->setStandardInputFile(QProcess::nullDevice());
-    application->setStandardOutputFile(log);
     application->setProcessChannelMode(QProcess::MergedChannels);
+    application->setStandardOutputProcess(relay);
     startInOwnGroup(*application);
     const StdHandlesNotInherited notInherited;
+    relay->start();
+    if (!relay->waitForStarted(-1)) {
+        fail(QStringLiteral("cannot start sonde's relay for the application's output: %1")
+                     .arg(relay->errorString()),
+             1);
+    }
+    writePidTo(relayPidFile(project), relay->processId());
     application->start();
     if (!application->waitForStarted(-1)) {
         fail(QStringLiteral("cannot start %1: %2")
@@ -444,6 +500,7 @@ void start(const QJsonObject &config, const Project &project, bool build)
     const QDeadlineTimer deadline(static_cast<qint64>(timeout * 1000));
     while (!deadline.hasExpired()) {
         if (process->waitForFinished(0) || process->state() == QProcess::NotRunning) {
+            finishRelay(project, false); // its last lines are the ones that say why
             print(QStringLiteral("the application exited with status %1; last lines of %2:")
                           .arg(exitStatusOf(*process))
                           .arg(relativePath(log)));
@@ -493,6 +550,7 @@ std::optional<qint64> stop(const Project &project, bool quiet)
     signalGroup(*pid, false);
     for (int i = 0; i < kStopChecks; ++i) {
         if (!processAlive(*pid)) {
+            finishRelay(project, false); // its last lines, before the log is read or emptied
             if (!quiet)
                 print(QStringLiteral("stopped pid %1").arg(*pid));
             return pid;
@@ -500,6 +558,7 @@ std::optional<qint64> stop(const Project &project, bool quiet)
         QThread::msleep(kCheckIntervalMs);
     }
     signalGroup(*pid, true);
+    finishRelay(project, false);
     print(QStringLiteral("stopped pid %1 (killed after 5 s)").arg(*pid));
     return pid;
 }

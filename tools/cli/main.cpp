@@ -17,6 +17,7 @@
 #include "symbolize.h"
 #include "trustcommand.h"
 #include "record.h"
+#include "relay.h"
 #include "resources.h"
 #include "replaceprocess.h"
 #include "types.h"
@@ -104,6 +105,29 @@ void applicationCommand(const Options &options, const QString &command, const QS
     replaceProcess(program, args);
 }
 
+/// @brief The hidden commands, which people don't type: `__man`, `__complete` and
+///        `__relay`. Fails for any other name starting with two underscores.
+void hiddenCommand(const Options &options, const QString &command, const QStringList &rest)
+{
+    if (command == QLatin1StringView("__man")) {
+        // The build writes the man pages with it (design 0036).
+        const auto page = manPage(rest.value(0));
+        if (!page)
+            fail(QStringLiteral("usage: sonde __man sonde|sonde-bridge|sonde-viewer"));
+        write(*page);
+    } else if (command == QLatin1StringView("__complete")) {
+        // What the completion scripts ask for, quickly and quietly (design 0036).
+        completeCommand(options, rest);
+    } else if (command == QLatin1StringView("__relay")) {
+        // What `sonde start` runs beside the application, to write its log (design 0128).
+        if (rest.size() != 1)
+            fail(QStringLiteral("usage: sonde __relay FILE"));
+        relayCommand(rest.first());
+    } else {
+        fail(QStringLiteral("no command '%1' (see sonde --help)").arg(command));
+    }
+}
+
 /// @brief Runs the command in @p args (the arguments after the program's name).
 int run(QStringList args)
 {
@@ -122,14 +146,10 @@ int run(QStringList args)
     const QStringList rest = args.mid(1);
     static const QStringList toolCommands{ QStringLiteral("tools"), QStringLiteral("describe"),
                                            QStringLiteral("call"), QStringLiteral("session") };
-    if (toolCommands.contains(command)) {
+    if (command.startsWith(QLatin1StringView("__"))) {
+        hiddenCommand(options, command, rest);
+    } else if (toolCommands.contains(command)) {
         toolsCommand(options, command, rest);
-    } else if (command == QLatin1StringView("__man")) {
-        // Hidden: the build writes the man pages with it (design 0036).
-        const auto page = manPage(rest.value(0));
-        if (!page)
-            fail(QStringLiteral("usage: sonde __man sonde|sonde-bridge|sonde-viewer"));
-        write(*page);
 #ifdef SONDE_SCRIPTING
     } else if (command == QLatin1StringView("run")) {
         runScriptCommand(options, rest);
@@ -142,9 +162,6 @@ int run(QStringList args)
         typesCommand(options, rest);
     } else if (command == QLatin1StringView("completion")) {
         completionCommand(rest);
-    } else if (command == QLatin1StringView("__complete")) {
-        // Hidden: what the completion scripts ask for, quickly and quietly (design 0036).
-        completeCommand(options, rest);
     } else if (command.contains(u'_')) {
         // sonde TOOL: tool names have an underscore
         toolsCommand(options, QStringLiteral("call"), args, true);

@@ -140,7 +140,7 @@ supersedes it.
 | [0125](0125-what-a-signal-is-connected-to.md) | What a signal is connected to | Implemented | 2026-12-17 |
 | [0126](0126-naming-the-unseen-slots.md) | Naming the slots a trace didn't see | Implemented | 2026-12-17 |
 | [0127](0127-whole-changes-by-agents-changing-sonde.md) | Whole changes by agents changing Sonde, and how to tell | Implemented | 2026-12-17 |
-| [0128](0128-the-application-log-without-waiting-on-the-disk.md) | The application's log, without waiting on the disk | Accepted | |
+| [0128](0128-the-application-log-without-waiting-on-the-disk.md) | The application's log, without waiting on the disk | Implemented | 2026-12-18 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
