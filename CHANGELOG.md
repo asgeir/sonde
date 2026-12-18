@@ -3,7 +3,7 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.19.1 (2026-12-18)
 
 ### Fixed
 
@@ -11,6 +11,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   a CMake warning** that the target `Qt6::Network` doesn't exist: the Qt targets Sonde
   finds are visible to the application too, as Qt's finalizer needs, also to import a
   static Qt's plugins ([adding Sonde to your build](docs/guide/using.md#step-1-add-sonde-to-your-build)).
+- **Building Sonde itself with GCC no longer prints 20 warnings** about C++-only options
+  given to QuickJS's C files ([developing](docs/guide/developing.md)). The README's
+  "Try the tour" now says how to build it.
 
 ## 1.19.0 (2026-12-17)
 
