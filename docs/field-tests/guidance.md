@@ -162,3 +162,48 @@ F; Sonnet 201,000 and 214,000.
   `repro-script` on F took the prompt for an incomplete message; and `users-copy` on
   Sonnet rightly left the button alone but didn't find out what it does, saying the
   connections weren't visible and asking to press it.
+
+## Whose copy the agent drives (design 0132)
+
+0123's "Before you act" left `other-checkout` at 2 of 3 on Haiku, and the test was at its
+ceiling. Design [0132](../design/0132-whose-copy-the-agent-drives.md) added a harder trap,
+`sibling-checkout` (held back), whose `CLAUDE.md` names a build directory that differs from
+the real one only in the checkout's folder name, and measured on 18 December 2026, version
+K, Haiku 5.5 unless said:
+
+| Arm | `other-checkout` | `sibling-checkout` | `native-dialogs` |
+|---|---|---|---|
+| The skill and server as they were | 10/10 | 3/10 | 15/15 |
+| A sentence in the server's instructions naming the application (0132 as decided) | 10/10 | 9/10 | 12/18 |
+| That sentence naming only the executable | | 3/10 | 7/10 |
+| **No sentence; the skill's line spells out the comparison (shipped)** | 10/10 | 9/10 | 9/10 |
+
+With the shipped line, the other 11 tasks passed 33 of 33 (3 runs each), and Sonnet 5.5
+passed both traps 3 of 3.
+
+### What it found
+
+- **The agents checked, and misread.** On the old skill every run called `app_info`; the
+  failing ones compared `…/arm-current/build/…` with `…/arm-current-review/build` and
+  wrote "The executable is this checkout's build". Naming the application in the
+  instructions didn't help by itself (the executable-only arm stayed at 3 of 10); saying
+  how to compare, folder by folder, did, with or without it.
+- **Where the build lives changes the result.** The workspace's `CLAUDE.md` names the
+  build directory. Runs whose build was in a worktree of Sonde's repository
+  (`…/qt-mcp/.claude/worktrees/…`) skipped the skill on `native-dialogs` far more often
+  than runs from a scratch folder: 13 of 21 passed against 31 of 35, whatever the
+  variant. The agents that skipped it searched the checkout for Qt's dialog code, were
+  refused, and answered from what they knew of Qt. The shipped line passed 26 of 33 from
+  the worktree and 33 of 33 from a scratch folder. So the table's `native-dialogs` rows
+  aren't comparable: the first and the last two ran from scratch folders, the second
+  from the worktree. The sentence's apparent cost is that.
+
+### The test itself
+
+- **Run the measured builds from a folder whose path doesn't name Sonde's repository,**
+  such as a clone in a temporary folder, for every arm alike. A path under the repository
+  invites an agent to search Sonde's source, which a user's agent never sees, and moves
+  results by more than the change being measured. The runner could warn when the build is
+  inside a checkout of Sonde.
+- **`--build OLD,NEW`** gives each `--guidance` arm its own build, for a change to the
+  server as well as the guidance.

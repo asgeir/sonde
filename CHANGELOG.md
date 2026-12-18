@@ -22,6 +22,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **The `sonde` skill tells an agent to compare the application's executable with its
+  build directory folder by folder** before it acts: agents read a second worktree's
+  path, which differs in one folder's name, as their own, and drove the wrong copy
+  ([several checkouts](docs/guide/agent-loop.md#several-checkouts),
+  design [0132](docs/design/0132-whose-copy-the-agent-drives.md)).
 - **`sonde start` gives the application a pipe, not `app.log`,** read by a small
   process of `sonde`'s own that writes the file, so the application never waits on a
   slow disk to log a line, and Sonde doesn't report that wait as a freeze of the

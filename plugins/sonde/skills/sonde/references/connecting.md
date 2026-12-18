@@ -172,7 +172,13 @@ once:
   `endpoint.json` has the port it really got.
 - **`app_info`** gives the `executable`, the `workingDirectory`, the
   `instance` and the `endpoints`, so an agent can check that it is talking to
-  its own checkout's copy.
+  its own checkout's copy. The `sonde` skill tells it to compare the
+  executable's path with the build directory the project names, folder by
+  folder, and to stop at another checkout's copy: agents misread a second
+  worktree's path, which differs in one folder's name, as their own
+  ([0132](https://github.com/asgeir/sonde/blob/v1.19.1/docs/design/0132-whose-copy-the-agent-drives.md)). It matters most
+  for a client connected by a URL or a fixed socket name, which `{instance}`
+  doesn't keep apart.
 
 Socket names won't collide in practice. Ports can, about one time in a
 hundred with five checkouts, and then the second copy simply takes the next

@@ -11,8 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Whose copy the agent drives** ([0132](design/0132-whose-copy-the-agent-drives.md)):
-  the server's instructions name the application, and a harder trap to measure it with.
+- Nothing started; the next item is the maintainer's choice from "Next".
 
 ## Next
 
