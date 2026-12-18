@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-18 |
 | **Updated** | 2026-12-18 |
+| **Implemented in** | "Answer for an application stopped in a debugger (0129)" (2026-12-18) |
 | **Updates** | [0105](0105-a-name-another-copy-holds.md) (what a waiting bridge answers while the holder is silent), [0038](0038-bridge-before-the-application.md) (when the bridge answers the client itself) |
 | **Related** | [0010](0010-agent-loop.md) (`bridge --reconnect`), [0121](0121-requests-before-the-application.md) (requests sent before the application is there), [0073](0073-mcp-without-a-handshake.md) (the 2026-07-28 era) |
 
@@ -177,6 +178,29 @@ Assuming the recommendations:
 - Whether the smoke test's 0105 section, which expects the `initialize` error from a
   `--reconnect` bridge, should change to expect the local answer, or keep a bridge without
   `--reconnect` to check the error. The implementation decides by what each checks.
+
+## Implementation notes
+
+Implemented in "Answer for an application stopped in a debugger (0129)" (2026-12-18).
+
+- **The trigger** compares the setting, not the time waited: the bridge answers for a
+  silent application when `--answer-after` is no longer than the 5 s it waits for
+  `server/discover`. Design point 1 said "the client's first request has waited at least
+  `--answer-after`", which would have refused a client whose `initialize` came just before
+  the 5 s ran out. The rule also needs that the application has never answered this
+  client, so a bridge that answered early for an absent application, then found it
+  stopped, goes on answering for it.
+- **The instructions** say "don't start another copy" after "ask the user to continue
+  it": a second copy can't listen on the name the stopped one holds (0105).
+- **The late instructions' lead** (0096, 0098) now says the application "wasn't running or
+  answering yet".
+- **A 2026-07-28 request** gets -31002 as for an absent application, with 0105's message
+  in place of "start it".
+- **The open question:** the smoke test's 0105 section now expects the local answer from
+  its `--reconnect` bridge, checks that its tools arrive when the holder continues, and
+  adds a bridge without `--wait` that still gets the error. With the rule turned off, the
+  new checks fail, and so does the `--docker` relay's: its inner bridge keeps the error only
+  because of D3's `--answer-after` rule.
 
 ## References
 

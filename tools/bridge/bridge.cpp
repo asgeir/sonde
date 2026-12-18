@@ -26,7 +26,9 @@
 // A bridge that waits (--wait, --reconnect) and still has no application when the client
 // has waited --answer-after seconds (2) for its initialize answers the client itself, with
 // no tools (design 0038). When the application comes, it replays the handshake as after a
-// restart, and the client fetches the application's tools on tools/list_changed.
+// restart, and the client fetches the application's tools on tools/list_changed. It does the
+// same when the application is there but hasn't answered in 5 s, as when it is stopped in a
+// debugger (design 0129).
 //
 // A client of MCP 2026-07-28 has no handshake (design 0073): the bridge relays its requests
 // as they are, re-sends its open subscriptions/listen requests when the application comes
@@ -94,15 +96,28 @@ constexpr QLatin1StringView kServerInfoKey("io.modelcontextprotocol/serverInfo")
 constexpr QLatin1StringView kOwnIdPrefix("sonde-bridge:");
 
 /// @brief What the bridge tells the client while it answers for an application that isn't
-///        running yet (designs 0038, decision 4, and 0096).
-constexpr QLatin1StringView kWaitingInstructions(
+///        there (designs 0038, decision 4, 0096 and 0129): what Sonde is, before why the
+///        application isn't there.
+constexpr QLatin1StringView kWaitingInstructionsLead(
         "This server is the running Qt application, seen from inside: its widgets and QML "
         "items with their geometry, properties and models; input delivered to a given object, "
         "with a report of where it went; signals; and waiting for a state. Use it to reproduce "
-        "a problem and to check a change in the running application, not only in screenshots. "
+        "a problem and to check a change in the running application, not only in screenshots. ");
+
+/// @brief Why, while the application isn't running yet (design 0038).
+constexpr QLatin1StringView kNotRunningInstructions(
         "The application isn't running yet: start it as your project does, and its tools "
-        "appear here. If a `sonde` skill is installed, load it before your first call, and "
-        "before saying a change works.");
+        "appear here. ");
+
+/// @brief What follows why the application doesn't answer (design 0129).
+constexpr QLatin1StringView kSilentInstructions(
+        " Its tools appear here once it answers. If it is stopped in a debugger, ask the user to "
+        "continue it; don't start another copy. ");
+
+/// @brief The end of the waiting instructions.
+constexpr QLatin1StringView kWaitingInstructionsEnd(
+        "If a `sonde` skill is installed, load it before your first call, and before saying a "
+        "change works.");
 
 /// @brief What comes before the application's instructions in the first tool result after
 ///        the bridge answered the client itself (designs 0096 and 0098): it says where the
@@ -110,13 +125,13 @@ constexpr QLatin1StringView kWaitingInstructions(
 constexpr QLatin1StringView kLateInstructionsLead(
         "The text above is this tool's result. Below are Sonde's instructions for this "
         "application, which your client couldn't receive when it connected, because the "
-        "application wasn't running yet:\n\n");
+        "application wasn't running or answering yet:\n\n");
 
 /// @brief kLateInstructionsLead for a result with no text of its own (design 0098).
 constexpr QLatin1StringView kLateInstructionsLeadNoText(
         "This tool returned no text. Below are Sonde's instructions for this application, "
         "which your client couldn't receive when it connected, because the application "
-        "wasn't running yet:\n\n");
+        "wasn't running or answering yet:\n\n");
 
 /// @brief The messages in a JSON-RPC line: one object, or the elements of a batch.
 QList<QJsonObject> messagesIn(const QByteArray &line)
@@ -978,6 +993,8 @@ private:
     {
         m_probing = false;
         m_discoverTimer.stop();
+        m_answeredEarly = false; // it answered while the application was silent (design 0129)
+        m_appAnswered = true;
         if (!std::exchange(m_silentWhy, { }).isEmpty())
             (void)std::fprintf(stderr, "sonde-bridge: the application answers again\n");
         const QJsonObject result = answer.value(QStringLiteral("result")).toObject();
@@ -1046,9 +1063,9 @@ private:
                 }
                 const QString key = idKey(m.value(QStringLiteral("id")));
                 // Held only while the application may simply not be up yet: when the bridge
-                // knows why it can't come (another copy holds the name, design 0105), the
-                // client hears that at once, as before.
-                if (m_waitWhy.isEmpty() && holdsUntilConnected(m)) {
+                // knows why it can't come (another copy holds the name, design 0105), or
+                // the application is there but silent (0129), the client hears that at once.
+                if (m_waitWhy.isEmpty() && m_silentWhy.isEmpty() && holdsUntilConnected(m)) {
                     // Passed on when the application connects, after the replayed handshake;
                     // still outstanding, and a tool call the instructions go with (0096), even
                     // one sent with the initialize answered just now.
@@ -1101,6 +1118,15 @@ private:
         m_holdCheck.start();
     }
 
+    /// @brief The instructions while the bridge answers the client itself: why the
+    ///        application isn't there (designs 0038 and 0129).
+    QString waitingInstructions() const
+    {
+        const QString why = m_silentWhy.isEmpty() ? QString(kNotRunningInstructions)
+                                                  : m_silentWhy + kSilentInstructions;
+        return kWaitingInstructionsLead + why + kWaitingInstructionsEnd;
+    }
+
     /// @brief The answer to request @p m from a server with no tools, no resources, and
     ///        instructions saying why.
     QByteArray localAnswer(const QJsonObject &m)
@@ -1128,7 +1154,7 @@ private:
                   QJsonObject{
                           { QStringLiteral("name"), QStringLiteral("sonde-bridge") },
                           { QStringLiteral("version"), QStringLiteral(SONDE_BRIDGE_VERSION) } } },
-                { QStringLiteral("instructions"), QString(kWaitingInstructions) },
+                { QStringLiteral("instructions"), waitingInstructions() },
             };
         } else if (method == QLatin1StringView("tools/list")) {
             result = { { QStringLiteral("tools"), QJsonArray() } };
@@ -1150,7 +1176,7 @@ private:
     /// @brief The answer to 2026-07-28 request @p m while the application isn't there:
     ///        -31002, so a client that speaks both eras falls back to initialize, and one
     ///        that speaks only 2026-07-28 hears what to do (0073, decision 8). The bridge
-    ///        answers for the application only before it first connects, so it can't have
+    ///        answers for the application only before it first answers, so it can't have
     ///        seen the application's era yet.
     QByteArray modernLocalAnswer(const QJsonObject &m)
     {
@@ -1171,7 +1197,9 @@ private:
                                  { QStringLiteral("requested"), version } });
         }
         return errorLine(id, kNotConnectedModernCode,
-                         QStringLiteral("The application isn't connected; start it."));
+                         m_silentWhy.isEmpty()
+                                 ? QStringLiteral("The application isn't connected; start it.")
+                                 : m_silentWhy);
     }
 
     /// @brief Keeps the instructions in @p line, the application's answer to the replayed
@@ -1328,6 +1356,18 @@ private:
             return;
         m_silentWhy = m_up->silentWhy(kDiscoverTimeoutMs / 1000);
         (void)std::fprintf(stderr, "sonde-bridge: %s\n", qPrintable(m_silentWhy));
+        if (answersForSilentApplication()) {
+            // As for an application that isn't running yet (design 0129): the client gets a
+            // server with no tools, and the tools once the application answers.
+            (void)std::fprintf(stderr,
+                               "sonde-bridge: answering the client until the application "
+                               "answers\n");
+            m_answeredEarly = true;
+            m_reconnected = true; // its answer replays the handshake, as after a restart
+            answerLocally(std::exchange(m_pending, { }));
+            errorHeld();
+            return;
+        }
         QByteArray notifications;
         for (const QByteArray &line : std::exchange(m_pending, { }).split('\n')) {
             const QHash<QString, QJsonValue> ids = messageIds(line, true);
@@ -1341,7 +1381,13 @@ private:
                 toClient(notConnectedError(it.value(), m_silentWhy, m_clientModern));
             }
         }
-        m_pending = notifications;
+        m_pending = std::move(notifications);
+        errorHeld();
+    }
+
+    /// @brief Answers every held request with why the application is silent (design 0105).
+    void errorHeld()
+    {
         for (const Held &h : std::exchange(m_held, { })) {
             for (auto it = h.ids.cbegin(); it != h.ids.cend(); ++it) {
                 m_outstanding.remove(it.key());
@@ -1350,11 +1396,25 @@ private:
         }
     }
 
+    /// @brief Whether a silent application is answered for as one that isn't running yet
+    ///        (design 0129): only by a bridge that waits, that would answer the client itself
+    ///        by then (not the one inside `sonde bridge --docker`, whose relay wants the
+    ///        error), and only while the application has never answered this client.
+    bool answersForSilentApplication() const
+    {
+        return m_policy.retry && !m_appAnswered
+                && qint64{ m_policy.answerAfterSeconds } * 1000 <= kDiscoverTimeoutMs;
+    }
+
     /// @brief @p line, with @p ids, while server/discover is unanswered: it waits until the
     ///        application's era is known (design 0073); once the holder has been silent too
     ///        long, its requests are answered at once with why (design 0105).
     void waitForDiscover(const QByteArray &line, const QHash<QString, QJsonValue> &ids)
     {
+        if (m_answeredEarly) {
+            answerLocally(line); // the application is silent (design 0129)
+            return;
+        }
         if (m_silentWhy.isEmpty() || ids.isEmpty()) {
             m_pending += line;
             return;
@@ -1385,6 +1445,8 @@ private:
     /// @brief The error for a call before the application has first connected.
     QString notRunningYet() const
     {
+        if (!m_silentWhy.isEmpty())
+            return m_silentWhy;
         if (!m_waitWhy.isEmpty())
             return m_waitWhy;
         const QString why = QStringLiteral("The application isn't running yet; start it, and its "
@@ -1612,8 +1674,9 @@ private:
     QString m_failedWhy; ///< Why the bridge failed, while it waits for the client's first
     ///< request to answer it with that.
     bool m_announcedWait = false; ///< Whether "waiting for ..." was printed.
+    bool m_appAnswered = false; ///< Whether the application has answered this client (0129).
     bool m_answeredEarly = false; ///< Whether the bridge answers the client itself, until the
-    ///< application connects (design 0038).
+    ///< application connects (design 0038), or answers once it is silent (0129).
     QString m_answeredVersion; ///< The protocol version the bridge gave the client, until the
     ///< application's answer to the replayed initialize is checked.
     bool m_reconnected = false; ///< Whether this connection replays the client's setup.
