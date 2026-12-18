@@ -13,6 +13,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   ([what changed](docs/guide/tools.md#what-did-that-change),
   design [0130](docs/design/0130-what-an-input-changed.md)). The rest are a
   `state_diff {"from": "input"}` away.
+- **They say what was logged meanwhile, too:** up to five events, warnings and errors
+  first, each log line with its file and line, and categories that were already logging
+  steadily counted rather than listed
+  ([what changed](docs/guide/tools.md#what-did-that-change),
+  design [0131](docs/design/0131-what-an-input-logged.md)). The rest are an
+  `event_read {"sinceSequence": S}` away.
 
 ### Changed
 

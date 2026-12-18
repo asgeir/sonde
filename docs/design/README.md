@@ -143,7 +143,7 @@ supersedes it.
 | [0128](0128-the-application-log-without-waiting-on-the-disk.md) | The application's log, without waiting on the disk | Implemented | 2026-12-18 |
 | [0129](0129-an-application-stopped-in-a-debugger.md) | An application stopped in a debugger | Implemented | 2026-12-18 |
 | [0130](0130-what-an-input-changed.md) | What an input changed | Implemented | 2026-12-18 |
-| [0131](0131-what-an-input-logged.md) | What an input logged | Accepted | |
+| [0131](0131-what-an-input-logged.md) | What an input logged | Implemented | 2026-12-18 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

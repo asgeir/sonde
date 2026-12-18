@@ -761,21 +761,24 @@ commands sent back to back may otherwise do nothing.
 The input tools (`input_click`, `input_drag`, `input_keys`, `input_move`,
 `input_scroll`, `input_text`), `object_invoke` and `object_set` end their
 replies with what they changed in the window, compared after the settle time
-(design [0130](../design/0130-what-an-input-changed.md)). In the widgets
+(design [0130](../design/0130-what-an-input-changed.md)), and what was logged
+meanwhile (design [0131](../design/0131-what-an-input-logged.md)). In the widgets
 demo, with "Ada" typed and Shout checked, a click on Greet:
 
 ```
-Clicked at (210, 189.5) in @0x16ba85400 QMainWindow "Sonde Widgets Demo" on @0x99c423840 QPushButton#greetButton text="&Greet"
+Clicked at (210, 189.5) in @0x16ee45400 QMainWindow "Sonde Widgets Demo" on @0x8a706e790 QPushButton#greetButton text="&Greet"
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0x99c423840 QPushButton#greetButton
+  press, release: @0x8a706e790 QPushButton#greetButton
 Changed:
-  ~ @0x99d2e4a20 QLabel#greetingLabel: text "Nobody greeted yet." -> "HELLO, ADA!"
-  ~ @0x99d2e06f0 QListWidget#historyList: count 0 -> 1
-  ~ @0x99c423870 QScrollBar: pageStep 10 -> 400
-  ~ @0x99c423870 QScrollBar: singleStep 1 -> 81
-  ~ @0x99c4238a0 QScrollBar: pageStep 10 -> 2
-  ~ @0x99d2e4a20 QLabel#greetingLabel: minimumSizeHint {"height":15,"width":120} -> {"height":15,"width":75}
-  ~ @0x99d2e4a20 QLabel#greetingLabel: sizeHint {"height":15,"width":120} -> {"height":15,"width":75}
+  ~ @0x8a735fc90 QLabel#greetingLabel: text "Nobody greeted yet." -> "HELLO, ADA!"
+  ~ @0x8a735fcc0 QListWidget#historyList: count 0 -> 1
+  ~ @0x8a735fc90 QLabel#greetingLabel: minimumSizeHint {"height":15,"width":120} -> {"height":15,"width":75}
+  ~ @0x8a735fd20 QScrollBar: pageStep 10 -> 400
+  ~ @0x8a735fd20 QScrollBar: singleStep 1 -> 81
+  ~ @0x8a735fd80 QScrollBar: pageStep 10 -> 2
+  ~ @0x8a735fc90 QLabel#greetingLabel: sizeHint {"height":15,"width":120} -> {"height":15,"width":75}
+Logged:
+  #7 12:11:17.372 info log[demo.ui]: Greeted "Ada" in "Red" (main.cpp:179)
 ```
 
 The most telling changes come first: the values people read (text, a
@@ -786,7 +789,7 @@ is left out, since the reply already says where it went. Windows that open
 or close are named, `+ window ... (opened)`, but not compared. An input that
 changed nothing says "Nothing changed in the window." That is about the
 window only: a click that placed an order may change nothing in it, and
-write a log line, which `event_read` shows.
+write a log line, which the `Logged:` block shows.
 
 The reply shows ten changes, and the structured content's `changes` says how
 many there are. The window as it was before the input is kept as the
@@ -797,6 +800,20 @@ more than 500 objects isn't compared, and the reply says so: use
 `object_set` compare the window of the object they act on; for an object in
 no window, such as a model, they compare every visible window. On an object
 of another thread they say nothing of what changed.
+
+The `Logged:` block lists the events, from every source but `focus`, between
+the start of the input and the end of the settle time: up to five, warnings
+and errors first, a log line with the file and line it was written at. It
+counts, rather than lists, the events of a category that was already logging
+steadily before the input (three times in the two seconds before), as a
+poller or a frame counter does: `(and 12 from categories that were logging
+before: log[decoder.stats])`. The structured content's `logged` says how many
+events there were, and `sinceSequence` where they start: the reply ends with
+`(N more: event_read {"sinceSequence": S})` when there are more than five. A
+reply with nothing logged has no block. Events logged after the settle time,
+by a reply from a server say, are not in it: `event_wait` waits for those. With
+`settleMs: 0` the block has no log lines from the main thread either, since
+they reach Sonde through a queued call.
 
 `state_snapshot` records the readable properties of every object (or of
 those under `root`), hidden ones included, except those that change just
