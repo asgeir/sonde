@@ -11,16 +11,12 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- Nothing started; the next item is the maintainer's choice from "Next".
+- **Whose copy the agent drives** ([0132](design/0132-whose-copy-the-agent-drives.md)):
+  the server's instructions name the application, and a harder trap to measure it with.
 
 ## Next
 
 - **The open [rough edges](rough-edges.md#open),** smallest first.
-- **Guidance for agents using Sonde, what is left** ([field test](field-tests/guidance.md)):
-  `other-checkout` still fails one run in three on Haiku with "Before you act", the only
-  failure that recurred; the skill could ask for `app_info`'s executable to be compared
-  with the checkout before the first input call. The test is at its ceiling (34 and 35 of
-  36), so a further change needs harder tasks to show.
 
 ## Later
 
