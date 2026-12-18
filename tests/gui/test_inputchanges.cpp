@@ -91,14 +91,23 @@ TEST_F(InputChanges, AClickSaysWhatItChangedMostTellingFirst)
                                { { QStringLiteral("object"), QStringLiteral("button") } });
     const QString message = messageOf(r);
     EXPECT_TRUE(message.contains(QStringLiteral("\nChanged:\n"))) << message.toStdString();
+    // The label's new text comes first, though the label's size hint changed too, and on
+    // some platforms so did the whole form's size, so it may not be among the ten shown.
     const QStringList changes = changesOf(r);
-    const qsizetype textLine =
-            indexOf(changes, QStringLiteral("QLabel#status: text \"Not pressed\" -> \"Pressed"));
-    const qsizetype sizeLine = indexOf(changes, QStringLiteral("QLabel#status: sizeHint"));
-    ASSERT_GE(textLine, 0) << changes.join(u'\n').toStdString();
-    ASSERT_GE(sizeLine, 0) << changes.join(u'\n').toStdString();
-    EXPECT_LT(textLine, sizeLine) << "the text before its size hint";
-    EXPECT_EQ(countOf(r), changes.size()) << "the count, and every line in the text";
+    EXPECT_EQ(indexOf(changes, QStringLiteral("QLabel#status: text \"Not pressed\" -> \"Pressed")),
+              0)
+            << changes.join(u'\n').toStdString();
+    const QJsonObject diff = call(QStringLiteral("state_diff"),
+                                  { { QStringLiteral("from"), QStringLiteral("input") },
+                                    { QStringLiteral("maxChanges"), 1000 } })
+                                     .value(QStringLiteral("structuredContent"))
+                                     .toObject();
+    QStringList all;
+    for (const auto &v : diff.value(QStringLiteral("changeList")).toArray())
+        all << v.toString();
+    EXPECT_GE(indexOf(all, QStringLiteral("QLabel#status: sizeHint")), 0)
+            << all.join(u'\n').toStdString();
+    EXPECT_GE(countOf(r), qMin(changes.size(), 10)) << "the count, at least the lines shown";
 }
 
 TEST_F(InputChanges, FocusIsLeftOutSinceTheReplyGivesItAlready)
