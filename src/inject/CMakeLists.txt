@@ -15,6 +15,20 @@ function(sonde_inject_output target name)
         INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>")
 endfunction()
 
+# Linked into a shared library, a static Sonde library has to be position-independent, and so
+# do the object libraries its compiled-in resources make (OUTPUT_TARGETS of qt_add_resources,
+# kept in SONDE_RESOURCE_TARGETS), whose objects are linked in directly. A compiler that
+# defaults to PIE hides a miss; Fedora's GCC on aarch64 refused to link it.
+function(sonde_inject_pic)
+    foreach(lib IN LISTS ARGN)
+        get_target_property(resources ${lib} SONDE_RESOURCE_TARGETS)
+        if(NOT resources)
+            set(resources)
+        endif()
+        set_target_properties(${lib} ${resources} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    endforeach()
+endfunction()
+
 add_library(SondeInject SHARED inject.cpp)
 add_library(Sonde::Inject ALIAS SondeInject)
 sonde_inject_output(SondeInject sonde-inject)
@@ -22,7 +36,7 @@ target_link_libraries(SondeInject PRIVATE ${CMAKE_DL_LIBS})
 if(BUILD_SHARED_LIBS)
     target_link_libraries(SondeInject PRIVATE Sonde::Gui)
 else()
-    set_target_properties(SondeCore SondeGui PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    sonde_inject_pic(SondeCore SondeGui)
     target_link_libraries(SondeInject PRIVATE
         "$<LINK_LIBRARY:WHOLE_ARCHIVE,Sonde::Gui>" "$<LINK_LIBRARY:WHOLE_ARCHIVE,Sonde::Core>")
     # Its headers and definitions, without linking them a second time.
@@ -42,7 +56,7 @@ foreach(part Widgets Quick)
     if(BUILD_SHARED_LIBS)
         target_link_libraries(${target} PRIVATE ${lib})
     else()
-        set_target_properties(${lib} PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        sonde_inject_pic(${lib})
         # libsonde-inject first: Sonde::Core and Sonde::Gui come from it, not their archives.
         target_link_libraries(${target} PRIVATE SondeInject "$<LINK_LIBRARY:WHOLE_ARCHIVE,${lib}>")
     endif()

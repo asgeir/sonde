@@ -57,6 +57,18 @@ the entry links to it.
   the comparison reads the properties of Qt's own classes and QML's; inputs then went
   through in Konsole.
 
+- **2026-12-19: Sonde 1.20.0's `libsonde-inject-quick.so` didn't link on Fedora 44,
+  aarch64.** Building a static Sonde with GCC and Qt 6.11.3, the linker refused
+  `qrc_sonde_instruments_init.cpp.o` ("relocation R_AARCH64_ADR_PREL_PG_HI21 ... recompile
+  with -fPIC"): `src/inject` made Sonde::Quick position-independent but not the object
+  library `qt_add_resources` makes for its instruments, whose objects are linked into the
+  shared library directly. Ubuntu's and Debian's GCC default to PIE, which hides it:
+  built with `-fPIE`, the old rules linked on aarch64 too, so CI on an arm runner
+  wouldn't have caught it either.
+  *Fixed* by "Build the inject parts' resource objects position-independent" (2026-12-19):
+  `src/inject` sets it on each library's `SONDE_RESOURCE_TARGETS` too, the
+  `OUTPUT_TARGETS` the install rules already carry.
+
 - **2026-12-18: a release build following the guides still fetched and built Sonde.**
   Following for-agents.md in a clean, offline container, the release build (with
   `MYAPP_ENABLE_MCP` off) still cloned Sonde and downloaded QuickJS at configure time,

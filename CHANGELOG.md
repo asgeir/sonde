@@ -14,6 +14,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   and those declared in QML; `state_snapshot` still reads them all
   ([what changed](docs/guide/tools.md#what-did-that-change),
   design [0133](docs/design/0133-getters-an-input-reads.md)).
+- **`libsonde-inject-quick.so` builds with a compiler that doesn't default to PIE,**
+  such as Fedora's GCC on aarch64. The object library holding Sonde::Quick's compiled-in
+  instruments wasn't built position-independent, and the linker refused it in the
+  shared library; `-DCMAKE_POSITION_INDEPENDENT_CODE=ON` was the workaround
+  ([without changing the application](docs/guide/using.md#without-changing-the-application),
+  design [0117](docs/design/0117-sonde-in-an-application-that-doesnt-embed-it.md)).
 
 ## 1.20.0 (2026-12-18)
 
