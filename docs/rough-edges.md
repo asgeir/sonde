@@ -97,6 +97,20 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-19: an input's "Logged:" lists a stall that ended before the input.** Running
+  `python3 tools/check.py pre-push`,
+  `InputLogged.WarningsComeFirstAndTheRestAreInEventRead` failed: the fixture's
+  `buildForm()` blocked the main thread for 295 ms (font loading, from 56.703), the click
+  came after it ended (its log lines at 57.110), and the stall event, reported at 57.200,
+  was listed first under the click's "Logged:" as a warning. `InputEvents::report()`
+  (`src/core/events.cpp`) takes every event whose sequence is after the one recorded when
+  the input began, and a stall's event is added only when the stall is reported, after it
+  ends. An agent's click just after a freeze is told the click froze the application. Fix:
+  record the time the input began, and leave out a `stalls` event whose `beganAt` plus
+  `blockedMs` is before it. Fixed in "Leave a stall that was over before an input out of
+  what it logged" (2026-12-19), by that rule: a stall that began a sampler tick or more
+  before the input, and whose `blockedMs` ended before it.
+
 - **2026-12-19: every input crashed Konsole.** In a field test's dry run, with Sonde
   1.20.0 injected into Konsole on Fedora 44, every `input_click`, `input_text` and
   `object_invoke` ended with "closed the connection before answering": the comparison

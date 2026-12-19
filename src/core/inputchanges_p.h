@@ -7,6 +7,7 @@
 #include <sonde/sonde_core_export.h>
 #include <sonde/types.h>
 
+#include <QtCore/QDateTime>
 #include <QtCore/QJsonObject>
 #include <QtCore/QObject>
 #include <QtCore/QPointer>
@@ -110,6 +111,7 @@ public:
 private:
     std::shared_ptr<const EventBuffer> m_buffer; ///< The server's buffer, or null.
     quint64 m_since = 0; ///< The newest sequence at the record.
+    QDateTime m_began; ///< When the record was made.
     QSet<std::pair<QString, QString>> m_steady; ///< (source, category) logging before.
 };
 

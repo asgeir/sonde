@@ -196,3 +196,14 @@ Assuming the recommendations:
   then every uncategorized `qWarning()` an input caused showed only as a count. Only
   events below Warning are counted now; warnings and errors are listed whatever their
   category.
+
+"Leave a stall that was over before an input out of what it logged" (2026-12-19):
+
+- **"Since the input began" by sequence counted a stall from before it.** A `stalls`
+  event is added when the block ends, at the stall sampler's next tick, so a freeze that
+  ended just before a click was added during it. The unit test that clicks right after
+  the fixture builds its form failed this way, the font loading's 295 ms listed first
+  under the click. The reply now leaves out a stall that began a tick or more before the
+  input and whose `blockedMs` ended before it; a short stall the input caused began
+  within a tick of it, and stays. Telling them apart exactly would need the sampler to
+  know when the main thread came back, which it learns only at that tick.
