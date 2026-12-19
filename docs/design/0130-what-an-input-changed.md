@@ -6,7 +6,7 @@
 | **Created** | 2026-12-18 |
 | **Updated** | 2026-12-18 |
 | **Implemented in** | "Say what an input changed in its reply (0130)" (2026-12-18) |
-| **Updated by** | [0131](0131-what-an-input-logged.md) (what the input logged) |
+| **Updated by** | [0131](0131-what-an-input-logged.md) (what the input logged), [0133](0133-getters-an-input-reads.md) (the getters an input reads) |
 | **Updates** | [0099](0099-what-input-did.md) (what the input tools' replies say), [0013](0013-models-state-and-layout.md) (`state_snapshot` and `state_diff`) |
 | **Related** | [0008](0008-input-delivery-reports.md) (input delivery reports), [0040](0040-what-the-model-sees.md) (what the model sees), [0098](0098-checking-through-sonde.md) (checking through Sonde), [rough edges](../rough-edges.md#open) (2026-12-12) |
 
