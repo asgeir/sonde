@@ -3,7 +3,7 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.20.1 (2026-12-19)
 
 ### Fixed
 
