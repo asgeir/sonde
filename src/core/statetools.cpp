@@ -15,6 +15,7 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QMap>
 #include <QtCore/QMetaProperty>
@@ -24,7 +25,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <memory>
+
+#if defined(Q_OS_WIN)
+#  include <qt_windows.h>
+#else
+#  include <dlfcn.h>
+#endif
 
 namespace Sonde {
 
@@ -235,6 +243,14 @@ void waitUntil(const ToolCall &call)
 
 namespace Detail {
 
+/// @brief Which properties a snapshot reads.
+enum class SnapshotProperties {
+    All, ///< Every readable property: state_snapshot's.
+    /// Only those Qt's classes and QML declare: an input's, whose walk runs no getter of the
+    /// application's own (design 0133).
+    QtAndQml,
+};
+
 /// @brief One object in a snapshot.
 struct ObjectState
 {
@@ -253,6 +269,8 @@ struct Snapshot
     QString root; ///< The "root" spec it started from (empty: the whole tree).
     QList<QPointer<QObject>> start; ///< Or the objects it started from (an input's, 0130).
     int maxObjects = kDefaultSnapshotObjects; ///< The object limit it was taken with.
+    /// Which properties it read; a later walk to compare with reads the same (design 0133).
+    SnapshotProperties properties = SnapshotProperties::All;
     QHash<QString, ObjectState> objects; ///< By idFor().
     QStringList order; ///< Ids in tree order.
     bool truncated = false; ///< Whether the object limit was reached.
@@ -264,6 +282,7 @@ namespace {
 
 using Detail::ObjectState;
 using Detail::Snapshot;
+using Detail::SnapshotProperties;
 
 /// @brief Whether @p p changes just because time passes, so a diff would always report it.
 bool changesWithTime(const QMetaProperty &p)
@@ -278,10 +297,73 @@ bool changesWithTime(const QMetaProperty &p)
                        [&](const auto &c) { return c.first == cls && c.second == name; });
 }
 
+/// @brief The file name of the module (library or executable) that holds @p address, or
+///        empty if none does, as for a metaobject built at run time.
+QString moduleOf(const void *address)
+{
+#if defined(Q_OS_WIN)
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                    | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            static_cast<LPCWSTR>(address), &module)) {
+        return { };
+    }
+    std::array<wchar_t, 1024> path{ };
+    const DWORD n = GetModuleFileNameW(module, path.data(), DWORD(path.size()));
+    return QFileInfo(QString::fromWCharArray(path.data(), int(n))).fileName();
+#else
+    Dl_info info{ };
+    if (dladdr(address, &info) == 0 || info.dli_fname == nullptr)
+        return { };
+    return QFileInfo(QString::fromLocal8Bit(info.dli_fname)).fileName();
+#endif
+}
+
+/// @brief Whether a module's file name is one of Qt's libraries: libQt6Core.so.6,
+///        Qt6Core.dll, or a framework's QtCore.
+bool isQtModule(const QString &file)
+{
+    return file.startsWith(QLatin1StringView("libQt")) || file.startsWith(QLatin1StringView("Qt"));
+}
+
+/// @brief Whether @p mo is a type the QML engine built for a QML file or an inline
+///        component, whose own properties the engine stores (design 0133).
+bool builtByQml(const QMetaObject *mo)
+{
+    const char *name = mo->className();
+    return std::strstr(name, "_QMLTYPE_") != nullptr || std::strstr(name, "_QML_") != nullptr;
+}
+
+/// @brief Whether an input's walk may read the properties @p mo declares: Qt's own classes
+///        and QML's, not the application's or another library's, whose getters may not
+///        expect to be read at any time (design 0133). On the GUI thread only.
+bool readByInputs(const QMetaObject *mo)
+{
+    static QHash<const QMetaObject *, bool> known;
+    if (const auto it = known.constFind(mo); it != known.constEnd())
+        return it.value();
+    bool qt = builtByQml(mo);
+    if (!qt) {
+        // Where Qt is a shared library, the module says; where it is linked in statically,
+        // the class name: Q and a capital, outside any namespace.
+        static const bool sharedQt = isQtModule(moduleOf(&QObject::staticMetaObject));
+        if (sharedQt) {
+            qt = isQtModule(moduleOf(mo));
+        } else {
+            const char *name = mo->className();
+            qt = name[0] == 'Q' && name[1] >= 'A' && name[1] <= 'Z'
+                    && std::strstr(name, "::") == nullptr;
+        }
+    }
+    known.insert(mo, qt);
+    return qt;
+}
+
 /// @brief The readable properties of @p o, as compact JSON text, leaving out those that
-/// change with time alone. None for an object of another thread, whose properties are its
-/// thread's to read (design 0059).
-QMap<QString, QString> propertyValues(const QObject *o)
+/// change with time alone, and with SnapshotProperties::QtAndQml those an input doesn't read
+/// (design 0133). None for an object of another thread, whose properties are its thread's to
+/// read (design 0059).
+QMap<QString, QString> propertyValues(const QObject *o, SnapshotProperties which)
 {
     QMap<QString, QString> values;
     if (!threadOf(o).isEmpty())
@@ -290,6 +372,8 @@ QMap<QString, QString> propertyValues(const QObject *o)
     for (int i = 0; i < mo->propertyCount(); ++i) {
         const QMetaProperty p = mo->property(i);
         if (!p.isReadable() || changesWithTime(p))
+            continue;
+        if (which == SnapshotProperties::QtAndQml && !readByInputs(p.enclosingMetaObject()))
             continue;
         QString text = jsonText(variantToJson(p.read(o)));
         if (text.size() > kMaxValueText)
@@ -306,10 +390,13 @@ bool comesAndGoes(const QObject *o)
     return qstrcmp(o->metaObject()->className(), "QSingleShotTimer") == 0;
 }
 
-/// @brief Takes a snapshot of the objects under @p start (breadth-first, hidden ones included).
-Snapshot takeSnapshot(const QObjectList &start, int maxObjects)
+/// @brief Takes a snapshot of the objects under @p start (breadth-first, hidden ones included),
+///        reading the properties @p which says.
+Snapshot takeSnapshot(const QObjectList &start, int maxObjects,
+                      SnapshotProperties which = SnapshotProperties::All)
 {
     Snapshot s;
+    s.properties = which;
     QSet<const QObject *> seen;
     QList<std::pair<QObject *, QString>> queue; // each object, and the id of its parent
     for (QObject *o : start)
@@ -326,7 +413,7 @@ Snapshot takeSnapshot(const QObjectList &start, int maxObjects)
         const QString id = idFor(o);
         s.order << id;
         s.objects.insert(id,
-                         { describeBrief(o), o->metaObject()->className(), propertyValues(o),
+                         { describeBrief(o), o->metaObject()->className(), propertyValues(o, which),
                            queue.at(i).second,
                            QString::fromLatin1(o->metaObject()->userProperty().name()) });
         for (QObject *child : children(o))
@@ -640,7 +727,7 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
         if (!start || start->isEmpty())
             return ToolResult::error(QStringLiteral("The snapshot's root is gone: %1").arg(error));
         // With the same limit, or every object past the snapshot's limit would look new.
-        now = takeSnapshot(*start, from->maxObjects);
+        now = takeSnapshot(*start, from->maxObjects, from->properties);
     }
     QSet<QString> ignore;
     for (const auto &v : args.value(QStringLiteral("ignore")).toArray())
@@ -1054,7 +1141,8 @@ Detail::InputChanges Detail::InputChanges::record(const QObjectList &roots, cons
         changes.m_tooMany = n;
         return changes;
     }
-    auto before = std::make_shared<Snapshot>(takeSnapshot(roots, kDefaultSnapshotObjects));
+    auto before = std::make_shared<Snapshot>(
+            takeSnapshot(roots, kDefaultSnapshotObjects, SnapshotProperties::QtAndQml));
     before->name = QStringLiteral("input");
     for (QObject *o : roots)
         before->start << o;
@@ -1096,7 +1184,7 @@ Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
     const QObjectList start = startObjects(*m_before);
     Snapshot now;
     if (!start.isEmpty())
-        now = takeSnapshot(start, m_before->maxObjects);
+        now = takeSnapshot(start, m_before->maxObjects, m_before->properties);
     QList<DiffEntry> entries;
     diffEntries(*m_before, now, focusProperties(), &entries);
     entries.removeIf([&](const DiffEntry &e) { return skip.contains({ e.id, e.property }); });

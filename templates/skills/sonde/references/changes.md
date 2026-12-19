@@ -64,6 +64,15 @@ changed nothing says "Nothing changed in the window." That is about the
 window only: a click that placed an order may change nothing in it, and
 write a log line, which the `Logged:` block shows.
 
+The comparison reads the properties of Qt's own classes, a `QLabel`'s `text`
+or a `Slider`'s `value`, and the properties declared in QML. It doesn't read
+the C++ properties of the application's own classes, or of a library such as
+KDE Frameworks: reading a property runs its getter, and an application's
+getter may expect to be called only the ways the application calls it
+(design [0133](https://github.com/asgeir/sonde/blob/v1.20.0/docs/design/0133-getters-an-input-reads.md)). A label or a
+control that shows such a value still changes; `state_snapshot` and
+`state_diff` read every property, when asked.
+
 The reply shows ten changes, and the structured content's `changes` says how
 many there are. The window as it was before the input is kept as the
 snapshot `input`, replaced by the next input: when there are more than ten,
@@ -90,8 +99,9 @@ by a reply from a server say, are not in it: `event_wait` waits for those. With
 they reach Sonde through a queued call.
 
 `state_snapshot` records the readable properties of every object (or of
-those under `root`), hidden ones included, except those that change just
-because time passes (a running `QTimer`'s `remainingTime`). After acting,
+those under `root`), hidden ones included, the application's own included,
+except those that change just because time passes (a running `QTimer`'s
+`remainingTime`). After acting,
 `state_diff` lists the differences. Use them for what an input's reply
 doesn't cover: a change outside the window, or over several actions. In the
 widgets demo, after typing a name and pressing Greet (some lines left out):

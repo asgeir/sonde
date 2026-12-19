@@ -3,6 +3,18 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **An input no longer runs the application's own property getters,** which could crash
+  it: since 1.20.0 every input read every property in the window to say what changed,
+  and a getter that assumed it was set up (KDE's `KCodecAction::codecName`) made Konsole
+  crash on any click or key. The comparison now reads the properties of Qt's own classes
+  and those declared in QML; `state_snapshot` still reads them all
+  ([what changed](docs/guide/tools.md#what-did-that-change),
+  design [0133](docs/design/0133-getters-an-input-reads.md)).
+
 ## 1.20.0 (2026-12-18)
 
 ### Added

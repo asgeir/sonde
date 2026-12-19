@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-19 |
 | **Updated** | 2026-12-19 |
+| **Implemented in** | "Read only Qt's and QML's properties around an input (0133)" (2026-12-19) |
 | **Updates** | [0130](0130-what-an-input-changed.md) (what an input changed) |
 | **Related** | [0013](0013-models-state-and-layout.md) (`state_snapshot` and `state_diff`), [0117](0117-sonde-in-an-application-that-doesnt-embed-it.md) (`libsonde-inject`), [0059](0059-objects-on-worker-threads.md) (objects on worker threads) |
 
@@ -186,6 +187,27 @@ Assuming the recommendations:
   the class shows, the most telling change of a custom control, and its getter is more
   likely to be safe. The implementation can count how many such properties the field
   test's applications have, and how many changes they would add.
+
+## Implementation notes
+
+"Read only Qt's and QML's properties around an input (0133)" (2026-12-19):
+
+- **A snapshot records which properties it read,** and the walk after the input reads
+  the same, so `state_diff {"from": "input"}` compares like with like: a property the
+  first walk skipped would otherwise show as changed.
+- **Where Qt is linked statically,** a class counts as Qt's if its name is `Q` and a
+  capital with no `::` in it. Design point 2 allowed Qt's private namespaces too; no class
+  whose properties the examples' changes show needed it.
+- **"Declared in QML" is read from the metaobject's class name:** the QML engine names
+  the types it builds for a QML file `Name_QMLTYPE_N`, and for an object with its own
+  properties `Base_QML_N`. Their metaobjects are built at run time, so no library holds
+  them. The test checks that a `property int` of a QML window is still compared.
+- **Checked in Konsole** (the field test's image, rebuilt with this change): clicks, keys,
+  text and `object_invoke` went through, and the replies listed changes to Qt's
+  properties of Konsole's widgets (`Konsole::DetachableTabBar`'s `sizeHint`, which
+  `QWidget` declares). With 1.20.0 each of them crashed it.
+- **The open question** (a C++ `USER` property) stays open: nothing in the examples
+  needed it.
 
 ## References
 
