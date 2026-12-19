@@ -12,6 +12,55 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-19: agents don't trust `input_drag` with a real drag, and it can't wait over a
+  target.** In the second KDE field test, all three Sonde runs on a drag-and-drop bug
+  drove the drag with xdotool instead, each saying `input_drag` "probably" sends
+  synthetic events that wouldn't start the application's drag; none tried it. The tool's
+  description ("Press, move in steps, and release: for sliders, scrollbars, splitters,
+  selections and dragging items") says nothing about `QDrag::exec()`; only the skill's
+  `references/driving.md` does, and none of them read it. Behind the belief is a real
+  limit: the bug needed the pointer held over a button until a menu opened on hover, and
+  `input_drag` has `steps` but no pause. Fix: say in the description whether a
+  `QDrag::exec()` drag is dropped (and on which platforms), and add a hold, such as
+  `holdMs` at the end point before the release, or waypoints with pauses.
+
+- **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
+  followed.** In the same test, every Sonde run that drove input from outside Sonde
+  (xdotool, for real key and drag events) waited with `sleep` between steps, and several
+  said so in the interview, quoting the rule. The rule sits in the skill's list
+  (SKILL.md, "never with `sleep`"), far from the moment the choice is made, in the middle
+  of a shell loop. A fix needs thought: the advice may need to meet the agent where it
+  sleeps, such as a line in the instructions on waiting for something driven from
+  outside (`state_wait` on the object's property, or `event_wait`), rather than a
+  rewording.
+
+- **2026-12-19: no call stack behind an event, so agents leave Sonde for gdb.** In the
+  same test, four Sonde runs saw the event that mattered (focus moving to the wrong
+  widget, a view becoming active) in `event_read {sources: [focus]}` or a signal trace,
+  then attached gdb, or logged a backtrace and rebuilt, to learn what caused it: the focus
+  event says where focus went and why (the reason), not from where in the code. Stack
+  samples exist for stalls only. Fix: an opt-in stack on focus events and on
+  `signal_watch` emissions (the main thread's stack at the moment, symbolised as the stall
+  samples are); it needs a design, for its cost and for where the symbols come from.
+
+- **2026-12-19: `signal_trace`'s summary is mostly QAction noise in a large application.**
+  In the same test, a trace on a text editor's view during one Ctrl+F gave about 190
+  emissions, most of them QActions' `enabledChanged` and `changed`, and about 2000 objects
+  with their unseen connections; one run called it "very large", another went to gdb
+  instead. `exclude` exists, but an agent doesn't know beforehand what to leave out. Fix:
+  leave QAction's `changed` and `enabledChanged` out by default (named in the summary, so
+  `include` can bring them back), or group repeated emissions of one signal across many
+  senders into one line.
+
+- **2026-12-19: the `sonde` command inside a container gives no hint about `--local`.**
+  In the same test, `sonde app_info` run inside the application's container, where the
+  server listens on the local socket `kde-mcp`, said "nothing is listening at
+  127.0.0.1:8765" in one run and asked for a `.sonde/config.json` in another, while the
+  MCP tools (through `sonde bridge --docker`) worked; `--local /tmp/kde-mcp` was the
+  answer. Fix: when nothing is configured and the default HTTP endpoint refuses, say
+  which configuration was looked for, and list the local sockets found (as `sonde bridge
+  --docker auto` finds them), with the `--local` to use.
+
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on
