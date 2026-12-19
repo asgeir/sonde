@@ -85,6 +85,27 @@ public:
     mutable std::atomic<bool> readElsewhere{ false };
 };
 
+/// @brief An application's own object, whose getter counts its calls, as KCodecAction's
+///        crashed when nothing had set it up (design 0133).
+class CountingGetter : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QString codec READ codec)
+
+public:
+    using QObject::QObject;
+
+    /// @brief The value, counting the call.
+    QString codec() const
+    {
+        ++reads;
+        return QStringLiteral("utf-8");
+    }
+
+    /// @brief How many times codec() was called.
+    mutable int reads = 0;
+};
+
 } // namespace
 
 /// @brief The widget-only fixture, with a status label the button sets.
@@ -273,6 +294,37 @@ TEST_F(InputChanges, AWindowWithTooManyObjectsIsNotCompared)
     EXPECT_TRUE(message.contains(QStringLiteral("\nNot compared: "))) << message.toStdString();
     EXPECT_TRUE(message.contains(QStringLiteral("more than 500"))) << message.toStdString();
     EXPECT_EQ(countOf(r), -1) << "no count for a window not compared";
+}
+
+TEST_F(InputChanges, AnInputRunsNoGetterOfTheApplications)
+{
+    auto *own = new CountingGetter(form.get());
+    own->setObjectName(QStringLiteral("own"));
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    EXPECT_GE(indexOf(changesOf(r), QStringLiteral("QLabel#status: text")), 0)
+            << messageOf(r).toStdString();
+    EXPECT_EQ(own->reads, 0) << "an input read the application's own property";
+    call(QStringLiteral("object_invoke"),
+         { { QStringLiteral("object"), QStringLiteral("button") },
+           { QStringLiteral("method"), QStringLiteral("click") } });
+    EXPECT_EQ(own->reads, 0) << "object_invoke read the application's own property";
+    // An agent that asks for the state gets all of it.
+    call(QStringLiteral("state_snapshot"), { { QStringLiteral("root"), QStringLiteral("own") } });
+    EXPECT_GT(own->reads, 0) << "state_snapshot left the application's property out";
+}
+
+/// @brief With the QML window, whose `clicks` a click on the box counts.
+class QuickInputChanges : public GuiTest
+{
+};
+
+TEST_F(QuickInputChanges, APropertyDeclaredInQmlIsStillCompared)
+{
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("boxArea") } });
+    EXPECT_GE(indexOf(changesOf(r), QStringLiteral("quickWin: clicks 0 -> 1")), 0)
+            << messageOf(r).toStdString();
 }
 
 #include "test_inputchanges.moc"

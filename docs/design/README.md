@@ -145,7 +145,7 @@ supersedes it.
 | [0130](0130-what-an-input-changed.md) | What an input changed | Implemented | 2026-12-18 |
 | [0131](0131-what-an-input-logged.md) | What an input logged | Implemented | 2026-12-18 |
 | [0132](0132-whose-copy-the-agent-drives.md) | Whose copy the agent drives | Implemented | 2026-12-18 |
-| [0133](0133-getters-an-input-reads.md) | The getters an input reads | Accepted | |
+| [0133](0133-getters-an-input-reads.md) | The getters an input reads | Implemented | 2026-12-19 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

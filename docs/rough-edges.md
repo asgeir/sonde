@@ -48,6 +48,15 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-19: every input crashed Konsole.** In a field test's dry run, with Sonde
+  1.20.0 injected into Konsole on Fedora 44, every `input_click`, `input_text` and
+  `object_invoke` ended with "closed the connection before answering": the comparison
+  of 0130 read every property in the window, and `KCodecAction::currentCodecName()`
+  dereferences a null action. The agent fell back to xdotool.
+  *Fixed* by "Read only Qt's and QML's properties around an input (0133)" (2026-12-19):
+  the comparison reads the properties of Qt's own classes and QML's; inputs then went
+  through in Konsole.
+
 - **2026-12-18: a release build following the guides still fetched and built Sonde.**
   Following for-agents.md in a clean, offline container, the release build (with
   `MYAPP_ENABLE_MCP` off) still cloned Sonde and downloaded QuickJS at configure time,
