@@ -8,13 +8,16 @@
 # see the second), so a race of Sonde's can't match. Add one only for the same kind of case,
 # with its comment.
 #
-# Found on 2026-12-01, against Qt 6.8.5.
+# Found on 2026-12-01, against Qt 6.8.5. Each names its QTBUG, and the Qt versions that fix
+# it, when there are some: an entry goes once the image's Qt has the fix. The public 6.8
+# releases end at 6.8.6, so the fixes in 6.8.8 need a newer Qt here.
 
 # Qt Network: once a request ends, Qt's HTTP thread deletes its QHttpThreadDelegate, whose
 # children disconnect from the QNetworkReply and call its virtual functions
 # (QObject::~QObject: sender->metaObject(), sender->disconnectNotify(); qobject.cpp:1084),
 # while the main thread is already deleting that reply, which rewrites its vptr. Reached by
 # the sonde command (tools/cli/http.cpp), which deletes a reply after it has finished.
+# Reported as QTBUG-133213, fixed in Qt 6.12.0.
 race:QHttpThreadDelegate::~QHttpThreadDelegate
 
 # Qt Widgets: QApplication::notify(), which runs on every thread with an event loop (here
@@ -27,6 +30,7 @@ race:QHttpThreadDelegate::~QHttpThreadDelegate
 # QGestureManager::instance anywhere on the stack, not only on top. Constructing it sends
 # ChildAdded to the application, so Sonde's DeliveryRecorder (an application event filter,
 # only while an input tool delivers an event) can run inside it; it ignores that event.
+# Reported as QTBUG-153993 (2026-12-19).
 race:QGestureManager::instance
 
 # Qt Core: connecting to a signal can grow the sender's signal vector; resizeSignalVector()
@@ -35,6 +39,7 @@ race:QGestureManager::instance
 # orders its initialisation before the read. Reached when LogEventSource emits a message
 # logged on another thread while Server::addEventSource connects to it; Qt documents
 # connecting and emitting from different threads as safe.
+# Reported as QTBUG-146986, fixed in Qt 6.11.
 race:maybeSignalConnected
 
 # Qt Core: QObject::connect() makes the new Connection (its constructor initialises its atomic
@@ -47,6 +52,7 @@ race:maybeSignalConnected
 # different threads as safe. Found on 2026-12-06. connectImpl calls no code of Sonde's (nothing
 # here overrides connectNotify), so matching it can't hide a race of ours; doActivate, which
 # calls every slot, would.
+# Reported as QTBUG-146900, fixed in Qt 6.8.8 and 6.11.2.
 race:QObjectPrivate::connectImpl
 
 # Qt Core: the same race for a functor's slot object. QObject::connect() makes it, with its
@@ -61,6 +67,8 @@ race:QObjectPrivate::connectImpl
 # matching it can't hide a race of ours. The same emission then reads the slot object's
 # function in QSlotObjectBase::call(), which calls every functor slot, Sonde's too, so that
 # one isn't suppressed: the test now connects to a signal it doesn't emit instead.
+# The family QTBUG-146900 reports (fixed in Qt 6.8.8 and 6.11.2), though it doesn't name the
+# slot object's reference count.
 race:SlotObjectGuard
 
 # Qt QML: the debug server thread reads the client's QDataStream version during the handshake
@@ -72,6 +80,7 @@ race:SlotObjectGuard
 # objects: here a ListView's delegates, in the chaos test (seed 198562971183631, threaded).
 # Waiting for the handshake can't avoid it: Sonde's client answers it on the main thread.
 # Found on 2026-12-07. objectCreated, on top of its stack, calls no code of Sonde's.
+# Reported as QTBUG-153994 (2026-12-19).
 race:QQmlEngineDebugServiceImpl::objectCreated
 
 # Qt Core: timer ids come from a QFreeList shared by every thread. When the next id is in a
@@ -82,4 +91,5 @@ race:QQmlEngineDebugServiceImpl::objectCreated
 # block's initialisation before the read. Reached when two threads start timers as the list
 # grows: on 2026-12-17, the stream-player example's GUI thread (QWindow::requestUpdate) and
 # Sonde's I/O thread, in the smoke test. allocateTimerId calls no code of Sonde's.
+# Fixed in Qt 6.11, where the lost exchange acquires; no QTBUG found, and 6.8 still has it.
 race:QAbstractEventDispatcherPrivate::allocateTimerId
