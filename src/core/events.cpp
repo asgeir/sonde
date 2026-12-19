@@ -614,6 +614,26 @@ QString shortLine(const Event &e)
     return (shown.toLine() + where).replace(u'\n', QStringLiteral("\n    "));
 }
 
+/// @brief Whether @p e is a `stalls` event for a block that was over before @p input began.
+///        A stall's event comes once the block ends, after the sampler's next tick, so one
+///        that ended just before an input is added to the buffer during it. Its `beganAt` is
+///        the last tick before the block, so the block began within a tick of it, and ended
+///        at least `blockedMs` after it. One that began a tick or more before the input and
+///        lasted less than the time to the input is left out; a short one the input itself
+///        caused began within a tick of the input, and stays.
+bool stallBefore(const Event &e, const QDateTime &input)
+{
+    if (e.source != QLatin1StringView("stalls") || e.data.value(QStringLiteral("ongoing")).toBool())
+        return false;
+    const QDateTime began = QDateTime::fromString(
+            e.data.value(QStringLiteral("beganAt")).toString(), Qt::ISODateWithMs);
+    if (!began.isValid() || !input.isValid())
+        return false;
+    const qint64 tick = Detail::StackSampler::kTick.count();
+    const qint64 blocked = e.data.value(QStringLiteral("blockedMs")).toInteger();
+    return began.addMSecs(tick) < input && began.addMSecs(blocked) < input;
+}
+
 } // namespace
 
 Detail::InputEvents Detail::InputEvents::record(const ToolCall &call)
@@ -625,6 +645,7 @@ Detail::InputEvents Detail::InputEvents::record(const ToolCall &call)
         return events;
     events.m_buffer = ServerPrivate::get(server)->eventBuffer;
     events.m_since = events.m_buffer->lastSequence();
+    events.m_began = QDateTime::currentDateTime();
     // The categories that logged steadily before (0131, D3): a few times in two seconds,
     // so the one line the agent's previous action logged doesn't count.
     const QDateTime from = QDateTime::currentDateTime().addMSecs(-kSteadyLoggingMs);
@@ -654,6 +675,8 @@ Detail::InputEvents::Report Detail::InputEvents::report() const
     for (const Event &e : m_buffer->query(after, 1000, false)) {
         if (e.source == QLatin1StringView("focus"))
             continue; // the reply's focus line gives it
+        if (stallBefore(e, m_began))
+            continue; // over before the input began
         ++r.logged;
         // A warning or an error is listed whatever its category: a steady one is how an
         // application says what went wrong, uncategorized qWarning()s among others.

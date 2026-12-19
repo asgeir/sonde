@@ -3,6 +3,16 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **An input's `Logged:` block no longer lists a stall that was over before the input
+  began.** A stall's event comes once the block ends, at the stall sampler's next tick,
+  so a freeze that ended just before a click was reported during it, and listed first as
+  a warning, as if the click had frozen the application
+  ([what an input logged](docs/guide/tools.md#what-did-that-change)).
+
 ## 1.20.1 (2026-12-19)
 
 ### Fixed

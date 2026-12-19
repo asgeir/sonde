@@ -4,6 +4,9 @@
 
 #include "guifixture.h"
 
+#include <sonde/eventsource.h>
+
+#include <QtCore/QDateTime>
 #include <QtCore/QJsonArray>
 #include <QtCore/QLoggingCategory>
 
@@ -127,6 +130,37 @@ TEST_F(InputLogged, WarningsComeFirstAndTheRestAreInEventRead)
                     .value(QStringLiteral("structuredContent"))
                     .toObject();
     EXPECT_EQ(read.value(QStringLiteral("events")).toArray().size(), 7);
+}
+
+TEST_F(InputLogged, AStallOverBeforeTheClickIsLeftOut)
+{
+    // A stall's event comes once the block is over, after the sampler's next tick: one that
+    // ended just before the click is added during it, as the stall source's events are.
+    Sonde::EventSource *stalls = nullptr;
+    for (Sonde::EventSource *source : server.eventSources()) {
+        if (source->name() == QLatin1StringView("stalls"))
+            stalls = source;
+    }
+    ASSERT_NE(stalls, nullptr);
+    const auto stall = [stalls](qint64 beganMsAgo, qint64 blockedMs, const QString &what) {
+        stalls->emitEvent(Sonde::LogLevel::Warning, what, QString(),
+                          { { QStringLiteral("blockedMs"), blockedMs },
+                            { QStringLiteral("beganAt"),
+                              QDateTime::currentDateTime()
+                                      .addMSecs(-beganMsAgo)
+                                      .toString(Qt::ISODateWithMs) } });
+    };
+    onPress([stall] {
+        stall(2000, 300, QStringLiteral("blocked before the click"));
+        // Within a tick of the click: the click may have caused it.
+        stall(50, 30, QStringLiteral("blocked by the click"));
+    });
+    const QJsonObject r = click();
+    const QString message = messageOf(r);
+    EXPECT_FALSE(message.contains(QStringLiteral("blocked before the click")))
+            << message.toStdString();
+    EXPECT_TRUE(message.contains(QStringLiteral("blocked by the click"))) << message.toStdString();
+    EXPECT_EQ(fieldOf(r, "logged"), 1) << message.toStdString();
 }
 
 TEST_F(InputLogged, ACategoryThatLogsSteadilyIsCounted)
