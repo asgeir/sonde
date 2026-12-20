@@ -152,6 +152,15 @@ From "Sample with SIGURG, which debuggers pass through (0135)" (2026-12-20):
   sampling turns off with the reason it already gave ("the application replaced Sonde's
   handler").
 
+- **Under ThreadSanitizer, a sample could stop short** ("Unwind from the handler when
+  ThreadSanitizer gives the signal late" (2026-12-20)). CI's TSan job failed
+  `StackCaptureLinux.ASampleHasTheFramesOfTheThreadsOwnBacktrace` once, on the first run
+  with SIGURG. Not SIGURG's doing: TSan holds a signal for a thread that isn't blocked
+  until its next call into TSan, and passes the handler a copy of the registers from
+  when it arrived (2000 of 2000 times in a small test with GCC's TSan; never without
+  it), while the stack is copied later. When the context isn't beside the handler's
+  frame, the handler now takes its own registers with `getcontext()`.
+
 ## References
 
 - Go's choice of `SIGURG`:
