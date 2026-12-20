@@ -174,6 +174,21 @@ SONDE_NOT_INSTRUMENTED void copyRegisters(const void *context)
 #    endif
 }
 
+/// @brief Whether the handler's @p context is a copy, made when the signal arrived, rather
+///        than the one the kernel put on the stack it runs on. ThreadSanitizer keeps a
+///        signal for a thread that isn't blocked until that thread's next call into it, and
+///        then passes a copy of the registers from when it arrived: by then the thread has
+///        moved on, and its stack no longer matches them.
+SONDE_NOT_INSTRUMENTED bool contextIsACopy(const void *context)
+{
+    // The kernel's is beside the handler's frame, on the thread's stack or its
+    // alternate one; a copy is in the runtime's own memory.
+    constexpr quintptr kNear = quintptr{ 64 } * 1024;
+    const auto here = reinterpret_cast<quintptr>(__builtin_frame_address(0));
+    const auto at = reinterpret_cast<quintptr>(context);
+    return (at > here ? at - here : here - at) > kNear;
+}
+
 /// @brief Copies the stack from the interrupted stack pointer up, at most kStackCopyBytes,
 ///        stopping at the first page that can't be read. A system call: it can't fault.
 SONDE_NOT_INSTRUMENTED void copyStack()
@@ -231,7 +246,15 @@ SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/,
     }
 #  if defined(SONDE_EH_UNWIND)
     if (g_copyStacks) {
-        copyRegisters(context);
+        // With a copy, the sample starts here instead, in this handler, and goes up
+        // through the runtime that called it to the thread's own frames: the registers and
+        // the stack are then of the same moment.
+        ucontext_t own;
+        if (contextIsACopy(context) && getcontext(&own) == 0) {
+            copyRegisters(&own);
+        } else {
+            copyRegisters(context);
+        }
         copyStack();
         g_request.store(request(Done, tid));
         const quint64 one = 1;

@@ -228,7 +228,9 @@ Other threads, at 2.0 s:
 - **Limits:** at most 64 threads, 64 frames each, 50 ms each. A thread that
   doesn't answer in time (on Linux, one that blocks the signal) is listed as
   not sampled. So, under ThreadSanitizer on Linux, is a thread waiting on a
-  lock: TSan holds the signal back until the thread wakes.
+  lock: TSan holds the signal back until the thread wakes. A thread TSan gives
+  the signal late has a sample from that later moment, with TSan's own frames
+  at its top.
 - **Folding needs names:** a thread is folded as idle when its event
   dispatcher's frame is named. On Windows that takes Qt's PDBs; without them
   an idle thread is listed in full.
