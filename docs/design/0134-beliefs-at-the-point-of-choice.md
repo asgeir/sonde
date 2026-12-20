@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; D2–D5 and D7 implemented, D6's second step to come |
-| **Implemented in** | "Report the application's drag, and let a drag hold on its way (0134)" (2026-12-20) |
+| **Status** | Implemented |
+| **Implemented in** | "Report the application's drag, and let a drag hold on its way (0134)" (2026-12-20); "Say that input_drag carries an application's drag to the end, not that it drops it" (2026-12-20) |
 | **Created** | 2026-12-20 |
 | **Updated** | 2026-12-20 |
 | **Related** | [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0098](0098-checking-through-sonde.md) (checking through Sonde), [0122](0122-guidance-agents-find.md) (how to tell whether guidance made a difference), [0123](0123-guidance-agents-reach.md) (guidance that reaches agents), [0130](0130-what-an-input-changed.md) and [0131](0131-what-an-input-logged.md) (what an input's reply says) |
@@ -294,7 +294,7 @@ Assuming the recommendations:
   only. To be checked under a Wayland compositor before D2's clause names it, or left as
   "except on Windows and macOS" if Wayland drops it too.
 - Whether the shortcut run's doubt would have survived a set-up that didn't name
-  xdotool. D6's first step answers it.
+  xdotool. D6's first step answered it: the doubt went with the set-up's line.
 
 ## Implementation notes
 
@@ -336,6 +336,21 @@ From "Report the application's drag, and let a drag hold on its way (0134)" (202
   most helpful tool. Reworded in "Say that input_drag carries an application's drag to
   the end, not that it drops it" (2026-12-20): such a drag "is carried to the end and
   released there", within the same budget.
+- **D6's second step, measured again after the rewording:** three runs of the drag bug,
+  with Sonde and the skill from "Say that input_drag carries an application's drag to
+  the end, not that it drops it". All three tried `input_drag`, every time with `via`,
+  against one of three before the rewording and none of three in the field test; D6's
+  rule (two of three) is met. One run drove the whole bug with it and waited with
+  `state_wait` (4 calls, 5 `sleep`s). The other two moved to xdotool for reasons Sonde
+  gave them: the report's drag came from another application, which the skill says
+  `input_drag` can't start, and on X11 the in-app drag's release closed the menu the
+  report says stays open. `sleep` calls fell from a mean of 61 in the field test to 37.
+  None of the fixes, in any round, closed the menu for drops outside it, which KDE's
+  fix does: the change was in what the agents chose, not in what they found.
+- **What the runs asked for next,** in [rough-edges.md](../rough-edges.md): `via` and
+  `toObject` can't name a popup the hold opens; "No QDrag started" gives no reason when
+  the same steps had started one; gdb stops on the stack samples' signal; a crash shows
+  only as "not running".
 - **Checked on** the `minimal` platform, which runs Qt's own drag loop as xcb does (a
   new test holds over a spot until a hidden target appears, and drops on it), and
   `offscreen` for a drag with no QDrag.
