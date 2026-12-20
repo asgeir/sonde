@@ -1250,7 +1250,8 @@ void installStateTools(Server &server)
             QStringLiteral("To wait for the application, use state_wait (a property value, an "
                            "object appearing or going) or "
                            "event_wait (a log line or signal) rather than sleeping. "
-                           "Inputs and object_invoke say what they changed; else use "
+                           "Inputs reply once the application is still; they and "
+                           "object_invoke say what they changed; else use "
                            "state_snapshot, then state_diff."),
             ToolProfile::Observe);
     installWaitUntil(server);

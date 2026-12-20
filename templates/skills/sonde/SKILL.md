@@ -69,6 +69,14 @@ one you need, when you need it:
   checkout's copy by itself (`sonde endpoint` shows where). Run `sonde describe` first:
   it gives what the server tells every client (object specs, waiting, checking results)
   and every tool's arguments. Screenshots are saved as PNG files you can open.
+- **Drive it with the input tools:** `input_click`, `input_keys`, `input_text`,
+  `input_drag`. Their events enter Qt where the platform's do (the entry points QtTest
+  uses), so focus, shortcuts, popups, modal windows and event filters see the same
+  events. They skip the window manager and the platform's focus, and they drop a drag
+  the application starts (QDrag) except on Windows and macOS. When a reproduction fails,
+  change the steps before the driver. An input replies once the application is still,
+  so don't sleep after it; in a script that drives the application with another tool,
+  wait with `sonde state_wait '<json>'`.
 - **Its output:** `sonde log -n 100`. `event_read` and `event_wait` give you the same Qt
   log, filterable.
 - **Stop it** when you are done: `sonde stop`.

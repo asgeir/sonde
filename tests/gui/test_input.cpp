@@ -1119,6 +1119,151 @@ TEST_F(GuiTest, ADragTheApplicationStartsIsDropped)
     EXPECT_EQ(target->dropped, QStringLiteral("dragged"));
     EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).startsWith(QStringLiteral("Dragged"))) << resultText(r).toStdString();
+    // Design 0134: the reply says the application started a drag, and where it went.
+    EXPECT_TRUE(resultText(r).contains(
+            QStringLiteral("The application started a drag (QDrag); dropped on @")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("QWidget#dropTarget, accepted (copy).")))
+            << resultText(r).toStdString();
+    const QJsonObject drag = r.value(QStringLiteral("structuredContent"))
+                                     .toObject()
+                                     .value(QStringLiteral("drag"))
+                                     .toObject();
+    EXPECT_TRUE(drag.value(QStringLiteral("started")).toBool());
+    EXPECT_EQ(drag.value(QStringLiteral("droppedOn")).toString(), ObjectTree::idFor(target));
+    EXPECT_TRUE(drag.value(QStringLiteral("accepted")).toBool());
+    EXPECT_EQ(drag.value(QStringLiteral("action")).toString(), QStringLiteral("copy"));
+}
+
+namespace {
+
+/// @brief A spot that, once a drag has stayed over it for 300 ms, shows a drop target that
+///        was hidden: as a folder's arrow opens its menu in a file manager.
+class OpensOnHover : public QWidget
+{
+public:
+    /// @brief A spot in @p parent that shows @p shows.
+    OpensOnHover(QWidget *parent, QWidget *shows) : QWidget(parent), m_shows(shows)
+    {
+        setAcceptDrops(true);
+        m_timer.setSingleShot(true);
+        m_timer.setInterval(300);
+        QObject::connect(&m_timer, &QTimer::timeout, m_shows, &QWidget::show);
+    }
+
+protected:
+    /// @brief Starts the timer.
+    void dragEnterEvent(QDragEnterEvent *e) override
+    {
+        e->acceptProposedAction();
+        m_timer.start();
+    }
+    /// @brief Stops it.
+    void dragLeaveEvent(QDragLeaveEvent * /*e*/) override { m_timer.stop(); }
+
+private:
+    QWidget *m_shows; ///< What a hover shows.
+    QTimer m_timer; ///< The hover's time.
+};
+
+} // namespace
+
+// Design 0134: a drag that holds still over a point lets the application react meanwhile,
+// inside the application's own drag loop, and goes on to a target that appeared.
+TEST_F(GuiTest, ADragHoldsOverAPointAndDropsOnWhatAppeared)
+{
+    if (QGuiApplication::platformName() == QLatin1StringView("offscreen"))
+        GTEST_SKIP() << "offscreen's drag ends at once; ctest runs this on minimal too";
+    QWidget window;
+    window.setWindowTitle(QStringLiteral("Hold Window"));
+    window.resize(400, 300);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 100, 100);
+    auto *target = new DropTarget(&window);
+    target->setObjectName(QStringLiteral("appears"));
+    target->setGeometry(250, 150, 100, 100);
+    target->hide();
+    auto *spot = new OpensOnHover(&window, target);
+    spot->setObjectName(QStringLiteral("spot"));
+    spot->setGeometry(250, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    QTimer giveUp;
+    giveUp.setSingleShot(true);
+    QObject::connect(&giveUp, &QTimer::timeout, [] { QDrag::cancel(); });
+    giveUp.start(5000);
+    QElapsedTimer took;
+    took.start();
+    const QJsonObject r =
+            call(QStringLiteral("input_drag"),
+                 { { QStringLiteral("object"), QStringLiteral("dragSource") },
+                   { QStringLiteral("via"),
+                     QJsonArray{ QJsonObject{ { QStringLiteral("object"), QStringLiteral("spot") },
+                                              { QStringLiteral("holdMs"), 600 } } } },
+                   { QStringLiteral("toX"), 300 },
+                   { QStringLiteral("toY"), 200 } });
+    giveUp.stop();
+    EXPECT_GE(took.elapsed(), 600);
+    EXPECT_EQ(source->started, 1);
+    EXPECT_EQ(target->dropped, QStringLiteral("dragged"));
+    const QString text = resultText(r);
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << text.toStdString();
+    EXPECT_TRUE(text.startsWith(QStringLiteral("Dragged"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("\nHeld 600 ms at "))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("QWidget#appears, accepted (copy).")))
+            << text.toStdString();
+}
+
+// Design 0134: a drag that isn't the application's drag says so, and a hold works without
+// a drag loop too.
+TEST_F(GuiTest, ADragWithoutAQDragSaysSoAndHolds)
+{
+    QElapsedTimer took;
+    took.start();
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("slider") },
+                                 { QStringLiteral("via"),
+                                   QJsonArray{ QJsonObject{ { QStringLiteral("x"), 5 },
+                                                            { QStringLiteral("y"), 5 },
+                                                            { QStringLiteral("holdMs"), 300 } } } },
+                                 { QStringLiteral("toObject"), QStringLiteral("slider") } });
+    EXPECT_GE(took.elapsed(), 300);
+    const QString text = resultText(r);
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("\nHeld 300 ms at (5, 5)"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("\nNo QDrag started"))) << text.toStdString();
+    EXPECT_FALSE(r.value(QStringLiteral("structuredContent"))
+                         .toObject()
+                         .value(QStringLiteral("drag"))
+                         .toObject()
+                         .value(QStringLiteral("started"))
+                         .toBool());
+    // Nothing is left pressed.
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+}
+
+// Design 0134: bad points are refused before anything is pressed.
+TEST_F(GuiTest, ADragRefusesBadViaPoints)
+{
+    const auto error = [&](const QJsonValue &via) {
+        const QJsonObject r = call(QStringLiteral("input_drag"),
+                                   { { QStringLiteral("object"), QStringLiteral("slider") },
+                                     { QStringLiteral("via"), via },
+                                     { QStringLiteral("toObject"), QStringLiteral("slider") } });
+        EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+        return resultText(r);
+    };
+    EXPECT_FALSE(error(QStringLiteral("spot")).isEmpty()); // the schema refuses it
+    QJsonArray many;
+    for (int i = 0; i < 11; ++i)
+        many.append(QJsonObject{ { QStringLiteral("x"), 1 }, { QStringLiteral("y"), 1 } });
+    EXPECT_TRUE(error(many).contains(QStringLiteral("at most 10 points")));
+    EXPECT_TRUE(error(QJsonArray{ QJsonObject{
+                              { QStringLiteral("object"), QStringLiteral("noSuchThing") } } })
+                        .startsWith(QStringLiteral("via[0]: ")));
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
 }
 
 // The review of 1.15.0: input the platform queues while input_scroll runs, such as the
