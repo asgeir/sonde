@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; D5 waits for D6's first step |
+| **Status** | Accepted |
 | **Created** | 2026-12-20 |
 | **Updated** | 2026-12-20 |
 | **Related** | [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0098](0098-checking-through-sonde.md) (checking through Sonde), [0122](0122-guidance-agents-find.md) (how to tell whether guidance made a difference), [0123](0123-guidance-agents-reach.md) (guidance that reaches agents), [0130](0130-what-an-input-changed.md) and [0131](0131-what-an-input-logged.md) (what an input's reply says) |
@@ -202,6 +202,10 @@ once the set-up no longer names xdotool.
 
 *Deferred (2026-12-20):* by D1's answer, until D6's first step shows whether waiting is still Sonde's to fix.
 
+*Decided (2026-12-20):* A, as recommended, after D6's first step met its rule: in all six
+runs the agent drove with xdotool where a Sonde input would have done, and slept after it
+(see D7 for what it found).
+
 ### D6. How to tell
 
 - **A (recommended): two steps, each against the field test's counts.** First the
@@ -217,6 +221,32 @@ once the set-up no longer names xdotool.
 - C: a synthetic task, a drag to a menu that opens on hover, in an example. Cheaper and
   repeatable, and worth adding to 0122's tasks; but it can't tell whether a real
   application's agent believes the description, which is what the field test showed.
+
+*Decided (2026-12-20):* A, as recommended.
+
+### D7. When a reproduction fails, the input path is blamed first
+
+Added after D6's first step. With "Drive it" naming Sonde's input tools first, two of
+three runs on the shortcut bug began with them (23 inputs each), and moved to xdotool
+when the bug didn't reproduce. One said why at the moment: "Synthetic keys go through
+cleanly; I'll retry with real X key events (xdotool), since shortcut resolution could
+differ". It found afterwards that both behaved the same; the other later reproduced the
+bug with a step its Sonde attempts hadn't had. The reply had shown the shortcut reaching
+`QAction#edit_find`, so proof in the reply didn't settle the doubt: the doubt was about
+what the input path leaves out, which no text says where the agent chooses.
+
+- **A (recommended): say in the skill's "Drive" step what Sonde's input shares with the
+  platform's and what it skips.** One sentence: Sonde's input enters Qt where the
+  platform's events do (the QtGui entry points QtTest uses), so focus, shortcuts, popups,
+  modality and event filters see the same events; it skips the window manager and the
+  platform's focus, and drives a drag only where Qt runs the drag loop. Then: when a
+  reproduction fails, change the steps before the driver. `references/troubleshooting.md`
+  ("Limitations") has the facts already, unread.
+- B: the same sentence in `input_click`'s and `input_keys`'s descriptions. It meets the
+  agent when it reads the tool, but costs the tool list's budget in every session, and the
+  doubt came when the reproduction failed, long after the description was read.
+- C: nothing more. The replies already name what received the input; that didn't settle
+  it here.
 
 *Decided (2026-12-20):* A, as recommended.
 
@@ -239,8 +269,13 @@ Assuming the recommendations:
    recorder notes it in the reply ("held 800 ms over … ; a QMenu opened").
 5. **The guides:** `tools.md` and `references/driving.md` describe `via` and the drag
    line; `features.md` gets a line; the skill references are regenerated.
-6. **Measure again** (D6, step two). Shortcuts and waiting (D5) are decided from step
-   one's result.
+6. **The wait advice** (D5): the instructions' wait sentence says an input's reply comes
+   when the application is still, so nothing needs waiting for after it; the skill's
+   "Drive" step says to wait with `sonde state_wait '{…}'` in a script that drives the
+   application with another tool.
+7. **What the input path shares and skips** (D7), in the skill's "Drive" step.
+8. **Measure again** (D6, step two): three runs of the drag bug and three of the shortcut
+   bug, counted as step one was.
 
 ## Alternatives considered
 
