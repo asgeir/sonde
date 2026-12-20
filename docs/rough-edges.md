@@ -12,6 +12,46 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
+  In design 0134's measurement, a drag held over a location bar's arrow until its folder
+  menu opened, then went on to an entry in that menu. Every point is resolved when the
+  call starts, and must be in the start window (`resolveVia()` in
+  `src/gui/inputtools.cpp`: "via[i] is in another window than the start"), so the
+  entry had to be given as coordinates guessed from where the menu would appear; two of
+  three runs said so. Fix: resolve a point when the drag reaches it, after the hold
+  before it, and allow a popup of the start window.
+
+- **2026-12-20: "No QDrag started" gives no reason when the same steps had started one.**
+  In the same measurement, one run sent the same `input_drag` four times (a press on a
+  file in Dolphin's view, then `via` to the location bar). The first and last started a
+  QDrag; the two between, after xdotool drags and gdb had been run against the
+  application, replied "No QDrag started: the application got a press, moves and a
+  release." The run guessed that the window wasn't active, and restarted. Fix: when no
+  drag starts, say what may have stopped it: the window inactive, the press not on what
+  it hit, the moves shorter than the platform's drag distance.
+
+- **2026-12-20: gdb stops on the stack samples' signal.** In the KDE field test and
+  design 0134's measurement, seven runs attached gdb to an application with Sonde, and
+  each stopped on `SIG37` (Sonde's `SIGRTMIN + 3`, `src/core/stackcapture.cpp`) until it
+  found `handle SIG37 nostop noprint pass`. The guides name the signal
+  ([stack samples](guide/tools.md#where-the-main-thread-was-stack-samples)) but not what
+  it does to a debugger. Fix: a line in the guide and the skill on debugging alongside
+  Sonde (the `handle` command, or `SONDE_STACK_SAMPLES=off`).
+
+- **2026-12-20: a crash shows only as "not running".** In the same tests, three runs'
+  applications crashed (a fix that closed a menu inside its own drop handler).
+  `sonde-bridge` answered "The application is not running (it may be restarting or have
+  crashed); waited 15 s for it." and the runs attached gdb and repeated the steps to
+  learn that it had crashed, and where. Fix: where Sonde started the application
+  (`sonde start`), say that it exited, with its signal or exit code, and the end of its
+  log.
+
+- **2026-12-20: every input reply in a large application says "Not compared".** In the
+  KDE field test, each input reply in Kate and Dolphin ended "Not compared: 501 objects
+  in …, more than 500; to see what changed, use state_snapshot and state_diff."
+  (`kMaxInputObjects`, `src/core/inputchanges_p.h`), and two runs called it noise. Fix:
+  compare only the window that got the events, or say it once in a session.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -21,6 +61,9 @@ the entry links to it.
   sleeps, such as a line in the instructions on waiting for something driven from
   outside (`state_wait` on the object's property, or `event_wait`), rather than a
   rewording.
+  Design 0134's measurement (2026-12-20): the one run that drove the whole bug with
+  Sonde's input waited with `state_wait` (4 calls, 5 `sleep`s); the runs that drove with
+  xdotool slept as before.
 
 - **2026-12-19: no call stack behind an event, so agents leave Sonde for gdb.** In the
   same test, four Sonde runs saw the event that mattered (focus moving to the wrong
@@ -30,6 +73,9 @@ the entry links to it.
   samples exist for stalls only. Fix: an opt-in stack on focus events and on
   `signal_watch` emissions (the main thread's stack at the moment, symbolised as the stall
   samples are); it needs a design, for its cost and for where the symbols come from.
+  Design 0134's measurement (2026-12-20) again: two of three runs on a drag bug used gdb
+  on `QMenu::hideEvent` to learn what closed a menu, and one asked for a watch for what
+  hides or destroys a widget, covering widgets created after it starts.
 
 - **2026-12-19: `signal_trace`'s summary is mostly QAction noise in a large application.**
   In the same test, a trace on a text editor's view during one Ctrl+F gave about 190

@@ -146,7 +146,7 @@ supersedes it.
 | [0131](0131-what-an-input-logged.md) | What an input logged | Implemented | 2026-12-18 |
 | [0132](0132-whose-copy-the-agent-drives.md) | Whose copy the agent drives | Implemented | 2026-12-18 |
 | [0133](0133-getters-an-input-reads.md) | The getters an input reads | Implemented | 2026-12-19 |
-| [0134](0134-beliefs-at-the-point-of-choice.md) | What an agent believes about a tool when it chooses one | Accepted; D2–D5 and D7 implemented, D6's second step to come | |
+| [0134](0134-beliefs-at-the-point-of-choice.md) | What an agent believes about a tool when it chooses one | Implemented | 2026-12-20 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
