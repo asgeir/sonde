@@ -11,6 +11,7 @@
 #include <QtCore/QProcess>
 #include <QtNetwork/QLocalServer>
 
+#include <algorithm>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -80,6 +81,59 @@ TEST(LocalTransport, ARefusedNameSaysWhoHoldsIt)
     ASSERT_TRUE(b.listenLocal(n));
     EXPECT_FALSE(QFile::exists(LocalName::recordPath(n)));
 }
+
+#if !defined(Q_OS_WIN)
+namespace {
+
+/// @brief Whether listeners() names @p n, held by this process.
+bool listedHere(const QString &n)
+{
+    const QList<LocalName::Listener> all = LocalName::listeners();
+    return std::any_of(all.cbegin(), all.cend(), [&n](const LocalName::Listener &l) {
+        return l.name == n && l.pid == QCoreApplication::applicationPid();
+    });
+}
+
+/// @brief Where a socket named @p n is: in the temporary directory, as Qt puts it.
+QString socketPath(const QString &n)
+{
+    return QDir::tempPath() + u'/' + n;
+}
+
+} // namespace
+
+TEST(LocalTransport, ASocketIsMarkedAsSondesWhileItListens)
+{
+    // Design 0136: a record beside the socket lets `sonde` tell Sonde's from other programs'.
+    const QString n = uniqueName(QStringLiteral("marked"));
+    {
+        Server server;
+        ASSERT_TRUE(server.listenLocal(n));
+        EXPECT_EQ(LocalName::markedPid(socketPath(n)), QCoreApplication::applicationPid());
+        EXPECT_EQ(QFile(LocalName::markerPath(socketPath(n))).permissions()
+                          & (QFileDevice::ReadGroup | QFileDevice::ReadOther),
+                  QFileDevice::Permissions());
+        EXPECT_TRUE(listedHere(n));
+        server.close();
+        EXPECT_FALSE(QFile::exists(LocalName::markerPath(socketPath(n))));
+    }
+    EXPECT_FALSE(listedHere(n));
+}
+
+TEST(LocalTransport, AnotherProgramsSocketIsNotListed)
+{
+    // A socket without Sonde's record is another program's: it isn't named.
+    const QString n = uniqueName(QStringLiteral("unmarked"));
+    QLocalServer other;
+    other.setSocketOptions(QLocalServer::UserAccessOption);
+    ASSERT_TRUE(other.listen(n));
+    EXPECT_FALSE(listedHere(n));
+    // Nor is one whose record names another process than the one listening on it.
+    LocalName::writeMarker(socketPath(n), QCoreApplication::applicationPid() + 100000);
+    EXPECT_FALSE(listedHere(n));
+    QFile::remove(LocalName::markerPath(socketPath(n)));
+}
+#endif
 
 TEST(LocalTransport, ARefusalFromACopyThatEndedIsIgnored)
 {

@@ -14,10 +14,12 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QList>
 #include <QtCore/QString>
 
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <optional>
 
 #if defined(Q_OS_WIN)
@@ -28,6 +30,8 @@
 #  include <csignal>
 #  include <unistd.h>
 #  include <sys/un.h>
+#  include <sys/stat.h>
+#  include <fcntl.h>
 #  if defined(Q_OS_MACOS)
 #    include <libproc.h>
 #  endif
@@ -170,25 +174,17 @@ struct Refusal
     QDateTime at; ///< When.
 };
 
-/// @brief Records that process @p pid couldn't listen on @p name, which @p holder holds (-1
-///        if unknown). Only numbers go in the file: a reader shows nothing it says as text.
-///        Written to a file of its own, made new (O_EXCL, which no link satisfies), then
-///        renamed over the record: rename replaces a link planted there rather than writing
-///        through it, as QSaveFile would. One another user owns in a sticky directory such
-///        as /tmp can't be replaced, and stays.
-inline void writeRefusal(const QString &name, qint64 pid, qint64 holder)
+/// @brief Writes @p record to @p path: to a file of its own first, made new (O_EXCL, which
+///        no link satisfies), then renamed over @p path, which replaces a link planted there
+///        rather than writing through it, as QSaveFile would. @p pid makes the first file's
+///        name this process's. Best effort.
+inline void writeRecord(const QString &path, qint64 pid, const QJsonObject &record)
 {
-    const QString path = recordPath(name);
     const QString part = path + QStringLiteral(".%1.part").arg(pid);
     QFile file(part);
     if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly))
         return;
     file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    const QJsonObject record{
-        { QStringLiteral("pid"), pid },
-        { QStringLiteral("holder"), holder },
-        { QStringLiteral("at"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate) },
-    };
     const bool written = file.write(QJsonDocument(record).toJson(QJsonDocument::Compact)) > 0;
     file.close();
 #if defined(Q_OS_WIN)
@@ -205,6 +201,21 @@ inline void writeRefusal(const QString &name, qint64 pid, qint64 holder)
 #endif
     if (!renamed)
         QFile::remove(part);
+}
+
+/// @brief Records that process @p pid couldn't listen on @p name, which @p holder holds (-1
+///        if unknown). Only numbers go in the file: a reader shows nothing it says as text.
+///        One another user owns in a sticky directory such as /tmp can't be replaced, and
+///        stays.
+inline void writeRefusal(const QString &name, qint64 pid, qint64 holder)
+{
+    writeRecord(
+            recordPath(name), pid,
+            QJsonObject{
+                    { QStringLiteral("pid"), pid },
+                    { QStringLiteral("holder"), holder },
+                    { QStringLiteral("at"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate) },
+            });
 }
 
 /// @brief Whether the current user owns the file at @p path, and it isn't a link.
@@ -226,6 +237,112 @@ inline void clearRefusal(const QString &name)
     const QString path = recordPath(name);
     if (ownedHere(path))
         QFile::remove(path);
+}
+
+/// @brief Where the record that Sonde listens on the local socket at @p socketPath is
+///        (design 0136): beside it. Empty on Windows, where a pipe has no directory.
+inline QString markerPath(const QString &socketPath)
+{
+#if defined(Q_OS_WIN)
+    Q_UNUSED(socketPath);
+    return { };
+#else
+    return socketPath + QStringLiteral(".sonde");
+#endif
+}
+
+/// @brief Records that process @p pid, a Sonde server, listens on the local socket at
+///        @p socketPath, so that `sonde` can tell it from other programs' (design 0136).
+inline void writeMarker(const QString &socketPath, qint64 pid)
+{
+    if (const QString path = markerPath(socketPath); !path.isEmpty())
+        writeRecord(path, pid, QJsonObject{ { QStringLiteral("pid"), pid } });
+}
+
+/// @brief Removes the record of process @p pid's socket at @p socketPath, if it is still
+///        that process's: another copy may have taken the name since.
+inline void clearMarker(const QString &socketPath, qint64 pid)
+{
+    const QString path = markerPath(socketPath);
+    if (path.isEmpty() || !ownedHere(path))
+        return;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const qint64 recorded = QJsonDocument::fromJson(file.read(256))
+                                    .object()
+                                    .value(QStringLiteral("pid"))
+                                    .toInteger(-1);
+    file.close();
+    if (recorded == pid)
+        QFile::remove(path);
+}
+
+/// @brief The process id in the record beside the socket at @p socketPath, if this user
+///        wrote one; else -1.
+inline qint64 markedPid(const QString &socketPath)
+{
+    const QString path = markerPath(socketPath);
+    if (path.isEmpty() || !ownedHere(path))
+        return -1;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return -1;
+    return QJsonDocument::fromJson(file.read(256))
+            .object()
+            .value(QStringLiteral("pid"))
+            .toInteger(-1);
+}
+
+/// @brief A local socket and the process that holds it (design 0136).
+struct Listener
+{
+    QString name; ///< Its name, as --local and SONDE_LOCAL take it.
+    qint64 pid = -1; ///< The process listening on it.
+};
+
+/// @brief The local sockets in the temporary directory that are this user's and that Sonde's
+///        server in a live process listens on, by name (design 0136). Each is connected to and closed, with
+///        nothing sent; named only if the record beside it says Sonde's server in the
+///        process that holds it listens there, so a crashed copy's is left out too.
+///        Unix only: on Windows a pipe has no directory, and the list is empty.
+inline QList<Listener> listeners()
+{
+    QList<Listener> found;
+#if defined(Q_OS_WIN)
+    return found;
+#else
+    const QDir dir(QDir::tempPath());
+    const QStringList names = dir.entryList(QDir::System | QDir::Hidden, QDir::Name);
+    for (const QString &name : names) {
+        const QByteArray path = QFile::encodeName(dir.filePath(name));
+        struct stat info = { };
+        if (lstat(path.constData(), &info) != 0 || !S_ISSOCK(info.st_mode)
+            || info.st_uid != getuid()) {
+            continue;
+        }
+        sockaddr_un address = { };
+        if (static_cast<std::size_t>(path.size()) >= sizeof(address.sun_path))
+            continue;
+        address.sun_family = AF_UNIX;
+        std::memcpy(address.sun_path, path.constData(), static_cast<std::size_t>(path.size()));
+        const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (fd < 0)
+            continue;
+        // Never wait on a listener whose queue is full: such a one is left out.
+        const auto flags = static_cast<unsigned>(fcntl(fd, F_GETFL));
+        fcntl(fd, F_SETFL, static_cast<int>(flags | static_cast<unsigned>(O_NONBLOCK)));
+        fcntl(fd, F_SETFD, FD_CLOEXEC);
+        qint64 pid = -1;
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the sockets API
+        if (::connect(fd, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0)
+            pid = listenerOf(fd);
+        ::close(fd);
+        if (pid > 0 && markedPid(dir.filePath(name)) == pid)
+            found.append({ name, pid });
+    }
+    return found;
+#endif
 }
 
 /// @brief The refusal recorded for @p name, if there is one this user wrote and the copy

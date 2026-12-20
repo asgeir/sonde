@@ -305,6 +305,18 @@ build/sonde --local myapp-mcp --wait 10 app_info
 Over a socket, each command is a session of its own: nothing is
 remembered between commands, as it is over HTTP.
 
+When `sonde` finds no server, with no `--url`, `SONDE_URL`, `SONDE_LOCAL`
+or project to go by, as in a second shell in the application's container
+that didn't inherit `SONDE_LOCAL`, it says where it looked and names the
+local sockets Sonde listens on in this user's temporary directory, each
+with the process that holds it, and the `--local` that reaches it. A
+project command such as `sonde status` names them too when there is no
+`.sonde/config.json`. Sonde's server marks its socket with a small record
+beside it, `NAME.sonde`, holding its process id, so other programs'
+sockets aren't named; a record a crashed copy left is ignored
+([0136](../design/0136-pointing-to-the-local-socket.md)). Windows, where
+a socket is a named pipe, has no such list.
+
 Either route works for both ways of running the application. You can set up
 both: the template in the next step tells the agent to use the MCP tools and
 to fall back on `sonde` only when they aren't connected.

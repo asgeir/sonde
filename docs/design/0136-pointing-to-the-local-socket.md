@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Name Sonde's local sockets when sonde finds no server (0136)" (2026-12-20) |
 | **Created** | 2026-12-20 |
 | **Updated** | 2026-12-20 |
 | **Related** | [0018](0018-endpoints-per-checkout.md) (endpoints per checkout), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (the CLI over a socket, `sonde --docker`), [0105](0105-a-name-another-copy-holds.md) (a name another copy holds), [0109](0109-a-project-with-only-a-socket.md) (a project with only a socket) |
@@ -120,37 +121,74 @@ Checked on 2026-12-20 against the
 
 *Decided (2026-12-20):* A, as recommended.
 
+### D4. Telling Sonde's sockets from others (after D2 failed on a desktop)
+
+Added while implementing D2's A. On macOS (2026-12-20), with nothing configured, `sonde
+app_info` found 19 sockets held by live processes in the temporary directory, none of
+them Sonde's (an editor's, and the Claude app's helpers), and said "Use --local Sublime
+Text.4cff18d2.58f087d7.socket". A container has one socket; a desktop has many, and
+nothing in D2's A tells them apart.
+
+- **A (recommended): Sonde's server leaves a record beside its socket,**
+  `<socket>.sonde`, holding its process id, and removes it when it stops listening.
+  `sonde` names a socket only if its record is this user's and its process id is the
+  one the kernel says holds the socket. Nothing is sent, and a record a crash left is
+  ignored, since nothing holds its socket. It follows 0105's record of a refusal, which
+  sits in the same place. An application with an older Sonde isn't named.
+- B: keep D2's A, but name sockets only when there are at most two. No server change,
+  but a guess, and it still names an unrelated socket when there is one.
+- C: give up the list, and say only where `sonde` looked (D1's C).
+
+*Decided (2026-12-20):* A, as recommended.
+
 ## Design
 
 Assuming the recommendations:
 
 1. **`LocalName::listeners()`** (header-only, beside `listenerOf()`): the socket files
    in `QDir::tempPath()` this user owns, each with the process that holds it, connected
-   to and closed without a byte; those nothing holds are left out. Linux and macOS; on
-   Windows, where a pipe has no directory, nothing.
-2. **`client.cpp`:** when the default URL refuses (no `--url`, `SONDE_URL`,
+   to and closed without a byte; only those whose `<socket>.sonde` record names that
+   process (D4). Linux and macOS; on Windows, where a pipe has no directory, nothing.
+2. **The server** writes the record when `LocalTransport` starts listening, as 0105's
+   refusal is written (a new file renamed into place, holding only numbers), and removes
+   it when the transport goes.
+3. **`client.cpp`:** when the default URL refuses (no `--url`, `SONDE_URL`,
    `SONDE_LOCAL` or endpoint record), the message names where it looked, then the
    sockets and the `--local` for the first. With `--wait`, the same once the wait ends.
-3. **`project.cpp`:** "no .sonde/config.json here or in a parent directory" gains the
+4. **`project.cpp`:** "no .sonde/config.json here or in a parent directory" gains the
    same list when there is one.
-4. **The guide:** `reference.md`, where `--local` is explained, says what the message
+5. **The guide:** `reference.md`, where `--local` is explained, says what the message
    lists, and the changelog says it.
-5. **Tests** in `tests/cli/`: a test server on a local socket, `sonde app_info` with no
+6. **Tests** in `tests/cli/`: a test server on a local socket, `sonde app_info` with no
    configuration in an empty directory, and the message names the socket and its
    process; a socket nothing holds isn't named.
 
 ## Alternatives considered
 
 - **Sonde's server writes a marker beside its socket,** so `sonde` lists only Sonde's.
-  Exact without sending anything, but a change to the server, and a file that a crash
-  leaves behind; the holder check already leaves dead sockets out.
+  First set aside as a change to the server, for what the holder check seemed to give;
+  taken in D4, once a desktop showed the holder check names others' sockets.
 - **A `sonde sockets` command.** The hint is needed where the failure is; a command
   could come later if the list is useful on its own.
 
 ## Open questions
 
 - Whether a desktop's temporary directory holds enough other programs' sockets to make
-  the list noise. In the containers of the field tests there was one.
+  the list noise: it does (D4).
+
+## Implementation notes
+
+From "Name Sonde's local sockets when sonde finds no server (0136)" (2026-12-20):
+
+- **D2's A named other programs' sockets on a desktop,** 19 of them on macOS, and D4's
+  record was added to tell Sonde's apart (see D4). D2 stands for what it says of how a
+  socket is probed: connected to and closed, nothing sent.
+- **The guide** is `agent-loop.md`, where `--local` is explained, not `reference.md`.
+- **The record's write** is shared with 0105's refusal (`LocalName::writeRecord()`), and
+  it is removed only if it still names this process, as another copy may hold the name by
+  then.
+- **The `--local` the hint gives** is the first socket's, by name; with several, the
+  others are listed above it.
 
 ## References
 

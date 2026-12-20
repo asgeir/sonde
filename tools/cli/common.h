@@ -43,6 +43,11 @@ void printError(const QString &text);
 /// @brief @p path with the platform's separators, as Python's os.path functions give it.
 QString nativePath(const QString &path);
 
+/// @brief The local sockets a live process listens on, and the --local that reaches the
+///        first, for a message that couldn't find the application (design 0136); empty if
+///        there are none.
+QString localSocketHint();
+
 /// @brief Removes the directory @p path and what is in it. A link (or a Windows junction)
 ///        is removed itself, never what it points at: a cloned checkout can hold one.
 void removeDirectory(const QString &path);

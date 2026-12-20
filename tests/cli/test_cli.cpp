@@ -42,6 +42,8 @@
 
 #include <ctime>
 #include <QtCore/QtEndian>
+#include <QtNetwork/QHostAddress>
+#include <QtNetwork/QTcpServer>
 
 #include <gtest/gtest.h>
 
@@ -1256,6 +1258,56 @@ TEST(LocalCalls, SondeLocalIsTheServerWithoutAUrl)
     const std::string out = printed([&] { toolsCommand(Options(), QStringLiteral("tools"), { }); });
     EXPECT_NE(out.find("test_echo "), std::string::npos) << out;
 }
+
+#if !defined(Q_OS_WIN)
+TEST(LocalCalls, TheDefaultUrlsRefusalNamesSondesSockets)
+{
+    // Design 0136: with nothing configured, the refusal says where `sonde` looked, and names
+    // the local socket a Sonde server listens on, with the --local that reaches it. A closed
+    // port stands in for the default URL, which another copy on this machine may be using.
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-hint"));
+    ASSERT_TRUE(listenWithATool(server, name));
+    QTcpServer probe;
+    ASSERT_TRUE(probe.listen(QHostAddress::LocalHost));
+    const quint16 port = probe.serverPort();
+    probe.close();
+    Client client(QStringLiteral("http://127.0.0.1:%1/mcp").arg(port), { }, std::nullopt, 0, true);
+    const QString why =
+            failure([&] { client.request(QStringLiteral("tools/list"), QJsonObject()); });
+    EXPECT_TRUE(why.contains(QStringLiteral("the default when there's no --url, SONDE_URL, "
+                                            "SONDE_LOCAL or .sonde/config.json.")))
+            << why.toStdString();
+    EXPECT_TRUE(why.contains(QStringLiteral("\n  %1 ").arg(name))) << why.toStdString();
+    EXPECT_TRUE(why.contains(QStringLiteral("pid %1").arg(QCoreApplication::applicationPid())))
+            << why.toStdString();
+    EXPECT_TRUE(why.contains(QStringLiteral("SONDE_LOCAL="))) << why.toStdString();
+
+    // Without a project, the project commands point to it too.
+    const QTemporaryDir tmp;
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(tmp.path());
+    const QString noProject = failure([] { findProject(QString()); });
+    QDir::setCurrent(before);
+    EXPECT_TRUE(noProject.startsWith(QStringLiteral("no .sonde/config.json here")))
+            << noProject.toStdString();
+    EXPECT_TRUE(noProject.contains(QStringLiteral("use --local NAME"))) << noProject.toStdString();
+    EXPECT_TRUE(noProject.contains(QStringLiteral("\n  %1 ").arg(name))) << noProject.toStdString();
+}
+
+TEST(LocalCalls, AUrlTheCallerGaveIsNotExplained)
+{
+    // Only the default is explained: a URL the caller named refuses as before.
+    QTcpServer probe;
+    ASSERT_TRUE(probe.listen(QHostAddress::LocalHost));
+    const quint16 port = probe.serverPort();
+    probe.close();
+    const QString url = QStringLiteral("http://127.0.0.1:%1/mcp").arg(port);
+    Client client(url, { }, std::nullopt);
+    EXPECT_EQ(failure([&] { client.request(QStringLiteral("tools/list"), QJsonObject()); }),
+              QStringLiteral("nothing is listening at %1").arg(url));
+}
+#endif
 
 TEST(LocalCalls, WaitsForAServerThatComesLater)
 {

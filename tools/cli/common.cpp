@@ -3,6 +3,8 @@
 
 #include "common.h"
 
+#include "localname_p.h"
+
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
@@ -11,6 +13,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QLocale>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -124,6 +127,28 @@ void printError(const QString &text)
     static_cast<void>(std::fflush(stdout));
     writeTo(stderr, text + u'\n');
     static_cast<void>(std::fflush(stderr));
+}
+
+QString localSocketHint()
+{
+    constexpr qsizetype kMaxNamed = 5;
+    const QList<LocalName::Listener> found = LocalName::listeners();
+    if (found.isEmpty())
+        return { };
+    QStringList lines{ QStringLiteral("A local socket here may be the application's:") };
+    qsizetype width = 0;
+    for (qsizetype i = 0; i < std::min(found.size(), kMaxNamed); ++i)
+        width = std::max(width, found.at(i).name.size());
+    for (qsizetype i = 0; i < std::min(found.size(), kMaxNamed); ++i) {
+        const LocalName::Listener &l = found.at(i);
+        lines << QStringLiteral("  %1   %2")
+                         .arg(l.name.leftJustified(width), LocalName::describe(l.pid));
+    }
+    if (found.size() > kMaxNamed)
+        lines << QStringLiteral("  and %1 more").arg(found.size() - kMaxNamed);
+    const QString &first = found.first().name;
+    lines << QStringLiteral("Use --local %1, or set SONDE_LOCAL=%1.").arg(first);
+    return lines.join(u'\n');
 }
 
 QString nativePath(const QString &path)

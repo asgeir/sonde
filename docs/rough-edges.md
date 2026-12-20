@@ -78,15 +78,6 @@ the entry links to it.
   `include` can bring them back), or group repeated emissions of one signal across many
   senders into one line.
 
-- **2026-12-19: the `sonde` command inside a container gives no hint about `--local`.**
-  In the same test, `sonde app_info` run inside the application's container, where the
-  server listens on the local socket `kde-mcp`, said "nothing is listening at
-  127.0.0.1:8765" in one run and asked for a `.sonde/config.json` in another, while the
-  MCP tools (through `sonde bridge --docker`) worked; `--local /tmp/kde-mcp` was the
-  answer. Fix: when nothing is configured and the default HTTP endpoint refuses, say
-  which configuration was looked for, and list the local sockets found (as `sonde bridge
-  --docker auto` finds them), with the `--local` to use.
-
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
   the tour's trace chapter run again with `slots` showed no delivery either, and on
@@ -122,6 +113,19 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-19: the `sonde` command inside a container gives no hint about `--local`.**
+  In the same test, `sonde app_info` run inside the application's container, where the
+  server listens on the local socket `kde-mcp`, said "nothing is listening at
+  127.0.0.1:8765" in one run and asked for a `.sonde/config.json` in another, while the
+  MCP tools (through `sonde bridge --docker`) worked; `--local /tmp/kde-mcp` was the
+  answer. Fix: when nothing is configured and the default HTTP endpoint refuses, say
+  which configuration was looked for, and list the local sockets found (as `sonde bridge
+  --docker auto` finds them), with the `--local` to use.
+  Fixed in "Name Sonde's local sockets when sonde finds no server (0136)" (2026-12-20):
+  the refusal says where `sonde` looked and names the sockets Sonde's servers listen on,
+  with the `--local` for each; a record beside each socket keeps other programs' out,
+  which on a desktop are many ([0136](design/0136-pointing-to-the-local-socket.md)).
 
 - **2026-12-20: gdb stops on the stack samples' signal.** In the KDE field test and
   design 0134's measurement, seven runs attached gdb to an application with Sonde, and
