@@ -72,8 +72,10 @@ one you need, when you need it:
 - **Drive it with the input tools:** `input_click`, `input_keys`, `input_text`,
   `input_drag`. Their events enter Qt where the platform's do (the entry points QtTest
   uses), so focus, shortcuts, popups, modal windows and event filters see the same
-  events. They skip the window manager and the platform's focus, and they drop a drag
-  the application starts (QDrag) except on Windows and macOS. When a reproduction fails,
+  events. They skip the window manager and the platform's focus. `input_drag` makes a
+  real drag: one the application starts (QDrag) is carried to the end and released
+  there, as a person's is, except on Windows and macOS; it can't start a drag in
+  another application. When a reproduction fails,
   change the steps before the driver. An input replies once the application is still,
   so don't sleep after it; in a script that drives the application with another tool,
   wait with `sonde state_wait '<json>'`.

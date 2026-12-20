@@ -12,18 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-19: agents don't trust `input_drag` with a real drag, and it can't wait over a
-  target.** In the second KDE field test, all three Sonde runs on a drag-and-drop bug
-  drove the drag with xdotool instead, each saying `input_drag` "probably" sends
-  synthetic events that wouldn't start the application's drag; none tried it. The tool's
-  description ("Press, move in steps, and release: for sliders, scrollbars, splitters,
-  selections and dragging items") says nothing about `QDrag::exec()`; only the skill's
-  `references/driving.md` does, and none of them read it. Behind the belief is a real
-  limit: the bug needed the pointer held over a button until a menu opened on hover, and
-  `input_drag` has `steps` but no pause. Fix: say in the description whether a
-  `QDrag::exec()` drag is dropped (and on which platforms), and add a hold, such as
-  `holdMs` at the end point before the release, or waypoints with pauses.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -96,6 +84,26 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-19: agents don't trust `input_drag` with a real drag, and it can't wait over a
+  target.** In the second KDE field test, all three Sonde runs on a drag-and-drop bug
+  drove the drag with xdotool instead, each saying `input_drag` "probably" sends
+  synthetic events that wouldn't start the application's drag; none tried it. The tool's
+  description ("Press, move in steps, and release: for sliders, scrollbars, splitters,
+  selections and dragging items") says nothing about `QDrag::exec()`; only the skill's
+  `references/driving.md` does, and none of them read it. Behind the belief is a real
+  limit: the bug needed the pointer held over a button until a menu opened on hover, and
+  `input_drag` has `steps` but no pause. Fix: say in the description whether a
+  `QDrag::exec()` drag is dropped (and on which platforms), and add a hold, such as
+  `holdMs` at the end point before the release, or waypoints with pauses.
+  Fixed by design 0134 in "Report the application's drag, and let a drag hold on its
+  way (0134)" (2026-12-20): the description names `QDrag`, the reply says where the drag
+  went, and `via` holds over points. Measured again with three runs: one used
+  `input_drag` with `via` throughout and called it the most helpful tool; the other two
+  read the new wording, "they drop a drag the application starts", as "discard it", and
+  used xdotool. "Drop" means both. Reworded in "Say that input_drag carries an
+  application's drag to the end, not that it drops it" (2026-12-20): the drag "is carried
+  to the end and released there".
 
 - **2026-12-19: an input's "Logged:" lists a stall that ended before the input.** Running
   `python3 tools/check.py pre-push`,

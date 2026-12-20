@@ -208,7 +208,7 @@ interface InputDragArgs {
     /** Y in window coordinates. */
     y?: number;
 }
-/** Press, move in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. A drag the application starts (QDrag) is dropped too, except on Windows and macOS. */
+/** Press, move in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. A drag the application starts (QDrag) is carried to the end and released there, except on Windows and macOS. */
 declare function input_drag(args?: InputDragArgs): SondeResult;
 
 interface InputMoveArgs {
