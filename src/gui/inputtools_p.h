@@ -475,6 +475,15 @@ public:
     ~NestedLoopAnswer();
     Q_DISABLE_COPY_MOVE(NestedLoopAnswer)
 
+    /// @brief Disarms it while the tool itself lets the event loop run on purpose, as a drag
+    ///        does while it holds still over a point (design 0134).
+    void pause();
+    /// @brief Arms it again, for the settle time, after pause().
+    void resume();
+    /// @brief Notes that the tool's last event is being delivered: an answer from a loop it
+    ///        starts doesn't say the rest wait.
+    void lastDelivered() { m_allDelivered = true; }
+
 private:
     /// @brief The timer fired: answer, if the call isn't answered yet.
     void answer();
@@ -482,11 +491,14 @@ private:
     ToolCall m_call; ///< The call.
     std::function<QString()> m_soFar; ///< What was delivered so far.
     QTimer m_timer; ///< The settle time.
+    bool m_allDelivered = false; ///< Whether the last event is being delivered.
 };
 
 /// @brief What holds a nested event loop now: a line for a reply (starting with a line
 ///        break) and `{"window": id, "title": ...}`, or `{}` if Sonde can't tell.
-std::pair<QString, QJsonObject> nestedLoopHolder();
+/// @param allDelivered Whether the call's last event was delivered already, as a drag's
+///        release that opens a menu is (design 0134): the line doesn't say the rest wait.
+std::pair<QString, QJsonObject> nestedLoopHolder(bool allDelivered = false);
 
 /// @brief Whether the application is in the background: no window of it is active. On
 ///        offscreen, Qt keeps the application state active with no focus window, so

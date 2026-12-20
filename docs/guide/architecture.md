@@ -932,7 +932,11 @@ mapping whenever it is not 1:1.
   (`NestedLoopAnswer`, design 0092): the reply names the dialog and has
   `waiting`. `input_drag` sends its moves and release one at a time, each
   carrying on from inside such a loop, so a drag the application starts with
-  `QDrag::exec()` is finished where Qt runs the drag loop itself.
+  `QDrag::exec()` is finished where Qt runs the drag loop itself. A hold
+  (`via`'s `holdMs`) returns, and a timer goes on with the steps; the call is
+  answered once the step that started at the tool's own loop level ends
+  (design 0134). `DragWatch` finds the application's `QDrag` among the
+  objects created during the drag, and notes where the `Drop` event went.
 
 ### Widgets and Quick integrations
 

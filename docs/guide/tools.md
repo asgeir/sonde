@@ -1218,7 +1218,23 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
   sliders, scroll bars, splitters, selections and dragging items within the
   application. A drag the application starts with `QDrag::exec()` is
   dropped where Qt runs the drag loop itself, as on X11, but not on Windows
-  or macOS ([Limitations](reference.md#limitations)).
+  or macOS ([Limitations](reference.md#limitations)). The reply says which
+  it was: "No QDrag started" for a slider or a selection, or "The
+  application started a drag (QDrag); dropped on …", with whether the
+  target accepted it and as which action (`copy`, `move`, `link`), and the
+  same in `drag` in the structured content.
+- `input_drag`'s `via` is a list of up to 10 points to pass through on the
+  way, each an `object` or `x`, `y`, with `holdMs` (up to 10,000) to stay
+  there. While it holds, the application keeps running, inside its own drag
+  loop too, so a hover can open a menu or a folder, and the drag goes on
+  into what appeared. Give the end by `toX`, `toY` when it is something the
+  hold makes appear: an object spec must match something visible when the
+  call starts.
+
+  ```json
+  {"object": "fileView/a.txt", "via": [{"object": "arrowButton", "holdMs": 800}],
+   "toX": 120, "toY": 240}
+  ```
 - `input_scroll` turns the wheel `deltaY` (and `deltaX`) notches: positive
   scrolls down (or right), towards the end, as on a page. It goes through
   Qt's input path, as a person's wheel does, so a window behind a modal

@@ -286,6 +286,11 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
              COMMAND sonde_gui_tests --gtest_filter=GuiTest.ADragTheApplicationStartsIsDropped)
     set_tests_properties(GuiTest.ADragTheApplicationStartsIsDropped.minimal PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    add_test(NAME GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared.minimal
+             COMMAND sonde_gui_tests
+                     --gtest_filter=GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared)
+    set_tests_properties(GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
 endif()
 
 # The ticket-triage example (examples/ticket-triage): its ticket server, Chores' own

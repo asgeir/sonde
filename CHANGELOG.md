@@ -5,6 +5,27 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **`input_drag` says whether the application started a drag, and where it was
+  dropped.** The reply has "No QDrag started" for a slider or a selection, or "The
+  application started a drag (QDrag); dropped on …", with whether the target accepted
+  it and as which action; the structured content has `drag`. Its description now says
+  that such a drag is dropped too, except on Windows and macOS
+  ([driving the application](docs/guide/tools.md#driving-the-application), design 0134).
+- **`input_drag` takes `via`:** up to 10 points to pass through on the way, each with
+  `holdMs` to stay there while the application reacts, inside its own drag loop too,
+  so a drag can wait for a hover to open a menu and go on into it
+  ([driving the application](docs/guide/tools.md#driving-the-application)).
+
+### Changed
+
+- **The server's instructions say an input replies once the application is still,**
+  and the sonde skill's new "Drive it" step says what Sonde's input shares with the
+  platform's and what it skips, and to wait with `sonde state_wait` in a script that
+  drives the application with another tool
+  ([driving the application](docs/guide/tools.md#driving-the-application), design 0134).
+
 ### Fixed
 
 - **An input's `Logged:` block no longer lists a stall that was over before the input

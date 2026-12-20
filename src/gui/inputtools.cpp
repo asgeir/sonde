@@ -29,6 +29,7 @@
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
+#include <QtGui/QDrag>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QStyleHints>
 #include <QtGui/QWheelEvent>
@@ -42,6 +43,8 @@
 #  include <dlfcn.h>
 #endif
 #include <climits>
+#include <cstdint>
+#include <memory>
 #include <cmath>
 #include <utility>
 
@@ -983,45 +986,278 @@ bool resolveDrag(const QJsonObject &args, Target *from, Target *to, QString *err
 ///        that the step started.
 constexpr int kDragLoopMs = 30;
 
-/// @brief The steps of a drag after its press, delivered in order, once each: from the tool,
-///        or from inside a nested event loop one of them started.
+/// @brief Most points a drag passes through on its way (design 0134).
+constexpr qsizetype kMaxViaPoints = 10;
+
+/// @brief Longest hold over one of them, in ms.
+constexpr int kMaxHoldMs = 10000;
+
+/// @brief Most objects created during a drag that are kept to look for its QDrag among.
+constexpr qsizetype kMaxDragChildren = 1000;
+
+/// @brief Whether this platform runs a drag's loop on the platform's own mouse, which Sonde's
+///        input doesn't reach: Windows and macOS (design 0130).
+bool platformRunsDragLoop()
+{
+    const QString name = QGuiApplication::platformName();
+    return name == QLatin1StringView("windows") || name == QLatin1StringView("cocoa");
+}
+
+/// @brief The name of a drop action, for a reply.
+QString dropActionName(Qt::DropAction action)
+{
+    switch (action) {
+    case Qt::CopyAction:
+        return QStringLiteral("copy");
+    case Qt::MoveAction:
+        return QStringLiteral("move");
+    case Qt::LinkAction:
+        return QStringLiteral("link");
+    default:
+        return QStringLiteral("other");
+    }
+}
+
+/// @brief Watches, during a drag, for a drag the application starts (QDrag::exec()), and
+///        where it is dropped (design 0134): from public events only. The QDrag is found
+///        among the objects created meanwhile; its actionChanged() says what the target
+///        under the pointer accepts, as the platform's drag cursor shows it.
+class DragWatch : public QObject
+{
+public:
+    DragWatch() { QCoreApplication::instance()->installEventFilter(this); }
+    ~DragWatch() override
+    {
+        if (QCoreApplication *app = QCoreApplication::instance())
+            app->removeEventFilter(this);
+    }
+    Q_DISABLE_COPY_MOVE(DragWatch)
+
+    /// @brief Looks for the application's QDrag among the objects created so far.
+    void findDrag()
+    {
+        if (m_started)
+            return;
+        for (const QPointer<QObject> &o : std::as_const(m_children)) {
+            if (const auto *drag = qobject_cast<const QDrag *>(o.data())) {
+                m_started = true;
+                connect(drag, &QDrag::actionChanged, this, [this](Qt::DropAction action) {
+                    m_action = action;
+                    m_actionKnown = true;
+                });
+                m_children.clear(); // last: o is one of them
+                return;
+            }
+        }
+    }
+
+    /// @brief The reply's line about the drag, starting with a line break.
+    QString line()
+    {
+        findDrag();
+        if (!m_started) {
+            return QStringLiteral("\nNo QDrag started: the application got a press, moves and "
+                                  "a release.");
+        }
+        QString text = QStringLiteral("\nThe application started a drag (QDrag); ");
+        if (platformRunsDragLoop() && !m_dropEvent) {
+            return text
+                    + QStringLiteral("on this platform its loop waits for the real mouse, so "
+                                     "Sonde's input can't drop it.");
+        }
+        if (!m_dropEvent)
+            return text + QStringLiteral("it ended without a drop.");
+        if (m_droppedOn.isEmpty())
+            return text + QStringLiteral("dropped where nothing takes drops.");
+        text += QStringLiteral("dropped on ") + m_droppedOn;
+        if (m_actionKnown) {
+            text += m_action == Qt::IgnoreAction
+                    ? QStringLiteral(", which didn't accept it.")
+                    : QStringLiteral(", accepted (%1).").arg(dropActionName(m_action));
+        }
+        return text;
+    }
+
+    /// @brief The structured content's `drag`.
+    QJsonObject fields()
+    {
+        findDrag();
+        QJsonObject o{ { QStringLiteral("started"), m_started } };
+        if (!m_droppedOnId.isEmpty())
+            o.insert(QStringLiteral("droppedOn"), m_droppedOnId);
+        if (m_started && m_dropEvent && m_actionKnown) {
+            o.insert(QStringLiteral("accepted"), m_action != Qt::IgnoreAction);
+            if (m_action != Qt::IgnoreAction)
+                o.insert(QStringLiteral("action"), dropActionName(m_action));
+        }
+        return o;
+    }
+
+    /// @brief Keeps the objects created, and notes the drag's events.
+    bool eventFilter(QObject *receiver, QEvent *event) override
+    {
+        switch (event->type()) {
+        case QEvent::ChildAdded:
+            if (!m_started && m_children.size() < kMaxDragChildren) {
+                if (QObject *child = static_cast<QChildEvent *>(event)->child())
+                    m_children.append(child);
+            }
+            break;
+        case QEvent::DragEnter:
+        case QEvent::DragMove:
+            findDrag();
+            break;
+        case QEvent::Drop:
+            findDrag();
+            m_dropEvent = true;
+            if (!receiver->isWindowType()) {
+                m_droppedOn = ObjectTree::describeBrief(receiver);
+                m_droppedOnId = ObjectTree::idFor(receiver);
+                // Qt's own helper children (a view's "qt_scrollarea_viewport") are named by
+                // the widget they belong to, as in the delivery report.
+                if (receiver->objectName().startsWith(QLatin1StringView("qt_"))
+                    && receiver->parent()) {
+                    m_droppedOn +=
+                            QStringLiteral(" of ") + ObjectTree::describeBrief(receiver->parent());
+                }
+            }
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    QList<QPointer<QObject>> m_children; ///< Objects created since, until the QDrag is found.
+    bool m_started = false; ///< Whether the application's QDrag was found.
+    bool m_dropEvent = false; ///< Whether a drop was delivered.
+    QString m_droppedOn; ///< The object the drop was delivered to, if not only a window.
+    QString m_droppedOnId; ///< Its id.
+    Qt::DropAction m_action = Qt::IgnoreAction; ///< What the target under the pointer accepts.
+    bool m_actionKnown = false; ///< Whether the drag said so.
+};
+
+/// @brief One step of a drag after its press.
+struct DragStep
+{
+    /// @brief What the step does.
+    enum Kind : std::uint8_t {
+        Move, ///< Moves the pointer to pos.
+        Hold, ///< Stays still for ms, letting the event loop run.
+        Release, ///< Releases the button at pos.
+    };
+    Kind kind = Move; ///< What it does.
+    QPointF pos; ///< Where.
+    int ms = 0; ///< For a hold: how long.
+};
+
+/// @brief A drag in progress: its steps after the press, delivered in order, once each, from
+///        the tool, from inside a nested event loop one of them started, or from a hold's
+///        timer.
 struct DragSteps
 {
     QPointer<QWindow> window; ///< Where the drag is.
-    QPointF from; ///< Where it was pressed.
-    QPointF to; ///< Where it is released.
-    int steps = 1; ///< Moves between them.
+    QList<DragStep> steps; ///< The steps.
+    qsizetype next = 0; ///< The next step.
     Qt::MouseButton button = Qt::LeftButton; ///< The button held.
     Qt::KeyboardModifiers mods; ///< The modifiers held.
-    int next = 1; ///< The next step: a move up to steps, then the release.
+    QPointer<QWindow> modalBefore; ///< The modal window when the drag began.
+    int baseLevel = 0; ///< The event-loop level the tool was called at.
+    std::unique_ptr<DragWatch> watch; ///< What the application did with the drag.
+    std::unique_ptr<NestedLoopAnswer> early; ///< Answers if a nested loop holds the call.
+    QStringList held; ///< A line for each hold: where, and what was under the pointer.
+    std::function<void()> done; ///< Replies; called once, at the base level, at the end.
+    bool finished = false; ///< Whether done was called.
 };
+
+void deliverDragSteps(const std::shared_ptr<DragSteps> &drag);
+
+/// @brief Goes on with @p drag after a hold, unless a modal window opened meanwhile inside a
+///        nested loop: Qt would give it none of the steps, so the step that started the loop
+///        goes on when it ends.
+void resumeDrag(const std::shared_ptr<DragSteps> &drag)
+{
+    if (loopLevel() != drag->baseLevel && QGuiApplication::modalWindow() != drag->modalBefore)
+        return;
+    drag->early->resume();
+    deliverDragSteps(drag);
+}
 
 /// @brief Delivers the steps of @p drag not delivered yet.
 ///
 /// A step that makes the application start a drag (QDrag::exec()) doesn't return until the
 /// release, which is a later step: so each step arms a timer first, and if that fires, the
 /// step is inside a nested loop, and the rest go from there (the review of 1.15.0). Not
-/// while a modal window opened since @p modalBefore: Qt would give it none of them, so they
-/// wait until it closes.
-void deliverDragSteps(const std::shared_ptr<DragSteps> &drag, const QPointer<QWindow> &modalBefore)
+/// while a modal window opened since the drag began: Qt would give it none of them, so they
+/// wait until it closes. A hold returns, and a timer goes on after it (design 0134).
+void deliverDragSteps(const std::shared_ptr<DragSteps> &drag)
 {
-    while (drag->next <= drag->steps + 1) {
-        const int i = drag->next++;
+    while (drag->next < drag->steps.size()) {
+        const DragStep step = drag->steps.at(drag->next++);
+        if (step.kind == DragStep::Hold) {
+            drag->early->pause();
+            QTimer::singleShot(step.ms, drag->watch.get(), [drag] { resumeDrag(drag); });
+            return;
+        }
         QTimer inLoop;
         inLoop.setSingleShot(true);
-        QObject::connect(&inLoop, &QTimer::timeout, &inLoop, [drag, modalBefore] {
-            if (QGuiApplication::modalWindow() == modalBefore)
-                deliverDragSteps(drag, modalBefore);
+        QObject::connect(&inLoop, &QTimer::timeout, &inLoop, [drag] {
+            if (QGuiApplication::modalWindow() == drag->modalBefore)
+                deliverDragSteps(drag);
         });
         inLoop.start(kDragLoopMs);
-        if (i <= drag->steps) {
-            const QPointF p =
-                    drag->from + (drag->to - drag->from) * (static_cast<double>(i) / drag->steps);
-            mouse(drag->window, QEvent::MouseMove, p, Qt::NoButton, drag->mods, 16);
+        if (step.kind == DragStep::Move) {
+            mouse(drag->window, QEvent::MouseMove, step.pos, Qt::NoButton, drag->mods, 16);
         } else {
-            mouse(drag->window, QEvent::MouseButtonRelease, drag->to, drag->button, drag->mods);
+            drag->early->lastDelivered();
+            mouse(drag->window, QEvent::MouseButtonRelease, step.pos, drag->button, drag->mods);
         }
+        drag->watch->findDrag();
     }
+    if (!drag->finished && loopLevel() == drag->baseLevel) {
+        drag->finished = true;
+        drag->done();
+    }
+}
+
+/// @brief The points a drag passes through (`via`), resolved in @p window.
+/// @return Whether all are valid (@p error set otherwise).
+bool resolveVia(const QJsonObject &args, QWindow *window, QList<std::pair<Target, int>> *via,
+                QString *error)
+{
+    const QJsonValue value = args.value(QStringLiteral("via"));
+    if (value.isUndefined() || value.isNull())
+        return true;
+    const QJsonArray points = value.toArray();
+    if (!value.isArray() || points.size() > kMaxViaPoints) {
+        *error = QStringLiteral("'via' must be a list of at most %1 points").arg(kMaxViaPoints);
+        return false;
+    }
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        QJsonObject point = points.at(i).toObject();
+        point.insert(QStringLiteral("window"), ObjectTree::idFor(window));
+        QString pointError;
+        const auto target = resolveTarget(point, &pointError);
+        if (!target) {
+            *error = QStringLiteral("via[%1]: %2").arg(i).arg(pointError);
+            return false;
+        }
+        if (target->window != window) {
+            *error = QStringLiteral("via[%1] is in another window than the start").arg(i);
+            return false;
+        }
+        via->append(
+                { *target, qBound(0, point.value(QStringLiteral("holdMs")).toInt(0), kMaxHoldMs) });
+    }
+    return true;
+}
+
+/// @brief The moves from @p from to @p to, in @p steps, after @p from.
+void appendMoves(QList<DragStep> *out, QPointF from, QPointF to, int steps)
+{
+    for (int i = 1; i <= steps; ++i)
+        out->append({ DragStep::Move, from + (to - from) * (static_cast<double>(i) / steps), 0 });
 }
 
 /// @brief The input_drag tool.
@@ -1035,6 +1271,11 @@ void mouseDrag(const ToolCall &call)
         call.fail(error);
         return;
     }
+    QList<std::pair<Target, int>> via;
+    if (!resolveVia(args, from.window, &via, &error)) {
+        call.fail(error);
+        return;
+    }
     const auto button = parseButton(args.value(QStringLiteral("button")));
     if (!button) {
         call.fail(QStringLiteral("Unknown button"));
@@ -1044,51 +1285,68 @@ void mouseDrag(const ToolCall &call)
     const int steps = qBound(1, args.value(QStringLiteral("steps")).toInt(10), 200);
 
     const QPointer<QWindow> w = from.window;
-    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const auto drag = std::make_shared<DragSteps>();
+    drag->window = w;
+    drag->button = *button;
+    drag->mods = mods;
+    drag->modalBefore = QGuiApplication::modalWindow();
+    drag->baseLevel = loopLevel();
+    drag->watch = std::make_unique<DragWatch>();
+    QPointF at = from.pos;
+    for (const auto &[point, holdMs] : std::as_const(via)) {
+        appendMoves(&drag->steps, at, point.pos, steps);
+        at = point.pos;
+        if (holdMs > 0) {
+            drag->steps.append({ DragStep::Hold, at, holdMs });
+            drag->held << QStringLiteral("\nHeld %1 ms at %2").arg(holdMs).arg(pointText(point));
+        }
+    }
+    appendMoves(&drag->steps, at, to.pos, steps);
+    drag->steps.append({ DragStep::Release, to.pos, 0 });
+
     const ChangesBefore changes = changesBefore(call, from.window);
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
+    const auto delivery = std::make_shared<QString>();
     mouse(w, QEvent::MouseMove, from.pos, Qt::NoButton, mods, dblInterval + 1);
-    QString delivery;
+    // A drag the application starts (QDrag::exec()) runs a loop of its own.
+    DragSteps *d = drag.get(); // the answer lives in it
+    drag->early = std::make_unique<NestedLoopAnswer>(call, [d, from, to, delivery] {
+        return QStringLiteral("Pressed at %1 to drag to (%2, %3)")
+                       .arg(pointText(from))
+                       .arg(to.pos.x())
+                       .arg(to.pos.y())
+                + *delivery + d->watch->line();
+    });
+    drag->done = [call, d, from, to, delivery, hoverBefore, changes, dblInterval] {
+        dropModifiers(d->window, d->mods);
+        nextTimestamp(dblInterval + 1);
+        const QString line = d->watch->line();
+        const QJsonObject fields{ { QStringLiteral("drag"), d->watch->fields() } };
+        const QString held = d->held.join(QString());
+        const Inactive inactive = pointerInactive(d->window);
+        const QPointer<QWindow> modalBefore = d->modalBefore;
+        d->early.reset();
+        d->watch.reset();
+        finishAfterSettle(
+                call,
+                [a = from, b = to, delivery, line, held, hoverBefore] {
+                    return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
+                                   .arg(a.pos.x())
+                                   .arg(a.pos.y())
+                                   .arg(b.pos.x())
+                                   .arg(b.pos.y())
+                                   .arg(windowText(b.window), hitDescription(b.window, b.pos))
+                            + *delivery + held + line + hoverLine(hoverBefore, b.window, b.pos);
+                },
+                inactive, modalBefore, changes, [fields] { return QJsonObject(fields); });
+    };
     {
-        // A drag the application starts (QDrag::exec()) runs a loop of its own.
-        const NestedLoopAnswer early(call, [&] {
-            return QStringLiteral("Pressed at %1 to drag to (%2, %3)")
-                           .arg(pointText(from))
-                           .arg(to.pos.x())
-                           .arg(to.pos.y())
-                    + delivery;
-        });
-        {
-            const DeliveryRecorder recorder(from.object);
-            mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
-            delivery = recorder.report() + missedTargetNote(recorder, from);
-        }
-        const auto drag = std::make_shared<DragSteps>();
-        drag->window = w;
-        drag->from = from.pos;
-        drag->to = to.pos;
-        drag->steps = steps;
-        drag->button = *button;
-        drag->mods = mods;
-        deliverDragSteps(drag, modalBefore);
+        const DeliveryRecorder recorder(from.object);
+        mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
+        *delivery = recorder.report() + missedTargetNote(recorder, from);
     }
-    dropModifiers(w, mods);
-    nextTimestamp(dblInterval + 1);
-    const Inactive inactive = pointerInactive(w);
-
-    finishAfterSettle(
-            call,
-            [a = from, b = to, delivery, hoverBefore] {
-                return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
-                               .arg(a.pos.x())
-                               .arg(a.pos.y())
-                               .arg(b.pos.x())
-                               .arg(b.pos.y())
-                               .arg(windowText(b.window), hitDescription(b.window, b.pos))
-                        + delivery + hoverLine(hoverBefore, b.window, b.pos);
-            },
-            inactive, modalBefore, changes);
+    deliverDragSteps(drag);
 }
 
 /// @brief Reads a wheel delta argument (in notches) as an angle delta.
@@ -1190,7 +1448,8 @@ void installMouseTools(Server &server)
             pointerSchema({ }), mouseMove);
     addTool(server, "input_drag", "Drag",
             QStringLiteral("Press, move in steps, and release: for sliders, scrollbars, "
-                           "splitters, selections and dragging items."),
+                           "splitters, selections and dragging items. A drag the application "
+                           "starts (QDrag) is dropped too, except on Windows and macOS."),
             pointerSchema({
                     { QStringLiteral("toObject"),
                       Schema::property(JsonType::String, QStringLiteral("Drop target spec.")) },
@@ -1204,6 +1463,11 @@ void installMouseTools(Server &server)
                                            QStringLiteral("Mouse button.")) },
                     { QStringLiteral("steps"),
                       Schema::property(JsonType::Integer, QStringLiteral("Intermediate moves.")) },
+                    { QStringLiteral("via"),
+                      Schema::arrayProperty(
+                              { },
+                              QStringLiteral("Points passed on the way, at most 10: "
+                                             "{object} or {x, y}, with holdMs to stay.")) },
             }),
             mouseDrag);
     addTool(server, "input_scroll", "Scroll",
@@ -1288,29 +1552,36 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
                        });
 }
 
-std::pair<QString, QJsonObject> Input::nestedLoopHolder()
+std::pair<QString, QJsonObject> Input::nestedLoopHolder(bool allDelivered)
 {
     QWindow *holder = QGuiApplication::modalWindow();
     QString what = QStringLiteral("A modal window opened and is waiting for an answer");
     if (!holder) {
+        // The newest popup: one opened from inside another's loop holds the innermost.
         const QWindowList windows = QGuiApplication::topLevelWindows();
-        for (QWindow *w : windows) {
-            if (w->isVisible() && w->type() == Qt::Popup) {
-                holder = w;
+        for (auto it = windows.crbegin(); it != windows.crend(); ++it) {
+            if ((*it)->isVisible() && (*it)->type() == Qt::Popup) {
+                holder = *it;
                 what = QStringLiteral("A popup opened and holds the event loop");
                 break;
             }
         }
     }
     if (!holder) {
-        return { QStringLiteral("\nThe application runs a nested event loop (a dialog's, a "
-                                "menu's or a drag's); the rest of this call's events are "
-                                "delivered when it ends."),
+        return { allDelivered ? QStringLiteral("\nThe application runs a nested event loop (a "
+                                               "dialog's, a menu's or a drag's); all this "
+                                               "call's events were delivered.")
+                              : QStringLiteral("\nThe application runs a nested event loop (a "
+                                               "dialog's, a menu's or a drag's); the rest of "
+                                               "this call's events are delivered when it ends."),
                  { } };
     }
-    return { QStringLiteral("\n%1: %2. Its controls are reachable with the input tools; the "
-                            "rest of this call's events are delivered when it closes.")
-                     .arg(what, Gui::describeWindow(holder)),
+    return { QStringLiteral("\n%1: %2. Its controls are reachable with the input tools%3")
+                     .arg(what, Gui::describeWindow(holder),
+                          allDelivered ? QStringLiteral("; all this call's events were "
+                                                        "delivered.")
+                                       : QStringLiteral("; the rest of this call's events are "
+                                                        "delivered when it closes.")),
              waitingFor(holder) };
 }
 
@@ -1329,11 +1600,21 @@ NestedLoopAnswer::~NestedLoopAnswer()
     m_timer.stop();
 }
 
+void NestedLoopAnswer::pause()
+{
+    m_timer.stop();
+}
+
+void NestedLoopAnswer::resume()
+{
+    m_timer.start();
+}
+
 void NestedLoopAnswer::answer()
 {
     if (m_call.isFinished())
         return;
-    const auto [line, window] = nestedLoopHolder();
+    const auto [line, window] = nestedLoopHolder(m_allDelivered);
     m_call.finish(ToolResult::structured({ { QStringLiteral("waiting"), window } })
                           .setMessage(m_soFar() + line));
 }

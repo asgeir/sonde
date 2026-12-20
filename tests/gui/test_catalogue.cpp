@@ -22,15 +22,17 @@ namespace {
 ///        descriptions work as well (design 0039, docs/field-tests/tool-list.md).
 // 23,100 before app_freeze (design 0063); 23,400 before model_read's "roles" said when to
 // give ["display"], measured to fix a misreading (design 0087); 23,600 before
-// object_inspect's "connections" (design 0125).
-constexpr qsizetype kMaxListBytes = 23700;
+// object_inspect's "connections" (design 0125); 23,700 before input_drag said where a QDrag
+// is dropped, and took "via" (design 0134).
+constexpr qsizetype kMaxListBytes = 23900;
 /// @brief No one tool larger than this.
 constexpr qsizetype kMaxToolBytes = 1700;
 /// @brief The server's instructions, at most this many bytes (about 700 tokens): every
 ///        session pays for them, so they say only what no single tool's description can.
 ///        2,600 before the events paragraph and the signals sentence (design 0072), set to
 ///        what they need: the tool-list runs for 0072 found no other gap to pay for.
-constexpr qsizetype kMaxInstructionsBytes = 2933;
+///        2,933 before saying an input replies once the application is still (design 0134).
+constexpr qsizetype kMaxInstructionsBytes = 2972;
 
 /// @brief Compact JSON size of @p value.
 qsizetype bytes(const QJsonValue &value)

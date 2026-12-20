@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; D2–D5 and D7 implemented, D6's second step to come |
+| **Implemented in** | "Report the application's drag, and let a drag hold on its way (0134)" (2026-12-20) |
 | **Created** | 2026-12-20 |
 | **Updated** | 2026-12-20 |
 | **Related** | [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0098](0098-checking-through-sonde.md) (checking through Sonde), [0122](0122-guidance-agents-find.md) (how to tell whether guidance made a difference), [0123](0123-guidance-agents-reach.md) (guidance that reaches agents), [0130](0130-what-an-input-changed.md) and [0131](0131-what-an-input-logged.md) (what an input's reply says) |
@@ -294,6 +295,44 @@ Assuming the recommendations:
   "except on Windows and macOS" if Wayland drops it too.
 - Whether the shortcut run's doubt would have survived a set-up that didn't name
   xdotool. D6's first step answers it.
+
+## Implementation notes
+
+From "Report the application's drag, and let a drag hold on its way (0134)" (2026-12-20):
+
+- **Whether the target accepted the drop** comes from `QDrag::actionChanged()`: what the
+  target under the pointer accepted on the drag's last move, as the platform's drag
+  cursor shows it. Qt gives no public way to read a `Drop` event's answer after the
+  target has handled it. A target that accepts the moves and then refuses the drop
+  itself would be reported as accepting; none in Qt's own views does.
+- **The QDrag is found** among the objects created during the drag (their `ChildAdded`
+  events, at most 1,000), once a drag event or a step has let its constructor finish:
+  QtGui has no signal for a drag starting.
+- **The lines are worded** "No QDrag started: the application got a press, moves and a
+  release." and "The application started a drag (QDrag); dropped on …, accepted (copy).",
+  close to D3's. A drag that ends with no drop says "it ended without a drop", and one
+  dropped where no widget or item takes drops says "dropped where nothing takes drops".
+- **A hold's line** says how long and where ("Held 800 ms at …"), not what opened: the
+  reply's list of windows that opened (0092, 0130) already names a menu.
+- **The steps of a drag are delivered from timers after a hold,** not from a nested
+  event loop of Sonde's own: that loop would have answered the call early, as a dialog's
+  does, and Sonde's other recorders ignore events in deeper loops. The answer for a
+  nested loop is paused while a hold runs and armed again after it, so a drop that opens
+  a menu with `exec()` is still answered from inside it.
+- **Found by checking in Dolphin (X11):** a drop that opens a menu with `exec()` was
+  answered early, naming the folder menu the hold had opened and saying the rest of the
+  call's events waited, though all had been delivered. The answer for a nested loop now
+  names the newest popup, and says all events were delivered when the last one was. A
+  drop on a view's `qt_scrollarea_viewport` is named by the view, as the delivery report
+  names it.
+- **`via`'s moves** are `steps` moves on each leg, not shared out over the whole drag.
+- **The skill has no "Drive" step:** D5's script line and D7's sentence went into a new
+  "Drive it with the input tools" item under "Running it".
+- **The budgets:** the tool list rises by 200 bytes to 23,900, for the description's
+  clause and `via`; the instructions by 39 to 2,972.
+- **Checked on** the `minimal` platform, which runs Qt's own drag loop as xcb does (a
+  new test holds over a spot until a hidden target appears, and drops on it), and
+  `offscreen` for a drag with no QDrag.
 
 ## References
 
