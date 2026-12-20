@@ -1217,8 +1217,8 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
   `toObject`'s centre) in `steps` moves (10 by default), and releases: for
   sliders, scroll bars, splitters, selections and dragging items within the
   application. A drag the application starts with `QDrag::exec()` is
-  dropped where Qt runs the drag loop itself, as on X11, but not on Windows
-  or macOS ([Limitations](reference.md#limitations)). The reply says which
+  carried to the end and released there, as a person's is, where Qt runs
+  the drag loop itself, as on X11, but not on Windows or macOS ([Limitations](reference.md#limitations)). The reply says which
   it was: "No QDrag started" for a slider or a selection, or "The
   application started a drag (QDrag); dropped on …", with whether the
   target accepted it and as which action (`copy`, `move`, `link`), and the

@@ -1449,7 +1449,8 @@ void installMouseTools(Server &server)
     addTool(server, "input_drag", "Drag",
             QStringLiteral("Press, move in steps, and release: for sliders, scrollbars, "
                            "splitters, selections and dragging items. A drag the application "
-                           "starts (QDrag) is dropped too, except on Windows and macOS."),
+                           "starts (QDrag) is carried to the end and released there, "
+                           "except on Windows and macOS."),
             pointerSchema({
                     { QStringLiteral("toObject"),
                       Schema::property(JsonType::String, QStringLiteral("Drop target spec.")) },

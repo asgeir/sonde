@@ -330,6 +330,12 @@ From "Report the application's drag, and let a drag hold on its way (0134)" (202
   "Drive it with the input tools" item under "Running it".
 - **The budgets:** the tool list rises by 200 bytes to 23,900, for the description's
   clause and `via`; the instructions by 39 to 2,972.
+- **D2's wording was misread.** In D6's second step, two of the three drag runs read
+  "is dropped" (the description) and "they drop a drag" (the skill) as "discarded", and
+  drove the drag with xdotool; the third used `input_drag` with `via` and called it the
+  most helpful tool. Reworded in "Say that input_drag carries an application's drag to
+  the end, not that it drops it" (2026-12-20): such a drag "is carried to the end and
+  released there", within the same budget.
 - **Checked on** the `minimal` platform, which runs Qt's own drag loop as xcb does (a
   new test holds over a spot until a hidden target appears, and drops on it), and
   `offscreen` for a drag with no QDrag.
