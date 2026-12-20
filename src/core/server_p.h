@@ -1156,10 +1156,14 @@ private:
     /// @brief Handles a legacy (2025-03-26) batch, answering with one array line.
     void handleBatch(const std::shared_ptr<Connection> &conn, const SessionPtr &session,
                      const QJsonArray &batch);
+    /// @brief Once listening: forgets a refusal, and leaves the record that marks the socket
+    ///        as Sonde's (design 0136).
+    void listening();
 
     ServerPrivate *d; ///< Server implementation.
     ToolProfile m_profile; ///< The profile its sessions get.
     QLocalServer *m_server = nullptr; ///< Listening socket.
+    QString m_marked; ///< The socket whose record this transport wrote, or empty.
 };
 
 } // namespace Sonde

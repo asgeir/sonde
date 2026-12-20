@@ -78,8 +78,14 @@ Project findProject(const QString &explicitConfig)
                          .arg(nativePath(here.filePath(kOldConfigName))));
         }
         if (!here.cdUp()) {
-            fail(QStringLiteral(
-                    "no .sonde/config.json here or in a parent directory (see sonde --help)"));
+            QString message = QStringLiteral(
+                    "no .sonde/config.json here or in a parent directory (see sonde --help)");
+            if (const QString hint = localSocketHint(); !hint.isEmpty()) {
+                message += QStringLiteral("\nTo call an application's tools without a project, "
+                                          "use --local NAME. ")
+                        + hint;
+            }
+            fail(message);
         }
     }
 }

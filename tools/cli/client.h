@@ -64,9 +64,10 @@ public:
     /// @brief A client of @p url, sending @p token if it isn't empty. With
     ///        @p expectedExecutable, a new session first checks that the server is that
     ///        executable's. While nothing listens at the URL, it keeps trying for
-    ///        @p waitSeconds (`--wait`).
+    ///        @p waitSeconds (`--wait`). With @p defaultUrl, the URL is the default, chosen
+    ///        for want of another: a refusal says so, and names local sockets (design 0136).
     Client(QString url, QString token, std::optional<QString> expectedExecutable,
-           int waitSeconds = 0);
+           int waitSeconds = 0, bool defaultUrl = false);
 
     /// @brief A client of the server @p target names, over a local socket or a container's
     ///        sonde-bridge.
@@ -112,12 +113,16 @@ private:
 
     /// @brief Fails if the server is another build's copy than the expected one.
     void checkExecutable(const QByteArray &session);
+    /// @brief For a refusal at the default URL: where `sonde` looked, and the local sockets
+    ///        it found (design 0136); else empty.
+    [[nodiscard]] QString whereItLooked() const;
 
     QString m_url; ///< See url().
     QString m_token; ///< The bearer token, or empty.
     int m_timeoutMs = 330'000; ///< See setTimeoutMs().
     std::optional<QString> m_expectedExecutable; ///< The executable the server must be.
     int m_waitSeconds = 0; ///< How long to keep trying while nothing listens at the URL.
+    bool m_defaultUrl = false; ///< The URL is the default, for want of another.
     std::optional<QDeadlineTimer> m_waitDeadline; ///< When waiting for the URL ends, once begun.
     Http m_http; ///< Makes the requests.
     std::unique_ptr<Stream> m_stream; ///< Over a socket: the session; else nothing.

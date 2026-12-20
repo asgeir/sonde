@@ -555,6 +555,7 @@ Client clientFrom(const Options &options)
         return Client(target);
     }
     std::optional<QString> expected;
+    bool defaultUrl = false;
     if (url.isEmpty()) {
         if (const auto record = endpointRecord(options.config)) {
             // The URL when there is one, as before; else the socket (design 0109).
@@ -573,19 +574,32 @@ Client clientFrom(const Options &options)
             expected = record->executable;
         } else {
             url = kDefaultUrl;
+            defaultUrl = true;
         }
     }
     const QString token = options.token ? *options.token : qEnvironmentVariable("SONDE_TOKEN");
-    return { url, token, expected, wait };
+    return { url, token, expected, wait, defaultUrl };
 }
 
 Client::Client(QString url, QString token, std::optional<QString> expectedExecutable,
-               int waitSeconds)
+               int waitSeconds, bool defaultUrl)
     : m_url(std::move(url)),
       m_token(std::move(token)),
       m_expectedExecutable(std::move(expectedExecutable)),
-      m_waitSeconds(waitSeconds)
+      m_waitSeconds(waitSeconds),
+      m_defaultUrl(defaultUrl)
 {
+}
+
+QString Client::whereItLooked() const
+{
+    if (!m_defaultUrl)
+        return { };
+    QString text = QStringLiteral(", the default when there's no --url, SONDE_URL, SONDE_LOCAL "
+                                  "or .sonde/config.json.");
+    if (const QString hint = localSocketHint(); !hint.isEmpty())
+        text += u'\n' + hint;
+    return text;
 }
 
 Client::Client(const StreamTarget &target) : m_stream(std::make_unique<Stream>(target)) { }
@@ -643,9 +657,10 @@ Client::Answer Client::post(const QJsonObject &message, const QByteArray &sessio
             printError(QStringLiteral("sonde: waiting for %1").arg(m_url));
         }
         if (m_waitDeadline->hasExpired()) {
-            fail(QStringLiteral("nothing is listening at %1 (waited %2 s)")
+            fail(QStringLiteral("nothing is listening at %1 (waited %2 s)%3")
                          .arg(m_url)
-                         .arg(m_waitSeconds),
+                         .arg(m_waitSeconds)
+                         .arg(whereItLooked()),
                  1);
         }
         QThread::msleep(kRetryIntervalMs);
@@ -653,7 +668,7 @@ Client::Answer Client::post(const QJsonObject &message, const QByteArray &sessio
     }
     if (reply.status == 0) {
         if (reply.error == QNetworkReply::ConnectionRefusedError)
-            fail(QStringLiteral("nothing is listening at %1").arg(m_url), 1);
+            fail(QStringLiteral("nothing is listening at %1%2").arg(m_url, whereItLooked()), 1);
         if (reply.error == QNetworkReply::OperationCanceledError
             || reply.error == QNetworkReply::TimeoutError) {
             fail(QStringLiteral("timed out"), 1);

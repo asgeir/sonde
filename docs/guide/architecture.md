@@ -294,7 +294,10 @@ array line.
 name and refuses if so. This check is necessary because `QLocalServer` with
 socket options creates the socket elsewhere and renames it into place, which
 would otherwise silently take over another process's socket. A leftover file
-from a crashed process is removed.
+from a crashed process is removed. Once listening, it writes `NAME.sonde`
+beside the socket, holding its process id, and removes it when it goes, so
+`sonde` can tell Sonde's sockets from other programs' (design 0136,
+`src/core/localname_p.h`).
 
 ### The bridge (`tools/bridge/main.cpp`)
 

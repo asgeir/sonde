@@ -37,6 +37,8 @@ LocalTransport::LocalTransport(ServerPrivate *server, ToolProfile profile)
 
 LocalTransport::~LocalTransport()
 {
+    if (!m_marked.isEmpty())
+        LocalName::clearMarker(m_marked, QCoreApplication::applicationPid());
     const auto sockets = m_server->findChildren<QLocalSocket *>();
     // Ending a session writes the end of its subscriptions/listen requests (design 0073),
     // which abort() would throw away while it is still queued: on Windows a named pipe has
@@ -79,14 +81,14 @@ bool LocalTransport::listen(const QString &name)
         }
     }
     if (m_server->listen(name)) {
-        LocalName::clearRefusal(name);
+        listening();
         return true;
     }
     if (m_server->serverError() == QAbstractSocket::AddressInUseError) {
         // A stale socket file from a crashed process.
         QLocalServer::removeServer(name);
         if (m_server->listen(name)) {
-            LocalName::clearRefusal(name);
+            listening();
             return true;
         }
     }
@@ -94,6 +96,14 @@ bool LocalTransport::listen(const QString &name)
     qWarning("Sonde: cannot listen on local socket '%s': %s", qPrintable(name),
              qPrintable(problem.isEmpty() ? m_server->errorString() : problem));
     return false;
+}
+
+void LocalTransport::listening()
+{
+    LocalName::clearRefusal(m_server->serverName());
+    // Beside the socket, so `sonde` can tell Sonde's from other programs' (design 0136).
+    m_marked = m_server->fullServerName();
+    LocalName::writeMarker(m_marked, QCoreApplication::applicationPid());
 }
 
 QString LocalTransport::fullServerName() const

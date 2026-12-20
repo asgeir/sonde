@@ -32,6 +32,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   sampled with `SIGRTMIN + 3`, as before, and `app_status` says so
   ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples), design
   0135).
+- **When `sonde` finds no server, it names the local sockets Sonde listens on,** each
+  with the process that holds it and the `--local` that reaches it, after saying where
+  it looked (`--url`, `SONDE_URL`, `SONDE_LOCAL`, `.sonde/config.json`); project
+  commands such as `sonde status` name them too when there is no project. Sonde's
+  server marks its socket with a record beside it, `NAME.sonde`, so other programs'
+  aren't named
+  ([the agent loop](docs/guide/agent-loop.md#3-choose-how-the-agent-connects), design
+  0136).
 
 ### Fixed
 
