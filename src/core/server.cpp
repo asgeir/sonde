@@ -315,7 +315,12 @@ void ServerPrivate::describeStackSampling(QString &text, QJsonObject &fields) co
                 QJsonObject{ { QStringLiteral("on"), false }, { QStringLiteral("why"), note } });
         return;
     }
-    fields.insert(QStringLiteral("stackSamples"), QJsonObject{ { QStringLiteral("on"), true } });
+    QJsonObject samples{ { QStringLiteral("on"), true } };
+    if (const QString signalNote = Detail::StackCapture::signalNote(); !signalNote.isEmpty()) {
+        text += QStringLiteral("\nStack samples during stalls: on; %1.").arg(signalNote);
+        samples.insert(QStringLiteral("note"), signalNote);
+    }
+    fields.insert(QStringLiteral("stackSamples"), samples);
     for (const auto &sampler : running) {
         const Detail::StackSampler::Stall stall = sampler->currentStall();
         if (stall.isEmpty())

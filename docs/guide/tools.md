@@ -2025,11 +2025,17 @@ Other threads, at 2.0 s:
 **What it costs, and turning it off.** Nothing is sampled while the main
 thread responds, nor while the server isn't listening. On macOS and Windows
 the main thread is suspended for a few microseconds, and can't tell. On
-Linux a sample is taken by a signal (`SIGRTMIN + 3`): a blocking call that
-the kernel doesn't restart, such as `poll()` or `nanosleep()`, returns early
-with `EINTR`. Qt's own waits retry; code that doesn't would see an error. If
-the application handles that signal itself, Sonde leaves it alone and
-samples nothing; `SONDE_STACK_SAMPLES_SIGNAL` names another. To turn samples
+Linux a sample is taken by a signal, `SIGURG`, which a debugger such as gdb
+passes through without stopping (design
+[0135](../design/0135-stack-samples-a-debugger-lets-through.md)): a blocking
+call that the kernel doesn't restart, such as `poll()` or `nanosleep()`,
+returns early with `EINTR`. Qt's own waits retry; code that doesn't would see
+an error. If the application handles `SIGURG` itself, Sonde leaves it alone
+and uses `SIGRTMIN + 3`, which gdb stops on until told
+`handle SIG37 nostop noprint pass` (37 is the usual number; `app_status` says
+which it is). If the application handles both, Sonde samples nothing.
+`SONDE_STACK_SAMPLES_SIGNAL` names another signal, and then only that one is
+tried. To turn samples
 off, set `SONDE_STACK_SAMPLES=off`, or call
 `server.setStackSampling(Sonde::StackSampling::Off)` in the application.
 `app_status` says whether samples are on, and why not if they're off.

@@ -307,8 +307,8 @@ public:
     ///        only while the server listens. Choose StackSampling::Off if the application
     ///        can't have that: on Linux a sample is taken by a signal, which makes a blocking
     ///        call such as poll() return early with EINTR, and needs a signal the application
-    ///        doesn't use (SIGRTMIN + 3, or SONDE_STACK_SAMPLES_SIGNAL). The user turns it off
-    ///        with SONDE_STACK_SAMPLES=off. Off also refuses app_stall_arm.
+    ///        doesn't use (SIGURG, else SIGRTMIN + 3, or SONDE_STACK_SAMPLES_SIGNAL). The user
+    ///        turns it off with SONDE_STACK_SAMPLES=off. Off also refuses app_stall_arm.
     void setStackSampling(StackSampling sampling);
     /// @brief Whether stall events carry stack samples (see setStackSampling()).
     StackSampling stackSampling() const;

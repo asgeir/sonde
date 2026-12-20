@@ -14,6 +14,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
 #include <QtCore/QList>
+#include <QtCore/QScopeGuard>
 #include <QtCore/QMutex>
 #include <QtCore/QThread>
 
@@ -727,28 +728,98 @@ TEST(StackSampleKind, MergedWaitingSamplesAreStillADelay)
 #if defined(Q_OS_LINUX)
 namespace {
 void applicationHandler(int /*signal*/) { }
+
+/// @brief Puts applicationHandler() on @p sig until it goes, as an application's own.
+class ApplicationHandler
+{
+public:
+    /// @brief Installs it on @p sig.
+    explicit ApplicationHandler(int sig) : m_sig(sig)
+    {
+        struct sigaction sa = { };
+        sa.sa_handler = applicationHandler;
+        sigemptyset(&sa.sa_mask);
+        sigaction(m_sig, &sa, &m_previous);
+    }
+    /// @brief Puts back what was there.
+    ~ApplicationHandler() { sigaction(m_sig, &m_previous, nullptr); }
+    ApplicationHandler(const ApplicationHandler &) = delete;
+    ApplicationHandler &operator=(const ApplicationHandler &) = delete;
+    /// @brief Whether the application's handler is still on the signal.
+    [[nodiscard]] bool stillThere() const
+    {
+        struct sigaction now = { };
+        sigaction(m_sig, nullptr, &now);
+        return now.sa_handler == &applicationHandler;
+    }
+
+private:
+    int m_sig; ///< The signal.
+    struct sigaction m_previous = { }; ///< What was on it before.
+};
 } // namespace
+
+TEST_F(StackSamplesTest, SamplesUseASignalDebuggersLetThrough)
+{
+    // gdb passes SIGURG through without stopping, as it doesn't a real-time signal (0135).
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event e = blockUntilSampled(700);
+    ASSERT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
+            << e.message.toStdString();
+    EXPECT_EQ(Detail::StackCapture::signalNumber(), SIGURG);
+    EXPECT_TRUE(Detail::StackCapture::signalNote().isEmpty());
+}
+
+TEST_F(StackSamplesTest, AnApplicationHandlingSIGURGIsSampledWithAnotherSignal)
+{
+    // The application handles SIGURG: Sonde leaves it, samples with SIGRTMIN + 3, and says so.
+    const ApplicationHandler urg(SIGURG);
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event e = blockUntilSampled(700);
+    ASSERT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
+            << e.message.toStdString();
+    EXPECT_TRUE(urg.stillThere());
+    EXPECT_EQ(Detail::StackCapture::signalNumber(), SIGRTMIN + 3);
+    LocalClient c(name);
+    c.initialize();
+    const QString status = c.callToolText(QStringLiteral("app_status"));
+    EXPECT_TRUE(status.contains(QStringLiteral("the application handles SIGURG, so stack "
+                                               "samples use signal")))
+            << status.toStdString();
+}
 
 TEST_F(StackSamplesTest, AnApplicationHandlerOnTheSignalIsLeftAlone)
 {
-    // The application handles the signal Sonde would use: Sonde doesn't take it over.
-    const int sig = SIGRTMIN + 3;
-    struct sigaction previous = { };
-    struct sigaction sa = { };
-    sa.sa_handler = applicationHandler;
-    sigemptyset(&sa.sa_mask);
-    sigaction(sig, &sa, &previous);
+    // The application handles both signals Sonde would use: Sonde takes over neither.
+    const ApplicationHandler urg(SIGURG);
+    const ApplicationHandler rt(SIGRTMIN + 3);
     ASSERT_TRUE(server.listenLocal(name));
     const Event e = blockAndReport(500);
-    struct sigaction now = { };
-    sigaction(sig, nullptr, &now);
-    EXPECT_EQ(now.sa_handler, &applicationHandler);
+    EXPECT_TRUE(urg.stillThere());
+    EXPECT_TRUE(rt.stillThere());
     EXPECT_FALSE(e.data.contains(QStringLiteral("samples")));
     LocalClient c(name);
     c.initialize();
     EXPECT_TRUE(c.callToolText(QStringLiteral("app_status"))
-                        .contains(QStringLiteral("already handles signal")));
-    sigaction(sig, &previous, nullptr);
+                        .contains(QStringLiteral("already handles SIGURG and signal")));
+}
+
+TEST_F(StackSamplesTest, TheUsersSignalHasNoFallback)
+{
+    // SONDE_STACK_SAMPLES_SIGNAL names a signal the application handles: samples are off,
+    // though SIGURG is free; the user chose.
+    const int sig = SIGRTMIN + 4;
+    const ApplicationHandler own(sig);
+    qputenv("SONDE_STACK_SAMPLES_SIGNAL", QByteArray::number(sig));
+    const auto unset = qScopeGuard([] { qunsetenv("SONDE_STACK_SAMPLES_SIGNAL"); });
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event e = blockAndReport(500);
+    EXPECT_TRUE(own.stillThere());
+    EXPECT_FALSE(e.data.contains(QStringLiteral("samples")));
+    LocalClient c(name);
+    c.initialize();
+    EXPECT_TRUE(c.callToolText(QStringLiteral("app_status"))
+                        .contains(QStringLiteral("already handles signal %1").arg(sig)));
 }
 #endif
 

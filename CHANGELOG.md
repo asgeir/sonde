@@ -26,6 +26,12 @@ documents in [docs/design/](docs/design/README.md) say why.
   platform's and what it skips, and to wait with `sonde state_wait` in a script that
   drives the application with another tool
   ([driving the application](docs/guide/tools.md#driving-the-application), design 0134).
+- **On Linux, stack samples are taken with `SIGURG`,** which gdb passes through, so a
+  debugger attached to the application no longer stops on every sample, and stalls are
+  still sampled while it is attached. An application that handles `SIGURG` itself is
+  sampled with `SIGRTMIN + 3`, as before, and `app_status` says so
+  ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples), design
+  0135).
 
 ### Fixed
 

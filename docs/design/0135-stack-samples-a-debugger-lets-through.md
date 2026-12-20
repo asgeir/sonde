@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Sample with SIGURG, which debuggers pass through (0135)" (2026-12-20) |
 | **Created** | 2026-12-20 |
 | **Updated** | 2026-12-20 |
 | **Updates** | [0016](0016-main-thread-stack-samples.md) (main-thread stack samples) |
@@ -135,6 +136,21 @@ Assuming the recommendations:
 
 - **lldb on Linux:** whether it stops on `SIGURG` by default. Not checked; gdb is what
   the field tests used.
+
+## Implementation notes
+
+From "Sample with SIGURG, which debuggers pass through (0135)" (2026-12-20):
+
+- **`app_status` says the fallback** on its own line, "Stack samples during stalls: on;
+  the application handles SIGURG, so stack samples use signal 37, which a debugger such
+  as gdb stops on.", and in `stackSamples.note`; the log has the same once. A stall
+  event says nothing of it: its samples are there either way.
+- **An application that ignores `SIGURG`** (`SIG_IGN`) counts as handling it, as it did
+  for `SIGRTMIN + 3`: Sonde doesn't undo what the application set.
+- **The signal is chosen once per process,** when sampling first starts, as before: an
+  application that installs its own `SIGURG` handler later replaces Sonde's, and
+  sampling turns off with the reason it already gave ("the application replaced Sonde's
+  handler").
 
 ## References
 

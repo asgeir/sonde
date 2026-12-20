@@ -30,14 +30,6 @@ the entry links to it.
   drag starts, say what may have stopped it: the window inactive, the press not on what
   it hit, the moves shorter than the platform's drag distance.
 
-- **2026-12-20: gdb stops on the stack samples' signal.** In the KDE field test and
-  design 0134's measurement, seven runs attached gdb to an application with Sonde, and
-  each stopped on `SIG37` (Sonde's `SIGRTMIN + 3`, `src/core/stackcapture.cpp`) until it
-  found `handle SIG37 nostop noprint pass`. The guides name the signal
-  ([stack samples](guide/tools.md#where-the-main-thread-was-stack-samples)) but not what
-  it does to a debugger. Fix: a line in the guide and the skill on debugging alongside
-  Sonde (the `handle` command, or `SONDE_STACK_SAMPLES=off`).
-
 - **2026-12-20: a crash shows only as "not running".** In the same tests, three runs'
   applications crashed (a fix that closed a menu inside its own drop handler).
   `sonde-bridge` answered "The application is not running (it may be restarting or have
@@ -130,6 +122,18 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-20: gdb stops on the stack samples' signal.** In the KDE field test and
+  design 0134's measurement, seven runs attached gdb to an application with Sonde, and
+  each stopped on `SIG37` (Sonde's `SIGRTMIN + 3`, `src/core/stackcapture.cpp`) until it
+  found `handle SIG37 nostop noprint pass`. The guides name the signal
+  ([stack samples](guide/tools.md#where-the-main-thread-was-stack-samples)) but not what
+  it does to a debugger. Fix: a line in the guide and the skill on debugging alongside
+  Sonde (the `handle` command, or `SONDE_STACK_SAMPLES=off`).
+  Fixed in "Sample with SIGURG, which debuggers pass through (0135)" (2026-12-20):
+  samples use `SIGURG`, which gdb passes through by default, as Go's runtime does for its
+  own signal; `SIGRTMIN + 3` only when the application handles `SIGURG`, and
+  `app_status` says so ([0135](design/0135-stack-samples-a-debugger-lets-through.md)).
 
 - **2026-12-19: agents don't trust `input_drag` with a real drag, and it can't wait over a
   target.** In the second KDE field test, all three Sonde runs on a drag-and-drop bug

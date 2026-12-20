@@ -39,7 +39,7 @@ class SONDE_CORE_EXPORT StackCapture
 public:
     /// @brief Makes the calling thread the target. Call it on that thread. Returns why it
     ///        can't, or an empty string: another thread is already the target, or (Linux)
-    ///        the application has a handler on the signal Sonde would use.
+    ///        the application has handlers on the signals Sonde would use.
     static QString prepare();
     /// @brief Stops targeting the thread; call it once no capture() can be running.
     static void release();
@@ -49,6 +49,9 @@ public:
     static QString capture(RawStack &out, std::chrono::milliseconds timeout);
     /// @brief The signal used on Linux, or 0.
     static int signalNumber();
+    /// @brief Linux: why the signal isn't SIGURG, which a debugger passes through, when the
+    ///        application handles SIGURG (design 0135); otherwise an empty string.
+    static QString signalNote();
 
     /// @brief Another thread of the process, to sample once (design 0061).
     struct OtherThread
