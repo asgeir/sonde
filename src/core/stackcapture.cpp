@@ -138,6 +138,7 @@ int g_eventFd = -1; // NOLINT: written by the handler when the sample is ready
 pthread_t g_target; // NOLINT: the thread signalled
 pid_t g_targetTid = 0; // NOLINT: its id
 int g_signal = 0; // NOLINT: the signal used, once installed
+std::atomic<bool> g_fellBack{ false }; // NOLINT: SIGURG was taken, SIGRTMIN + 3 is used
 std::atomic<bool> g_targetSet{ false }; // NOLINT: a thread is the target
 std::atomic<bool> g_stopped{ false }; // NOLINT: a handler never finished; sampling is off
 std::atomic<bool> g_holdForTest{ false }; // NOLINT: tests keep the handler waiting
@@ -255,12 +256,61 @@ SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/,
     errno = savedErrno;
 }
 
-/// @brief The signal to use: SONDE_STACK_SAMPLES_SIGNAL, or SIGRTMIN + 3.
-int chosenSignal()
+/// @brief The signal SONDE_STACK_SAMPLES_SIGNAL names, or 0.
+int signalFromEnvironment()
 {
     bool ok = false;
     const int fromEnv = qEnvironmentVariableIntValue("SONDE_STACK_SAMPLES_SIGNAL", &ok);
-    return ok && fromEnv > 0 ? fromEnv : SIGRTMIN + 3;
+    return ok && fromEnv > 0 ? fromEnv : 0;
+}
+
+/// @brief Whether the application has a handler of its own on @p sig, in @p handled.
+///        Returns why the signal can't be read, or an empty string.
+QString applicationHandles(int sig, bool *handled)
+{
+    struct sigaction current = { };
+    if (sigaction(sig, nullptr, &current) != 0)
+        return QStringLiteral("signal %1 can't be used").arg(sig);
+    *handled = (current.sa_flags & SA_SIGINFO) != 0 ? current.sa_sigaction != nullptr
+                                                    : current.sa_handler != SIG_DFL;
+    return { };
+}
+
+/// @brief The signal to sample with (design 0135): SONDE_STACK_SAMPLES_SIGNAL if set, else
+///        SIGURG, which debuggers pass through, else SIGRTMIN + 3. Sets @p sig, and
+///        @p fellBack when SIGURG was taken. Returns why none can be used, or an empty string.
+QString chooseSignal(int *sig, bool *fellBack)
+{
+    *fellBack = false;
+    bool handled = false;
+    if (const int fromEnv = signalFromEnvironment(); fromEnv > 0) {
+        if (QString err = applicationHandles(fromEnv, &handled); !err.isEmpty())
+            return err;
+        if (handled) {
+            return QStringLiteral("the application already handles signal %1; set "
+                                  "SONDE_STACK_SAMPLES_SIGNAL to a free one")
+                    .arg(fromEnv);
+        }
+        *sig = fromEnv;
+        return { };
+    }
+    if (QString err = applicationHandles(SIGURG, &handled); !err.isEmpty())
+        return err;
+    if (!handled) {
+        *sig = SIGURG;
+        return { };
+    }
+    const int fallback = SIGRTMIN + 3;
+    if (QString err = applicationHandles(fallback, &handled); !err.isEmpty())
+        return err;
+    if (handled) {
+        return QStringLiteral("the application already handles SIGURG and signal %1; set "
+                              "SONDE_STACK_SAMPLES_SIGNAL to a free one")
+                .arg(fallback);
+    }
+    *sig = fallback;
+    *fellBack = true;
+    return { };
 }
 
 /// @brief Empties the eventfd of anything a handler wrote for an earlier request.
@@ -300,18 +350,10 @@ QString StackCapture::prepare()
     if (g_targetSet.load())
         return QStringLiteral("another thread's stalls are already being sampled");
     if (g_signal == 0) {
-        const int sig = chosenSignal();
-        struct sigaction current = { };
-        if (sigaction(sig, nullptr, &current) != 0)
-            return QStringLiteral("signal %1 can't be used").arg(sig);
-        const bool hasHandler = (current.sa_flags & SA_SIGINFO) != 0
-                ? current.sa_sigaction != nullptr
-                : current.sa_handler != SIG_DFL;
-        if (hasHandler) {
-            return QStringLiteral("the application already handles signal %1; set "
-                                  "SONDE_STACK_SAMPLES_SIGNAL to a free one")
-                    .arg(sig);
-        }
+        int sig = 0;
+        bool fellBack = false;
+        if (QString why = chooseSignal(&sig, &fellBack); !why.isEmpty())
+            return why;
         if (g_eventFd < 0) {
             g_eventFd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
             if (g_eventFd < 0)
@@ -331,8 +373,12 @@ QString StackCapture::prepare()
         if (sigaction(sig, &sa, nullptr) != 0)
             return QStringLiteral("signal %1 can't be used").arg(sig);
         // The handler stays installed: a signal still on its way after release() must
-        // not meet the default action, which for this signal ends the process.
+        // not meet the default action, which for a real-time signal ends the process.
         g_signal = sig;
+        g_fellBack.store(fellBack);
+        if (fellBack) {
+            qWarning("Sonde: %s", qPrintable(StackCapture::signalNote()));
+        }
     } else {
         // Installed before: check the application hasn't replaced it since.
         struct sigaction current = { };
@@ -356,6 +402,15 @@ void StackCapture::release()
 int StackCapture::signalNumber()
 {
     return g_signal;
+}
+
+QString StackCapture::signalNote()
+{
+    if (!g_fellBack.load())
+        return { };
+    return QStringLiteral("the application handles SIGURG, so stack samples use signal %1, "
+                          "which a debugger such as gdb stops on")
+            .arg(g_signal);
 }
 
 namespace {
@@ -607,6 +662,11 @@ int StackCapture::signalNumber()
     return 0;
 }
 
+QString StackCapture::signalNote()
+{
+    return { };
+}
+
 QString StackCapture::capture(RawStack &out, std::chrono::milliseconds /*timeout*/)
 {
     if (!g_targetSet.load())
@@ -722,6 +782,11 @@ void StackCapture::release()
 int StackCapture::signalNumber()
 {
     return 0;
+}
+
+QString StackCapture::signalNote()
+{
+    return { };
 }
 
 namespace {
@@ -918,6 +983,11 @@ void StackCapture::release() { }
 int StackCapture::signalNumber()
 {
     return 0;
+}
+
+QString StackCapture::signalNote()
+{
+    return { };
 }
 
 QString StackCapture::capture(RawStack &, std::chrono::milliseconds)
