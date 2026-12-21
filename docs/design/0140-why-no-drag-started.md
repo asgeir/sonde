@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Say why no drag started (0140)" (2026-12-21) |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-21 |
 | **Related** | [0078](0078-acting-on-an-inactive-window.md) (an inactive window), [0130](0130-what-an-input-changed.md) (what an input changed), [0134](0134-beliefs-at-the-point-of-choice.md) (the application's drag) |
@@ -185,6 +186,45 @@ The reply's other lines don't change. The guide's `input_drag` paragraph in
 - Whether the press's receiver is the right object to compare the moves against when a
   view forwards its press to a child, as a scroll area's viewport does. The delivery
   report names a `qt_` viewport by its view; the check should treat the two as one.
+
+## Implementation notes
+
+From "Say why no drag started (0140)" (2026-12-21):
+
+- **The open question on an inactive window is answered, for KDE.** In the measurement's
+  Dolphin, with the keyboard focus in another window, `input_drag` on a file replied that
+  every check held. gdb showed `KItemListController::startDragging()` calling
+  `QDrag::exec()` on each of the 10 moves. Its QDrag is made with
+  `QApplication::activeWindow()` as its parent, which is null when none of the
+  application's widget windows is active; and Qt 6.8's `QDragManager::drag()` calls
+  `deleteLater()` on a QDrag with no source and returns `IgnoreAction`. With the focus in
+  the window, the same call started a drag. That is the likely cause of the run in the
+  motivation, after xdotool and gdb had moved the focus.
+- **Sonde didn't see such a QDrag:** it finds the QDrag among the children created during
+  the drag, and one with no parent is nobody's child. It is now found by its
+  `DeferredDelete` event, and the reply says "No drag started: the application made a
+  QDrag with no source (no parent) 10 time(s), and Qt ignores such a drag", with where
+  the keyboard focus was; `drag` has `sourceless`. The deletion comes when the event loop
+  runs again, so the line is built after the settle time, and a call with `settleMs: 0`
+  doesn't see it. This is beyond D1's checks: it reports what the application did, not
+  what Sonde's events did.
+- **The window's check is where the keyboard focus was** (`QGuiApplication::focusWindow()`),
+  not `QWindow::isActive()`, which is also true when a transient child of the window has
+  the focus: a window Sonde opened with `ui_open` made Dolphin's main window "active"
+  though `QApplication::activeWindow()` was null. The all-held line says "in the window
+  with the keyboard focus", or "while the keyboard focus was in …", or "while no window
+  of the application had the keyboard focus", in place of D2's "in an (in)active window".
+- **The press's object** is the last object the press was delivered to: the one that
+  took it, or the last to ignore it. Sonde can't read whether the last accepted it, so
+  the first check is that the press reached an object at all.
+- **A follow-up** is in [rough-edges.md](../rough-edges.md): `input_drag` could make the
+  window active inside Qt for the call, as the keyboard tools do
+  ([0079](0079-activating-a-window-inside-qt.md)), so that a KDE file view in the
+  background starts its drag.
+- **Checked** with unit tests on `offscreen` (each failed check, the all-held line, and a
+  QDrag with no source), in parts-bin's table through `build/sonde` (a selection drag:
+  all held; a 3 px drag: too short), and in Dolphin in the measurement's image, with this
+  branch's Sonde injected.
 
 ## References
 

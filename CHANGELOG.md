@@ -20,9 +20,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **`input_drag` says whether the application started a drag, and where it was
   dropped.** The reply has "No QDrag started" for a slider or a selection, or "The
   application started a drag (QDrag); dropped on …", with whether the target accepted
-  it and as which action; the structured content has `drag`. Its description now says
-  that such a drag is carried to the end and released there, except on Windows and
-  macOS
+  it and as which action; the structured content has `drag`. When none started, it
+  says why, if Sonde's events are the reason: the press reached no object, the moves
+  went to another object than the press, or not as far as the platform's drag distance;
+  or else that they met all of these, so the application chose not to start one.
+  A QDrag the application made with no source, which Qt ignores, is reported as one,
+  with where the keyboard focus was: KDE's file views make one when their window
+  isn't active (design 0140). Its description now says that such a drag is carried to the end and
+  released there, except on Windows and macOS
   ([driving the application](docs/guide/tools.md#driving-the-application), design 0134).
 - **`input_drag` takes `via`:** up to 10 points to pass through on the way, each with
   `holdMs` to stay there while the application reacts, inside its own drag loop too,
