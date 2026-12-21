@@ -11,7 +11,9 @@
 #include <QtGui/QAction>
 #include <QtGui/QDrag>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QStyleHints>
 #include <QtGui/QWheelEvent>
+#include <QtGui/QWindow>
 #include <QtWidgets/QApplication>
 #include <QtQml/QQmlComponent>
 #include <QtQuick/QQuickItem>
@@ -1264,6 +1266,229 @@ TEST_F(GuiTest, ADragRefusesBadViaPoints)
                               { QStringLiteral("object"), QStringLiteral("noSuchThing") } } })
                         .startsWith(QStringLiteral("via[0]: ")));
     EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+}
+
+namespace {
+
+/// @brief The structured content's `drag` of an input_drag reply.
+QJsonObject dragFields(const QJsonObject &r)
+{
+    return r.value(QStringLiteral("structuredContent"))
+            .toObject()
+            .value(QStringLiteral("drag"))
+            .toObject();
+}
+
+/// @brief A widget that, when pressed, gives the mouse to another: as a popup that opens on
+///        a press takes the moves after it.
+class GivesTheMouseAway : public QWidget
+{
+public:
+    /// @brief A widget in @p parent that gives the mouse to @p to.
+    GivesTheMouseAway(QWidget *parent, QWidget *to) : QWidget(parent), m_to(to) { }
+
+protected:
+    /// @brief Takes the press, and gives the mouse away.
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        e->accept();
+        m_to->grabMouse();
+    }
+
+private:
+    QWidget *m_to; ///< Who gets the mouse.
+};
+
+/// @brief A widget that takes the mouse it is given, and lets it go on the release.
+class TakesTheMouse : public QWidget
+{
+public:
+    using QWidget::QWidget;
+
+protected:
+    /// @brief Takes the moves.
+    void mouseMoveEvent(QMouseEvent *e) override { e->accept(); }
+    /// @brief Lets the mouse go.
+    void mouseReleaseEvent(QMouseEvent *e) override
+    {
+        e->accept();
+        releaseMouse();
+    }
+};
+
+} // namespace
+
+// Design 0140: when no QDrag started, the reply names the first of a drag's needs that
+// Sonde's events didn't meet. Moves shorter than the drag distance:
+TEST_F(GuiTest, NoDragSaysTheMovesWereTooShort)
+{
+    QWidget window;
+    window.setObjectName(QStringLiteral("shortDragWindow"));
+    window.resize(200, 200);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 150, 150);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    const int distance = QGuiApplication::styleHints()->startDragDistance();
+    QJsonObject args = centerOf(source);
+    const int x = args.value(QStringLiteral("x")).toInt();
+    const int y = args.value(QStringLiteral("y")).toInt();
+    args.insert(QStringLiteral("toX"), x + 1);
+    args.insert(QStringLiteral("toY"), y + 2);
+    const QJsonObject r = call(QStringLiteral("input_drag"), args);
+    const QString text = resultText(r);
+    EXPECT_EQ(source->started, 0);
+    EXPECT_TRUE(text.contains(QStringLiteral("\nNo QDrag started: the moves went 3 px from the "
+                                             "press; a drag needs %1 (the platform's drag "
+                                             "distance).")
+                                      .arg(distance)))
+            << text.toStdString();
+    const QJsonObject drag = dragFields(r);
+    EXPECT_FALSE(drag.value(QStringLiteral("started")).toBool());
+    EXPECT_EQ(drag.value(QStringLiteral("pressTakenBy")).toString(), ObjectTree::idFor(source));
+    EXPECT_EQ(drag.value(QStringLiteral("movesTo")).toString(), ObjectTree::idFor(source));
+    EXPECT_TRUE(drag.value(QStringLiteral("buttonHeld")).toBool());
+    EXPECT_EQ(drag.value(QStringLiteral("distance")).toInt(), 3);
+    EXPECT_EQ(drag.value(QStringLiteral("dragDistance")).toInt(), distance);
+}
+
+// Design 0140: moves that went to another object than the one that took the press.
+TEST_F(GuiTest, NoDragSaysWhereTheMovesWent)
+{
+    QWidget window;
+    window.setObjectName(QStringLiteral("grabWindow"));
+    window.resize(300, 200);
+    auto *taker = new TakesTheMouse(&window);
+    taker->setObjectName(QStringLiteral("taker"));
+    taker->setGeometry(160, 10, 100, 100);
+    auto *giver = new GivesTheMouseAway(&window, taker);
+    giver->setObjectName(QStringLiteral("giver"));
+    giver->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("giver") },
+                                 { QStringLiteral("toX"), 100 },
+                                 { QStringLiteral("toY"), 100 } });
+    const QString text = resultText(r);
+    EXPECT_TRUE(text.contains(QStringLiteral("\nNo QDrag started: the moves with the button held "
+                                             "went to ")))
+            << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("QWidget#taker, not to "))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("QWidget#giver, which got the press.")))
+            << text.toStdString();
+    const QJsonObject drag = dragFields(r);
+    EXPECT_EQ(drag.value(QStringLiteral("pressTakenBy")).toString(), ObjectTree::idFor(giver));
+    EXPECT_EQ(drag.value(QStringLiteral("movesTo")).toString(), ObjectTree::idFor(taker));
+    EXPECT_EQ(QWidget::mouseGrabber(), nullptr);
+}
+
+// Design 0140: a press that reached no object, only the window.
+TEST_F(GuiTest, NoDragSaysThePressReachedNoObject)
+{
+    QWindow window;
+    window.setObjectName(QStringLiteral("bareWindow"));
+    window.resize(200, 200);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("window"), QStringLiteral("bareWindow") },
+                                 { QStringLiteral("x"), 20 },
+                                 { QStringLiteral("y"), 20 },
+                                 { QStringLiteral("toX"), 150 },
+                                 { QStringLiteral("toY"), 150 } });
+    const QString text = resultText(r);
+    EXPECT_TRUE(text.contains(
+            QStringLiteral("\nNo QDrag started: the press reached no object, only the window.")))
+            << text.toStdString();
+    EXPECT_FALSE(dragFields(r).contains(QStringLiteral("pressTakenBy")));
+}
+
+namespace {
+
+/// @brief A widget that starts a drag with no source past the drag distance, as KDE's item
+///        views do when QApplication::activeWindow() is null.
+class SourcelessDragSource : public QWidget
+{
+public:
+    using QWidget::QWidget;
+
+protected:
+    /// @brief Takes the press.
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        e->accept();
+        m_pressedAt = e->position();
+    }
+    /// @brief Starts the drag with no parent; Qt ignores it.
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if ((e->position() - m_pressedAt).manhattanLength() < QApplication::startDragDistance())
+            return;
+        auto *drag = new QDrag(nullptr);
+        auto *mime = new QMimeData;
+        mime->setText(QStringLiteral("dragged"));
+        drag->setMimeData(mime);
+        drag->exec(Qt::CopyAction);
+    }
+
+private:
+    QPointF m_pressedAt; ///< Where the button went down.
+};
+
+} // namespace
+
+// Design 0140's implementation: a QDrag with no source, which Qt ignores, is reported as one.
+TEST_F(GuiTest, NoDragSaysTheQDragHadNoSource)
+{
+    QWidget window;
+    window.setObjectName(QStringLiteral("sourcelessWindow"));
+    window.resize(300, 200);
+    auto *source = new SourcelessDragSource(&window);
+    source->setObjectName(QStringLiteral("sourceless"));
+    source->setGeometry(10, 10, 150, 150);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    QJsonObject args = centerOf(source);
+    args.insert(QStringLiteral("toX"), 250);
+    args.insert(QStringLiteral("toY"), 150);
+    args.insert(QStringLiteral("steps"), 4);
+    const QJsonObject r = call(QStringLiteral("input_drag"), args);
+    const QString text = resultText(r);
+    EXPECT_TRUE(text.contains(QStringLiteral("\nNo drag started: the application made a QDrag "
+                                             "with no source (no parent) 4 time(s), and Qt "
+                                             "ignores such a drag.")))
+            << text.toStdString();
+    const QJsonObject drag = dragFields(r);
+    EXPECT_FALSE(drag.value(QStringLiteral("started")).toBool());
+    EXPECT_EQ(drag.value(QStringLiteral("sourceless")).toInt(), 4);
+}
+
+// Design 0140: when Sonde's events met every need, the reply says so: the choice was the
+// application's.
+TEST_F(GuiTest, NoDragSaysEveryNeedWasMet)
+{
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("slider") },
+                                 { QStringLiteral("toObject"), QStringLiteral("button") } });
+    const QString text = resultText(r);
+    EXPECT_TRUE(text.contains(QStringLiteral("\nNo QDrag started, though the press and 10 move(s) "
+                                             "with the button held reached ")))
+            << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("QSlider#slider, up to "))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral(": whether to start one was the application's "
+                                             "choice.")))
+            << text.toStdString();
+    const QJsonObject drag = dragFields(r);
+    EXPECT_EQ(drag.value(QStringLiteral("pressTakenBy")).toString(), ObjectTree::idFor(slider));
+    EXPECT_EQ(drag.value(QStringLiteral("movesTo")).toString(), ObjectTree::idFor(slider));
+    EXPECT_GE(drag.value(QStringLiteral("distance")).toInt(),
+              drag.value(QStringLiteral("dragDistance")).toInt());
 }
 
 // The review of 1.15.0: input the platform queues while input_scroll runs, such as the

@@ -86,7 +86,7 @@ for [the tour](using.md#the-tour).
   or on an object, with modifiers (`input_click`, `input_move`,
   `input_drag`, `input_scroll`; [driving the application](tools.md#driving-the-application))
 - **Drag and drop:** whether the application started a drag and where it was
-  dropped, and drags that stay over a point on the way (`input_drag`'s `via`;
+  dropped, or why none started, and drags that stay over a point on the way (`input_drag`'s `via`;
   [driving the application](tools.md#driving-the-application))
 - **Keys and text,** with shortcuts that fire (`input_keys`, `input_text`;
   [driving the application](tools.md#driving-the-application))

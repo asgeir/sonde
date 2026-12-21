@@ -12,6 +12,16 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-21: `input_drag` can't drag in a KDE file view whose window isn't active.**
+  Checking design 0140 in Dolphin, with the keyboard focus in another window: every move
+  made a QDrag with no source, parented to `QApplication::activeWindow()`, and Qt ignored
+  them; the reply now says so. A person's press activates the window first; Sonde's
+  doesn't, though its keyboard tools make a window active inside Qt for the call
+  ([0079](design/0079-activating-a-window-inside-qt.md)). Fix: make the drag's window
+  active inside Qt for the call, as the keyboard tools do, when the application is in the
+  background; it needs a design, since the application then sees its window gain and
+  lose focus during a drag.
+
 - **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
   In design 0134's measurement, a drag held over a location bar's arrow until its folder
   menu opened, then went on to an entry in that menu. Every point is resolved when the
@@ -20,15 +30,6 @@ the entry links to it.
   entry had to be given as coordinates guessed from where the menu would appear; two of
   three runs said so. Fix: resolve a point when the drag reaches it, after the hold
   before it, and allow a popup of the start window.
-
-- **2026-12-20: "No QDrag started" gives no reason when the same steps had started one.**
-  In the same measurement, one run sent the same `input_drag` four times (a press on a
-  file in Dolphin's view, then `via` to the location bar). The first and last started a
-  QDrag; the two between, after xdotool drags and gdb had been run against the
-  application, replied "No QDrag started: the application got a press, moves and a
-  release." The run guessed that the window wasn't active, and restarted. Fix: when no
-  drag starts, say what may have stopped it: the window inactive, the press not on what
-  it hit, the moves shorter than the platform's drag distance. A design: [0140](design/0140-why-no-drag-started.md).
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
@@ -110,6 +111,22 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-20: "No QDrag started" gives no reason when the same steps had started one.**
+  In the same measurement, one run sent the same `input_drag` four times (a press on a
+  file in Dolphin's view, then `via` to the location bar). The first and last started a
+  QDrag; the two between, after xdotool drags and gdb had been run against the
+  application, replied "No QDrag started: the application got a press, moves and a
+  release." The run guessed that the window wasn't active, and restarted. Fix: when no
+  drag starts, say what may have stopped it: the window inactive, the press not on what
+  it hit, the moves shorter than the platform's drag distance.
+  Fixed in "Say why no drag started (0140)" (2026-12-21): the reply names the first of a
+  drag's needs Sonde's events didn't meet, or says they met all of them. Checking it in
+  Dolphin found the likely cause: its file view parents its QDrag to
+  `QApplication::activeWindow()`, which is null when its window isn't active, and Qt
+  ignores a QDrag with no source. Sonde didn't see such a QDrag at all; the reply now says
+  the application made one, and where the keyboard focus was
+  ([0140](design/0140-why-no-drag-started.md)).
 
 - **2026-12-20: a crash shows only as "not running".** In the second KDE field
   test, three runs' applications crashed (a fix that closed a menu inside its own drop

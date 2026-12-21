@@ -31,6 +31,32 @@ its centre); see [Coordinates and screenshots](finding.md#coordinates-and-screen
   application started a drag (QDrag); dropped on …", with whether the
   target accepted it and as which action (`copy`, `move`, `link`), and the
   same in `drag` in the structured content.
+- When no drag started, the reply says whether Sonde's events gave the
+  application what a drag needs, and if not, the first thing missing: "the
+  press reached no object, only the window"; "the moves with the button held
+  went to …, not to …, which got the press" (a popup or a grab took them);
+  or "the moves went 3 px from the press; a drag needs 10 (the platform's
+  drag distance)". If they gave it all, it says so: "No QDrag started,
+  though the press and 10 move(s) with the button held reached …, up to
+  199 px from the press (a drag needs 10), in the window with the keyboard
+  focus: whether to start one was the application's choice." Then look at
+  the application's state, such as whether the item can be dragged, not at
+  the input. If the keyboard focus was in another window, the line says
+  where.
+- An application that made a QDrag with no source (no parent) gets no drag:
+  Qt ignores it. The reply says so: "No drag started: the application made
+  a QDrag with no source (no parent) 10 time(s), and Qt ignores such a
+  drag." KDE's file views parent their QDrag to
+  `QApplication::activeWindow()`, which is null when none of the
+  application's widget windows is active, so the line adds where the
+  keyboard focus was. Give the window the focus through the platform (the
+  window manager, or a person's click) and drag again: unlike the keyboard
+  tools, Sonde's mouse input doesn't make a window active inside Qt
+  ([when the window isn't active](#when-the-window-isnt-active)).
+- `drag` in the structured content has the same: `pressTakenBy`,
+  `movesTo`, `buttonHeld`, `distance`, `dragDistance`, and `sourceless` (the
+  number of QDrags Qt ignored). The QDrags with no source are counted once
+  the call's settle time has passed, so not with `settleMs: 0` (design 0140).
 - `input_drag`'s `via` is a list of up to 10 points to pass through on the
   way, each an `object` or `x`, `y`, with `holdMs` (up to 10,000) to stay
   there. While it holds, the application keeps running, inside its own drag

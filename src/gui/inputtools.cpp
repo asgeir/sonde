@@ -1018,6 +1018,16 @@ QString dropActionName(Qt::DropAction action)
     }
 }
 
+/// @brief @p receiver, named for a reply: Qt's own helper children (a view's
+///        "qt_scrollarea_viewport") by the widget they belong to, as in the delivery report.
+QString receiverText(const QObject *receiver)
+{
+    QString text = ObjectTree::describeBrief(receiver);
+    if (receiver->objectName().startsWith(QLatin1StringView("qt_")) && receiver->parent())
+        text += QStringLiteral(" of ") + ObjectTree::describeBrief(receiver->parent());
+    return text;
+}
+
 /// @brief Watches, during a drag, for a drag the application starts (QDrag::exec()), and
 ///        where it is dropped (design 0134): from public events only. The QDrag is found
 ///        among the objects created meanwhile; its actionChanged() says what the target
@@ -1032,6 +1042,29 @@ public:
             app->removeEventFilter(this);
     }
     Q_DISABLE_COPY_MOVE(DragWatch)
+
+    /// @brief Notes the press the drag starts with: where, with which button, and where the
+    ///        keyboard focus was, for the checks when no drag starts (design 0140).
+    void setPress(QPointF pos, Qt::MouseButton button, const QWindow *window)
+    {
+        m_pressPos = pos;
+        m_button = button;
+        QWindow *focus = QGuiApplication::focusWindow();
+        m_focusHere = focus && focus == window;
+        if (!focus) {
+            m_focus = QStringLiteral("no window of the application had the keyboard focus");
+        } else if (!m_focusHere) {
+            m_focus = QStringLiteral("the keyboard focus was in %1").arg(windowText(focus));
+        }
+    }
+
+    /// @brief Notes that Sonde is about to deliver an event of @p type: its first receiver is
+    ///        the object it went to.
+    void delivering(QEvent::Type type)
+    {
+        m_delivering = type;
+        m_first = true;
+    }
 
     /// @brief Looks for the application's QDrag among the objects created so far.
     void findDrag()
@@ -1055,10 +1088,8 @@ public:
     QString line()
     {
         findDrag();
-        if (!m_started) {
-            return QStringLiteral("\nNo QDrag started: the application got a press, moves and "
-                                  "a release.");
-        }
+        if (!m_started)
+            return m_sourceless > 0 ? sourcelessLine() : noDragLine();
         QString text = QStringLiteral("\nThe application started a drag (QDrag); ");
         if (platformRunsDragLoop() && !m_dropEvent) {
             return text
@@ -1083,6 +1114,17 @@ public:
     {
         findDrag();
         QJsonObject o{ { QStringLiteral("started"), m_started } };
+        if (!m_started) {
+            if (!m_presserId.isEmpty())
+                o.insert(QStringLiteral("pressTakenBy"), m_presserId);
+            if (!m_movesToId.isEmpty())
+                o.insert(QStringLiteral("movesTo"), m_movesToId);
+            o.insert(QStringLiteral("buttonHeld"), m_moves > 0);
+            o.insert(QStringLiteral("distance"), qRound(m_distance));
+            o.insert(QStringLiteral("dragDistance"), dragDistance());
+            if (m_sourceless > 0)
+                o.insert(QStringLiteral("sourceless"), m_sourceless);
+        }
         if (!m_droppedOnId.isEmpty())
             o.insert(QStringLiteral("droppedOn"), m_droppedOnId);
         if (m_started && m_dropEvent && m_actionKnown) {
@@ -1097,6 +1139,18 @@ public:
     bool eventFilter(QObject *receiver, QEvent *event) override
     {
         switch (event->type()) {
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseMove:
+            if (!m_started && event->type() == m_delivering && !receiver->isWindowType())
+                notePointer(receiver, asMouseEvent(event));
+            break;
+        case QEvent::DeferredDelete:
+            // A QDrag with no source (no parent) isn't among the objects created, and Qt
+            // ignores it: QDragManager::drag() deletes it later and starts nothing.
+            if (const auto *drag = qobject_cast<const QDrag *>(receiver);
+                drag && !drag->source() && !m_started && m_sourceless < kMaxDragChildren)
+                ++m_sourceless;
+            break;
         case QEvent::ChildAdded:
             if (!m_started && m_children.size() < kMaxDragChildren) {
                 if (QObject *child = static_cast<QChildEvent *>(event)->child())
@@ -1111,15 +1165,8 @@ public:
             findDrag();
             m_dropEvent = true;
             if (!receiver->isWindowType()) {
-                m_droppedOn = ObjectTree::describeBrief(receiver);
+                m_droppedOn = receiverText(receiver);
                 m_droppedOnId = ObjectTree::idFor(receiver);
-                // Qt's own helper children (a view's "qt_scrollarea_viewport") are named by
-                // the widget they belong to, as in the delivery report.
-                if (receiver->objectName().startsWith(QLatin1StringView("qt_"))
-                    && receiver->parent()) {
-                    m_droppedOn +=
-                            QStringLiteral(" of ") + ObjectTree::describeBrief(receiver->parent());
-                }
             }
             break;
         default:
@@ -1129,6 +1176,109 @@ public:
     }
 
 private:
+    /// @brief The platform's drag distance, in pixels.
+    static int dragDistance() { return QGuiApplication::styleHints()->startDragDistance(); }
+
+    /// @brief Notes where Sonde's press or move went (design 0140): the press's last receiver
+    ///        is the object that took it, or the last to ignore it; a move's first receiver is
+    ///        the object it went to.
+    void notePointer(const QObject *receiver, const QMouseEvent *mouse)
+    {
+        const bool first = std::exchange(m_first, false);
+        if (m_delivering == QEvent::MouseButtonPress) {
+            m_presser = receiver;
+            m_presserText = receiverText(receiver);
+            m_presserId = ObjectTree::idFor(receiver);
+            return;
+        }
+        if (!mouse || !(mouse->buttons() & m_button)) {
+            m_moveWithoutButton = true;
+            return;
+        }
+        if (receiver == m_presser)
+            m_movesReachedPresser = true;
+        if (!first)
+            return;
+        ++m_moves;
+        m_movesTo = receiverText(receiver);
+        m_movesToId = ObjectTree::idFor(receiver);
+        m_distance = std::max(m_distance, (mouse->scenePosition() - m_pressPos).manhattanLength());
+    }
+
+    /// @brief The reply's line when no QDrag started: the first of a drag's needs that
+    ///        Sonde's events didn't meet, or that they met all (design 0140).
+    QString noDragLine() const
+    {
+        const QString start = QStringLiteral("\nNo QDrag started");
+        if (m_presserText.isEmpty())
+            return start + QStringLiteral(": the press reached no object, only the window.");
+        if (m_moves == 0) {
+            return start
+                    + (m_moveWithoutButton
+                               ? QStringLiteral(": the moves didn't carry the pressed button, so "
+                                                "%1, which got the press, saw no drag.")
+                                         .arg(m_presserText)
+                               : QStringLiteral(": no move reached an object after the press."));
+        }
+        if (!m_movesReachedPresser) {
+            return start
+                    + QStringLiteral(": the moves with the button held went to %1, not to %2, "
+                                     "which got the press.")
+                              .arg(m_movesTo, m_presserText);
+        }
+        const int distance = qRound(m_distance);
+        if (distance < dragDistance()) {
+            return start
+                    + QStringLiteral(": the moves went %1 px from the press; a drag needs %2 "
+                                     "(the platform's drag distance).")
+                              .arg(distance)
+                              .arg(dragDistance());
+        }
+        return start
+                + QStringLiteral(", though the press and %1 move(s) with the button held reached "
+                                 "%2, up to %3 px from the press (a drag needs %4), %5: "
+                                 "whether to start one was the application's choice.")
+                          .arg(m_moves)
+                          .arg(m_presserText)
+                          .arg(distance)
+                          .arg(dragDistance())
+                          .arg(m_focusHere ? QStringLiteral("in the window with the keyboard focus")
+                                           : QStringLiteral("while ") + m_focus);
+    }
+
+    /// @brief The reply's line when the application made a QDrag with no source, which Qt
+    ///        ignores: as one parented to QApplication::activeWindow() is when no window of
+    ///        the application is active.
+    QString sourcelessLine() const
+    {
+        const QString text =
+                QStringLiteral("\nNo drag started: the application made a QDrag with no "
+                               "source (no parent) %1 time(s), and Qt ignores such a "
+                               "drag. A QDrag given QApplication::activeWindow() has "
+                               "none when no widget window of the application is "
+                               "active")
+                        .arg(m_sourceless);
+        return text
+                + (m_focusHere ? QStringLiteral(".")
+                               : QStringLiteral(": ") + m_focus + QStringLiteral("."));
+    }
+
+    QPointF m_pressPos; ///< Where the press was, in window coordinates.
+    Qt::MouseButton m_button = Qt::LeftButton; ///< The button pressed.
+    bool m_focusHere = true; ///< Whether the drag's window had the keyboard focus at the press.
+    QString m_focus; ///< If not, where it was.
+    int m_sourceless = 0; ///< QDrags with no source that Qt ignored.
+    QEvent::Type m_delivering = QEvent::None; ///< What Sonde is delivering now.
+    bool m_first = false; ///< Whether the next receiver is the event's first.
+    const QObject *m_presser = nullptr; ///< The press's last receiver; compared only.
+    QString m_presserText; ///< It, named.
+    QString m_presserId; ///< Its id.
+    int m_moves = 0; ///< Moves with the button held that reached an object.
+    bool m_moveWithoutButton = false; ///< Whether a move reached an object without it.
+    bool m_movesReachedPresser = false; ///< Whether one of them reached the press's receiver.
+    QString m_movesTo; ///< The object the last of them went to, named.
+    QString m_movesToId; ///< Its id.
+    qreal m_distance = 0; ///< The farthest of them from the press (Manhattan length).
     QList<QPointer<QObject>> m_children; ///< Objects created since, until the QDrag is found.
     bool m_started = false; ///< Whether the application's QDrag was found.
     bool m_dropEvent = false; ///< Whether a drop was delivered.
@@ -1164,7 +1314,7 @@ struct DragSteps
     Qt::KeyboardModifiers mods; ///< The modifiers held.
     QPointer<QWindow> modalBefore; ///< The modal window when the drag began.
     int baseLevel = 0; ///< The event-loop level the tool was called at.
-    std::unique_ptr<DragWatch> watch; ///< What the application did with the drag.
+    std::shared_ptr<DragWatch> watch; ///< What the application did with the drag.
     std::unique_ptr<NestedLoopAnswer> early; ///< Answers if a nested loop holds the call.
     QStringList held; ///< A line for each hold: where, and what was under the pointer.
     std::function<void()> done; ///< Replies; called once, at the base level, at the end.
@@ -1208,9 +1358,11 @@ void deliverDragSteps(const std::shared_ptr<DragSteps> &drag)
         });
         inLoop.start(kDragLoopMs);
         if (step.kind == DragStep::Move) {
+            drag->watch->delivering(QEvent::MouseMove);
             mouse(drag->window, QEvent::MouseMove, step.pos, Qt::NoButton, drag->mods, 16);
         } else {
             drag->early->lastDelivered();
+            drag->watch->delivering(QEvent::MouseButtonRelease);
             mouse(drag->window, QEvent::MouseButtonRelease, step.pos, drag->button, drag->mods);
         }
         drag->watch->findDrag();
@@ -1291,7 +1443,7 @@ void mouseDrag(const ToolCall &call)
     drag->mods = mods;
     drag->modalBefore = QGuiApplication::modalWindow();
     drag->baseLevel = loopLevel();
-    drag->watch = std::make_unique<DragWatch>();
+    drag->watch = std::make_shared<DragWatch>();
     QPointF at = from.pos;
     for (const auto &[point, holdMs] : std::as_const(via)) {
         appendMoves(&drag->steps, at, point.pos, steps);
@@ -1321,28 +1473,31 @@ void mouseDrag(const ToolCall &call)
     drag->done = [call, d, from, to, delivery, hoverBefore, changes, dblInterval] {
         dropModifiers(d->window, d->mods);
         nextTimestamp(dblInterval + 1);
-        const QString line = d->watch->line();
-        const QJsonObject fields{ { QStringLiteral("drag"), d->watch->fields() } };
+        // Read after the settle time: Qt deletes a QDrag it ignored later (DragWatch).
+        const std::shared_ptr<DragWatch> watch = std::move(d->watch);
         const QString held = d->held.join(QString());
         const Inactive inactive = pointerInactive(d->window);
         const QPointer<QWindow> modalBefore = d->modalBefore;
         d->early.reset();
-        d->watch.reset();
         finishAfterSettle(
                 call,
-                [a = from, b = to, delivery, line, held, hoverBefore] {
+                [a = from, b = to, delivery, watch, held, hoverBefore] {
                     return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
                                    .arg(a.pos.x())
                                    .arg(a.pos.y())
                                    .arg(b.pos.x())
                                    .arg(b.pos.y())
                                    .arg(windowText(b.window), hitDescription(b.window, b.pos))
-                            + *delivery + held + line + hoverLine(hoverBefore, b.window, b.pos);
+                            + *delivery + held + watch->line()
+                            + hoverLine(hoverBefore, b.window, b.pos);
                 },
-                inactive, modalBefore, changes, [fields] { return QJsonObject(fields); });
+                inactive, modalBefore, changes,
+                [watch] { return QJsonObject{ { QStringLiteral("drag"), watch->fields() } }; });
     };
     {
         const DeliveryRecorder recorder(from.object);
+        drag->watch->setPress(from.pos, *button, w);
+        drag->watch->delivering(QEvent::MouseButtonPress);
         mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
         *delivery = recorder.report() + missedTargetNote(recorder, from);
     }
