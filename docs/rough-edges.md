@@ -24,6 +24,7 @@ the entry links to it.
   thread as the application's stall. A fix could time the comparison and give it up past
   a budget ("Not compared: it took too long"), or leave Sonde's own calls out of a stall
   the way the stall's message already names them.
+  Design: [0138](design/0138-how-long-an-input-may-compare.md).
 
 - **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
   In design 0134's measurement, a drag held over a location bar's arrow until its folder
