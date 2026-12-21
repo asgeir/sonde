@@ -299,6 +299,15 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
                      --gtest_filter=GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared)
     set_tests_properties(GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared.minimal PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    # A drag into a menu it opens, and one cancelled when its point never appears (design 0144).
+    add_test(NAME GuiTest.ADragDropsOnAnEntryOfAMenuItOpens.minimal
+             COMMAND sonde_gui_tests --gtest_filter=GuiTest.ADragDropsOnAnEntryOfAMenuItOpens)
+    set_tests_properties(GuiTest.ADragDropsOnAnEntryOfAMenuItOpens.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    add_test(NAME GuiTest.ADragWhosePointNeverAppearsIsCancelled.minimal
+             COMMAND sonde_gui_tests --gtest_filter=GuiTest.ADragWhosePointNeverAppearsIsCancelled)
+    set_tests_properties(GuiTest.ADragWhosePointNeverAppearsIsCancelled.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
     # A drag from the background (design 0141): minimal shows the drag's pixmap window, and
     # focuses it, inside the call.
     add_test(NAME GuiTest.DragFromTheBackgroundActsInsideQt.minimal

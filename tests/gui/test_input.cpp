@@ -7,6 +7,7 @@
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QMimeData>
+#include <QtCore/QPointer>
 #include <QtCore/QTimer>
 #include <QtGui/QAction>
 #include <QtGui/QDrag>
@@ -1318,6 +1319,299 @@ TEST_F(GuiTest, ADragRefusesBadViaPoints)
     EXPECT_TRUE(error(QJsonArray{ QJsonObject{
                               { QStringLiteral("object"), QStringLiteral("noSuchThing") } } })
                         .startsWith(QStringLiteral("via[0]: ")));
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+}
+
+namespace {
+
+/// @brief A menu that takes a drop of text on an entry, and is deleted after it: as a file
+///        manager's folder menu.
+class DropMenu : public QMenu
+{
+public:
+    /// @brief A menu of @p parent that writes the entry a drop was on to @p droppedOn.
+    DropMenu(QWidget *parent, QString *droppedOn) : QMenu(parent), m_droppedOn(droppedOn)
+    {
+        setAcceptDrops(true);
+    }
+
+protected:
+    /// @brief Takes any drag.
+    void dragEnterEvent(QDragEnterEvent *e) override { e->acceptProposedAction(); }
+    /// @brief Takes any drag, wherever it moves.
+    void dragMoveEvent(QDragMoveEvent *e) override { e->acceptProposedAction(); }
+    /// @brief Keeps the entry the drop was on.
+    void dropEvent(QDropEvent *e) override
+    {
+        if (const QAction *a = actionAt(e->position().toPoint()))
+            *m_droppedOn = a->text();
+        e->acceptProposedAction();
+        deleteLater();
+    }
+
+private:
+    QString *m_droppedOn; ///< Where the entry a drop was on is written.
+};
+
+/// @brief A spot that, once a drag has stayed over it for 300 ms, opens a menu to the right
+///        of its window: as a location bar's arrow opens its folder menu.
+class OpensMenuOnHover : public QWidget
+{
+public:
+    /// @brief A spot in @p parent that opens @p opens.
+    OpensMenuOnHover(QWidget *parent, QMenu *opens) : QWidget(parent), m_menu(opens)
+    {
+        setAcceptDrops(true);
+        m_timer.setSingleShot(true);
+        m_timer.setInterval(300);
+        QObject::connect(&m_timer, &QTimer::timeout, this, [this] {
+            m_menu->popup(window()->mapToGlobal(QPoint(window()->width() + 20, 0)));
+        });
+    }
+
+protected:
+    /// @brief Starts the timer.
+    void dragEnterEvent(QDragEnterEvent *e) override
+    {
+        e->acceptProposedAction();
+        m_timer.start();
+    }
+    /// @brief Stops it.
+    void dragLeaveEvent(QDragLeaveEvent * /*e*/) override { m_timer.stop(); }
+
+private:
+    QMenu *m_menu; ///< What a hover opens.
+    QTimer m_timer; ///< The hover's time.
+};
+
+/// @brief A widget that, 200 ms after a press, shows a window: as a button that opens a
+///        popup while it is held. It keeps where the release was, on the screen.
+class OpensWindowOnPress : public QWidget
+{
+public:
+    /// @brief A widget in @p parent that shows @p opens.
+    OpensWindowOnPress(QWidget *parent, QWindow *opens) : QWidget(parent), m_opens(opens) { }
+    QPointF releasedAt; ///< Where the release was, in screen coordinates.
+    bool released = false; ///< Whether there was one.
+
+protected:
+    /// @brief Shows the window in 200 ms.
+    void mousePressEvent(QMouseEvent * /*e*/) override
+    {
+        QTimer::singleShot(200, this, [this] { m_opens->show(); });
+    }
+    /// @brief Keeps where the release was.
+    void mouseReleaseEvent(QMouseEvent *e) override
+    {
+        releasedAt = e->globalPosition();
+        released = true;
+    }
+
+private:
+    QWindow *m_opens; ///< What a press opens.
+};
+
+} // namespace
+
+// Design 0144: a drag holds over a spot until a menu opens, then drops on an entry of the
+// menu, named before the menu existed, outside the drag's window.
+TEST_F(GuiTest, ADragDropsOnAnEntryOfAMenuItOpens)
+{
+    if (QGuiApplication::platformName() == QLatin1StringView("offscreen"))
+        GTEST_SKIP() << "offscreen's drag ends at once; ctest runs this on minimal too";
+    QWidget window;
+    window.setWindowTitle(QStringLiteral("Menu Drag Window"));
+    window.resize(400, 300);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 100, 100);
+    QString droppedOn;
+    const QPointer<DropMenu> folders = new DropMenu(&window, &droppedOn);
+    folders->addAction(QStringLiteral("Home"));
+    QAction *documents = folders->addAction(QStringLiteral("Documents"));
+    documents->setObjectName(QStringLiteral("documentsEntry"));
+    auto *arrow = new OpensMenuOnHover(&window, folders);
+    arrow->setObjectName(QStringLiteral("arrow"));
+    arrow->setGeometry(250, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    QTimer giveUp;
+    giveUp.setSingleShot(true);
+    QObject::connect(&giveUp, &QTimer::timeout, [] { QDrag::cancel(); });
+    giveUp.start(5000);
+    const QJsonObject r =
+            call(QStringLiteral("input_drag"),
+                 { { QStringLiteral("object"), QStringLiteral("dragSource") },
+                   { QStringLiteral("via"),
+                     QJsonArray{ QJsonObject{ { QStringLiteral("object"), QStringLiteral("arrow") },
+                                              { QStringLiteral("holdMs"), 600 } } } },
+                   { QStringLiteral("toObject"), QStringLiteral("documentsEntry") } });
+    giveUp.stop();
+    const QString text = resultText(r);
+    EXPECT_EQ(source->started, 1);
+    EXPECT_EQ(droppedOn, QStringLiteral("Documents")) << text.toStdString();
+    // The menu was deleted after the drop: the reply names it as it was when reached.
+    EXPECT_TRUE(text.contains(QStringLiteral(" QMenu (closed since); now over ")))
+            << text.toStdString();
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << text.toStdString();
+    EXPECT_TRUE(text.startsWith(QStringLiteral("Dragged"))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("\nHeld 600 ms at "))) << text.toStdString();
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+    EXPECT_TRUE(folders.isNull());
+}
+
+// Design 0144: the end is in a Qt Quick window that opens while the button is held, a
+// transient window of the drag's; the release goes to the drag's window, over that point.
+TEST_F(GuiTest, ADragEndsInAWindowThatOpensDuringIt)
+{
+    QWidget window;
+    window.setWindowTitle(QStringLiteral("Press Window"));
+    window.resize(300, 200);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    QQuickWindow tools;
+    tools.setTitle(QStringLiteral("Tools"));
+    tools.setFlags(Qt::Tool);
+    tools.setTransientParent(window.windowHandle());
+    tools.setGeometry(window.geometry().right() + 40, window.geometry().top(), 120, 80);
+    QQuickItem entry(tools.contentItem());
+    entry.setObjectName(QStringLiteral("toolEntry"));
+    entry.setPosition(QPointF(20, 20));
+    entry.setSize(QSizeF(40, 30));
+    auto *opener = new OpensWindowOnPress(&window, &tools);
+    opener->setObjectName(QStringLiteral("opener"));
+    opener->setGeometry(10, 10, 100, 100);
+    opener->show();
+
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("opener") },
+                                 { QStringLiteral("via"),
+                                   QJsonArray{ QJsonObject{ { QStringLiteral("x"), 150 },
+                                                            { QStringLiteral("y"), 60 },
+                                                            { QStringLiteral("holdMs"), 400 } } } },
+                                 { QStringLiteral("toObject"), QStringLiteral("toolEntry") } });
+    const QString text = resultText(r);
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << text.toStdString();
+    ASSERT_TRUE(opener->released) << text.toStdString();
+    const QPointF expected = tools.mapToGlobal(QPointF(40, 35));
+    EXPECT_NEAR(opener->releasedAt.x(), expected.x(), 1) << text.toStdString();
+    EXPECT_NEAR(opener->releasedAt.y(), expected.y(), 1) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("\"Tools\""))) << text.toStdString();
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+}
+
+// Design 0144: a point that never appears cancels the application's drag with Escape, so
+// nothing is dropped where the agent didn't aim, and the call fails.
+TEST_F(GuiTest, ADragWhosePointNeverAppearsIsCancelled)
+{
+    if (QGuiApplication::platformName() == QLatin1StringView("offscreen"))
+        GTEST_SKIP() << "offscreen's drag ends at once; ctest runs this on minimal too";
+    QWidget window;
+    window.setWindowTitle(QStringLiteral("Cancel Window"));
+    window.resize(400, 200);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 100, 100);
+    auto *spot = new DropTarget(&window);
+    spot->setObjectName(QStringLiteral("spot"));
+    spot->setGeometry(250, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    QTimer giveUp;
+    giveUp.setSingleShot(true);
+    QObject::connect(&giveUp, &QTimer::timeout, [] { QDrag::cancel(); });
+    giveUp.start(5000);
+    const QJsonObject r =
+            call(QStringLiteral("input_drag"),
+                 { { QStringLiteral("object"), QStringLiteral("dragSource") },
+                   { QStringLiteral("via"),
+                     QJsonArray{ QJsonObject{ { QStringLiteral("object"), QStringLiteral("spot") },
+                                              { QStringLiteral("holdMs"), 300 } } } },
+                   { QStringLiteral("toObject"), QStringLiteral("neverThere") } });
+    const bool gaveUp = !giveUp.isActive();
+    giveUp.stop();
+    const QString text = resultText(r);
+    EXPECT_FALSE(gaveUp) << text.toStdString();
+    EXPECT_EQ(source->started, 1);
+    EXPECT_TRUE(spot->dropped.isEmpty()) << text.toStdString();
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << text.toStdString();
+    EXPECT_TRUE(text.contains(
+            QStringLiteral("\nCancelled: the end wasn't found within 500 ms of reaching it: ")))
+            << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral(" Pressed Escape to end the application's drag "
+                                             "without a drop.")))
+            << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("it ended without a drop."))) << text.toStdString();
+    EXPECT_EQ(r.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("drag"))
+                      .toObject()
+                      .value(QStringLiteral("missing"))
+                      .toString(),
+              QStringLiteral("the end"));
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+}
+
+// Design 0144: without the application's drag, a point that never appears is cancelled
+// with only the release, where the pointer is.
+TEST_F(GuiTest, ADragWithoutAQDragWhosePointNeverAppearsIsReleased)
+{
+    QElapsedTimer took;
+    took.start();
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("slider") },
+                                 { QStringLiteral("via"),
+                                   QJsonArray{ QJsonObject{ { QStringLiteral("x"), 5 },
+                                                            { QStringLiteral("y"), 5 },
+                                                            { QStringLiteral("holdMs"), 100 } } } },
+                                 { QStringLiteral("toObject"), QStringLiteral("neverThere") } });
+    EXPECT_GE(took.elapsed(), 600);
+    const QString text = resultText(r);
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << text.toStdString();
+    EXPECT_TRUE(text.startsWith(QStringLiteral("Pressed at "))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral(" and released at (5, 5) in "))) << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("\nCancelled: the end wasn't found")))
+            << text.toStdString();
+    EXPECT_FALSE(text.contains(QStringLiteral("Escape"))) << text.toStdString();
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+}
+
+// Design 0144: a point that isn't there with no hold before it, or that is in a window
+// that isn't the drag's, is still refused before anything is pressed.
+TEST_F(GuiTest, ADragStillRefusesPointsBeforeThePress)
+{
+    QWidget other;
+    other.setWindowTitle(QStringLiteral("Other Window"));
+    auto *otherChild = new QWidget(&other);
+    otherChild->setObjectName(QStringLiteral("otherChild"));
+    otherChild->setGeometry(10, 10, 50, 50);
+    other.resize(100, 100);
+    other.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&other));
+    const auto refused = [&](const QJsonObject &args) {
+        const QJsonObject r = call(QStringLiteral("input_drag"), args);
+        EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+        EXPECT_FALSE(resultText(r).contains(QStringLiteral("Cancelled")));
+        return resultText(r);
+    };
+    const QJsonObject start{ { QStringLiteral("object"), QStringLiteral("slider") } };
+    QJsonObject notThere = start;
+    notThere.insert(QStringLiteral("toObject"), QStringLiteral("neverThere"));
+    EXPECT_FALSE(refused(notThere).isEmpty());
+    QJsonObject endElsewhere = start;
+    endElsewhere.insert(QStringLiteral("toObject"), QStringLiteral("otherChild"));
+    EXPECT_EQ(refused(endElsewhere), QStringLiteral("Start and end are in different windows"));
+    QJsonObject viaElsewhere = start;
+    viaElsewhere.insert(QStringLiteral("toObject"), QStringLiteral("slider"));
+    viaElsewhere.insert(QStringLiteral("via"),
+                        QJsonArray{ QJsonObject{ { QStringLiteral("holdMs"), 100 },
+                                                 { QStringLiteral("x"), 5 },
+                                                 { QStringLiteral("y"), 5 } },
+                                    QJsonObject{ { QStringLiteral("object"),
+                                                   QStringLiteral("otherChild") } } });
+    EXPECT_EQ(refused(viaElsewhere), QStringLiteral("via[1] is in another window than the start"));
     EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
 }
 
