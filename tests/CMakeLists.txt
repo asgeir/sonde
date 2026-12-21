@@ -165,6 +165,14 @@ target_link_libraries(sonde_exit_owned_server PRIVATE Sonde::Core)
 add_test(NAME ServerOwnedByTheApplication.ExitsWithAWorkerThread COMMAND sonde_exit_owned_server)
 set_tests_properties(ServerOwnedByTheApplication.ExitsWithAWorkerThread PROPERTIES TIMEOUT 30)
 
+# A program that listens and then crashes, for the crash record's tests (design 0139).
+qt_add_executable(sonde_crash_child core/crash_child.cpp)
+set_target_properties(sonde_crash_child PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+target_link_libraries(sonde_crash_child PRIVATE Sonde::Core)
+add_dependencies(sonde_core_tests sonde_crash_child)
+target_compile_definitions(sonde_core_tests PRIVATE
+    SONDE_CRASH_CHILD="$<TARGET_FILE:sonde_crash_child>")
+
 # Whether the event-notify callback is registered as the library loads (design 0120): with
 # SONDE_LOCAL set, and without either variable that makes a server listen.
 qt_add_executable(sonde_early_callback core/early_callback.cpp)

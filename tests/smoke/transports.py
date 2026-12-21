@@ -10,6 +10,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -357,6 +358,11 @@ def run_reconnect(env, project=False):
         r, _ = receive(lambda m: m.get("id") == 6, timeout=10)
         check(r is not None and "waited 1 s" in r.get("error", {}).get("message", ""),
               f"a request held past --hold gets an error ({r})")
+        # Killed, so the socket's record outlives it (design 0139); no record on Windows.
+        if sys.platform != "win32":
+            check(r is not None and "ended without shutting Sonde down"
+                  in r.get("error", {}).get("message", ""),
+                  f"and says that the application ended without shutting Sonde down ({r})")
     finally:
         bridge.close()
         demo.terminate()

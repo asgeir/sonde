@@ -1433,11 +1433,16 @@ private:
             return m_silentWhy;
         if (!m_waitWhy.isEmpty())
             return m_waitWhy + QStringLiteral(" Waited %1 s.").arg(m_policy.holdSeconds);
-        const QString why =
-                QStringLiteral("The application is not running (it may be restarting or "
-                               "have crashed); waited %1 s for it. "
-                               "Try again once it is back.")
-                        .arg(m_policy.holdSeconds);
+        const QString ended = m_up->endedNote();
+        const QString why = ended.isEmpty()
+                ? QStringLiteral("The application is not running (it may be restarting or "
+                                 "have crashed); waited %1 s for it. "
+                                 "Try again once it is back.")
+                          .arg(m_policy.holdSeconds)
+                : ended
+                        + QStringLiteral(" The bridge waited %1 s for it to start again; try "
+                                         "again once it is back.")
+                                  .arg(m_policy.holdSeconds);
         const QString refusal = m_up->refusalNote();
         return refusal.isEmpty() ? why : why + u' ' + refusal;
     }
@@ -1449,8 +1454,13 @@ private:
             return m_silentWhy;
         if (!m_waitWhy.isEmpty())
             return m_waitWhy;
-        const QString why = QStringLiteral("The application isn't running yet; start it, and its "
-                                           "tools appear in this server's list.");
+        const QString ended = m_up->endedNote();
+        const QString why = ended.isEmpty()
+                ? QStringLiteral("The application isn't running yet; start it, and its "
+                                 "tools appear in this server's list.")
+                : ended
+                        + QStringLiteral(" Start it again, and its tools appear in this "
+                                         "server's list.");
         const QString refusal = m_up->refusalNote();
         return refusal.isEmpty() ? why : why + u' ' + refusal;
     }
@@ -1560,17 +1570,20 @@ private:
             m_retry.start();
             return;
         }
-        const QString why = failure.accessDenied
+        QString why = failure.accessDenied
                 ? QStringLiteral("permission denied for %1: the bridge must run as the same "
                                  "user as the application (or as root)")
                           .arg(m_up->name())
                 : QStringLiteral("cannot connect to %1: %2").arg(m_up->name(), failure.message);
+        // What became of the copy that listened there (design 0139).
+        if (const QString ended = m_up->endedNote(); !ended.isEmpty())
+            why += QStringLiteral(". ") + ended;
         (void)std::fprintf(stderr, "sonde-bridge: %s\n", qPrintable(why));
         // The client hears why, not only that the server went away. A waiting bridge can fail
         // before the client has asked anything (a slow client, or an old sonde-bridge in a
         // container, which fails at once): it waits for the first request to answer it.
         if (m_policy.retry && !m_clientSpoke && !m_stdinClosed) {
-            m_failedWhy = why;
+            m_failedWhy = std::move(why);
             QTimer::singleShot(kFirstRequestWaitMs, this, [] { QCoreApplication::exit(1); });
             return;
         }

@@ -7,6 +7,7 @@
 #include "endpoints.h"
 #include "processes.h"
 
+#include "crashreport_p.h"
 #include "localname_p.h"
 
 #include <QtCore/QCoreApplication>
@@ -39,6 +40,8 @@ constexpr int kCheckIntervalMs = 100;
 constexpr int kRelayChecks = 10;
 /// @brief How long to wait for a connection to the local socket, in milliseconds.
 constexpr int kLocalConnectTimeoutMs = 1000;
+/// @brief How many lines of the log `sonde status` shows after a crash (design 0139).
+constexpr int kCrashLogLines = 10;
 
 /// @brief `.sonde/state/pid`: the pid `sonde` started, and when that process started.
 QString pidFile(const Project &project)
@@ -550,6 +553,7 @@ std::optional<qint64> stop(const Project &project, bool quiet)
     signalGroup(*pid, false);
     for (int i = 0; i < kStopChecks; ++i) {
         if (!processAlive(*pid)) {
+            LocalName::clearMarkersOf(*pid); // stopped, not crashed (design 0139)
             finishRelay(project, false); // its last lines, before the log is read or emptied
             if (!quiet)
                 print(QStringLiteral("stopped pid %1").arg(*pid));
@@ -558,6 +562,7 @@ std::optional<qint64> stop(const Project &project, bool quiet)
         QThread::msleep(kCheckIntervalMs);
     }
     signalGroup(*pid, true);
+    LocalName::clearMarkersOf(*pid);
     finishRelay(project, false);
     print(QStringLiteral("stopped pid %1 (killed after 5 s)").arg(*pid));
     return pid;
@@ -592,6 +597,8 @@ QStringList socketReport(const Endpoints &ends, std::optional<qint64> started)
         }
     } else {
         lines << QStringLiteral("local socket %1: nothing listens on it").arg(quoted);
+        if (const QString ended = CrashReport::endedNote(name); !ended.isEmpty())
+            lines << ended;
     }
     if (const auto refusal = LocalName::readRefusal(name))
         lines << LocalName::refusalSentence(*refusal, quoted);
@@ -612,6 +619,21 @@ void status(const QJsonObject &config, const Project &project)
     }
     for (const QString &line : socketReport(ends, readPid(project)))
         print(line);
+    // The application `sonde start` started ended without shutting Sonde down: how its log
+    // ends (design 0139).
+    if (!ends.local().isEmpty() && !readPid(project)) {
+        const qint64 marked = LocalName::markedPid(CrashReport::socketPathOf(ends.local()));
+        QFile started(pidFile(project));
+        if (marked > 0 && !LocalName::isAlive(marked) && started.open(QIODevice::ReadOnly)
+            && QJsonDocument::fromJson(started.readAll())
+                            .object()
+                            .value(QStringLiteral("pid"))
+                            .toInteger()
+                    == marked) {
+            print(QStringLiteral("The end of its log (sonde log):"));
+            write(tail(appLog(project), kCrashLogLines));
+        }
+    }
     // Whether "inject" put Sonde in, or the application has its own (design 0117).
     if (const QJsonValue inject = config.value(QStringLiteral("inject"));
         (inject.isString() || inject.toBool()) && !ends.local().isEmpty()) {

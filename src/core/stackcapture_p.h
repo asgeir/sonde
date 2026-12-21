@@ -78,6 +78,15 @@ public:
     /// @brief Tests only: turns sampling on again after samplingStopped(), once the held
     ///        handler has finished.
     static void resumeSamplingForTest();
+
+    /// @brief Readies crashStack() before any crash (design 0139): loads what it needs, so
+    ///        that it allocates nothing later. Call it on any thread, once.
+    static void prepareCrashStack();
+    /// @brief The stack of the calling thread where a fatal signal stopped it, taken in the
+    ///        signal's handler from the handler's @p context, into @p out: [0] is where it
+    ///        stopped (design 0139). Async-signal-safe once prepareCrashStack() has run;
+    ///        empty on Windows.
+    static void crashStack(const void *context, RawStack &out);
 };
 
 /// @brief Names frames, and collects the modules they are in, for the samples of one event.

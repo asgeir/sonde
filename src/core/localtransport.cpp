@@ -4,6 +4,7 @@
 // Newline-delimited JSON-RPC over QLocalServer (the MCP stdio framing, on a
 // local socket). Each connection is one MCP session.
 
+#include "crashrecord_p.h"
 #include "localname_p.h"
 #include "peer_p.h"
 #include "server_p.h"
@@ -37,8 +38,10 @@ LocalTransport::LocalTransport(ServerPrivate *server, ToolProfile profile)
 
 LocalTransport::~LocalTransport()
 {
-    if (!m_marked.isEmpty())
+    if (!m_marked.isEmpty()) {
+        Detail::CrashRecord::uninstall(); // a crash from here on isn't Sonde's to record
         LocalName::clearMarker(m_marked, QCoreApplication::applicationPid());
+    }
     const auto sockets = m_server->findChildren<QLocalSocket *>();
     // Ending a session writes the end of its subscriptions/listen requests (design 0073),
     // which abort() would throw away while it is still queued: on Windows a named pipe has
@@ -104,6 +107,9 @@ void LocalTransport::listening()
     // Beside the socket, so `sonde` can tell Sonde's from other programs' (design 0136).
     m_marked = m_server->fullServerName();
     LocalName::writeMarker(m_marked, QCoreApplication::applicationPid());
+    // A fatal signal is written down beside it (design 0139); an earlier copy's record goes.
+    Detail::CrashRecord::forget(m_marked);
+    Detail::CrashRecord::install(m_marked);
 }
 
 QString LocalTransport::fullServerName() const

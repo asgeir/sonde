@@ -3,6 +3,8 @@
 
 #include "symbolize.h"
 
+#include "crashreport_p.h"
+
 #include "commands.h"
 #include "common.h"
 
@@ -15,6 +17,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QSysInfo>
+#include <QtCore/QTimeZone>
 #include <QtCore/QtEndian>
 
 #include <cstring>
@@ -443,6 +446,31 @@ QJsonObject nameFrames(QJsonObject stall, QStringList &notes)
     return stall;
 }
 
+namespace {
+
+/// @brief A crash's record as a stall's samples. The handler can't read build IDs, so a
+///        module's file stands in for the one that crashed if it hasn't changed since: its
+///        own build ID is taken; one changed after the crash is marked as rebuilt.
+QJsonObject crashAsSamples(const CrashReport::Report &report, const QString &title)
+{
+    QJsonObject stall = CrashReport::asSamples(report, title);
+    QJsonArray modules = stall.value(QStringLiteral("modules")).toArray();
+    for (qsizetype i = 0; i < modules.size(); ++i) {
+        QJsonObject module = modules.at(i).toObject();
+        const QString path = module.value(QStringLiteral("path")).toString();
+        const QDateTime changed = QFileInfo(path).lastModified(QTimeZone::UTC);
+        module.insert(QStringLiteral("buildId"),
+                      changed.isValid() && changed > report.time
+                              ? QStringLiteral("changed after the crash")
+                              : binaryFacts(path).buildId);
+        modules.replace(i, module);
+    }
+    stall.insert(QStringLiteral("modules"), modules);
+    return stall;
+}
+
+} // namespace
+
 void symbolizeCommand(const Options &options, const QStringList &args)
 {
     const Arguments arguments = parseArguments(command(QStringLiteral("symbolize"))->spec, args);
@@ -461,11 +489,26 @@ void symbolizeCommand(const Options &options, const QStringList &args)
                                                       : file.open(QIODevice::ReadOnly);
         if (!open)
             fail(QStringLiteral("can't read %1").arg(input));
-        QString error;
-        const auto parsed = parseJson(file.readAll(), &error);
-        if (!parsed)
-            fail(QStringLiteral("%1 is not JSON: %2").arg(input, error));
-        source = *parsed;
+        const QByteArray data = file.readAll();
+        if (data.startsWith(CrashReport::kHeader)) {
+            // A crash's record beside the socket (design 0139).
+            file.close();
+            const auto report = CrashReport::read(input);
+            if (!report)
+                fail(QStringLiteral("%1 is a crash record that can't be read").arg(input));
+            source =
+                    crashAsSamples(*report,
+                                   QStringLiteral("The crash of pid %1, %2, at %3 UTC")
+                                           .arg(report->pid)
+                                           .arg(CrashReport::signalName(report->signal),
+                                                report->time.toString(QStringLiteral("HH:mm:ss"))));
+        } else {
+            QString error;
+            const auto parsed = parseJson(data, &error);
+            if (!parsed)
+                fail(QStringLiteral("%1 is not JSON: %2").arg(input, error));
+            source = *parsed;
+        }
     }
     const auto stalls = findStalls(source);
     if (stalls.isEmpty()) {

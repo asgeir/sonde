@@ -66,8 +66,10 @@ public:
     ///        executable's. While nothing listens at the URL, it keeps trying for
     ///        @p waitSeconds (`--wait`). With @p defaultUrl, the URL is the default, chosen
     ///        for want of another: a refusal says so, and names local sockets (design 0136).
+    ///        @p local is the local socket the application also listens on, if known: a
+    ///        refusal says whether the copy that listened there crashed (design 0139).
     Client(QString url, QString token, std::optional<QString> expectedExecutable,
-           int waitSeconds = 0, bool defaultUrl = false);
+           int waitSeconds = 0, bool defaultUrl = false, QString local = { });
 
     /// @brief A client of the server @p target names, over a local socket or a container's
     ///        sonde-bridge.
@@ -113,8 +115,8 @@ private:
 
     /// @brief Fails if the server is another build's copy than the expected one.
     void checkExecutable(const QByteArray &session);
-    /// @brief For a refusal at the default URL: where `sonde` looked, and the local sockets
-    ///        it found (design 0136); else empty.
+    /// @brief For a refusal: whether the application crashed (design 0139), and at the
+    ///        default URL, where `sonde` looked and the local sockets it found (design 0136).
     [[nodiscard]] QString whereItLooked() const;
 
     QString m_url; ///< See url().
@@ -123,6 +125,7 @@ private:
     std::optional<QString> m_expectedExecutable; ///< The executable the server must be.
     int m_waitSeconds = 0; ///< How long to keep trying while nothing listens at the URL.
     bool m_defaultUrl = false; ///< The URL is the default, for want of another.
+    QString m_local; ///< The local socket this checkout's application also listens on, if any.
     std::optional<QDeadlineTimer> m_waitDeadline; ///< When waiting for the URL ends, once begun.
     Http m_http; ///< Makes the requests.
     std::unique_ptr<Stream> m_stream; ///< Over a socket: the session; else nothing.

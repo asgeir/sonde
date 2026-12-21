@@ -294,6 +294,21 @@ inline qint64 markedPid(const QString &socketPath)
             .toInteger(-1);
 }
 
+/// @brief Removes the records of process @p pid's sockets in the temporary directory:
+///        `sonde stop` ended it, and it didn't crash (design 0139).
+inline void clearMarkersOf(qint64 pid)
+{
+#if !defined(Q_OS_WIN)
+    const QDir dir(QDir::tempPath());
+    const QStringList markers =
+            dir.entryList({ QStringLiteral("*.sonde") }, QDir::Files | QDir::Hidden);
+    for (const QString &marker : markers)
+        clearMarker(dir.filePath(marker.chopped(6)), pid);
+#else
+    Q_UNUSED(pid);
+#endif
+}
+
 /// @brief A local socket and the process that holds it (design 0136).
 struct Listener
 {

@@ -148,6 +148,9 @@ for [the tour](using.md#the-tour).
   frames and Qt's and Sonde's own code folded, identical samples merged,
   `sonde symbolize` for the rest
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples))
+- **That the application crashed,** with the signal and where, from a record
+  beside the local socket, in `sonde`, `sonde status` and `sonde-bridge`
+  ([the application crashed](agent-loop.md#the-application-crashed))
 - **Sampling an expected freeze closely** (`app_stall_arm`;
   [stack samples](tools.md#where-the-main-thread-was-stack-samples))
 - **A stall on purpose:** the main thread, or a worker's, blocked for a given

@@ -7,6 +7,7 @@
 #include "bridge.h"
 #include "bridgecommand.h"
 #include "common.h"
+#include "crashreport_p.h"
 #include "localname_p.h"
 
 #include <QtCore/QEventLoop>
@@ -99,6 +100,26 @@ bool Stream::isOpen() const
     return m_process && m_process->state() != QProcess::NotRunning;
 }
 
+namespace {
+
+/// @brief What follows "nothing is listening at" the local socket of @p target: how to tell
+///        whether its application runs, and what became of the copy that listened there.
+QString notListeningDetail(const StreamTarget &target)
+{
+    // A name sonde found itself: say how to tell whether its application runs.
+    QString status = target.origin.isEmpty()
+            ? QString()
+            : QStringLiteral("; `sonde status` says whether it is running");
+    if (!target.hint.isEmpty())
+        status += QStringLiteral("; ") + target.hint;
+    // If it crashed, say so (design 0139).
+    if (const QString ended = CrashReport::endedNote(target.local); !ended.isEmpty())
+        status += u'\n' + ended;
+    return status;
+}
+
+} // namespace
+
 void Stream::connectLocal()
 {
     const QDeadlineTimer deadline(std::chrono::seconds(m_target.waitSeconds));
@@ -133,12 +154,7 @@ void Stream::connectLocal()
         if (!transient)
             fail(QStringLiteral("cannot connect to %1: %2").arg(describe(), reason), 1);
         if (deadline.hasExpired()) {
-            // A name sonde found itself: say how to tell whether its application runs.
-            QString status = m_target.origin.isEmpty()
-                    ? QString()
-                    : QStringLiteral("; `sonde status` says whether it is running");
-            if (!m_target.hint.isEmpty())
-                status += QStringLiteral("; ") + m_target.hint;
+            const QString status = notListeningDetail(m_target);
             if (m_target.waitSeconds == 0)
                 fail(QStringLiteral("nothing is listening at %1%2").arg(describe(), status), 1);
             fail(QStringLiteral("nothing is listening at %1 (waited %2 s)%3")

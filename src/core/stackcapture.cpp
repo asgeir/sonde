@@ -45,6 +45,7 @@
 #  include <mach-o/loader.h>
 #  include <mach/mach.h>
 #  include <mach/mach_vm.h>
+#  include <sys/ucontext.h>
 #elif defined(Q_OS_WIN)
 #  include <qt_windows.h>
 // After windows.h.
@@ -553,6 +554,45 @@ void StackCapture::resumeSamplingForTest()
     g_stopped.store(false);
 }
 
+void StackCapture::prepareCrashStack()
+{
+    // backtrace() loads libgcc's unwinder on its first call, which allocates.
+    std::array<void *, 4> frames{ };
+    backtrace(frames.data(), static_cast<int>(frames.size()));
+}
+
+SONDE_NOT_INSTRUMENTED void StackCapture::crashStack(const void *context, RawStack &out)
+{
+    out.count = 0;
+    out.linkRegisterIndex = -1;
+    const auto *uc = static_cast<const ucontext_t *>(context);
+#  if defined(Q_PROCESSOR_X86_64)
+    const auto pc = static_cast<quintptr>(uc->uc_mcontext.gregs[REG_RIP]);
+#  else
+    const auto pc = static_cast<quintptr>(uc->uc_mcontext.pc);
+#  endif
+    // backtrace() goes up through this handler and the kernel's signal frame, whose return
+    // address is where the thread stopped: the stack starts there.
+    std::array<void *, RawStack::kCapacity + 8> frames{ };
+    const int n = backtrace(frames.data(), static_cast<int>(frames.size()));
+    int from = -1;
+    for (int i = 0; i < n; ++i) {
+        if (reinterpret_cast<quintptr>(frames[static_cast<std::size_t>(i)]) == pc) {
+            from = i;
+            break;
+        }
+    }
+    if (from < 0) {
+        // The unwinder didn't get through the signal frame: where it stopped, at least.
+        out.pcs[static_cast<std::size_t>(out.count++)] = pc;
+        return;
+    }
+    for (int i = from; i < n && out.count < RawStack::kCapacity; ++i) {
+        out.pcs[static_cast<std::size_t>(out.count++)] =
+                reinterpret_cast<quintptr>(frames[static_cast<std::size_t>(i)]);
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 #elif defined(Q_OS_MACOS)
 // Suspend the target, read its registers, walk the frame pointers within its stack.
@@ -760,6 +800,38 @@ QString StackCapture::stopped()
 void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
+
+void StackCapture::prepareCrashStack() { }
+
+SONDE_NOT_INSTRUMENTED void StackCapture::crashStack(const void *context, RawStack &out)
+{
+    out.count = 0;
+    out.linkRegisterIndex = -1;
+    const auto *uc = static_cast<const ucontext_t *>(context);
+    pthread_t self = pthread_self();
+    const auto high = reinterpret_cast<quintptr>(pthread_get_stackaddr_np(self));
+    const StackBounds stack{ high - pthread_get_stacksize_np(self), high };
+#  if defined(__arm64__)
+    const auto &state = uc->uc_mcontext->__ss;
+    const quintptr pc = stripPac(arm_thread_state64_get_pc(state));
+    const quintptr fp = stripPac(arm_thread_state64_get_fp(state));
+    const quintptr lr = stripPac(arm_thread_state64_get_lr(state));
+    out.pcs[static_cast<std::size_t>(out.count++)] = pc;
+    // As in a sample: a leaf function's caller may be only in lr.
+    quintptr firstReturn = 0;
+    if (fp >= stack.low && fp + 2 * sizeof(quintptr) <= stack.high)
+        firstReturn = stripPac(reinterpret_cast<const quintptr *>(fp)[1]);
+    if (lr != 0 && lr != firstReturn) {
+        out.linkRegisterIndex = out.count;
+        out.pcs[static_cast<std::size_t>(out.count++)] = lr;
+    }
+    walkFrames(fp, stack, out);
+#  else
+    const auto &state = uc->uc_mcontext->__ss;
+    out.pcs[static_cast<std::size_t>(out.count++)] = state.__rip;
+    walkFrames(state.__rbp, stack, out);
+#  endif
+}
 
 // ---------------------------------------------------------------------------------------
 #elif defined(Q_OS_WIN)
@@ -993,6 +1065,13 @@ void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
 
+void StackCapture::prepareCrashStack() { }
+
+void StackCapture::crashStack(const void * /*context*/, RawStack &out)
+{
+    out.count = 0;
+}
+
 // ---------------------------------------------------------------------------------------
 #else
 
@@ -1041,6 +1120,13 @@ QString StackCapture::stopped()
 void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
+
+void StackCapture::prepareCrashStack() { }
+
+void StackCapture::crashStack(const void * /*context*/, RawStack &out)
+{
+    out.count = 0;
+}
 
 #endif
 // NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)

@@ -499,7 +499,8 @@ reconnect the server once (in Claude Code, `/mcp`).
 **A tool call failed with "The application closed the connection before
 answering".** The application exited or restarted while the call was in
 progress. That's expected after a restart; send it again. If it happens
-without a restart, the application crashed: check `sonde log`.
+without a restart, the application crashed: see
+[the application crashed](#the-application-crashed).
 
 **`sonde status` says "not running" while the copy it started runs.**
 `sonde` stops only the process it started: it records the process's id with
@@ -516,6 +517,42 @@ watch what the agent does.
 
 **The application runs in a container.** Use [containers.md](containers.md)
 instead. `sonde` starts local processes only.
+
+### The application crashed
+
+On Linux and macOS, when the application listens on a local socket and is
+stopped by a fatal signal (`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE` or
+`SIGABRT`), Sonde writes down the signal and the crashed thread's stack in a
+file beside the socket, `NAME.crash`. Then `sonde`, `sonde status` and
+`sonde-bridge` say so where they would only say that nothing listens:
+
+```text
+local socket 'myapp-1a2b': nothing listens on it
+The application (pid 4711) crashed: SIGSEGV, a bad memory access, at 10:12:39 UTC. Where: myapp+0x3d40, in QtCore+0x2a4d08, ..., and on. To name the frames: sonde symbolize /tmp/myapp-1a2b.crash
+```
+
+`sonde symbolize` with that file names the frames, with file and line, as it
+does a stall's ([stack samples](tools.md#where-the-main-thread-was-stack-samples)).
+If a library was rebuilt after the crash, its frames stay unnamed.
+`sonde status` also shows the last lines of the log, when `sonde start`
+started the application.
+
+Without a record, Sonde still knows that a copy listened there and didn't
+shut its server down. It says the application "ended without shutting Sonde
+down: it crashed, was killed, or exited without closing Sonde's server". That
+is what you see after `kill -9`, on Windows, and with the record turned off.
+`sonde stop` isn't reported: `sonde` knows it stopped the application.
+
+The record is written by a signal handler that Sonde installs once the event
+loop has started, after the application's own, such as KCrash's. It writes the
+file and hands the signal on to the handler that was there before, so a crash
+reporter still runs and the process still ends as it would have. The file
+holds the process's memory map, as a core file would, and is readable by
+your user only. A new copy listening on the socket removes it. Set
+`SONDE_CRASH_RECORD=0` for the application to leave the handler out. A
+debugger sees the signal before any handler, so a crash under a debugger
+stops there as before (design
+[0139](../design/0139-saying-that-the-application-crashed.md)).
 
 ## What is tested
 
