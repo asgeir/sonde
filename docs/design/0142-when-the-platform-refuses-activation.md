@@ -2,10 +2,21 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Withdrawn |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-21 |
-| **Related** | [0079](0079-activating-a-window-inside-qt.md) (activating a window inside Qt), [0141](0141-a-drag-from-the-background.md) (a drag from the background), [0078](0078-acting-on-an-inactive-window.md) (an inactive window) |
+| **Related** | [0079](0079-activating-a-window-inside-qt.md) (activating a window inside Qt), [0141](0141-a-drag-from-the-background.md) (a drag from the background), [0078](0078-acting-on-an-inactive-window.md) (an inactive window), [0143](0143-a-window-whose-dialog-has-the-focus.md) (the cause found instead) |
+
+## Withdrawn
+
+*Withdrawn (2026-12-21):* the refusal this design answers didn't happen. Checking its
+implementation in Dolphin showed that the platform was never asked: the second window
+was a transient child of the main window (`ui_open` gives its windows the application's
+window as transient parent), and `QWindow::isActive()` is true for a window whose
+transient child has the focus, so `whenActive()` went on at once. With a second window
+that had no transient parent, Openbox granted the activation. The implementation was
+dropped before it was committed. Design
+[0143](0143-a-window-whose-dialog-has-the-focus.md) addresses the cause.
 
 ## Summary
 
