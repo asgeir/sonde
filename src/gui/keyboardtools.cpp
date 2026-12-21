@@ -456,6 +456,14 @@ void Input::whenActive(const ToolCall &call, const QPointer<QWindow> &window,
         if (window && !childText.isEmpty() && QGuiApplication::focusWindow() == window) {
             moved = QStringLiteral("\nActivated %1: the focus was in its %2.")
                             .arg(windowText(window), childText);
+        } else if (window && !childText.isEmpty() && !actsAsActive(window)) {
+            // Refused: Qt still calls the window active, so 0078's note wouldn't say it.
+            moved = QStringLiteral("\nNote: the platform didn't activate %1 within %2 ms, so "
+                                   "the focus stayed in its %3: the window's shortcuts don't "
+                                   "match, and QApplication::activeWindow() isn't it.")
+                            .arg(windowText(window))
+                            .arg(kActivationTimeoutMs)
+                            .arg(childText);
         }
         action(nullptr, moved);
     });
