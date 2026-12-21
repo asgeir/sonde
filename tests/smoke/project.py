@@ -136,7 +136,10 @@ def run_launcher():
                                          env=dict(env, QT_QPA_PLATFORM="offscreen"),
                                          stdout=other_log, stderr=subprocess.STDOUT)
             try:
-                deadline = time.time() + 15
+                # As long as sonde start waits for a copy of its own (readyTimeout's default,
+                # 30 s): a Windows CI run's copy wrote nothing in 15 s, in a run where sonde
+                # start took 15.9 s to start the tour.
+                deadline = time.time() + 30
                 while time.time() < deadline and other.poll() is None and not local_listening(local):
                     time.sleep(0.1)
                 # Checked on its own: without it, a copy that never listened (or ended) showed

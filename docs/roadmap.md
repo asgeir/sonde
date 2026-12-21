@@ -33,8 +33,6 @@ is the order of work; the maintainer decides it.
 
 - **Doxygen 1.19.0,** which fixes 1.18.0's crash on Apple silicon; until then Sonde pins
   1.17.0 ([developing.md](guide/developing.md#documentation-comments)).
-- **Two Windows smoke failures whose cause is unknown,** each seen once; their messages
-  now carry the evidence. Read it when one fails again, and find what it races with:
-  "refuses to start when the name is taken" (1 of 4 runs on
-  [#80](https://github.com/asgeir/sonde/pull/80)), and stream-player's playback checks
-  (on [#82](https://github.com/asgeir/sonde/pull/82)).
+- **A Windows smoke failure whose cause is unknown,** seen once; its message now carries
+  the evidence. Read it when it fails again, and find what it races with: stream-player's
+  playback checks (on [#82](https://github.com/asgeir/sonde/pull/82)).
