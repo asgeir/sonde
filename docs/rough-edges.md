@@ -18,11 +18,14 @@ the entry links to it.
   drag's `requestActivate()` on the main window was ignored, so after the 500 ms wait the
   drag ran in the inactive window, and Qt ignored its QDrag (no source). `input_keys`
   `Escape` left the focus on the other window too, so the keyboard tools have had this
-  since 0079. Qt's request carries the time of the application's last input, older than
-  the focus change, which a window manager that prevents focus stealing may refuse. Fix,
-  to decide in a design: when the platform hasn't activated the window by the end of the
-  wait, make it active inside Qt for the call, and give the focus back to the window that
-  had it.
+  since 0079. Fix, to decide in a design: when the platform hasn't activated the window
+  by the end of the wait, make it active inside Qt for the call, and give the focus back
+  to the window that had it.
+  That window didn't accept focus (`ui_open` without `acceptFocus`), and `xdotool
+  windowfocus` goes around the window manager, so the check was repeated (2026-12-21):
+  with a window opened with `acceptFocus: true` and focused by a click through Openbox,
+  the drag's activation was refused the same way. Design
+  [0142](design/0142-when-the-platform-refuses-activation.md) proposes the fix.
 
 - **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
   In design 0134's measurement, a drag held over a location bar's arrow until its folder
