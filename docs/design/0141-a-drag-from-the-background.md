@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Make input_drag's window active inside Qt from the background (0141)" (2026-12-21) |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-21 |
 | **Related** | [0079](0079-activating-a-window-inside-qt.md) (activating a window inside Qt; this design revisits its decision 1), [0078](0078-acting-on-an-inactive-window.md) (an inactive window), [0134](0134-beliefs-at-the-point-of-choice.md) (the application's drag), [0140](0140-why-no-drag-started.md) (why no drag started) |
@@ -207,6 +208,28 @@ When another of the application's windows is active:
   But `QDragManager::drag()` runs inside `QDrag::exec()`, called by the application;
   Sonde would have to catch the QDrag between `new` and `exec()`, and the application's
   other uses of the active window would still find none.
+
+## Implementation notes
+
+Implemented on 2026-12-21, in `src/gui/inputtools.cpp` and `keyboardtools.cpp`.
+
+- **`whenActive()`** moved from the keyboard tools' anonymous namespace to
+  `inputtools_p.h`, and `input_drag` delivers its press, moves and release from its
+  callback (`startDrag()`). The activation is held by the drag's state and released when
+  the reply's text is made, or at once if a nested loop answered the call first.
+- **The drag's pixmap window took Qt's focus** on the minimal platform, which focuses a
+  window when it is shown, `WindowDoesNotAcceptFocus` or not. The focus was then on that
+  window, hidden, when Sonde came to give it back, so it wasn't given back. `release()`
+  now also gives it back from a window no click could have focused: one that doesn't
+  accept focus, or a hidden one. The unit test runs on minimal too.
+- **Dolphin on X11** (Openbox, in the KDE container), with the focus in another
+  process's window: the drag from a file started and dropped, the keyboard stayed with
+  that window, and the reply had the note. The drop opened Dolphin's drop menu, which
+  then had Qt's focus; after it closed, Qt had no focus window, as the platform says, but
+  `applicationState` stayed Active until the platform's next change.
+- **Within the application (D2), Openbox refused the activation:** see the rough edge of
+  2026-12-21, "when another of the application's windows has the focus, the window
+  manager may refuse Sonde's activation". The keyboard tools have the same.
 
 ## Open questions
 

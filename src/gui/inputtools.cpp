@@ -1258,9 +1258,26 @@ private:
                                "none when no widget window of the application is "
                                "active")
                         .arg(m_sourceless);
-        return text
-                + (m_focusHere ? QStringLiteral(".")
-                               : QStringLiteral(": ") + m_focus + QStringLiteral("."));
+        if (m_focusHere)
+            return text + u'.';
+        return text + QStringLiteral(": ") + m_focus + u'.' + activationOffText();
+    }
+
+    /// @brief Why Sonde didn't make the window active inside Qt for the call, when it
+    ///        could have (design 0141); empty if it was allowed to.
+    static QString activationOffText()
+    {
+        const QString state = activateInsideQtState();
+        if (state == QLatin1StringView("off")) {
+            return QStringLiteral(" Sonde's activation inside Qt, which would have made the "
+                                  "window active for the call, is off "
+                                  "(SONDE_ACTIVATE_INSIDE_QT=0).");
+        }
+        if (state == QLatin1StringView("unavailable")) {
+            return QStringLiteral(" Sonde couldn't make the window active inside Qt: this Qt "
+                                  "doesn't export the function it uses (app_info says so).");
+        }
+        return { };
     }
 
     QPointF m_pressPos; ///< Where the press was, in window coordinates.
@@ -1318,6 +1335,7 @@ struct DragSteps
     std::unique_ptr<NestedLoopAnswer> early; ///< Answers if a nested loop holds the call.
     QStringList held; ///< A line for each hold: where, and what was under the pointer.
     std::function<void()> done; ///< Replies; called once, at the base level, at the end.
+    Activation activation; ///< The window made active inside Qt for the call, if it was.
     bool finished = false; ///< Whether done was called.
 };
 
@@ -1412,6 +1430,10 @@ void appendMoves(QList<DragStep> *out, QPointF from, QPointF to, int steps)
         out->append({ DragStep::Move, from + (to - from) * (static_cast<double>(i) / steps), 0 });
 }
 
+/// @brief Delivers @p drag, once its window is active (design 0141).
+void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, const Target &from,
+               const Target &to, Qt::MouseButton button);
+
 /// @brief The input_drag tool.
 void mouseDrag(const ToolCall &call)
 {
@@ -1456,6 +1478,23 @@ void mouseDrag(const ToolCall &call)
     appendMoves(&drag->steps, at, to.pos, steps);
     drag->steps.append({ DragStep::Release, to.pos, 0 });
 
+    // A person's press activates the window first: a QDrag parented to
+    // QApplication::activeWindow() needs one (design 0141).
+    whenActive(call, w, [call, drag, from, to, button = *button](const Activation &activation) {
+        drag->activation = activation;
+        startDrag(call, drag, from, to, button);
+    });
+}
+
+void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, const Target &from,
+               const Target &to, Qt::MouseButton button)
+{
+    const QPointer<QWindow> w = drag->window;
+    if (!w) {
+        call.fail(QStringLiteral("The window closed before the drag began"));
+        return;
+    }
+    const Qt::KeyboardModifiers mods = drag->mods;
     const ChangesBefore changes = changesBefore(call, from.window);
     const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
     const QList<QPointer<QObject>> hoverBefore = hoverNow();
@@ -1476,29 +1515,41 @@ void mouseDrag(const ToolCall &call)
         // Read after the settle time: Qt deletes a QDrag it ignored later (DragWatch).
         const std::shared_ptr<DragWatch> watch = std::move(d->watch);
         const QString held = d->held.join(QString());
-        const Inactive inactive = pointerInactive(d->window);
+        const Activation activation = std::move(d->activation);
+        const Inactive inactive =
+                activation ? insideQtNote(call, d->window) : pointerInactive(d->window);
         const QPointer<QWindow> modalBefore = d->modalBefore;
         d->early.reset();
+        if (call.isFinished()) {
+            // Answered while a nested loop ran: finishAfterSettle() won't release it.
+            if (activation)
+                activation->release();
+            return;
+        }
         finishAfterSettle(
                 call,
-                [a = from, b = to, delivery, watch, held, hoverBefore] {
-                    return QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
-                                   .arg(a.pos.x())
-                                   .arg(a.pos.y())
-                                   .arg(b.pos.x())
-                                   .arg(b.pos.y())
-                                   .arg(windowText(b.window), hitDescription(b.window, b.pos))
+                [a = from, b = to, delivery, watch, held, hoverBefore, activation] {
+                    const QString reply =
+                            QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
+                                    .arg(a.pos.x())
+                                    .arg(a.pos.y())
+                                    .arg(b.pos.x())
+                                    .arg(b.pos.y())
+                                    .arg(windowText(b.window), hitDescription(b.window, b.pos))
                             + *delivery + held + watch->line()
                             + hoverLine(hoverBefore, b.window, b.pos);
+                    if (activation)
+                        activation->release();
+                    return reply;
                 },
                 inactive, modalBefore, changes,
                 [watch] { return QJsonObject{ { QStringLiteral("drag"), watch->fields() } }; });
     };
     {
         const DeliveryRecorder recorder(from.object);
-        drag->watch->setPress(from.pos, *button, w);
+        drag->watch->setPress(from.pos, button, w);
         drag->watch->delivering(QEvent::MouseButtonPress);
-        mouse(w, QEvent::MouseButtonPress, from.pos, *button, mods);
+        mouse(w, QEvent::MouseButtonPress, from.pos, button, mods);
         *delivery = recorder.report() + missedTargetNote(recorder, from);
     }
     deliverDragSteps(drag);
@@ -1924,9 +1975,14 @@ Input::InsideQtActivation::~InsideQtActivation()
 void Input::InsideQtActivation::release()
 {
     // Back to what the platform last said: no window of the application is active. If
-    // focus moved meanwhile (the person clicked a window), that wins.
+    // focus moved meanwhile (the person clicked a window), that wins. A window no click can
+    // focus, such as a drag's pixmap, which the minimal platform focuses when it shows it,
+    // got it during the call, from inside Qt (design 0141).
     const FocusWindowChanged change = focusWindowChanged();
-    if (change && m_window && QGuiApplication::focusWindow() == m_window)
+    const QWindow *now = QGuiApplication::focusWindow();
+    const bool fromTheCall = now == m_window
+            || (now && (now->flags().testFlag(Qt::WindowDoesNotAcceptFocus) || !now->isVisible()));
+    if (change && m_window && fromTheCall)
         change(nullptr, Qt::ActiveWindowFocusReason);
     m_window.clear();
 }
@@ -1943,9 +1999,10 @@ Inactive Input::insideQtNote(const ToolCall &call, QWindow *w)
     if (!call.sessionId().isEmpty()) // as in inactiveNote()
         told.insert(call.sessionId());
     return { QStringLiteral("\nNote: the application is in the background, so Sonde made %1 "
-                            "active inside Qt for this call: shortcuts and focus work as in an "
-                            "active window, and the keyboard stayed with the other "
-                            "application. The application saw its window gain and lose focus.")
+                            "active inside Qt for this call: Qt acted as for an active window "
+                            "(shortcuts, focus, QApplication::activeWindow()), and the keyboard "
+                            "stayed with the other application. The application saw its window "
+                            "gain and lose focus.")
                      .arg(windowText(w)),
              structured };
 }
