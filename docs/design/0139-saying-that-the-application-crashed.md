@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Say that the application crashed, and where (0139)" (2026-12-21) |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-21 |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0105](0105-a-name-another-copy-holds.md) (why the bridge waits), [0129](0129-an-application-stopped-in-a-debugger.md) (an application stopped in a debugger), [0135](0135-stack-samples-a-debugger-lets-through.md) (SIGURG), [0136](0136-pointing-to-the-local-socket.md) (the socket's record) |
@@ -162,6 +163,37 @@ stack samples says how to name the frames.
   libraries can't be named without their symbols. `atos` names what it can.
 - An application that uses SIGABRT for a controlled exit (an assertion) is reported as a
   crash, which it is.
+
+## Implementation notes
+
+In "Say that the application crashed, and where (0139)" (2026-12-21):
+
+- **The record is lines of text, not JSON,** and the modules are written at the crash,
+  not collected at start: on Linux a copy of `/proc/self/maps`, on macOS the images dyld
+  reported as they loaded, kept in a table the handler only reads. Plugins loaded after
+  start are then in it, and the handler escapes nothing. `CrashReport::read()` turns it
+  into the frames and modules a stall has.
+- **No build IDs.** Reading them in the handler isn't safe, and collecting every
+  module's at start costs time at each start. `sonde symbolize` takes a module's file as
+  it is now if it hasn't changed since the crash, and leaves the frames of one that
+  has unnamed, as it does a rebuilt one in a stall.
+- **The earlier handler is called, not raised to.** Sonde's handler puts the earlier one
+  back and calls it with the same arguments, so it sees the fault's own `siginfo` and
+  context. If it returns, the default action follows: the signal is raised again,
+  blocked until the handler returns, and then ends the process.
+- **No check for a debugger.** A debugger is told of a fatal signal before any handler
+  runs, so the handler changes nothing there; it is installed under a debugger too.
+- **`sonde stop` removes the socket's record.** It ends the application with
+  `SIGTERM`, which skips Qt's clean-up, and the application was then reported as
+  having "ended without shutting Sonde down".
+- **The text without a record** says the application "crashed, was killed, or exited
+  without closing Sonde's server": an application that calls `exit()` early, or ends on
+  `SIGTERM`, leaves the record too.
+- **`sonde` over HTTP** says it as well, when the checkout's endpoint has a local socket
+  beside the URL.
+- **Checked** by crashing acme-orders with `kill -SEGV` and `kill -ABRT` after
+  `sonde start` on a Mac, and by the tests' program that faults in a function of its
+  own: `sonde symbolize` named that function with its file and line.
 
 ## References
 

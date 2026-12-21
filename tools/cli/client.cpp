@@ -6,6 +6,7 @@
 
 #include "bridge.h"
 #include "commands.h"
+#include "crashreport_p.h"
 #include "common.h"
 #include "describe.h"
 #include "endpoints.h"
@@ -556,6 +557,7 @@ Client clientFrom(const Options &options)
     }
     std::optional<QString> expected;
     bool defaultUrl = false;
+    QString local;
     if (url.isEmpty()) {
         if (const auto record = endpointRecord(options.config)) {
             // The URL when there is one, as before; else the socket (design 0109).
@@ -572,29 +574,32 @@ Client clientFrom(const Options &options)
             }
             url = record->url;
             expected = record->executable;
+            local = record->local;
         } else {
             url = kDefaultUrl;
             defaultUrl = true;
         }
     }
     const QString token = options.token ? *options.token : qEnvironmentVariable("SONDE_TOKEN");
-    return { url, token, expected, wait, defaultUrl };
+    return { url, token, expected, wait, defaultUrl, local };
 }
 
 Client::Client(QString url, QString token, std::optional<QString> expectedExecutable,
-               int waitSeconds, bool defaultUrl)
+               int waitSeconds, bool defaultUrl, QString local)
     : m_url(std::move(url)),
       m_token(std::move(token)),
       m_expectedExecutable(std::move(expectedExecutable)),
       m_waitSeconds(waitSeconds),
-      m_defaultUrl(defaultUrl)
+      m_defaultUrl(defaultUrl),
+      m_local(std::move(local))
 {
 }
 
 QString Client::whereItLooked() const
 {
+    const QString ended = m_local.isEmpty() ? QString() : u'\n' + CrashReport::endedNote(m_local);
     if (!m_defaultUrl)
-        return { };
+        return ended.trimmed().isEmpty() ? QString() : ended;
     QString text = QStringLiteral(", the default when there's no --url, SONDE_URL, SONDE_LOCAL "
                                   "or .sonde/config.json.");
     if (const QString hint = localSocketHint(); !hint.isEmpty())

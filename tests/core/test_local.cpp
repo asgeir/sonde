@@ -2,16 +2,22 @@
 
 #include <sonde/server.h>
 
+#include "crashreport_p.h"
 #include "localname_p.h"
 #include "testsupport.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonObject>
 #include <QtCore/QProcess>
 #include <QtNetwork/QLocalServer>
 
 #include <algorithm>
+#include <cmath>
+#include <csignal>
 #include <memory>
 
 #include <gtest/gtest.h>
@@ -283,3 +289,111 @@ TEST(LocalTransport, ALineIsHandledOnceWhenAToolRunsAnEventLoop)
     EXPECT_EQ(nestCalls, 1);
     EXPECT_EQ(countCalls, 1);
 }
+
+#if !defined(Q_OS_WIN)
+namespace {
+
+/// @brief Runs the crashing program on a socket named @p n with @p args after the name, and
+///        the environment @p env added; whether it ended by SIGSEGV.
+bool crashChild(const QString &n, const QStringList &args = { }, const QStringList &env = { })
+{
+    QProcess child;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.remove(QStringLiteral("SONDE_CRASH_RECORD"));
+    // A sanitizer's own handler for these signals would end the program with an exit code:
+    // the default action, as without one, is what Sonde's hands on to here.
+    for (const QString &variable : { QStringLiteral("ASAN_OPTIONS"), QStringLiteral("TSAN_OPTIONS"),
+                                     QStringLiteral("UBSAN_OPTIONS") }) {
+        QStringList options = environment.value(variable).split(u':', Qt::SkipEmptyParts);
+        options << QStringLiteral("handle_segv=0") << QStringLiteral("handle_sigbus=0")
+                << QStringLiteral("handle_abort=0") << QStringLiteral("handle_sigill=0")
+                << QStringLiteral("handle_sigfpe=0");
+        environment.insert(variable, options.join(u':'));
+    }
+    for (const QString &pair : env)
+        environment.insert(pair.section(u'=', 0, 0), pair.section(u'=', 1));
+    child.setProcessEnvironment(environment);
+    child.setProcessChannelMode(QProcess::ForwardedChannels);
+    child.start(QStringLiteral(SONDE_CRASH_CHILD), QStringList{ n } + args);
+    return child.waitForFinished(30'000) && child.exitStatus() == QProcess::CrashExit;
+}
+
+/// @brief Removes what a crashed copy on socket @p n left.
+void removeLeftovers(const QString &n)
+{
+    QFile::remove(socketPath(n));
+    QFile::remove(LocalName::markerPath(socketPath(n)));
+    QFile::remove(CrashReport::path(socketPath(n)));
+}
+
+} // namespace
+
+TEST(CrashRecord, AFatalSignalIsRecordedBesideTheSocket)
+{
+    // Design 0139: the signal, and the crashed thread's stack, from the crash itself.
+    const QString n = uniqueName(QStringLiteral("crash"));
+    ASSERT_TRUE(crashChild(n));
+    const auto report = CrashReport::read(CrashReport::path(socketPath(n)));
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->pid, LocalName::markedPid(socketPath(n)));
+    EXPECT_EQ(report->signal, SIGSEGV);
+    EXPECT_LE(std::abs(report->time.secsTo(QDateTime::currentDateTimeUtc())), 60);
+    ASSERT_FALSE(report->frames.isEmpty());
+    // The first frame is in the program, where it faulted, not in Sonde's handler.
+    ASSERT_GE(report->frameModules.value(0, -1), 0);
+    EXPECT_EQ(QFileInfo(report->modules.at(report->frameModules.at(0)).path).fileName(),
+              QFileInfo(QStringLiteral(SONDE_CRASH_CHILD)).fileName());
+    // And what is said where nothing answers now.
+    const QString note = CrashReport::endedNote(n);
+    EXPECT_TRUE(note.contains(QStringLiteral("crashed: SIGSEGV"))) << note.toStdString();
+    EXPECT_TRUE(note.contains(QStringLiteral("sonde symbolize"))) << note.toStdString();
+    // Its frames go to `sonde symbolize` as a stall's samples do.
+    const QJsonObject samples = CrashReport::asSamples(*report, QStringLiteral("crash"));
+    EXPECT_EQ(samples.value(QStringLiteral("samples"))
+                      .toArray()
+                      .first()
+                      .toObject()
+                      .value(QStringLiteral("frames"))
+                      .toArray()
+                      .size(),
+              report->frames.size());
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, TheApplicationsOwnHandlerStillRuns)
+{
+    // Sonde's handler hands the signal on to the one installed before it (KCrash's).
+    const QString n = uniqueName(QStringLiteral("chain"));
+    const QString chained = QDir::tempPath() + u'/' + n + QStringLiteral(".chained");
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("chain"), chained }));
+    EXPECT_TRUE(CrashReport::read(CrashReport::path(socketPath(n))));
+    EXPECT_TRUE(QFile::exists(chained));
+    QFile::remove(chained);
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, OffWithTheVariable)
+{
+    // SONDE_CRASH_RECORD=0: no handler, no record, and the note says less.
+    const QString n = uniqueName(QStringLiteral("off"));
+    ASSERT_TRUE(crashChild(n, { }, { QStringLiteral("SONDE_CRASH_RECORD=0") }));
+    EXPECT_FALSE(QFile::exists(CrashReport::path(socketPath(n))));
+    EXPECT_TRUE(CrashReport::endedNote(n).contains(QStringLiteral("ended without shutting")));
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, ANewCopyRemovesTheOldRecord)
+{
+    // The record is of the copy that listened last: a new one removes it as it listens.
+    const QString n = uniqueName(QStringLiteral("again"));
+    ASSERT_TRUE(crashChild(n));
+    ASSERT_TRUE(QFile::exists(CrashReport::path(socketPath(n))));
+    {
+        Server server;
+        ASSERT_TRUE(server.listenLocal(n));
+        EXPECT_FALSE(QFile::exists(CrashReport::path(socketPath(n))));
+        EXPECT_TRUE(CrashReport::endedNote(n).isEmpty());
+    }
+    removeLeftovers(n);
+}
+#endif

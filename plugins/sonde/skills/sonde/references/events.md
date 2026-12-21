@@ -163,7 +163,9 @@ shows as module and offset, such as `myapp+0x3d40`:
 `sonde symbolize` names the rest, with `addr2line` (or `llvm-symbolizer`) on
 Linux and `atos` on macOS, with file and line. With no argument it takes the
 stall in progress and the recent stalls from `app_status`; given a file (or
-`-` for standard input), it reads stall events as JSON. It first checks each
+`-` for standard input), it reads stall events as JSON, or the record a crash
+left beside the local socket
+([the application crashed](connecting.md#the-application-crashed)). It first checks each
 module's build ID against the file: if the application was rebuilt since,
 it says so and leaves those frames unnamed rather than guess. It also leaves
 unnamed the frames of a stripped library (one without a full symbol table,

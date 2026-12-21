@@ -7,6 +7,16 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **When the application crashed, Sonde says so.** On Linux and macOS, a fatal signal
+  is written down beside the local socket, and `sonde`, `sonde status` and
+  `sonde-bridge` say "The application (pid 4711) crashed: SIGSEGV, a bad memory
+  access, at 10:12:39 UTC", with the crashed thread's top frames, instead of only that
+  nothing listens. `sonde symbolize NAME.crash` names its frames. `sonde status` also
+  shows the end of the log of a copy `sonde start` started. An application killed, or
+  one that exited without closing Sonde's server, is told from one that shut down;
+  `SONDE_CRASH_RECORD=0` turns the record off
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed),
+  design 0139).
 - **`input_drag` says whether the application started a drag, and where it was
   dropped.** The reply has "No QDrag started" for a slider or a selection, or "The
   application started a drag (QDrag); dropped on …", with whether the target accepted

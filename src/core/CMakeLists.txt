@@ -120,6 +120,9 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     ehunwind.cpp
     stackcapture_p.h
     stackcapture.cpp
+    crashrecord_p.h
+    crashrecord.cpp
+    crashreport_p.h
     stacksampler_p.h
     stacksampler.cpp
     instance.cpp

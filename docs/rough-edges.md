@@ -30,17 +30,6 @@ the entry links to it.
   drag starts, say what may have stopped it: the window inactive, the press not on what
   it hit, the moves shorter than the platform's drag distance.
 
-- **2026-12-20: a crash shows only as "not running".** In the same tests, three runs'
-  applications crashed (a fix that closed a menu inside its own drop handler).
-  `sonde-bridge` answered "The application is not running (it may be restarting or have
-  crashed); waited 15 s for it." and the runs attached gdb and repeated the steps to
-  learn that it had crashed, and where. Fix: where Sonde started the application
-  (`sonde start`), say that it exited, with its signal or exit code, and the end of its
-  log.
-  None of the three was started by `sonde start`, so only something that works however
-  the application was started would have helped. Design:
-  [0139](design/0139-saying-that-the-application-crashed.md).
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -121,6 +110,21 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-20: a crash shows only as "not running".** In the second KDE field
+  test, three runs' applications crashed (a fix that closed a menu inside its own drop
+  handler).
+  `sonde-bridge` answered "The application is not running (it may be restarting or have
+  crashed); waited 15 s for it." and the runs attached gdb and repeated the steps to
+  learn that it had crashed, and where. Fix: where Sonde started the application
+  (`sonde start`), say that it exited, with its signal or exit code, and the end of its
+  log.
+  None of the three was started by `sonde start`, so only something that works however
+  the application was started would have helped. Design:
+  [0139](design/0139-saying-that-the-application-crashed.md).
+  Fixed in "Say that the application crashed, and where (0139)" (2026-12-21): on Linux
+  and macOS the bridge, `sonde` and `sonde status` say "The application (pid N)
+  crashed: SIGSEGV, …" with the top frames, and `sonde symbolize NAME.crash` names them.
 
 - **2026-12-21: Sonde's own comparison after an input counts as the application freezing.**
   In PR 159's Windows MSVC job (a Debug build), `stress.js repeat 30` in the smoke test

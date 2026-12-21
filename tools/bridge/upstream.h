@@ -6,6 +6,7 @@
 ///        own session.
 
 #include "bridge.h"
+#include "crashreport_p.h"
 #include "localname_p.h"
 
 #include <QtCore/QByteArray>
@@ -68,6 +69,10 @@ public:
     /// @brief A sentence about a copy of the application that couldn't listen on the name,
     ///        or empty (design 0105).
     virtual QString refusalNote() const { return { }; }
+    /// @brief What became of an application that left without shutting Sonde down: that it
+    ///        crashed, with the signal and where, or was killed; empty if nothing says
+    ///        (design 0139).
+    virtual QString endedNote() const { return { }; }
     /// @brief Once for each copy that couldn't listen on the name because the process this
     ///        connection reaches holds it: a note saying so; otherwise empty (design 0105).
     virtual QString staleNote() { return { }; }
@@ -153,6 +158,7 @@ public:
         const QString refusal = refusalNote();
         return refusal.isEmpty() ? why : why + u' ' + refusal;
     }
+    QString endedNote() const override { return CrashReport::endedNote(m_name); }
     QString refusalNote() const override
     {
         const auto refusal = LocalName::readRefusal(m_name);
