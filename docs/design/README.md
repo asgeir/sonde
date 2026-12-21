@@ -156,7 +156,7 @@ supersedes it.
 | [0141](0141-a-drag-from-the-background.md) | A drag from the background | Implemented | 2026-12-21 |
 | [0142](0142-when-the-platform-refuses-activation.md) | When the platform refuses to activate a window | Withdrawn | |
 | [0143](0143-a-window-whose-dialog-has-the-focus.md) | A window whose dialog has the focus | Implemented | 2026-12-21 |
-| [0144](0144-a-drag-into-a-popup.md) | A drag into a popup it opens | Accepted | |
+| [0144](0144-a-drag-into-a-popup.md) | A drag into a popup it opens | Implemented | 2026-12-21 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

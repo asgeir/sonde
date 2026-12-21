@@ -658,19 +658,19 @@ QStringList windowChanges(const ChangesBefore &before, const QWindow *noted)
 }
 
 /// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started,
-///        naming a modal window that wasn't @p modalBefore.
+///        naming a modal window that wasn't @p modalBefore; as an error if @p failed.
 void finishWhenStill(const ToolCall &call, const std::function<QString()> &summary,
                      const QElapsedTimer &waited, int maxWaitMs, const Inactive &inactive,
                      const QPointer<QWindow> &modalBefore, const ChangesBefore &changes,
-                     const std::function<QJsonObject()> &fields)
+                     const std::function<QJsonObject()> &fields, bool failed)
 {
     const QObjectList moving = movingViews();
     if (!moving.isEmpty() && waited.elapsed() < maxWaitMs) {
         QTimer::singleShot(
                 kScrollPollMs, call.context(),
-                [call, summary, waited, maxWaitMs, inactive, modalBefore, changes, fields] {
+                [call, summary, waited, maxWaitMs, inactive, modalBefore, changes, fields, failed] {
                     finishWhenStill(call, summary, waited, maxWaitMs, inactive, modalBefore,
-                                    changes, fields);
+                                    changes, fields, failed);
                 });
         return;
     }
@@ -723,10 +723,11 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     text += logged.text;
     Detail::addLogged(&structured, logged);
     if (structured.isEmpty()) {
-        call.finish(ToolResult::text(text));
+        call.finish(ToolResult::text(text).setError(failed));
         return;
     }
-    call.finish(ToolResult::structured(structured).setMessage(text + inactive.text));
+    call.finish(
+            ToolResult::structured(structured).setMessage(text + inactive.text).setError(failed));
 }
 
 /// @brief Whether Qt's modal window @p modal keeps input from @p w, as
@@ -961,25 +962,18 @@ void mouseMove(const ToolCall &call)
 
 /// @brief Resolves both ends of a drag; the end is looked up in the start's window.
 /// @return Whether both ends are valid and in the same window (@p error set otherwise).
-bool resolveDrag(const QJsonObject &args, Target *from, Target *to, QString *error)
+/// @brief Whether @p window is @p start, or a window whose chain of parents and transient
+///        parents leads to it: a menu, popup or dialog of it (design 0144). Never the window
+///        Qt shows a drag's pixmap in.
+bool inDragWindows(const QWindow *window, const QWindow *start)
 {
-    const auto start = resolveTarget(args, error);
-    if (!start)
+    if (window && window != start && window->inherits("QShapedPixmapWindow"))
         return false;
-    QJsonObject endArgs = args;
-    endArgs.insert(QStringLiteral("window"), ObjectTree::idFor(start->window));
-    const auto end = resolveTarget(
-            endArgs, error,
-            { QStringLiteral("toObject"), QStringLiteral("toX"), QStringLiteral("toY") });
-    if (!end)
-        return false;
-    if (end->window != start->window) {
-        *error = QStringLiteral("Start and end are in different windows");
-        return false;
+    for (const QWindow *w = window; w; w = w->parent(QWindow::IncludeTransients)) {
+        if (w == start)
+            return true;
     }
-    *from = *start;
-    *to = *end;
-    return true;
+    return false;
 }
 
 /// @brief How long a step of a drag waits before it goes on from inside a nested event loop
@@ -1083,6 +1077,9 @@ public:
             }
         }
     }
+
+    /// @brief Whether the application's QDrag was found.
+    bool started() const { return m_started; }
 
     /// @brief The reply's line about the drag, starting with a line break.
     QString line()
@@ -1312,11 +1309,26 @@ struct DragStep
     enum Kind : std::uint8_t {
         Move, ///< Moves the pointer to pos.
         Hold, ///< Stays still for ms, letting the event loop run.
-        Release, ///< Releases the button at pos.
+        Reach, ///< Finds point index, and adds the moves to it and its hold (design 0144).
+        Cancel, ///< Ends the application's drag with Escape, if it runs one.
+        Release, ///< Releases the button where the pointer is.
     };
     Kind kind = Move; ///< What it does.
-    QPointF pos; ///< Where.
+    QPointF pos; ///< Where, for a move.
     int ms = 0; ///< For a hold: how long.
+    qsizetype index = 0; ///< For Reach: which point.
+};
+
+/// @brief A point a drag goes to after its press: one of `via`, or the end (design 0144).
+struct DragPoint
+{
+    QJsonObject spec; ///< Its arguments, with the start window as "window".
+    TargetKeys keys; ///< The keys that name it in spec.
+    QString name; ///< "via[i]" or "the end", for a reply.
+    /// Where it is, if it was found when the call started. If not, it is looked for when
+    /// the drag reaches it.
+    std::optional<Target> target;
+    int holdMs = 0; ///< How long to stay there.
 };
 
 /// @brief A drag in progress: its steps after the press, delivered in order, once each, from
@@ -1326,6 +1338,14 @@ struct DragSteps
 {
     QPointer<QWindow> window; ///< Where the drag is.
     QList<DragStep> steps; ///< The steps.
+    QList<DragPoint> points; ///< The points it goes to, the end last.
+    int legSteps = 10; ///< Moves from one point to the next.
+    QPointF at; ///< Where the pointer is, in window's coordinates.
+    std::optional<Target> end; ///< The end, once reached.
+    QString endWindow; ///< Its window, named when it was reached: a menu closes on a drop.
+    QElapsedTimer looking; ///< Since when the point being reached was looked for, if valid.
+    QString missing; ///< Why the drag was cancelled: a point that never appeared.
+    QString missingPoint; ///< That point's name.
     qsizetype next = 0; ///< The next step.
     Qt::MouseButton button = Qt::LeftButton; ///< The button held.
     Qt::KeyboardModifiers mods; ///< The modifiers held.
@@ -1353,6 +1373,172 @@ void resumeDrag(const std::shared_ptr<DragSteps> &drag)
     deliverDragSteps(drag);
 }
 
+/// @brief Most time a point that isn't there when a drag reaches it is looked for, in ms
+///        (design 0144).
+constexpr int kLookForPointMs = 500;
+
+/// @brief How often it is looked for meanwhile.
+constexpr int kLookAgainMs = 50;
+
+/// @brief Finds @p point now: in the drag's window, or one of its menus, popups or dialogs.
+/// @param elsewhere Set if it was found in another window.
+std::optional<Target> findDragPoint(const DragPoint &point, const QWindow *window, QString *error,
+                                    bool *elsewhere = nullptr)
+{
+    auto target = resolveTarget(point.spec, error, point.keys);
+    if (target && !inDragWindows(target->window, window)) {
+        *error = QStringLiteral("%1 is in another window than the start").arg(point.name);
+        if (elsewhere)
+            *elsewhere = true;
+        return std::nullopt;
+    }
+    return target;
+}
+
+/// @brief The points a drag goes to after its press, the end last (design 0144). Each is
+///        found now, if it can be; one named by an object that isn't there yet, after a
+///        hold, is looked for when the drag reaches it, as a menu the hold opens.
+/// @return Whether all are valid (@p error set otherwise).
+bool resolveDragPoints(const QJsonObject &args, const QWindow *window, QList<DragPoint> *points,
+                       QString *error)
+{
+    const QJsonValue value = args.value(QStringLiteral("via"));
+    const QJsonArray via = value.toArray();
+    if (!value.isUndefined() && !value.isNull()
+        && (!value.isArray() || via.size() > kMaxViaPoints)) {
+        *error = QStringLiteral("'via' must be a list of at most %1 points").arg(kMaxViaPoints);
+        return false;
+    }
+    for (qsizetype i = 0; i < via.size(); ++i) {
+        DragPoint point;
+        point.spec = via.at(i).toObject();
+        point.name = QStringLiteral("via[%1]").arg(i);
+        point.holdMs = qBound(0, point.spec.value(QStringLiteral("holdMs")).toInt(0), kMaxHoldMs);
+        points->append(point);
+    }
+    DragPoint end;
+    end.spec = args;
+    end.keys = { QStringLiteral("toObject"), QStringLiteral("toX"), QStringLiteral("toY") };
+    end.name = QStringLiteral("the end");
+    points->append(end);
+
+    const QString windowId = ObjectTree::idFor(window);
+    bool heldBefore = false;
+    qsizetype i = 0;
+    for (DragPoint &point : *points) {
+        const bool isEnd = ++i == points->size();
+        point.spec.insert(QStringLiteral("window"), windowId);
+        QString pointError;
+        bool elsewhere = false;
+        point.target = findDragPoint(point, window, &pointError, &elsewhere);
+        const bool later = heldBefore && point.spec.contains(point.keys.object);
+        if (!point.target && (elsewhere || !later)) {
+            if (elsewhere) {
+                *error = isEnd ? QStringLiteral("Start and end are in different windows")
+                               : pointError;
+            } else {
+                *error = isEnd ? pointError : QStringLiteral("%1: %2").arg(point.name, pointError);
+            }
+            return false;
+        }
+        heldBefore = heldBefore || point.holdMs > 0;
+    }
+    return true;
+}
+
+/// @brief The moves from @p from to @p to, in @p steps, after @p from.
+void appendMoves(QList<DragStep> *out, QPointF from, QPointF to, int steps)
+{
+    for (int i = 1; i <= steps; ++i)
+        out->append({ DragStep::Move, from + (to - from) * (static_cast<double>(i) / steps), 0 });
+}
+
+/// @brief The menus, popups and dialogs of @p window open now, named, for a reply.
+QStringList dragWindowsOpen(const QWindow *window)
+{
+    QStringList open;
+    const auto windows = Gui::visibleWindows();
+    for (QWindow *w : windows) {
+        if (w != window && inDragWindows(w, window))
+            open << windowText(w);
+    }
+    return open;
+}
+
+/// @brief Cancels @p drag: @p point wasn't there when the drag reached it (design 0144).
+///        The rest of its steps are Escape, if the application runs a drag, and the release.
+void cancelDrag(DragSteps *drag, const DragPoint &point, const QString &error)
+{
+    const QStringList open = dragWindowsOpen(drag->window);
+    drag->missing = QStringLiteral("\nCancelled: %1 wasn't found within %2 ms of reaching it: %3. ")
+                            .arg(point.name)
+                            .arg(kLookForPointMs)
+                            .arg(error)
+            + (open.isEmpty() ? QStringLiteral("No menu, popup or dialog of the window was open.")
+                              : QStringLiteral("Open then: %1.").arg(open.join(u", ")));
+    drag->missingPoint = point.name;
+    drag->steps.resize(drag->next);
+    drag->steps.append({ DragStep::Cancel, { }, 0, 0 });
+    drag->steps.append({ DragStep::Release, { }, 0, 0 });
+}
+
+/// @brief Finds the point of @p drag's Reach step @p index, and puts the moves to it and its
+///        hold next (design 0144). One that isn't there is looked for again, for
+///        kLookForPointMs, and then the drag is cancelled.
+/// @return Whether delivery goes on now; if not, a timer goes on with it.
+bool reachPoint(const std::shared_ptr<DragSteps> &drag, qsizetype index)
+{
+    const DragPoint &point = drag->points.at(index);
+    QString error;
+    std::optional<Target> target = point.target;
+    // One in a popup is found again: the popup may have moved, or closed.
+    if (!target || target->window != drag->window)
+        target = findDragPoint(point, drag->window, &error);
+    if (!target) {
+        if (!drag->looking.isValid())
+            drag->looking.start();
+        if (drag->looking.elapsed() < kLookForPointMs) {
+            --drag->next; // this step again
+            drag->early->pause();
+            QTimer::singleShot(kLookAgainMs, drag->watch.get(), [drag] { resumeDrag(drag); });
+            return false;
+        }
+        drag->looking.invalidate();
+        cancelDrag(drag.get(), point, error);
+        return true;
+    }
+    drag->looking.invalidate();
+    // The events go to the drag's window, as a platform sends them while a button is held.
+    const QPointF pos = target->window == drag->window
+            ? target->pos
+            : drag->window->mapFromGlobal(target->window->mapToGlobal(target->pos));
+    QList<DragStep> leg;
+    appendMoves(&leg, drag->at, pos, drag->legSteps);
+    drag->at = pos;
+    if (point.holdMs > 0) {
+        leg.append({ DragStep::Hold, pos, point.holdMs });
+        drag->held
+                << QStringLiteral("\nHeld %1 ms at %2").arg(point.holdMs).arg(pointText(*target));
+    }
+    if (index == drag->points.size() - 1) {
+        drag->end = target;
+        drag->endWindow = windowText(target->window);
+    }
+    drag->steps = drag->steps.mid(0, drag->next) + leg + drag->steps.mid(drag->next);
+    return true;
+}
+
+/// @brief Presses and releases Escape in @p window: a running QDrag ends without a drop.
+void pressEscape(QWindow *window)
+{
+    const Injecting injecting;
+    qt_handleKeyEvent(window, QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, { }, false, 1);
+    if (window) {
+        qt_handleKeyEvent(window, QEvent::KeyRelease, Qt::Key_Escape, Qt::NoModifier, { }, false,
+                          1);
+    }
+}
+
 /// @brief Delivers the steps of @p drag not delivered yet.
 ///
 /// A step that makes the application start a drag (QDrag::exec()) doesn't return until the
@@ -1369,6 +1555,25 @@ void deliverDragSteps(const std::shared_ptr<DragSteps> &drag)
             QTimer::singleShot(step.ms, drag->watch.get(), [drag] { resumeDrag(drag); });
             return;
         }
+        if (step.kind == DragStep::Reach) {
+            if (!reachPoint(drag, step.index))
+                return;
+            continue;
+        }
+        if (step.kind == DragStep::Cancel) {
+            drag->watch->findDrag();
+            // In the application's drag loop: Escape ends it, and the step that started it
+            // goes on with the release when it returns, or this timer does.
+            if (drag->watch->started() && loopLevel() > drag->baseLevel) {
+                drag->missing += QStringLiteral(" Pressed Escape to end the application's drag "
+                                                "without a drop.");
+                pressEscape(drag->window);
+                QTimer::singleShot(kDragLoopMs, drag->watch.get(),
+                                   [drag] { deliverDragSteps(drag); });
+                return;
+            }
+            continue;
+        }
         QTimer inLoop;
         inLoop.setSingleShot(true);
         QObject::connect(&inLoop, &QTimer::timeout, &inLoop, [drag] {
@@ -1382,7 +1587,7 @@ void deliverDragSteps(const std::shared_ptr<DragSteps> &drag)
         } else {
             drag->early->lastDelivered();
             drag->watch->delivering(QEvent::MouseButtonRelease);
-            mouse(drag->window, QEvent::MouseButtonRelease, step.pos, drag->button, drag->mods);
+            mouse(drag->window, QEvent::MouseButtonRelease, drag->at, drag->button, drag->mods);
         }
         drag->watch->findDrag();
     }
@@ -1392,62 +1597,66 @@ void deliverDragSteps(const std::shared_ptr<DragSteps> &drag)
     }
 }
 
-/// @brief The points a drag passes through (`via`), resolved in @p window.
-/// @return Whether all are valid (@p error set otherwise).
-bool resolveVia(const QJsonObject &args, QWindow *window, QList<std::pair<Target, int>> *via,
-                QString *error)
+/// @brief Where a drag ended, for its reply (design 0144).
+struct DragEnd
 {
-    const QJsonValue value = args.value(QStringLiteral("via"));
-    if (value.isUndefined() || value.isNull())
-        return true;
-    const QJsonArray points = value.toArray();
-    if (!value.isArray() || points.size() > kMaxViaPoints) {
-        *error = QStringLiteral("'via' must be a list of at most %1 points").arg(kMaxViaPoints);
-        return false;
+    Target where; ///< Its end, or where it was cancelled.
+    QString window; ///< Where's window, named when the drag reached it: a menu closes on a drop.
+    Target over; ///< The pointer in the drag's window, where what is under it is read if
+    ///< where's window closed.
+    QString missing; ///< Why it was cancelled, if it was.
+};
+
+/// @brief Where @p drag ended.
+DragEnd dragEnd(const DragSteps &drag)
+{
+    DragEnd end;
+    end.missing = drag.missing;
+    end.over.window = drag.window;
+    end.over.pos = drag.at;
+    if (drag.end && drag.missing.isEmpty()) {
+        end.where = *drag.end;
+        end.window = drag.endWindow;
+    } else {
+        end.where = end.over;
+        end.window = windowText(drag.window);
     }
-    for (qsizetype i = 0; i < points.size(); ++i) {
-        QJsonObject point = points.at(i).toObject();
-        point.insert(QStringLiteral("window"), ObjectTree::idFor(window));
-        QString pointError;
-        const auto target = resolveTarget(point, &pointError);
-        if (!target) {
-            *error = QStringLiteral("via[%1]: %2").arg(i).arg(pointError);
-            return false;
-        }
-        if (target->window != window) {
-            *error = QStringLiteral("via[%1] is in another window than the start").arg(i);
-            return false;
-        }
-        via->append(
-                { *target, qBound(0, point.value(QStringLiteral("holdMs")).toInt(0), kMaxHoldMs) });
-    }
-    return true;
+    return end;
 }
 
-/// @brief The moves from @p from to @p to, in @p steps, after @p from.
-void appendMoves(QList<DragStep> *out, QPointF from, QPointF to, int steps)
+/// @brief The first line of a drag's reply: from @p from to @p end, and what is under the
+///        pointer now.
+QString dragHead(const Target &from, const DragEnd &end)
 {
-    for (int i = 1; i <= steps; ++i)
-        out->append({ DragStep::Move, from + (to - from) * (static_cast<double>(i) / steps), 0 });
+    const Target &b = end.where;
+    const Target &now = b.window ? b : end.over;
+    const QString head = end.missing.isEmpty()
+            ? QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
+            : QStringLiteral("Pressed at (%1, %2) and released at (%3, %4) in %5, over %6");
+    return head.arg(from.pos.x())
+            .arg(from.pos.y())
+            .arg(b.pos.x())
+            .arg(b.pos.y())
+            .arg(b.window ? windowText(b.window) : end.window + QStringLiteral(" (closed since)"),
+                 hitDescription(now.window, now.pos));
 }
 
 /// @brief Delivers @p drag, once its window is active (design 0141).
 void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, const Target &from,
-               const Target &to, Qt::MouseButton button);
+               Qt::MouseButton button);
 
 /// @brief The input_drag tool.
 void mouseDrag(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
     QString error;
-    Target from;
-    Target to;
-    if (!resolveDrag(args, &from, &to, &error)) {
+    const auto from = resolveTarget(args, &error);
+    if (!from) {
         call.fail(error);
         return;
     }
-    QList<std::pair<Target, int>> via;
-    if (!resolveVia(args, from.window, &via, &error)) {
+    QList<DragPoint> points;
+    if (!resolveDragPoints(args, from->window, &points, &error)) {
         call.fail(error);
         return;
     }
@@ -1459,7 +1668,7 @@ void mouseDrag(const ToolCall &call)
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     const int steps = qBound(1, args.value(QStringLiteral("steps")).toInt(10), 200);
 
-    const QPointer<QWindow> w = from.window;
+    const QPointer<QWindow> w = from->window;
     const auto drag = std::make_shared<DragSteps>();
     drag->window = w;
     drag->button = *button;
@@ -1467,31 +1676,27 @@ void mouseDrag(const ToolCall &call)
     drag->modalBefore = QGuiApplication::modalWindow();
     drag->baseLevel = loopLevel();
     drag->watch = std::make_shared<DragWatch>();
-    QPointF at = from.pos;
-    for (const auto &[point, holdMs] : std::as_const(via)) {
-        appendMoves(&drag->steps, at, point.pos, steps);
-        at = point.pos;
-        if (holdMs > 0) {
-            drag->steps.append({ DragStep::Hold, at, holdMs });
-            drag->held << QStringLiteral("\nHeld %1 ms at %2").arg(holdMs).arg(pointText(point));
-        }
-    }
-    appendMoves(&drag->steps, at, to.pos, steps);
-    drag->steps.append({ DragStep::Release, to.pos, 0 });
+    drag->points = points;
+    drag->legSteps = steps;
+    drag->at = from->pos;
+    // Each point is found when the drag reaches it, if it wasn't at the start (design 0144).
+    for (qsizetype i = 0; i < points.size(); ++i)
+        drag->steps.append({ DragStep::Reach, { }, 0, i });
+    drag->steps.append({ DragStep::Release, { }, 0, 0 });
 
     // A person's press activates the window first: a QDrag parented to
     // QApplication::activeWindow() needs one (design 0141).
     whenActive(call, w,
-               [call, drag, from, to, button = *button](const Activation &activation,
-                                                        const QString &activated) {
+               [call, drag, from = *from, button = *button](const Activation &activation,
+                                                            const QString &activated) {
                    drag->activation = activation;
                    drag->activated = activated;
-                   startDrag(call, drag, from, to, button);
+                   startDrag(call, drag, from, button);
                });
 }
 
 void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, const Target &from,
-               const Target &to, Qt::MouseButton button)
+               Qt::MouseButton button)
 {
     const QPointer<QWindow> w = drag->window;
     if (!w) {
@@ -1506,14 +1711,15 @@ void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, con
     mouse(w, QEvent::MouseMove, from.pos, Qt::NoButton, mods, dblInterval + 1);
     // A drag the application starts (QDrag::exec()) runs a loop of its own.
     DragSteps *d = drag.get(); // the answer lives in it
-    drag->early = std::make_unique<NestedLoopAnswer>(call, [d, from, to, delivery] {
-        return QStringLiteral("Pressed at %1 to drag to (%2, %3)")
-                       .arg(pointText(from))
-                       .arg(to.pos.x())
-                       .arg(to.pos.y())
-                + *delivery + d->watch->line();
+    const DragPoint &last = drag->points.last();
+    const QString toText = last.target
+            ? QStringLiteral("(%1, %2)").arg(last.target->pos.x()).arg(last.target->pos.y())
+            : last.spec.value(last.keys.object).toString();
+    drag->early = std::make_unique<NestedLoopAnswer>(call, [d, from, toText, delivery] {
+        return QStringLiteral("Pressed at %1 to drag to %2").arg(pointText(from), toText)
+                + *delivery + d->held.join(QString()) + d->missing + d->watch->line();
     });
-    drag->done = [call, d, from, to, delivery, hoverBefore, changes, dblInterval] {
+    drag->done = [call, d, from, delivery, hoverBefore, changes, dblInterval] {
         dropModifiers(d->window, d->mods);
         nextTimestamp(dblInterval + 1);
         // Read after the settle time: Qt deletes a QDrag it ignored later (DragWatch).
@@ -1530,24 +1736,26 @@ void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, con
                 activation->release();
             return;
         }
+        const DragEnd end = dragEnd(*d);
+        const QString missingPoint = d->missingPoint;
         finishAfterSettle(
                 call,
-                [a = from, b = to, delivery, watch, held, hoverBefore, activation] {
-                    const QString reply =
-                            QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
-                                    .arg(a.pos.x())
-                                    .arg(a.pos.y())
-                                    .arg(b.pos.x())
-                                    .arg(b.pos.y())
-                                    .arg(windowText(b.window), hitDescription(b.window, b.pos))
-                            + *delivery + held + watch->line()
-                            + hoverLine(hoverBefore, b.window, b.pos);
+                [a = from, end, delivery, watch, held, hoverBefore, activation] {
+                    const Target &now = end.where.window ? end.where : end.over;
+                    const QString reply = dragHead(a, end) + *delivery + held + end.missing
+                            + watch->line() + hoverLine(hoverBefore, now.window, now.pos);
                     if (activation)
                         activation->release();
                     return reply;
                 },
                 inactive, modalBefore, changes,
-                [watch] { return QJsonObject{ { QStringLiteral("drag"), watch->fields() } }; });
+                [watch, missingPoint] {
+                    QJsonObject fields = watch->fields();
+                    if (!missingPoint.isEmpty())
+                        fields.insert(QStringLiteral("missing"), missingPoint);
+                    return QJsonObject{ { QStringLiteral("drag"), fields } };
+                },
+                !end.missing.isEmpty());
     };
     {
         const DeliveryRecorder recorder(from.object);
@@ -1659,8 +1867,8 @@ void installMouseTools(Server &server)
     addTool(server, "input_drag", "Drag",
             QStringLiteral("Press, move in steps, and release: for sliders, scrollbars, "
                            "splitters, selections and dragging items. A drag the application "
-                           "starts (QDrag) is carried to the end and released there, "
-                           "except on Windows and macOS."),
+                           "starts (QDrag) is dropped at the end, except on Windows and "
+                           "macOS."),
             pointerSchema({
                     { QStringLiteral("toObject"),
                       Schema::property(JsonType::String, QStringLiteral("Drop target spec.")) },
@@ -1673,12 +1881,13 @@ void installMouseTools(Server &server)
                                              QStringLiteral("middle") },
                                            QStringLiteral("Mouse button.")) },
                     { QStringLiteral("steps"),
-                      Schema::property(JsonType::Integer, QStringLiteral("Intermediate moves.")) },
+                      Schema::property(JsonType::Integer, QStringLiteral("Moves per leg.")) },
                     { QStringLiteral("via"),
                       Schema::arrayProperty(
                               { },
-                              QStringLiteral("Points passed on the way, at most 10: "
-                                             "{object} or {x, y}, with holdMs to stay.")) },
+                              QStringLiteral("At most 10 points on the way: {object} or {x, "
+                                             "y}, holdMs to stay; after a hold, also in a "
+                                             "menu it opens.")) },
             }),
             mouseDrag);
     addTool(server, "input_scroll", "Scroll",
@@ -1740,7 +1949,8 @@ QString Input::windowText(QWindow *w)
 
 void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
                               const Inactive &inactive, const QPointer<QWindow> &modalBefore,
-                              const ChangesBefore &changes, std::function<QJsonObject()> fields)
+                              const ChangesBefore &changes, std::function<QJsonObject()> fields,
+                              bool failed)
 {
     if (call.isFinished())
         return; // answered while a nested event loop ran (NestedLoopAnswer), or cancelled
@@ -1750,16 +1960,17 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
     if (settle == 0) {
         QElapsedTimer waited;
         waited.start();
-        finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore, changes, fields);
+        finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore, changes, fields,
+                        failed);
         return;
     }
     QTimer::singleShot(settle, call.context(),
                        [call, summary = std::move(summary), maxWait, inactive, modalBefore, changes,
-                        fields = std::move(fields)] {
+                        fields = std::move(fields), failed] {
                            QElapsedTimer waited;
                            waited.start();
                            finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore,
-                                           changes, fields);
+                                           changes, fields, failed);
                        });
 }
 

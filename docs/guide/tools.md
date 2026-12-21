@@ -1267,14 +1267,33 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
   way, each an `object` or `x`, `y`, with `holdMs` (up to 10,000) to stay
   there. While it holds, the application keeps running, inside its own drag
   loop too, so a hover can open a menu or a folder, and the drag goes on
-  into what appeared. Give the end by `toX`, `toY` when it is something the
-  hold makes appear: an object spec must match something visible when the
-  call starts.
+  into what appeared.
+- A point after a hold, or the end, may name an object that isn't there
+  when the call starts, such as an entry of the menu the hold opens. Sonde
+  looks for it when the drag reaches it, for up to half a second, in the
+  drag's window or one of its menus, popups or dialogs. If it never
+  appears, Sonde cancels the drag rather than drop it somewhere else:
+  Escape ends the application's drag, the button is released where the
+  pointer is, and the call fails, naming the menus and popups open then
+  (design [0144](../design/0144-a-drag-into-a-popup.md)). A point without
+  a hold before it must be there when the call starts, so a misspelt name
+  fails before anything is pressed.
+
+  Dragging a file in Dolphin, held over the location bar's arrow until its
+  folder menu opened, onto an entry of that menu:
 
   ```json
-  {"object": "fileView/a.txt", "via": [{"object": "arrowButton", "holdMs": 800}],
-   "toX": 120, "toY": 240}
+  {"object": "@0x407c0ca0", "via": [{"object": "@0x407472f0", "x": 64, "y": 12,
+   "holdMs": 1500}], "toObject": "QAction[text=target2]"}
   ```
+
+  ```text
+  Dragged from (221.5, 137.5) to (60, 37.5) in @0x409946d0 KDEPrivate::KUrlNavigatorMenu (closed since); now over …
+  Held 1500 ms at (283, 18) in @0x402e0ce0 DolphinMainWindow "target1"
+  The application started a drag (QDrag); dropped on @0x409946d0 KDEPrivate::KUrlNavigatorMenu, accepted (copy).
+  ```
+
+  The menu closed on the drop, so the reply names it as it was.
 - `input_scroll` turns the wheel `deltaY` (and `deltaX`) notches: positive
   scrolls down (or right), towards the end, as on a page. It goes through
   Qt's input path, as a person's wheel does, so a window behind a modal

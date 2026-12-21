@@ -12,15 +12,16 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
-  In design 0134's measurement, a drag held over a location bar's arrow until its folder
-  menu opened, then went on to an entry in that menu. Every point is resolved when the
-  call starts, and must be in the start window (`resolveVia()` in
-  `src/gui/inputtools.cpp`: "via[i] is in another window than the start"), so the
-  entry had to be given as coordinates guessed from where the menu would appear; two of
-  three runs said so. Fix: resolve a point when the drag reaches it, after the hold
-  before it, and allow a popup of the start window. Proposed in design
-  [0144](design/0144-a-drag-into-a-popup.md).
+- **2026-12-21: a spec that matches an action of a deleted menu picks it over the one
+  in the open menu.** Checking design 0144 in Dolphin (X11): a second drag into the
+  location bar's folder menu, ending on `QAction[text=target2]`, was cancelled. Dolphin
+  parents each menu's actions to the location bar's button and keeps them after the
+  menu is deleted, so the spec matched two actions, and "the first visible one"
+  (`choose()` in `src/core/objecttree.cpp`) was the old one: an action's `visible`
+  stays true when no menu shows it. The reply said so ("matched 2 objects; used …,
+  the first visible one. Others: …"), and the cancel dropped nothing. Fix: when a spec
+  matches several actions, prefer one shown in a visible menu, menu bar or toolbar,
+  which Sonde::Gui knows and Core doesn't (a design).
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
@@ -102,6 +103,17 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
+  In design 0134's measurement, a drag held over a location bar's arrow until its folder
+  menu opened, then went on to an entry in that menu. Every point is resolved when the
+  call starts, and must be in the start window (`resolveVia()` in
+  `src/gui/inputtools.cpp`: "via[i] is in another window than the start"), so the
+  entry had to be given as coordinates guessed from where the menu would appear; two of
+  three runs said so. Fix: resolve a point when the drag reaches it, after the hold
+  before it, and allow a popup of the start window. Fixed in "Let
+  input_drag go on into a menu it opens (0144)" (2026-12-21), design
+  [0144](design/0144-a-drag-into-a-popup.md).
 
 - **2026-12-21: when another of the application's windows has the focus, the window
   manager may refuse Sonde's activation.** Checking design 0141 in Dolphin on X11 under

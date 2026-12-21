@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | |
+| **Status** | Implemented |
+| **Implemented in** | "Let input_drag go on into a menu it opens (0144)" (2026-12-21) |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-21 |
 | **Related** | [0134](0134-beliefs-at-the-point-of-choice.md) (`via` and its holds), [0130](0130-what-an-input-changed.md) (what an input changed, the drag loop's platforms), [0141](0141-a-drag-from-the-background.md) (a drag from the background) |
@@ -179,6 +179,48 @@ the folder-menu example; the description of `via` gets a few words.
 - **A separate tool per step** (press, move, release), as WebDriver and Playwright have.
   It would let an agent look between steps, but a drag's QDrag loop runs inside the
   press's call; 0134 chose one tool with holds instead.
+
+## Implementation notes
+
+"Let input_drag go on into a menu it opens (0144)" (2026-12-21):
+
+- **Only a point after a hold waits, and only one named by an object.** D1's reason
+  says a misspelt name in a window that exists still fails before anything is pressed,
+  but Sonde can't tell a name that matches nothing from an object not made yet, as a
+  menu's entries often aren't. So a point that isn't found when the call starts waits
+  only if a hold comes before it: nothing can open without one. Without a hold, a
+  misspelt name fails before the press, as before; after a hold, it is found missing
+  when the drag gets there, and the drag is cancelled. Coordinates never wait.
+- **A point found in a popup when the call starts is looked for again** when the drag
+  reaches it: the popup may have moved, or closed.
+- **The steps are made as the drag goes:** a `Reach` step finds its point and puts the
+  moves to it, and its hold, after itself, and the release goes where the pointer is.
+  A point still missing after 500 ms (looked for every 50 ms) turns the rest into
+  `Cancel`, which presses Escape only while the application's QDrag loop runs, and the
+  release.
+- **Escape ends Qt's own drag** (`QBasicDrag`): on minimal in the tests, and on xcb in
+  Dolphin. Wayland is unchecked, as the open question says.
+- **A cancelled call is an error** with the delivery's report: `finishAfterSettle()`
+  takes `failed`. The structured content's `drag` has `missing`, the point's name.
+- **The end's window is named as it was when reached.** In Dolphin the folder menu
+  closes and is deleted on the drop, and the reply said "in (window closed); now over
+  (window closed)". It now says "in @… KUrlNavigatorMenu (closed since)", and what is
+  under the pointer is read in the drag's window. The answer given early, while a menu
+  the drag opened holds the event loop, has the holds and the cancel line too.
+- **The tool's description had to stay within the catalogue's budget:** `via` gained
+  "after a hold, also in a menu it opens", the description "is dropped at the end"
+  for "is carried to the end and released there", and `steps` "Moves per leg."
+- **The Qt Quick test** uses a `Qt::Tool` window opened while the button is held,
+  checked on offscreen, where the release must land over its entry in screen
+  coordinates; the QMenu test and the cancel test run on minimal, which has Qt's drag
+  loop.
+- **Checked in Dolphin** (KDE container, X11): a file dragged, held 1.5 s over the
+  location bar's arrow until its folder menu opened, then dropped on
+  `QAction[text=target2]`: "dropped on @… KDEPrivate::KUrlNavigatorMenu, accepted
+  (copy)", and Dolphin asked whether to copy or move. A second run was cancelled:
+  Dolphin keeps the first menu's actions, and the spec picked the stale one. That is
+  how object specs choose among matches, not this design; it is in
+  [rough-edges.md](../rough-edges.md).
 
 ## Open questions
 

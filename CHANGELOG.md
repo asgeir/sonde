@@ -7,6 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`input_drag` goes on into a menu it opens.** A point of `via` after a hold, or
+  the end, may name an object that isn't there yet, such as an entry of the menu the
+  hold opens: Sonde looks for it when the drag reaches it, in the drag's window or one
+  of its menus, popups or dialogs. If it never appears, the drag is cancelled with
+  Escape rather than dropped elsewhere, and the call fails
+  ([driving the application](docs/guide/tools.md#driving-the-application), design 0144).
 - **When the application crashed, Sonde says so.** On Linux and macOS, a fatal signal
   is written down beside the local socket, and `sonde`, `sonde status` and
   `sonde-bridge` say "The application (pid 4711) crashed: SIGSEGV, a bad memory
@@ -26,8 +32,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   or else that they met all of these, so the application chose not to start one.
   A QDrag the application made with no source, which Qt ignores, is reported as one,
   with where the keyboard focus was: KDE's file views make one when their window
-  isn't active (design 0140). Its description now says that such a drag is carried to the end and
-  released there, except on Windows and macOS
+  isn't active (design 0140). Its description now says that such a drag is dropped at the
+  end, except on Windows and macOS
   ([driving the application](docs/guide/tools.md#driving-the-application), design 0134).
 - **`input_drag` takes `via`:** up to 10 points to pass through on the way, each with
   `holdMs` to stay there while the application reacts, inside its own drag loop too,
