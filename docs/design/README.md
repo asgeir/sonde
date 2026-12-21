@@ -149,7 +149,7 @@ supersedes it.
 | [0134](0134-beliefs-at-the-point-of-choice.md) | What an agent believes about a tool when it chooses one | Implemented | 2026-12-20 |
 | [0135](0135-stack-samples-a-debugger-lets-through.md) | Stack samples a debugger lets through | Implemented | 2026-12-20 |
 | [0136](0136-pointing-to-the-local-socket.md) | Pointing to the local socket | Implemented | 2026-12-20 |
-| [0137](0137-what-an-input-compares-in-a-large-window.md) | What an input compares in a large window | Accepted | |
+| [0137](0137-what-an-input-compares-in-a-large-window.md) | What an input compares in a large window | Implemented | 2026-12-20 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

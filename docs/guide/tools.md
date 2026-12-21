@@ -800,11 +800,20 @@ getter may expect to be called only the ways the application calls it
 control that shows such a value still changes; `state_snapshot` and
 `state_diff` read every property, when asked.
 
+Nor does it go below a hidden widget or item: a closed menu, a hidden panel or
+tool view is compared by its own values, so one the input showed or hid says
+`visible false -> true`, but what is in it isn't compared, before or after the
+input. QActions are left out too: what an action's state does shows in the
+buttons and menu entries that show it. In a large application, those are
+most of a window: of the 626 objects in a text editor's window, 164 are
+compared (design
+[0137](../design/0137-what-an-input-compares-in-a-large-window.md)).
+
 The reply shows ten changes, and the structured content's `changes` says how
 many there are. The window as it was before the input is kept as the
 snapshot `input`, replaced by the next input: when there are more than ten,
 the reply ends with `(N more: state_diff {"from": "input"})`. A window with
-more than 500 objects isn't compared, and the reply says so: use
+more than 500 objects to compare isn't compared, and the reply says so: use
 `state_snapshot` and `state_diff`, with `root`, there. `object_invoke` and
 `object_set` compare the window of the object they act on; for an object in
 no window, such as a model, they compare every visible window. On an object

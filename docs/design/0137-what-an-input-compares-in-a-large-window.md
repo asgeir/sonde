@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Compare what can be seen of a large window after an input (0137)" (2026-12-20) |
 | **Created** | 2026-12-20 |
 | **Updated** | 2026-12-20 |
 | **Updates** | [0130](0130-what-an-input-changed.md) (what an input changed): D2 |
@@ -145,7 +146,22 @@ Assuming the recommendations:
 
 ## Implementation notes
 
-(None yet.)
+"Compare what can be seen of a large window after an input (0137)" (2026-12-20):
+
+- **The first open question is answered as it proposed.** The walk after the input
+  stops where the walk before it stopped and also where an object is hidden now; what
+  is below an object the input hid is dropped from the "before" side, so a menu that
+  closed says `visible true -> false` and none of its entries is listed as gone.
+  `state_diff {"from": "input"}` compares the same way.
+- **Checked in Kate** (the field test's image, this branch's Sonde injected, a document
+  open): typing five characters replied with the save button enabled, the status bar's
+  cursor position `1:1 -> 1:6` and the window's `windowModified`, where 1.20.1 replied
+  "Not compared: 501 objects in the window". A `state_diff {"from": "input"}` a moment
+  later showed the completion popup that the typing opened, `visible false -> true`,
+  with its geometry, and nothing of what is in it as new.
+- **Hidden** is a `visible` property that is false, as `object_tree`'s `visibleOnly`
+  reads it: a widget, a Qt Quick item or a window. An object with no such property,
+  such as a model, is walked as before.
 
 ## References
 
