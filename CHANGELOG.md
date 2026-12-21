@@ -71,6 +71,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A spec that matches several actions finds the one on screen.** When an application
+  keeps the actions of a menu it has deleted, as Dolphin's location bar does,
+  `QAction[text=…]` meant the oldest, which no menu shows, so a click or a drag to the
+  open menu's entry failed. An action in an open menu, in a menu bar or shown as a button
+  now comes first, and the note says "the first one on screen"
+  ([object specs](docs/guide/tools.md#object-specs), design 0145).
 - **The keyboard tools and `input_drag` activate a window whose dialog has the focus.**
   Qt calls a window active while one of its dialogs or other transient windows has the
   focus, so Sonde sent keys and drags to it at once: its shortcuts didn't fire, and a

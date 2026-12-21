@@ -591,14 +591,31 @@ bool isShown(const QObject *o)
     return hiddenReason(o).isEmpty();
 }
 
+/// @brief The object a spec means among several, and why.
+struct Choice
+{
+    QObject *object = nullptr; ///< The object; nullptr if none matched.
+    QString why; ///< "the first visible one", for the note.
+};
+
 /// @brief Which of @p found a spec means: the first one shown, else the first
-///        (design 0037). nullptr if @p found is empty.
-QObject *choose(const QObjectList &found)
+///        (design 0037). If the first one shown is an action that isn't on screen now, as
+///        one left from a deleted menu, the first action that is comes before it
+///        (design 0145).
+Choice choose(const QObjectList &found)
 {
     const auto shown = std::find_if(found.cbegin(), found.cend(), isShown);
-    if (shown != found.cend())
-        return *shown;
-    return found.isEmpty() ? nullptr : found.first();
+    if (shown == found.cend())
+        return { found.isEmpty() ? nullptr : found.first(), QStringLiteral("the first") };
+    // Asked only when there is a choice to make; nullopt: not an action.
+    if (found.cend() - shown > 1 && ShownActions::onScreen(*shown) == false) {
+        const auto onScreen = std::find_if(shown + 1, found.cend(), [](QObject *o) {
+            return isShown(o) && ShownActions::onScreen(o) == true;
+        });
+        if (onScreen != found.cend())
+            return { *onScreen, QStringLiteral("the first one on screen") };
+    }
+    return { *shown, QStringLiteral("the first visible one") };
 }
 
 /// @brief Most other matches a note names by id.
@@ -606,7 +623,7 @@ constexpr qsizetype kMaxOtherMatches = 3;
 
 /// @brief The note for spec part @p part, which matched every object in @p found
 ///        (more than one); @p used is the one chosen.
-QString severalMatchesNote(const QString &part, const QObjectList &found, const QObject *used)
+QString severalMatchesNote(const QString &part, const QObjectList &found, const Choice &used)
 {
     const auto hidden = std::count_if(found.cbegin(), found.cend(),
                                       [](const QObject *o) { return !isShown(o); });
@@ -616,11 +633,9 @@ QString severalMatchesNote(const QString &part, const QObjectList &found, const 
     } else if (hidden > 0) {
         counts += QStringLiteral(" (%1 hidden)").arg(hidden);
     }
-    const QString which = hidden == found.size() ? QStringLiteral("the first")
-                                                 : QStringLiteral("the first visible one");
     QStringList others;
     for (const QObject *o : found) {
-        if (o == used)
+        if (o == used.object)
             continue;
         if (others.size() == kMaxOtherMatches) {
             others << QStringLiteral("%1 more").arg(found.size() - 1 - kMaxOtherMatches);
@@ -631,11 +646,12 @@ QString severalMatchesNote(const QString &part, const QObjectList &found, const 
     }
     return QStringLiteral("Note: '%1' matched %2; used %3, %4. Others: %5. Give an id or a "
                           "longer spec to pick another.")
-            .arg(part.trimmed(), counts, idFor(used), which, others.join(QStringLiteral(", ")));
+            .arg(part.trimmed(), counts, idFor(used.object), used.why,
+                 others.join(QStringLiteral(", ")));
 }
 
 /// @brief The object spec part @p part (parsed as @p seg) means below @p scope, other
-///        than @p current: the first visible match, with a note if there were several.
+///        than @p current: the one choose() takes, with a note if there were several.
 QObject *matchPart(const QObjectList &scope, const QObject *current, const Segment &seg,
                    const QString &part)
 {
@@ -645,10 +661,12 @@ QObject *matchPart(const QObjectList &scope, const QObject *current, const Segme
             found.append(o);
         return false;
     });
-    QObject *match = choose(found);
-    if (found.size() > 1)
-        MatchNotes::report(severalMatchesNote(part, found, match), part.trimmed(), idFor(match));
-    return match;
+    const Choice match = choose(found);
+    if (found.size() > 1) {
+        MatchNotes::report(severalMatchesNote(part, found, match), part.trimmed(),
+                           idFor(match.object));
+    }
+    return match.object;
 }
 
 /// @brief How many property hops findThroughProperties() follows from the tree.
@@ -868,10 +886,12 @@ QObject *matchShownAction(const Segment &seg, const QString &part)
         if (!inTree.contains(action) && matches(action, seg)) // one in the tree didn't match
             found << action;
     }
-    QObject *match = choose(found);
-    if (found.size() > 1)
-        MatchNotes::report(severalMatchesNote(part, found, match), part.trimmed(), idFor(match));
-    return match;
+    const Choice match = choose(found);
+    if (found.size() > 1) {
+        MatchNotes::report(severalMatchesNote(part, found, match), part.trimmed(),
+                           idFor(match.object));
+    }
+    return match.object;
 }
 
 /// @brief One part of a path, from @p current (nullptr: from the top): down to the first

@@ -10,6 +10,7 @@
 // them, which keeps them stable across Qt 6 releases.
 
 #include "inputtools_p.h"
+#include "shownactions_p.h"
 #include "clickpoint_p.h"
 #include "objectspec_p.h"
 #include "server_p.h"
@@ -46,6 +47,7 @@
 #include <cstdint>
 #include <memory>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 QT_BEGIN_NAMESPACE
@@ -226,6 +228,20 @@ QObject *shownAs(const QAction *action, ScreenRect *where)
         }
     }
     return nullptr;
+}
+
+/// @brief Whether @p object, an action, is on screen now, where objectWindow() finds it: an
+///        entry of an open menu or a menu bar, or a visible button (design 0145). nullopt if
+///        it isn't an action.
+std::optional<bool> actionOnScreen(QObject *object)
+{
+    const auto *action = qobject_cast<const QAction *>(object);
+    if (!action)
+        return std::nullopt;
+    if (const auto where = Gui::objectGeometry(object); where && where->window)
+        return true;
+    ScreenRect button;
+    return shownAs(action, &button) != nullptr;
 }
 
 /// @brief Resolves the object named by @p spec to its window and on-screen rectangle; an
@@ -1380,6 +1396,33 @@ constexpr int kLookForPointMs = 500;
 /// @brief How often it is looked for meanwhile.
 constexpr int kLookAgainMs = 50;
 
+/// @brief Keeps the notes of a lookup ("matched 2 objects; used ...") until it is known to
+///        count: one that is tried again later chose an object the drag doesn't use
+///        (design 0145).
+class HeldNotes
+{
+public:
+    /// @brief The lookup @p look, with its notes kept.
+    template <typename Look>
+    auto during(Look look)
+    {
+        const ObjectTree::MatchNotes keep(
+                [this](const QString &note, const QString &part, const QString &chosen) {
+                    m_notes.append({ note, part, chosen });
+                });
+        return look();
+    }
+    /// @brief Passes the notes on: the lookup counts.
+    void give() const
+    {
+        for (const auto &[note, part, chosen] : m_notes)
+            ObjectTree::MatchNotes::report(note, part, chosen);
+    }
+
+private:
+    QList<std::tuple<QString, QString, QString>> m_notes; ///< Each note, its part and choice.
+};
+
 /// @brief Finds @p point now: in the drag's window, or one of its menus, popups or dialogs.
 /// @param elsewhere Set if it was found in another window.
 std::optional<Target> findDragPoint(const DragPoint &point, const QWindow *window, QString *error,
@@ -1393,6 +1436,33 @@ std::optional<Target> findDragPoint(const DragPoint &point, const QWindow *windo
         return std::nullopt;
     }
     return target;
+}
+
+/// @brief Finds @p point when the call starts, if it can be; one that isn't there yet may
+///        come @p later, and is looked for when the drag reaches it.
+/// @return Whether it is valid (@p error set otherwise).
+bool findDragPointFirst(DragPoint *point, const QWindow *window, bool later, bool isEnd,
+                        QString *error)
+{
+    QString why;
+    bool elsewhere = false;
+    HeldNotes notes;
+    point->target = notes.during([&] { return findDragPoint(*point, window, &why, &elsewhere); });
+    if (point->target) {
+        // One in a popup is found again when the drag reaches it, with its notes then.
+        if (point->target->window == window)
+            notes.give();
+        return true;
+    }
+    if (later && !elsewhere)
+        return true;
+    notes.give();
+    if (elsewhere) {
+        *error = isEnd ? QStringLiteral("Start and end are in different windows") : why;
+    } else {
+        *error = isEnd ? why : QStringLiteral("%1: %2").arg(point->name, why);
+    }
+    return false;
 }
 
 /// @brief The points a drag goes to after its press, the end last (design 0144). Each is
@@ -1428,19 +1498,9 @@ bool resolveDragPoints(const QJsonObject &args, const QWindow *window, QList<Dra
     for (DragPoint &point : *points) {
         const bool isEnd = ++i == points->size();
         point.spec.insert(QStringLiteral("window"), windowId);
-        QString pointError;
-        bool elsewhere = false;
-        point.target = findDragPoint(point, window, &pointError, &elsewhere);
         const bool later = heldBefore && point.spec.contains(point.keys.object);
-        if (!point.target && (elsewhere || !later)) {
-            if (elsewhere) {
-                *error = isEnd ? QStringLiteral("Start and end are in different windows")
-                               : pointError;
-            } else {
-                *error = isEnd ? pointError : QStringLiteral("%1: %2").arg(point.name, pointError);
-            }
+        if (!findDragPointFirst(&point, window, later, isEnd, error))
             return false;
-        }
         heldBefore = heldBefore || point.holdMs > 0;
     }
     return true;
@@ -1492,8 +1552,9 @@ bool reachPoint(const std::shared_ptr<DragSteps> &drag, qsizetype index)
     QString error;
     std::optional<Target> target = point.target;
     // One in a popup is found again: the popup may have moved, or closed.
+    HeldNotes notes;
     if (!target || target->window != drag->window)
-        target = findDragPoint(point, drag->window, &error);
+        target = notes.during([&] { return findDragPoint(point, drag->window, &error); });
     if (!target) {
         if (!drag->looking.isValid())
             drag->looking.start();
@@ -1504,10 +1565,12 @@ bool reachPoint(const std::shared_ptr<DragSteps> &drag, qsizetype index)
             return false;
         }
         drag->looking.invalidate();
+        notes.give();
         cancelDrag(drag.get(), point, error);
         return true;
     }
     drag->looking.invalidate();
+    notes.give();
     // The events go to the drag's window, as a platform sends them while a button is held.
     const QPointF pos = target->window == drag->window
             ? target->pos
@@ -2313,6 +2376,7 @@ void Input::addTool(Server &server, const char *name, const char *title, const Q
 
 void installInputTools(Server &server)
 {
+    ShownActions::setOnScreenTest(actionOnScreen);
     // Only for the profiles that list its tools (design 0081).
     ServerPrivate::get(&server)->appendInstructions(
             QStringLiteral("The input_* tools inject synthetic mouse and keyboard events at an "

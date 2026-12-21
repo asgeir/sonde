@@ -300,6 +300,10 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
     set_tests_properties(GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared.minimal PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
     # A drag into a menu it opens, and one cancelled when its point never appears (design 0144).
+    add_test(NAME GuiTest.ADragFindsTheOpenMenusEntryAmongOldOnes.minimal
+             COMMAND sonde_gui_tests --gtest_filter=GuiTest.ADragFindsTheOpenMenusEntryAmongOldOnes)
+    set_tests_properties(GuiTest.ADragFindsTheOpenMenusEntryAmongOldOnes.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
     add_test(NAME GuiTest.ADragDropsOnAnEntryOfAMenuItOpens.minimal
              COMMAND sonde_gui_tests --gtest_filter=GuiTest.ADragDropsOnAnEntryOfAMenuItOpens)
     set_tests_properties(GuiTest.ADragDropsOnAnEntryOfAMenuItOpens.minimal PROPERTIES

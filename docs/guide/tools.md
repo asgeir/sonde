@@ -296,7 +296,12 @@ Tools that act on an object take an *object spec*:
 Searches go breadth-first from the top-level windows, so "first" means the
 match closest to the top. A visible object comes before a hidden one: a
 hidden object is used only when nothing visible matches, so a class name
-finds the widget on screen, not one in a hidden find bar.
+finds the widget on screen, not one in a hidden find bar. Among several
+actions (`QAction`), one that is on screen now, in an open menu, in a menu
+bar or as a button, comes before one that isn't: an application may keep the
+actions of a menu it has deleted, and `QAction[text=Copy]` then finds the entry
+of the menu that is open. The note below says "the first one on screen" (design
+[0145](../design/0145-the-action-that-is-on-screen.md)).
 
 When a spec matches more than one object, the reply ends with a note that
 says how many matched, which one was used, and the ids of up to three

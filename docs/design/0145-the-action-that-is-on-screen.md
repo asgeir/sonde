@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | |
+| **Status** | Implemented |
+| **Implemented in** | "Find the action on screen when a spec matches several (0145)" (2026-12-21) |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-21 |
 | **Related** | [0037](0037-reading-big-applications.md) (a spec prefers a visible object), [0100](0100-reading-values.md) (actions owned outside the tree), [0108](0108-delegates-a-view-let-go.md) (why an object isn't shown), [0144](0144-a-drag-into-a-popup.md) (a drag into a popup it opens) |
@@ -168,6 +168,26 @@ one". The changelog's "Fixed", and the rough edge.
   seen, and leaves `input_click` with the same fault.
 - **Refusing an ambiguous spec,** as Playwright does. It would break specs that work in
   1.x, and the agent can't write a better one here.
+
+## Implementation notes
+
+"Find the action on screen when a spec matches several (0145)" (2026-12-21):
+
+- **The hook** is `ShownActions::setOnScreenTest()` and `onScreen()`, which answers
+  nothing for an object that isn't an action. `installInputTools()` sets the test, for
+  every profile.
+- **The note says "the first one on screen" only when the rule changed the choice.** If
+  the first visible match is on screen itself, the note says "the first visible one", as
+  it did.
+- **A tool bar too narrow to show a button** doesn't have its action on screen: Qt hides
+  the button, and `input_click` can't reach it either.
+- **`input_drag` gave a note too many.** 0144 looks for each point when the call starts
+  and again when the drag reaches it, and each lookup gave its note, so the third drag in
+  Dolphin also said an old action was used. A lookup's notes are now kept until it
+  counts: the point was found, or is given up.
+- **Checked in Dolphin** (KDE container, X11): the drag that was cancelled the second
+  time, three times in a row. Each dropped on the open folder menu, the second and third
+  with the note "the first one on screen".
 
 ## Open questions
 

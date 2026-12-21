@@ -1461,6 +1461,55 @@ TEST_F(GuiTest, ADragDropsOnAnEntryOfAMenuItOpens)
     EXPECT_TRUE(folders.isNull());
 }
 
+// Design 0145: the menu is made again each time, and the actions of the last one are kept,
+// as Dolphin's location bar does. The same drag finds the open menu's entry both times.
+TEST_F(GuiTest, ADragFindsTheOpenMenusEntryAmongOldOnes)
+{
+    if (QGuiApplication::platformName() == QLatin1StringView("offscreen"))
+        GTEST_SKIP() << "offscreen's drag ends at once; ctest runs this on minimal too";
+    QWidget window;
+    window.setWindowTitle(QStringLiteral("Menu Drag Window"));
+    window.resize(400, 300);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+
+    QTimer giveUp;
+    giveUp.setSingleShot(true);
+    QObject::connect(&giveUp, &QTimer::timeout, [] { QDrag::cancel(); });
+    for (int run = 1; run <= 3; ++run) {
+        QString droppedOn;
+        auto *folders = new DropMenu(&window, &droppedOn);
+        folders->addAction(new QAction(QStringLiteral("target2"), source)); // outlives the menu
+        OpensMenuOnHover arrow(&window, folders);
+        arrow.setObjectName(QStringLiteral("arrow"));
+        arrow.setGeometry(250, 10, 100, 100);
+        arrow.show();
+        giveUp.start(5000);
+        const QJsonObject r = call(
+                QStringLiteral("input_drag"),
+                { { QStringLiteral("object"), QStringLiteral("dragSource") },
+                  { QStringLiteral("via"),
+                    QJsonArray{ QJsonObject{ { QStringLiteral("object"), QStringLiteral("arrow") },
+                                             { QStringLiteral("holdMs"), 600 } } } },
+                  { QStringLiteral("toObject"), QStringLiteral("QAction[text=target2]") } });
+        giveUp.stop();
+        EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool())
+                << run << ": " << resultText(r).toStdString();
+        EXPECT_EQ(droppedOn, QStringLiteral("target2"))
+                << run << ": " << resultText(r).toStdString();
+        // One note, of the entry used, and none of the old ones found when the call started.
+        EXPECT_EQ(resultText(r).count(QStringLiteral("Note: 'QAction[text=target2]' matched")),
+                  run == 1 ? 0 : 1)
+                << run << ": " << resultText(r).toStdString();
+        EXPECT_EQ(resultText(r).contains(QStringLiteral(", the first one on screen.")), run > 1)
+                << run << ": " << resultText(r).toStdString();
+    }
+    EXPECT_EQ(source->findChildren<QAction *>().size(), 3);
+}
+
 // Design 0144: the end is in a Qt Quick window that opens while the button is held, a
 // transient window of the drag's; the release goes to the drag's window, over that point.
 TEST_F(GuiTest, ADragEndsInAWindowThatOpensDuringIt)
