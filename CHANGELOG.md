@@ -43,6 +43,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **An input's reply compares a large application's window again.** Every input in Kate
+  and Dolphin ended "Not compared": their windows have more than 500 objects, most of
+  them in closed menus, hidden panels and QActions. The comparison no longer goes below
+  a hidden widget or item, which is compared by its own values, so one the input shows
+  is still a change, and leaves out QActions; Kate's window goes from 626 objects to 164
+  ([tools.md](docs/guide/tools.md#what-did-that-change), design 0137).
 - **A stack sample under ThreadSanitizer on Linux no longer stops short.** TSan gives a
   thread the sampling signal late, with the registers from when it arrived, and the
   sample unwound the stack as it was later from them: it could end before the

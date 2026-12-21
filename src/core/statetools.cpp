@@ -274,6 +274,9 @@ struct Snapshot
     QHash<QString, ObjectState> objects; ///< By idFor().
     QStringList order; ///< Ids in tree order.
     bool truncated = false; ///< Whether the object limit was reached.
+    /// An input's walk (design 0137): it went below no hidden object and left out QActions.
+    bool shownOnly = false;
+    QSet<QString> stoppedAt; ///< With shownOnly: the hidden objects it didn't go below.
 };
 
 } // namespace Detail
@@ -390,20 +393,38 @@ bool comesAndGoes(const QObject *o)
     return qstrcmp(o->metaObject()->className(), "QSingleShotTimer") == 0;
 }
 
+/// @brief Whether an input's walk leaves @p o out (design 0137, D2): a QAction, whose state
+///        shows in the widgets that show it.
+bool leftOutOfInputs(const QObject *o)
+{
+    return o->inherits("QAction");
+}
+
+/// @brief Whether @p o says it is hidden: a widget, item or window whose `visible` is false.
+///        An input's walk compares it, but goes no further (design 0137, D1).
+bool isHidden(const QObject *o)
+{
+    const QVariant visible = o->property("visible");
+    return visible.isValid() && !visible.toBool();
+}
+
 /// @brief Takes a snapshot of the objects under @p start (breadth-first, hidden ones included),
-///        reading the properties @p which says.
+///        reading the properties @p which says. With @p shownOnly, as an input's (design
+///        0137): no QActions, and nothing below a hidden object or one in @p stopAt.
 Snapshot takeSnapshot(const QObjectList &start, int maxObjects,
-                      SnapshotProperties which = SnapshotProperties::All)
+                      SnapshotProperties which = SnapshotProperties::All, bool shownOnly = false,
+                      const QSet<QString> &stopAt = { })
 {
     Snapshot s;
     s.properties = which;
+    s.shownOnly = shownOnly;
     QSet<const QObject *> seen;
     QList<std::pair<QObject *, QString>> queue; // each object, and the id of its parent
     for (QObject *o : start)
         queue.append({ o, QString() });
     for (qsizetype i = 0; i < queue.size(); ++i) {
         QObject *o = queue.at(i).first;
-        if (seen.contains(o) || comesAndGoes(o))
+        if (seen.contains(o) || comesAndGoes(o) || (shownOnly && leftOutOfInputs(o)))
             continue;
         if (s.order.size() >= maxObjects) {
             s.truncated = true;
@@ -416,10 +437,46 @@ Snapshot takeSnapshot(const QObjectList &start, int maxObjects,
                          { describeBrief(o), o->metaObject()->className(), propertyValues(o, which),
                            queue.at(i).second,
                            QString::fromLatin1(o->metaObject()->userProperty().name()) });
+        if (shownOnly && (isHidden(o) || stopAt.contains(id))) {
+            s.stoppedAt.insert(id);
+            continue;
+        }
         for (QObject *child : children(o))
             queue.append({ child, id });
     }
     return s;
+}
+
+/// @brief Whether an object of @p s is below one of @p stops, by the parents it was reached
+///        through.
+bool isBelow(const Snapshot &s, const QString &id, const QSet<QString> &stops)
+{
+    for (QString p = s.objects.value(id).parent; !p.isEmpty(); p = s.objects.value(p).parent) {
+        if (stops.contains(p))
+            return true;
+    }
+    return false;
+}
+
+/// @brief Walks again from @p start as @p before was walked, to compare with it. For an
+///        input's (design 0137), the walk stops where @p before stopped too; @p compared is
+///        then @p before without what is below an object the input hid, which the walk
+///        stopped at, so that it isn't listed as gone. Else @p compared is @p before.
+Snapshot walkAgain(const Snapshot &before, const QObjectList &start, Snapshot *compared)
+{
+    Snapshot now = takeSnapshot(start, before.maxObjects, before.properties, before.shownOnly,
+                                before.stoppedAt);
+    *compared = before;
+    if (before.shownOnly) {
+        const QSet<QString> hid = now.stoppedAt - before.stoppedAt;
+        compared->order.removeIf([&](const QString &id) {
+            if (!isBelow(before, id, hid))
+                return false;
+            compared->objects.remove(id);
+            return true;
+        });
+    }
+    return now;
 }
 
 /// @brief The state before the last input, snapshot "input" (design 0130), kept apart from
@@ -711,6 +768,7 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
     if (!from)
         return ToolResult::error(error);
     Snapshot now;
+    Snapshot fromCompared; // from, as it is compared with now
     const Snapshot *to = &now;
     if (args.contains(QStringLiteral("to"))) {
         to = namedSnapshot(snapshots, args, QStringLiteral("to"), &error);
@@ -727,7 +785,8 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
         if (!start || start->isEmpty())
             return ToolResult::error(QStringLiteral("The snapshot's root is gone: %1").arg(error));
         // With the same limit, or every object past the snapshot's limit would look new.
-        now = takeSnapshot(*start, from->maxObjects, from->properties);
+        now = walkAgain(*from, *start, &fromCompared);
+        from = &fromCompared;
     }
     QSet<QString> ignore;
     for (const auto &v : args.value(QStringLiteral("ignore")).toArray())
@@ -1095,17 +1154,19 @@ const QSet<QString> &focusProperties()
     return focus;
 }
 
-/// @brief How many objects are under @p roots, counting no further than @p limit + 1.
+/// @brief How many objects an input's walk takes under @p roots (design 0137), counting no
+///        further than @p limit + 1.
 qsizetype countObjects(const QObjectList &roots, int limit)
 {
     QSet<const QObject *> seen;
     QObjectList queue = roots;
     for (qsizetype i = 0; i < queue.size() && seen.size() <= limit; ++i) {
         QObject *o = queue.at(i);
-        if (seen.contains(o) || comesAndGoes(o))
+        if (seen.contains(o) || comesAndGoes(o) || leftOutOfInputs(o))
             continue;
         seen.insert(o);
-        queue << children(o);
+        if (!isHidden(o))
+            queue << children(o);
     }
     return seen.size();
 }
@@ -1142,7 +1203,7 @@ Detail::InputChanges Detail::InputChanges::record(const QObjectList &roots, cons
         return changes;
     }
     auto before = std::make_shared<Snapshot>(
-            takeSnapshot(roots, kDefaultSnapshotObjects, SnapshotProperties::QtAndQml));
+            takeSnapshot(roots, kDefaultSnapshotObjects, SnapshotProperties::QtAndQml, true));
     before->name = QStringLiteral("input");
     for (QObject *o : roots)
         before->start << o;
@@ -1183,10 +1244,11 @@ Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
         return r;
     const QObjectList start = startObjects(*m_before);
     Snapshot now;
+    Snapshot before = *m_before;
     if (!start.isEmpty())
-        now = takeSnapshot(start, m_before->maxObjects, m_before->properties);
+        now = walkAgain(*m_before, start, &before);
     QList<DiffEntry> entries;
-    diffEntries(*m_before, now, focusProperties(), &entries);
+    diffEntries(before, now, focusProperties(), &entries);
     entries.removeIf([&](const DiffEntry &e) { return skip.contains({ e.id, e.property }); });
     std::stable_sort(entries.begin(), entries.end(), [&](const DiffEntry &a, const DiffEntry &b) {
         return rankOf(a, now) < rankOf(b, now);

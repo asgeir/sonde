@@ -38,12 +38,6 @@ the entry links to it.
   (`sonde start`), say that it exited, with its signal or exit code, and the end of its
   log.
 
-- **2026-12-20: every input reply in a large application says "Not compared".** In the
-  KDE field test, each input reply in Kate and Dolphin ended "Not compared: 501 objects
-  in …, more than 500; to see what changed, use state_snapshot and state_diff."
-  (`kMaxInputObjects`, `src/core/inputchanges_p.h`), and two runs called it noise. Fix:
-  compare only the window that got the events, or say it once in a session.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -113,6 +107,16 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-20: every input reply in a large application says "Not compared".** In the
+  KDE field test, each input reply in Kate and Dolphin ended "Not compared: 501 objects
+  in …, more than 500; to see what changed, use state_snapshot and state_diff."
+  (`kMaxInputObjects`, `src/core/inputchanges_p.h`), and two runs called it noise. Fix:
+  compare only the window that got the events, or say it once in a session.
+  Fixed in "Compare what can be seen of a large window after an input (0137)"
+  (2026-12-20): most of such a window is under hidden widgets and in QActions, which
+  the comparison now leaves out; Kate's window goes from 626 objects to 164
+  ([0137](design/0137-what-an-input-compares-in-a-large-window.md)).
 
 - **2026-12-19: the `sonde` command inside a container gives no hint about `--local`.**
   In the same test, `sonde app_info` run inside the application's container, where the

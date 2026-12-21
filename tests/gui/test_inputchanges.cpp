@@ -8,6 +8,7 @@
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QThread>
+#include <QtGui/QAction>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLayout>
 
@@ -294,6 +295,97 @@ TEST_F(InputChanges, AWindowWithTooManyObjectsIsNotCompared)
     EXPECT_TRUE(message.contains(QStringLiteral("\nNot compared: "))) << message.toStdString();
     EXPECT_TRUE(message.contains(QStringLiteral("more than 500"))) << message.toStdString();
     EXPECT_EQ(countOf(r), -1) << "no count for a window not compared";
+}
+
+// Design 0137: what is under a hidden widget isn't compared, nor are QActions, so a
+// window whose hidden menus and actions are most of it is still compared.
+TEST_F(InputChanges, WhatIsUnderAHiddenWidgetIsNotCountedOrCompared)
+{
+    auto *panel = new QWidget(form.get());
+    panel->setObjectName(QStringLiteral("panel"));
+    panel->hide();
+    auto *inner = new QLabel(QStringLiteral("inner before"), panel);
+    for (int i = 0; i < 600; ++i)
+        new QObject(panel);
+    QObject::connect(button, &QPushButton::clicked, inner,
+                     [inner] { inner->setText(QStringLiteral("inner after")); });
+    QCoreApplication::processEvents();
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    const QString message = messageOf(r);
+    EXPECT_FALSE(message.contains(QStringLiteral("\nNot compared: "))) << message.toStdString();
+    EXPECT_EQ(indexOf(changesOf(r), QStringLiteral("QLabel#status: text")), 0)
+            << message.toStdString();
+    EXPECT_FALSE(message.contains(QStringLiteral("inner after"))) << message.toStdString();
+}
+
+TEST_F(InputChanges, QActionsAreNotCountedOrCompared)
+{
+    QList<QAction *> actions;
+    for (int i = 0; i < 600; ++i)
+        actions << new QAction(QStringLiteral("action %1").arg(i), form.get());
+    QAction *toggled = actions.first();
+    toggled->setObjectName(QStringLiteral("toggled"));
+    toggled->setCheckable(true);
+    QObject::connect(button, &QPushButton::clicked, toggled, [toggled] { toggled->toggle(); });
+    QCoreApplication::processEvents();
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    const QString message = messageOf(r);
+    EXPECT_FALSE(message.contains(QStringLiteral("\nNot compared: "))) << message.toStdString();
+    EXPECT_EQ(indexOf(changesOf(r), QStringLiteral("QAction")), -1) << message.toStdString();
+}
+
+TEST_F(InputChanges, AWidgetTheInputShowsIsAChangeAndWhatIsInItIsNotNew)
+{
+    auto *panel = new QWidget(form.get());
+    panel->setObjectName(QStringLiteral("panel"));
+    form->layout()->addWidget(panel);
+    panel->hide();
+    new QLabel(QStringLiteral("inside"), panel);
+    QObject::connect(button, &QPushButton::clicked, panel, &QWidget::show);
+    QCoreApplication::processEvents();
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    const QStringList changes = changesOf(r);
+    EXPECT_GE(indexOf(changes, QStringLiteral("QWidget#panel: visible false -> true")), 0)
+            << messageOf(r).toStdString();
+    EXPECT_EQ(indexOf(changes, QStringLiteral("(new")), -1) << messageOf(r).toStdString();
+    const QJsonObject diff = call(QStringLiteral("state_diff"),
+                                  { { QStringLiteral("from"), QStringLiteral("input") },
+                                    { QStringLiteral("maxChanges"), 1000 } })
+                                     .value(QStringLiteral("structuredContent"))
+                                     .toObject();
+    QStringList all;
+    for (const auto &v : diff.value(QStringLiteral("changeList")).toArray())
+        all << v.toString();
+    EXPECT_EQ(indexOf(all, QStringLiteral("(new")), -1) << all.join(u'\n').toStdString();
+}
+
+TEST_F(InputChanges, WhatIsInAWidgetTheInputHidesIsNotGone)
+{
+    auto *panel = new QWidget(form.get());
+    panel->setObjectName(QStringLiteral("panel"));
+    form->layout()->addWidget(panel);
+    new QLabel(QStringLiteral("inside"), panel);
+    panel->show();
+    QObject::connect(button, &QPushButton::clicked, panel, &QWidget::hide);
+    QCoreApplication::processEvents();
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    const QStringList changes = changesOf(r);
+    EXPECT_GE(indexOf(changes, QStringLiteral("QWidget#panel: visible true -> false")), 0)
+            << messageOf(r).toStdString();
+    EXPECT_EQ(indexOf(changes, QStringLiteral("(gone")), -1) << messageOf(r).toStdString();
+    const QJsonObject diff = call(QStringLiteral("state_diff"),
+                                  { { QStringLiteral("from"), QStringLiteral("input") },
+                                    { QStringLiteral("maxChanges"), 1000 } })
+                                     .value(QStringLiteral("structuredContent"))
+                                     .toObject();
+    QStringList all;
+    for (const auto &v : diff.value(QStringLiteral("changeList")).toArray())
+        all << v.toString();
+    EXPECT_EQ(indexOf(all, QStringLiteral("(gone")), -1) << all.join(u'\n').toStdString();
 }
 
 TEST_F(InputChanges, AnInputRunsNoGetterOfTheApplications)
