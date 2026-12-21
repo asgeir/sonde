@@ -37,6 +37,9 @@ the entry links to it.
   learn that it had crashed, and where. Fix: where Sonde started the application
   (`sonde start`), say that it exited, with its signal or exit code, and the end of its
   log.
+  None of the three was started by `sonde start`, so only something that works however
+  the application was started would have helped. Design:
+  [0139](design/0139-saying-that-the-application-crashed.md).
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
@@ -71,6 +74,17 @@ the entry links to it.
   leave QAction's `changed` and `enabledChanged` out by default (named in the summary, so
   `include` can bring them back), or group repeated emissions of one signal across many
   senders into one line.
+  Measured on 2026-12-21 in the same image, with Sonde 1.20.1 injected, without the
+  test's bug: the field test's trace was on the view manager alone (depth 0, with
+  `slots`), and its 190 emissions were other objects' signals nested inside the view
+  manager's. The same trace during Ctrl+F, a new document, a switch between split views
+  and a view created in the other split gave 1 to 29 emissions, none of them a QAction's.
+  A trace of the whole window gave 51 to 135 emissions: none from QActions during a
+  search, 16 of 49 on a switch between split views and 16 of 64 for a view created in
+  the other split. So QActions are at most a third of a trace here, and the 190 came
+  from the state the bug left the window in. Leaving them out by default would help
+  less than this entry first said. The argument that brings signals back is `signals`;
+  there is no `include`.
 
 - **2026-12-13: with `slots`, an application connected by member-function pointers shows
   only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",

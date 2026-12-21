@@ -1,0 +1,170 @@
+# 0139: Saying that the application crashed
+
+| | |
+|---|---|
+| **Status** | Accepted |
+| **Created** | 2026-12-21 |
+| **Updated** | 2026-12-21 |
+| **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0105](0105-a-name-another-copy-holds.md) (why the bridge waits), [0129](0129-an-application-stopped-in-a-debugger.md) (an application stopped in a debugger), [0135](0135-stack-samples-a-debugger-lets-through.md) (SIGURG), [0136](0136-pointing-to-the-local-socket.md) (the socket's record) |
+
+## Summary
+
+When the application crashes, Sonde says only that it isn't running. An agent then
+attaches gdb and repeats its steps to learn that it crashed, and where. This design has
+Sonde say that the application crashed, with the signal and the crashing thread's stack,
+wherever Sonde can tell: in the bridge's error, and in `sonde`'s.
+
+## Motivation
+
+In design 0134's measurement (2026-12-20), three runs' applications crashed while the
+agent drove them. `sonde-bridge` answered "The application is not running (it may be
+restarting or have crashed); waited 15 s for it." Each run attached gdb and repeated the
+steps to learn that it had crashed, and where (the rough edge of 2026-12-20). None of
+those applications was started by `sonde start`: the test's harness started them, with
+Sonde injected.
+
+Reproduced on master (2026-12-21) with acme-orders, started by `sonde start` and then
+sent SIGSEGV:
+
+- `sonde status`: "not running (as far as sonde knows; a copy started elsewhere, e.g. by
+  your IDE, isn't tracked)", and "local socket '…': nothing listens on it";
+- `sonde app_info`: "nothing is listening at http://127.0.0.1:28898/mcp";
+- `sonde log`: the application's last lines, with nothing about a crash.
+
+The socket's record from 0136, `NAME.sonde` beside the socket, outlived the crash. It
+still held `{"pid":33629}`, a process that no longer existed. Sonde removes that record
+when its server shuts down, so a record whose process is gone means that the
+application ended without shutting Sonde down: it crashed, or was killed.
+
+Nothing else can learn the exit status later. `sonde start` returns once the application
+listens, and only a process's parent can wait for its status. So which signal it was,
+and where, can only come from inside the application.
+
+## Prior art
+
+### The MCP specification
+
+Checked on 2026-12-21:
+
+- [2026-07-28/basic/lifecycle](https://modelcontextprotocol.io/specification/2026-07-28/basic/lifecycle)
+  (served as "Versioning and Compatibility"): nothing about a server saying why it can't
+  serve, such as a back end that crashed.
+- [2026-07-28/server/utilities/logging](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/logging):
+  deprecated by SEP-2577 in this revision. A server sends `notifications/message` only on
+  a request that asked for it, so it can't announce a crash.
+- The SEPs in `docs/research/mcp-seps-2026-12.md`: nothing about a server's back end
+  going away.
+
+*Nothing to use.* The error of the call that finds the application gone is where an
+agent reads it, as today.
+
+### Other prior art
+
+- **KCrash and DrKonqi** (KDE): a handler for the fatal signals starts DrKonqi, which
+  takes a backtrace with gdb. Whether KCrash calls a handler installed before its own
+  isn't checked here (its source isn't in the test's image). *Used* for D2's order:
+  Sonde's handler goes in after the application's own, and calls it, so it doesn't depend
+  on that.
+- **Breakpad and Crashpad** write a minidump from a handler, or from a second process.
+  *Not suitable:* far more than a signal and a stack, and a second process per
+  application.
+- **glibc's `backtrace_symbols_fd()`** writes frames from a handler without allocating.
+  *Used* for the idea: raw frames written with `write()`, named later.
+- **Sonde's own stack samples** (0016, 0135) unwind a thread from a signal handler on
+  Linux, and `sonde symbolize` names frames the application couldn't. *Used:* the crash
+  record has the same frames and modules.
+
+## Decisions
+
+### D1. How Sonde tells that the application crashed
+
+- **A (recommended): by the socket's record.** A record whose process is gone means that
+  the application ended without shutting Sonde down. It works however the application
+  was started, whether Sonde was linked in or injected, and needs nothing new in the
+  application. It can't tell a crash from `kill -9`, so the text says "crashed or was
+  killed" unless D2 recorded a signal. There is no record on Windows, where Sonde
+  listens on a named pipe; there, the error stays as it is.
+- B: only for `sonde start`, by a process that waits for the application. It would have
+  the exit status, but it misses every application started in another way, as all three
+  of the rough edge's were.
+
+*Decided (2026-12-21):* A, as recommended.
+
+### D2. Whether Sonde records the signal, and where it happened
+
+- **A (recommended): a handler for the fatal signals that writes them down.** For
+  SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGABRT, Sonde's handler writes the signal, the
+  time, and the crashing thread's frames (return addresses, and the modules they are in)
+  to `NAME.crash` beside the socket. It uses only `open()` and `write()`, on a path
+  prepared at start. Then it puts back the handler that was there before and raises the
+  signal again, so KCrash, a core dump or the debugger's stop still follows.
+  - It is installed once the application's first event-loop turn has run, after KCrash
+    and the like have installed theirs, so Sonde's runs first and then calls theirs.
+    If one is installed later, Sonde's is not called, and D1's text still holds.
+  - It is not installed under a debugger, which stops on the signal itself (0129).
+  - `SONDE_CRASH_RECORD=0` turns it off.
+  - The frames are named by `sonde symbolize`, as a stall's are: naming them in the
+    handler isn't safe.
+- B: no handler, D1 only. Nothing new runs in the application, but the agent learns only
+  "crashed or was killed", and still needs gdb for where.
+- C: name the frames in the handler, with `dladdr()` and the symbol tables. The answer is
+  readable at once, but `dladdr()` takes the loader's lock, which a crash inside the
+  loader holds.
+
+*Decided (2026-12-21):* A, as recommended.
+
+### D3. Where it is said
+
+- **A (recommended): wherever Sonde now says that the application isn't there.**
+  - The bridge's errors: "The application crashed (SIGSEGV, 10:42:07) …" or "The
+    application ended without shutting Sonde down (it crashed or was killed) …", in
+    place of "is not running (it may be restarting or have crashed)".
+  - `sonde`'s "nothing is listening" for the configured socket, and `sonde status`: the
+    same line, plus, when `sonde start` started it, the log's last lines.
+  - With D2's record, the crashing thread's top frames follow, and how to name them:
+    `sonde symbolize NAME.crash`.
+  - A record is read only while nothing listens on the socket. A new copy that listens
+    removes the old record, as it replaces the socket.
+- B: the bridge only. That is where the rough edge was hit, but a script using `sonde`
+  would still see "nothing is listening".
+
+*Decided (2026-12-21):* A, as recommended.
+
+## Design
+
+The server's local transport already writes `NAME.sonde` with its pid, and removes it
+when the server shuts down (0136). After the first event-loop turn, on Linux and macOS,
+Sonde installs a handler for the five fatal signals, unless a debugger is attached or
+`SONDE_CRASH_RECORD=0`. On a fatal signal, it writes `NAME.crash`: a small JSON object
+with `signal`, `pid`, `time` and `frames`, and the modules' names, paths, load addresses
+and build IDs, collected at start, as the stall samples carry them. Then it puts back the
+earlier handler and raises the signal again.
+
+The bridge and `sonde`, finding no one on the socket, read `NAME.sonde`. If its process is
+gone, they read `NAME.crash` if it has the same pid, and say what happened. `sonde
+symbolize` reads `NAME.crash` as it reads a stall. Starting Sonde again on the name
+removes both files.
+
+The guide on the agent loop says how a crash shows, and the tools guide's section on
+stack samples says how to name the frames.
+
+## Alternatives considered
+
+- **A process beside each application that waits for it** (Breakpad's out-of-process
+  model, or `sonde start` staying behind). It gets the exit status of every crash, but
+  it is a second process per application, and only for those Sonde starts.
+- **A core dump.** It is off on most desktops, and reading it needs gdb, which is what
+  the agent should no longer need.
+
+## Open questions
+
+- On macOS a crash in the application's own code is common, but frames from the system's
+  libraries can't be named without their symbols. `atos` names what it can.
+- An application that uses SIGABRT for a controlled exit (an assertion) is reported as a
+  crash, which it is.
+
+## References
+
+- The rough edge "a crash shows only as "not running"" (2026-12-20), in
+  [rough-edges.md](../rough-edges.md).
+- [0136](0136-pointing-to-the-local-socket.md): the socket's record.
