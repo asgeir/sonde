@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Activate a window whose dialog has the focus before keys and drags (0143)" (2026-12-21) |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-21 |
 | **Related** | [0079](0079-activating-a-window-inside-qt.md) (activating a window inside Qt), [0141](0141-a-drag-from-the-background.md) (a drag from the background), [0142](0142-when-the-platform-refuses-activation.md) (withdrawn: the refusal it answered was this) |
@@ -159,6 +160,22 @@ When the platform refused, the reply has 0078's inactive-window note, as now.
   front for the person, but Qt and the platform would disagree for the call where the
   platform would grant the request. 0141's rule asks the platform between the
   application's own windows; this keeps it.
+
+## Implementation notes
+
+Implemented on 2026-12-21, in `src/gui/keyboardtools.cpp` and `inputtools.cpp`.
+
+- **`actsAsActive()`** is the new test in `whenActive()`: Qt's focus window is the
+  window, or the window is active and the focus window is a popup, a tool tip or a
+  modal window. The reply's line is made when the wait ends, only if the window is then
+  the focus window; `whenActive()`'s callback takes it as a second argument.
+- **The tests fail without the change:** the dialog's shortcut and the drag with a Qt
+  Quick window focused, checked by putting back `isActive()`. The open menu's test
+  passes either way; it guards the exception.
+- **Dolphin on X11** (Openbox, in the KDE container), with a `ui_open` window that
+  accepts focus, focused by a click: the drag started and dropped, `Ctrl+L` reached
+  Dolphin's `replace_location` action, and both replies named the window. Afterwards
+  Openbox's active window and Qt's focus window were both Dolphin's main window.
 
 ## Open questions
 

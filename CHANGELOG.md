@@ -65,6 +65,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **The keyboard tools and `input_drag` activate a window whose dialog has the focus.**
+  Qt calls a window active while one of its dialogs or other transient windows has the
+  focus, so Sonde sent keys and drags to it at once: its shortcuts didn't fire, and a
+  drag in a KDE file view started nothing. Sonde now asks the platform to activate the
+  window first, as a person's click would, except while a menu or a modal dialog has
+  the focus, and the reply names the window the focus was in
+  ([when the window isn't active](docs/guide/tools.md#when-the-window-isnt-active),
+  design 0143).
 - **An input no longer freezes a slow application while it compares the window.**
   On Windows CI, the two walks of acme-orders' window around an input blocked its GUI
   thread for 277 ms, and Sonde reported a stall. Each walk now compares values as read
