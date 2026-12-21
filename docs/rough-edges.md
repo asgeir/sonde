@@ -12,6 +12,19 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-21: Sonde's own comparison after an input counts as the application freezing.**
+  In PR 159's Windows MSVC job (a Debug build), `stress.js repeat 30` in the smoke test
+  failed "the UI never froze": the main thread was blocked for about 277 ms. The stack
+  sample put the block in Sonde, not in acme-orders: `InputChanges::report`, reading
+  property values for the walk after the input (`takeSnapshot`, `propertyValues`,
+  `geometryToJson`), inside `input_keys` (197 ms) and `input_text` (174 ms). That walk
+  takes the same objects as on master, or fewer, and it hasn't failed this check in the
+  40 earlier CI runs, so the comparison is close to the stall threshold in a Debug
+  Windows build rather than slower in this change. Sonde reports its own work on the GUI
+  thread as the application's stall. A fix could time the comparison and give it up past
+  a budget ("Not compared: it took too long"), or leave Sonde's own calls out of a stall
+  the way the stall's message already names them.
+
 - **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
   In design 0134's measurement, a drag held over a location bar's arrow until its folder
   menu opened, then went on to an entry in that menu. Every point is resolved when the
