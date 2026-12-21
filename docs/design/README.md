@@ -152,6 +152,7 @@ supersedes it.
 | [0137](0137-what-an-input-compares-in-a-large-window.md) | What an input compares in a large window | Implemented | 2026-12-20 |
 | [0138](0138-how-long-an-input-may-compare.md) | How long an input may compare | Implemented | 2026-12-21 |
 | [0139](0139-saying-that-the-application-crashed.md) | Saying that the application crashed | Implemented | 2026-12-21 |
+| [0140](0140-why-no-drag-started.md) | Saying why no drag started | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

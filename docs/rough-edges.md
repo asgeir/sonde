@@ -28,7 +28,7 @@ the entry links to it.
   application, replied "No QDrag started: the application got a press, moves and a
   release." The run guessed that the window wasn't active, and restarted. Fix: when no
   drag starts, say what may have stopped it: the window inactive, the press not on what
-  it hit, the moves shorter than the platform's drag distance.
+  it hit, the moves shorter than the platform's drag distance. A design: [0140](design/0140-why-no-drag-started.md).
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
