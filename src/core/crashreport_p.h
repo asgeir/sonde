@@ -69,8 +69,10 @@ inline QString signalName(int sig)
     switch (sig) {
     case SIGSEGV:
         return QStringLiteral("SIGSEGV, a bad memory access");
+#if defined(SIGBUS) // not on Windows
     case SIGBUS:
         return QStringLiteral("SIGBUS, a bad memory access");
+#endif
     case SIGILL:
         return QStringLiteral("SIGILL, an illegal instruction");
     case SIGFPE:

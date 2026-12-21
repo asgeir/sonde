@@ -9,6 +9,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QTimer>
 
+#include <algorithm>
 #include <csignal>
 #include <cstring>
 
@@ -36,7 +37,7 @@ void ownHandler(int /*sig*/)
 #endif
 
 /// @brief Where the crash is: its name is looked for in the record's frames.
-[[gnu::noinline]] void sondeCrashChildFaults()
+Q_NEVER_INLINE void sondeCrashChildFaults()
 {
     volatile int *nothing = nullptr;
     *nothing = 1; // NOLINT(clang-analyzer-core.NullDereference): the point of the program
