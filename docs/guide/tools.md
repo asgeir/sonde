@@ -814,7 +814,11 @@ many there are. The window as it was before the input is kept as the
 snapshot `input`, replaced by the next input: when there are more than ten,
 the reply ends with `(N more: state_diff {"from": "input"})`. A window with
 more than 500 objects to compare isn't compared, and the reply says so: use
-`state_snapshot` and `state_diff`, with `root`, there. `object_invoke` and
+`state_snapshot` and `state_diff`, with `root`, there. Nor is a window that
+takes longer than 100 ms to read before the input, on a slow machine or in a
+Debug build: the comparison runs on the application's GUI thread, and the
+budget keeps it from freezing the application (design
+[0138](../design/0138-how-long-an-input-may-compare.md)). `object_invoke` and
 `object_set` compare the window of the object they act on; for an object in
 no window, such as a model, they compare every visible window. On an object
 of another thread they say nothing of what changed.

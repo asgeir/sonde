@@ -28,6 +28,9 @@ struct Snapshot;
 
 /// @brief Most objects an input compares; a window with more isn't compared (0130, D3).
 constexpr int kMaxInputObjects = 500;
+/// @brief How long the walk before an input may take; past it, the input isn't compared
+///        (design 0138, D2).
+constexpr int kInputBudgetMs = 100;
 /// @brief Most changes in an input's text (0130, D4).
 constexpr int kInputChangeLines = 10;
 /// @brief How long object_invoke and object_set wait before comparing, as the input tools'
@@ -43,8 +46,13 @@ public:
     InputChanges() = default;
 
     /// @brief Records the objects under @p roots and their values, unless there are more
-    ///        than kMaxInputObjects; @p where names them in the reply ("the window").
+    ///        than kMaxInputObjects or reading them takes longer than the budget; @p where
+    ///        names them in the reply ("the window").
     static InputChanges record(const QObjectList &roots, const QString &where);
+
+    /// @brief Sets the budget of the walk before an input to @p ms, for tests: 0 has passed
+    ///        before the walk starts. On the GUI thread only.
+    static void setBudgetForTests(int ms);
 
     /// @brief Records the window of @p o: its outermost ancestor in Sonde's tree, if that
     ///        is visible; else the visible roots of the tree, as for an object with no
@@ -71,6 +79,7 @@ private:
     std::shared_ptr<const Snapshot> m_before; ///< The record, or null.
     QString m_where; ///< "the window", or "the visible windows".
     qsizetype m_tooMany = 0; ///< How many objects there were, if more than kMaxInputObjects.
+    int m_overBudget = -1; ///< The budget in ms, if reading the objects took longer; else -1.
 };
 
 /// @brief Most events an input's reply lists (0131, D2).
