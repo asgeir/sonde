@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Give an input's comparison a time budget, and compare values as read (0138)" (2026-12-21) |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-21 |
 | **Updates** | [0130](0130-what-an-input-changed.md) (what an input changed): D3 |
@@ -132,6 +133,27 @@ that checks the default budget would be a timing test, so there is none. The smo
   walk before it, because the stall detector's heartbeat can't run between two queued
   calls. With D2, two walks of 100 ms each still fit under 250 ms. A script that sends
   inputs back to back with `settleMs: 0` can still get close.
+
+## Implementation notes
+
+In "Give an input's comparison a time budget, and compare values as read (0138)" (2026-12-21):
+
+- **Which values are kept as read (D1).** A value kept as read is turned into text after
+  the input, when what it points to may be gone. So only values that hold no pointer
+  are kept: Qt's own types that can be compared, and enumerations, but not pointers,
+  `QVariantList`, `QVariantMap`, `QVariantHash`, `QVariantPair`, a nested `QVariant`
+  or a model index. Those, and the application's own types, are turned into text as
+  they are read, as before (`keepsAsRead()`). When two values kept as read differ,
+  their texts are compared too, so a NaN that reads the same both times isn't a
+  change.
+- **Measured** with `sonde run` in acme-orders on a Mac (Debug): an input call took
+  4.8–5.9 ms, down from 7.9 ms, close to the spike's 4.5 ms.
+- **`state_diff {"from": "input"}` after an input that wasn't compared** still compares
+  with the last input that was, as after a window of more than 500 objects. The design
+  said it would answer as when there is no input snapshot. That is unchanged here, for
+  both cases alike.
+- **The test** sets a budget of 0, which has passed before the walk starts, so it
+  doesn't depend on the machine's speed (`InputChanges::setBudgetForTests()`).
 
 ## References
 

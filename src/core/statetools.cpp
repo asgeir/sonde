@@ -14,6 +14,7 @@
 #include <sonde/schema.h>
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDeadlineTimer>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
@@ -251,13 +252,21 @@ enum class SnapshotProperties {
     QtAndQml,
 };
 
+/// @brief A property's value in a snapshot: its text, or for an input's walk (design 0138,
+///        D1) the value as read, turned into text only if it changed.
+struct Value
+{
+    QVariant raw; ///< The value as read, kept only when it holds no pointer; else invalid.
+    QString text; ///< Compact JSON text; empty while raw stands for it.
+};
+
 /// @brief One object in a snapshot.
 struct ObjectState
 {
     QString description; ///< describeBrief() when the snapshot was taken.
     QByteArray
             className; ///< Class, so a new object at a freed address isn't taken for the old one.
-    QMap<QString, QString> values; ///< Property name -> compact JSON text.
+    QMap<QString, Value> values; ///< By property name.
     QString parent; ///< The id of the object it was reached from; empty for a root.
     QString userProperty; ///< The name of its class's user property, if it has one (0130).
 };
@@ -277,6 +286,7 @@ struct Snapshot
     /// An input's walk (design 0137): it went below no hidden object and left out QActions.
     bool shownOnly = false;
     QSet<QString> stoppedAt; ///< With shownOnly: the hidden objects it didn't go below.
+    bool overBudget = false; ///< Whether it stopped at its deadline (design 0138, D2).
 };
 
 } // namespace Detail
@@ -362,13 +372,71 @@ bool readByInputs(const QMetaObject *mo)
     return qt;
 }
 
-/// @brief The readable properties of @p o, as compact JSON text, leaving out those that
-/// change with time alone, and with SnapshotProperties::QtAndQml those an input doesn't read
-/// (design 0133). None for an object of another thread, whose properties are its thread's to
-/// read (design 0059).
-QMap<QString, QString> propertyValues(const QObject *o, SnapshotProperties which)
+/// @brief @p v as compact JSON text, cut to kMaxValueText.
+QString textOf(const QVariant &v)
 {
-    QMap<QString, QString> values;
+    QString text = jsonText(variantToJson(v));
+    if (text.size() > kMaxValueText)
+        text = text.left(kMaxValueText - 3) + QStringLiteral("...");
+    return text;
+}
+
+/// @brief Whether @p v may be kept as read and turned into text later, after an input
+///        (design 0138, D1): one of Qt's own value types, or an enumeration, that can be
+///        compared and holds no pointer to what the input may delete.
+bool keepsAsRead(const QVariant &v)
+{
+    const QMetaType mt = v.metaType();
+    if (!mt.isValid() || !mt.isEqualityComparable())
+        return false;
+    constexpr QMetaType::TypeFlags kPointers = QMetaType::IsPointer | QMetaType::PointerToQObject
+            | QMetaType::PointerToGadget | QMetaType::SharedPointerToQObject
+            | QMetaType::WeakPointerToQObject | QMetaType::TrackingPointerToQObject;
+    if (mt.flags() & kPointers)
+        return false;
+    if (mt.flags() & QMetaType::IsEnumeration)
+        return true;
+    switch (mt.id()) {
+    case QMetaType::QVariant:
+    case QMetaType::QVariantList:
+    case QMetaType::QVariantMap:
+    case QMetaType::QVariantHash:
+    case QMetaType::QVariantPair:
+    case QMetaType::QModelIndex:
+    case QMetaType::QPersistentModelIndex:
+    case QMetaType::Nullptr:
+        return false;
+    default:
+        return mt.id() < QMetaType::User;
+    }
+}
+
+/// @brief The text of @p v, made now if it was kept as read.
+QString textOf(const Detail::Value &v)
+{
+    return v.text.isEmpty() ? textOf(v.raw) : v.text;
+}
+
+/// @brief Whether @p a and @p b are the same value: as read when both were kept so and are
+///        equal, else by their text, which also settles what a QVariant calls unequal but
+///        reads the same, such as NaN.
+bool sameValue(const Detail::Value &a, const Detail::Value &b)
+{
+    if (a.raw.isValid() && b.raw.isValid() && a.raw.metaType() == b.raw.metaType()
+        && a.raw == b.raw) {
+        return true;
+    }
+    return textOf(a) == textOf(b);
+}
+
+/// @brief The readable properties of @p o, leaving out those that change with time alone,
+/// and with SnapshotProperties::QtAndQml those an input doesn't read (design 0133). None for
+/// an object of another thread, whose properties are its thread's to read (design 0059). With
+/// @p asRead, values keepsAsRead() allows are kept as read (design 0138, D1).
+QMap<QString, Detail::Value> propertyValues(const QObject *o, SnapshotProperties which,
+                                            bool asRead = false)
+{
+    QMap<QString, Detail::Value> values;
     if (!threadOf(o).isEmpty())
         return values;
     const QMetaObject *mo = o->metaObject();
@@ -378,10 +446,14 @@ QMap<QString, QString> propertyValues(const QObject *o, SnapshotProperties which
             continue;
         if (which == SnapshotProperties::QtAndQml && !readByInputs(p.enclosingMetaObject()))
             continue;
-        QString text = jsonText(variantToJson(p.read(o)));
-        if (text.size() > kMaxValueText)
-            text = text.left(kMaxValueText - 3) + QStringLiteral("...");
-        values.insert(QString::fromLatin1(p.name()), text);
+        QVariant v = p.read(o);
+        Detail::Value value;
+        if (asRead && keepsAsRead(v)) {
+            value.raw = std::move(v);
+        } else {
+            value.text = textOf(v);
+        }
+        values.insert(QString::fromLatin1(p.name()), value);
     }
     return values;
 }
@@ -410,10 +482,12 @@ bool isHidden(const QObject *o)
 
 /// @brief Takes a snapshot of the objects under @p start (breadth-first, hidden ones included),
 ///        reading the properties @p which says. With @p shownOnly, as an input's (design
-///        0137): no QActions, and nothing below a hidden object or one in @p stopAt.
+///        0137): no QActions, nothing below a hidden object or one in @p stopAt, and values
+///        kept as read (0138). It stops, overBudget, when @p deadline passes (0138).
 Snapshot takeSnapshot(const QObjectList &start, int maxObjects,
                       SnapshotProperties which = SnapshotProperties::All, bool shownOnly = false,
-                      const QSet<QString> &stopAt = { })
+                      const QSet<QString> &stopAt = { },
+                      QDeadlineTimer deadline = QDeadlineTimer(QDeadlineTimer::Forever))
 {
     Snapshot s;
     s.properties = which;
@@ -430,12 +504,16 @@ Snapshot takeSnapshot(const QObjectList &start, int maxObjects,
             s.truncated = true;
             break;
         }
+        if (deadline.hasExpired()) {
+            s.overBudget = true;
+            break;
+        }
         seen.insert(o);
         const QString id = idFor(o);
         s.order << id;
         s.objects.insert(id,
-                         { describeBrief(o), o->metaObject()->className(), propertyValues(o, which),
-                           queue.at(i).second,
+                         { describeBrief(o), o->metaObject()->className(),
+                           propertyValues(o, which, shownOnly), queue.at(i).second,
                            QString::fromLatin1(o->metaObject()->userProperty().name()) });
         if (shownOnly && (isHidden(o) || stopAt.contains(id))) {
             s.stoppedAt.insert(id);
@@ -632,9 +710,14 @@ Changes changedValues(const Snapshot &from, const Snapshot &to, const QSet<QStri
         const ObjectState &after = to.objects.value(id);
         QHash<QString, Change> own;
         for (auto it = after.values.cbegin(); it != after.values.cend(); ++it) {
-            const QString old = before.values.value(it.key());
-            if (!ignore.contains(it.key()) && old != it.value())
-                own.insert(it.key(), { old, it.value() });
+            if (ignore.contains(it.key()))
+                continue;
+            const auto old = before.values.constFind(it.key());
+            if (old == before.values.cend()) {
+                own.insert(it.key(), { QString(), textOf(it.value()) });
+            } else if (!sameValue(*old, it.value())) {
+                own.insert(it.key(), { textOf(*old), textOf(it.value()) });
+            }
         }
         if (!own.isEmpty())
             changed.insert(id, own);
@@ -1154,6 +1237,14 @@ const QSet<QString> &focusProperties()
     return focus;
 }
 
+/// @brief The budget of the walk before an input, in ms (design 0138, D2). Only on the GUI
+///        thread.
+int &inputBudgetMs()
+{
+    static int budget = Detail::kInputBudgetMs;
+    return budget;
+}
+
 /// @brief How many objects an input's walk takes under @p roots (design 0137), counting no
 ///        further than @p limit + 1.
 qsizetype countObjects(const QObjectList &roots, int limit)
@@ -1202,13 +1293,24 @@ Detail::InputChanges Detail::InputChanges::record(const QObjectList &roots, cons
         changes.m_tooMany = n;
         return changes;
     }
+    const int budget = inputBudgetMs();
     auto before = std::make_shared<Snapshot>(
-            takeSnapshot(roots, kDefaultSnapshotObjects, SnapshotProperties::QtAndQml, true));
+            takeSnapshot(roots, kDefaultSnapshotObjects, SnapshotProperties::QtAndQml, true, { },
+                         QDeadlineTimer(std::chrono::milliseconds(budget), Qt::PreciseTimer)));
+    if (before->overBudget) {
+        changes.m_overBudget = budget;
+        return changes;
+    }
     before->name = QStringLiteral("input");
     for (QObject *o : roots)
         before->start << o;
     changes.m_before = std::move(before);
     return changes;
+}
+
+void Detail::InputChanges::setBudgetForTests(int ms)
+{
+    inputBudgetMs() = qMax(0, ms);
 }
 
 Detail::InputChanges Detail::InputChanges::recordAround(QObject *o)
@@ -1238,6 +1340,13 @@ Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
                          .arg(m_tooMany)
                          .arg(m_where)
                          .arg(kMaxInputObjects);
+        return r;
+    }
+    if (m_overBudget >= 0) {
+        r.text = QStringLiteral("\nNot compared: reading %1 took more than %2 ms; to see what "
+                                "changed, use state_snapshot and state_diff.")
+                         .arg(m_where)
+                         .arg(m_overBudget);
         return r;
     }
     if (!m_before)

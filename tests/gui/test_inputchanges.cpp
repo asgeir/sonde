@@ -3,6 +3,7 @@
 // keep the state before them as the snapshot "input".
 
 #include "guifixture.h"
+#include "inputchanges_p.h"
 
 #include <sonde/objecttree.h>
 
@@ -295,6 +296,29 @@ TEST_F(InputChanges, AWindowWithTooManyObjectsIsNotCompared)
     EXPECT_TRUE(message.contains(QStringLiteral("\nNot compared: "))) << message.toStdString();
     EXPECT_TRUE(message.contains(QStringLiteral("more than 500"))) << message.toStdString();
     EXPECT_EQ(countOf(r), -1) << "no count for a window not compared";
+}
+
+// Design 0138: the walk before an input has a budget; past it, the input isn't compared.
+TEST_F(InputChanges, AWindowThatTakesLongerThanTheBudgetIsNotCompared)
+{
+    // A budget of 0 has passed when the walk starts, whatever the machine's speed.
+    Sonde::Detail::InputChanges::setBudgetForTests(0);
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    Sonde::Detail::InputChanges::setBudgetForTests(Sonde::Detail::kInputBudgetMs);
+    const QString message = messageOf(r);
+    EXPECT_TRUE(message.contains(QStringLiteral(
+            "\nNot compared: reading the window took more than 0 ms; to see what changed, use "
+            "state_snapshot and state_diff.")))
+            << message.toStdString();
+    EXPECT_EQ(countOf(r), -1) << "no count for a window not compared";
+    EXPECT_EQ(status->text(), QStringLiteral("Pressed, and a longer text"))
+            << "the input went ahead";
+    const QJsonObject again = call(QStringLiteral("input_click"),
+                                   { { QStringLiteral("object"), QStringLiteral("check") } });
+    EXPECT_GE(indexOf(changesOf(again), QStringLiteral("QCheckBox#check: checked false -> true")),
+              0)
+            << "compared again within the budget: " << messageOf(again).toStdString();
 }
 
 // Design 0137: what is under a hidden widget isn't compared, nor are QActions, so a

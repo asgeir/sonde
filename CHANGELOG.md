@@ -43,6 +43,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **An input no longer freezes a slow application while it compares the window.**
+  On Windows CI, the two walks of acme-orders' window around an input blocked its GUI
+  thread for 277 ms, and Sonde reported a stall. Each walk now compares values as read
+  and turns only the changes into text, which takes about a third less time, and a
+  window that takes longer than 100 ms to read before the input isn't compared: the
+  reply says so
+  ([what did that change?](docs/guide/tools.md#what-did-that-change), design 0138).
 - **An input's reply compares a large application's window again.** Every input in Kate
   and Dolphin ended "Not compared": their windows have more than 500 objects, most of
   them in closed menus, hidden panels and QActions. The comparison no longer goes below
