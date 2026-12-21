@@ -19,7 +19,8 @@ the entry links to it.
   `src/gui/inputtools.cpp`: "via[i] is in another window than the start"), so the
   entry had to be given as coordinates guessed from where the menu would appear; two of
   three runs said so. Fix: resolve a point when the drag reaches it, after the hold
-  before it, and allow a popup of the start window.
+  before it, and allow a popup of the start window. Proposed in design
+  [0144](design/0144-a-drag-into-a-popup.md).
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
