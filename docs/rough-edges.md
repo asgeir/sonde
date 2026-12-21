@@ -21,7 +21,8 @@ the entry links to it.
   stays true when no menu shows it. The reply said so ("matched 2 objects; used …,
   the first visible one. Others: …"), and the cancel dropped nothing. Fix: when a spec
   matches several actions, prefer one shown in a visible menu, menu bar or toolbar,
-  which Sonde::Gui knows and Core doesn't (a design).
+  which Sonde::Gui knows and Core doesn't. Proposed
+  in design [0145](design/0145-the-action-that-is-on-screen.md).
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
