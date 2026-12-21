@@ -648,7 +648,9 @@ TEST_F(GuiTest, KeysActivateAWindowWhoseDialogHasTheFocus)
     dialog->resize(100, 60);
     dialog->show();
     dialog->activateWindow();
-    ASSERT_TRUE(QTest::qWaitForWindowActive(dialog, 2000));
+    // Not qWaitForWindowActive(): a transient window is active as soon as its parent is.
+    ASSERT_TRUE(QTest::qWaitFor(
+            [&] { return QGuiApplication::focusWindow() == dialog->windowHandle(); }, 2000));
     ASSERT_TRUE(form->windowHandle()->isActive());
 
     const QString t = text(QStringLiteral("input_keys"),
@@ -1622,6 +1624,11 @@ TEST_F(GuiTest, DragFromTheBackgroundActsInsideQt)
 // QDrag has a source.
 TEST_F(GuiTest, DragActivatesAWindowWhoseTransientChildHasTheFocus)
 {
+#if defined(Q_OS_WIN)
+    if (QGuiApplication::platformName() == QLatin1StringView("minimal"))
+        GTEST_SKIP() << "minimal's dispatcher on Windows never delivers the focus change "
+                        "requestActivate() queues";
+#endif
     BackgroundDragWindow bg;
     bg.window.setObjectName(QStringLiteral("backgroundDragWindow"));
     bg.window.resize(300, 200);
@@ -1635,7 +1642,8 @@ TEST_F(GuiTest, DragActivatesAWindowWhoseTransientChildHasTheFocus)
     child.resize(120, 80);
     child.show();
     child.requestActivate();
-    ASSERT_TRUE(QTest::qWaitForWindowActive(&child, 2000));
+    // Not qWaitForWindowActive(): a transient window is active as soon as its parent is.
+    ASSERT_TRUE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &child; }, 2000));
     ASSERT_TRUE(bg.window.windowHandle()->isActive());
 
     const QJsonObject r = call(QStringLiteral("input_drag"), backgroundDragArgs(bg.source));

@@ -315,7 +315,8 @@ calls it active while one of its dialogs, or another window shown in front
 of it (a transient window), has the focus: its shortcuts don't match, and
 `QApplication::activeWindow()` is the dialog, or none for a Qt Quick
 window. The keyboard tools and `input_drag` ask the platform to activate it
-first, and the reply names where the focus was (design
+first, and the reply names where the focus was, or says that the platform
+didn't activate the window within half a second (design
 [0143](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0143-a-window-whose-dialog-has-the-focus.md)):
 
 ```

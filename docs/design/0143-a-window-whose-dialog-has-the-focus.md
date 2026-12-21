@@ -176,6 +176,17 @@ Implemented on 2026-12-21, in `src/gui/keyboardtools.cpp` and `inputtools.cpp`.
   accepts focus, focused by a click: the drag started and dropped, `Ctrl+L` reached
   Dolphin's `replace_location` action, and both replies named the window. Afterwards
   Openbox's active window and Qt's focus window were both Dolphin's main window.
+- **When the platform doesn't activate the window,** Qt still calls it active, so 0078's
+  note, which asks `isActive()`, said nothing. The reply now says "the platform didn't
+  activate … within 500 ms, so the focus stayed in its …". Windows CI's first run found
+  it: on Windows, the minimal plugin's event dispatcher (`QEventDispatcherWin32`) never
+  delivers the focus change `requestActivate()` queues, so no activation lands there, and
+  the drag test is skipped on it. No unit test makes the platform refuse elsewhere; the
+  line is untested.
+- **The tests' own wait raced:** `QTest::qWaitForWindowActive()` on the dialog or Qt
+  Quick window returned at once, since a transient window is active while its parent
+  is, before the focus had moved. On Windows' worker run the focus moved after Sonde
+  had acted. The tests now wait until Qt's focus window is the child.
 
 ## Open questions
 
