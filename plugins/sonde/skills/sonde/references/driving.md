@@ -310,6 +310,22 @@ it is usually refused (design
 and `input_drag` ask it only when another of the application's windows is
 active, as a click in the application would.
 
+**A window whose dialog has the focus** counts as inactive too, though Qt
+calls it active while one of its dialogs, or another window shown in front
+of it (a transient window), has the focus: its shortcuts don't match, and
+`QApplication::activeWindow()` is the dialog, or none for a Qt Quick
+window. The keyboard tools and `input_drag` ask the platform to activate it
+first, and the reply names where the focus was (design
+[0143](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0143-a-window-whose-dialog-has-the-focus.md)):
+
+```
+Activated @0x... DolphinMainWindow "dragsrc": the focus was in its @0x... QQuickWindowQmlImpl "Tools".
+```
+
+While a menu or a modal dialog has the focus, they act at once: activating
+the window would close the menu, and a modal dialog blocks the window
+anyway.
+
 **The other mouse tools, and the keyboard tools and `input_drag` when
 activation inside Qt is off or unavailable,** act on the inactive window.
 Clicks, moves, drags and scrolls arrive as usual, but a click doesn't

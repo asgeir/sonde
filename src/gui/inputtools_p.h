@@ -573,8 +573,11 @@ using Activation = std::shared_ptr<InsideQtActivation>;
 /// refused (on macOS). From the background the window is made active inside Qt only, for
 /// the call; if that can't be done, @p action runs at once with a null Activation, and the
 /// reply says what that changed (design 0078).
+/// @param action Called with the activation inside Qt, if there was one, and a line for
+///        the reply, if Sonde moved the focus out of a transient child of @p window
+///        (design 0143); empty otherwise.
 void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
-                const std::function<void(const Activation &)> &action);
+                const std::function<void(const Activation &, const QString &)> &action);
 
 /// @brief "Focus: <object>" for the current focus object. With no focus object and an
 ///        inactive @p window, names the object its keys go to (design 0078).

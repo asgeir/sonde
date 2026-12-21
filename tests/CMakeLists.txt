@@ -305,6 +305,12 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
              COMMAND sonde_gui_tests --gtest_filter=GuiTest.DragFromTheBackgroundActsInsideQt)
     set_tests_properties(GuiTest.DragFromTheBackgroundActsInsideQt.minimal PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    # And in a window whose transient child has the focus (design 0143).
+    add_test(NAME GuiTest.DragActivatesAWindowWhoseTransientChildHasTheFocus.minimal
+             COMMAND sonde_gui_tests
+                     --gtest_filter=GuiTest.DragActivatesAWindowWhoseTransientChildHasTheFocus)
+    set_tests_properties(GuiTest.DragActivatesAWindowWhoseTransientChildHasTheFocus.minimal
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
 endif()
 
 # The ticket-triage example (examples/ticket-triage): its ticket server, Chores' own

@@ -17,11 +17,13 @@
 #include <QtWidgets/QApplication>
 #include <QtQml/QQmlComponent>
 #include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickWindow>
 #include <QtWidgets/QDialog>
 #include <QtWidgets/QGraphicsProxyWidget>
 #include <QtWidgets/QGraphicsScene>
 #include <QtWidgets/QGraphicsView>
 #include <QtWidgets/QLayout>
+#include <QtWidgets/QMenu>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QRadioButton>
 #include <QtWidgets/QScrollBar>
@@ -630,6 +632,55 @@ TEST_F(GuiTest, KeysFromTheBackgroundActInsideQtOnly)
                       .toObject()
                       .value(QStringLiteral("windowActive")),
               QJsonValue(false));
+}
+
+// Design 0143: with a dialog of the form active, the form says it is active, but its
+// shortcuts don't match; input_keys activates it first, and says where the focus was.
+TEST_F(GuiTest, KeysActivateAWindowWhoseDialogHasTheFocus)
+{
+    auto *save = new QAction(QStringLiteral("Save"), form.get());
+    save->setShortcut(QKeySequence(QStringLiteral("Ctrl+J")));
+    form->addAction(save);
+    int saves = 0;
+    QObject::connect(save, &QAction::triggered, [&] { ++saves; });
+    auto *dialog = new QDialog(form.get());
+    dialog->setWindowTitle(QStringLiteral("Find"));
+    dialog->resize(100, 60);
+    dialog->show();
+    dialog->activateWindow();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(dialog, 2000));
+    ASSERT_TRUE(form->windowHandle()->isActive());
+
+    const QString t = text(QStringLiteral("input_keys"),
+                           { { QStringLiteral("object"), QStringLiteral("edit") },
+                             { QStringLiteral("keys"), QStringLiteral("Ctrl+J") },
+                             { QStringLiteral("settleMs"), 0 } });
+    EXPECT_EQ(saves, 1) << t.toStdString();
+    EXPECT_EQ(QGuiApplication::focusWindow(), form->windowHandle());
+    EXPECT_TRUE(t.contains(QStringLiteral("\nActivated ") + ObjectTree::idFor(form.get())
+                           + QStringLiteral(" QWidget \"Form Window\": the focus was in its ")
+                           + ObjectTree::idFor(dialog)))
+            << t.toStdString();
+    delete dialog;
+}
+
+// Design 0143: an open menu keeps the focus; keys go to it, and it stays open.
+TEST_F(GuiTest, KeysLeaveAnOpenMenuOpen)
+{
+    QMenu menu(form.get());
+    menu.addAction(QStringLiteral("One"));
+    menu.addAction(QStringLiteral("Two"));
+    menu.popup(form->mapToGlobal(QPoint(10, 10)));
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&menu));
+    if (QGuiApplication::focusWindow() != menu.windowHandle())
+        GTEST_SKIP() << "this platform doesn't give an open menu the focus";
+
+    const QString t = text(QStringLiteral("input_keys"),
+                           { { QStringLiteral("window"), QStringLiteral("Form Window") },
+                             { QStringLiteral("keys"), QStringLiteral("Down") },
+                             { QStringLiteral("settleMs"), 0 } });
+    EXPECT_TRUE(menu.isVisible()) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("Activated "))) << t.toStdString();
 }
 
 TEST_F(GuiTest, KeysFromTheBackgroundReachAQuickItemWithActiveFocus)
@@ -1564,6 +1615,35 @@ TEST_F(GuiTest, DragFromTheBackgroundActsInsideQt)
             << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
     EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
+}
+
+// Design 0143: a widget window whose transient Qt Quick window has the focus says it is
+// active, but QApplication::activeWindow() is null; input_drag activates it first, so its
+// QDrag has a source.
+TEST_F(GuiTest, DragActivatesAWindowWhoseTransientChildHasTheFocus)
+{
+    BackgroundDragWindow bg;
+    bg.window.setObjectName(QStringLiteral("backgroundDragWindow"));
+    bg.window.resize(300, 200);
+    bg.source = new ActiveWindowDragSource(&bg.window);
+    bg.source->setGeometry(10, 10, 150, 150);
+    bg.window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&bg.window));
+    QQuickWindow child;
+    child.setTitle(QStringLiteral("Tools"));
+    child.setTransientParent(bg.window.windowHandle());
+    child.resize(120, 80);
+    child.show();
+    child.requestActivate();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&child, 2000));
+    ASSERT_TRUE(bg.window.windowHandle()->isActive());
+
+    const QJsonObject r = call(QStringLiteral("input_drag"), backgroundDragArgs(bg.source));
+    const QString t = resultText(r);
+    EXPECT_EQ(bg.source->started, 1) << t.toStdString();
+    EXPECT_EQ(bg.source->sourceless, 0) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral(": the focus was in its ") + ObjectTree::idFor(&child)))
+            << t.toStdString();
 }
 
 // Design 0141: with activation turned off, the drag is sourceless as before, and the reply

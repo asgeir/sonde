@@ -12,33 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-21: when another of the application's windows has the focus, the window
-  manager may refuse Sonde's activation.** Checking design 0141 in Dolphin on X11 under
-  Openbox, with the focus in a window the same application opened (`ui_open`): the
-  drag's `requestActivate()` on the main window was ignored, so after the 500 ms wait the
-  drag ran in the inactive window, and Qt ignored its QDrag (no source). `input_keys`
-  `Escape` left the focus on the other window too, so the keyboard tools have had this
-  since 0079. Fix, to decide in a design: when the platform hasn't activated the window
-  by the end of the wait, make it active inside Qt for the call, and give the focus back
-  to the window that had it.
-  That window didn't accept focus (`ui_open` without `acceptFocus`), and `xdotool
-  windowfocus` goes around the window manager, so the check was repeated (2026-12-21):
-  with a window opened with `acceptFocus: true` and focused by a click through Openbox,
-  the drag's activation was refused the same way. Design
-  [0142](design/0142-when-the-platform-refuses-activation.md) proposes the fix.
-  Checking 0142's implementation in Dolphin showed that the platform was never asked:
-  `ui_open` gives its windows the application's window as transient parent, and
-  `QWindow::isActive()` is true for a window whose transient child has the focus, so
-  `whenActive()` took the main window for active and went on at once. The QDrag had no
-  source because the focus was in a Qt Quick window, so `QApplication::activeWindow()`,
-  which names widget windows only, was null. With a second window that had no transient
-  parent, Openbox granted the activation and the drag started. So the entry's title is
-  wrong: the window manager didn't refuse; Sonde took a window whose transient child has
-  the focus for the active one. 0142 is withdrawn; design
-  [0143](design/0143-a-window-whose-dialog-has-the-focus.md) proposes the fix. A spike
-  showed the keyboard tools miss a window's shortcut the same way while one of its
-  dialogs has the focus.
-
 - **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
   In design 0134's measurement, a drag held over a location bar's arrow until its folder
   menu opened, then went on to an entry in that menu. Every point is resolved when the
@@ -128,6 +101,36 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-21: when another of the application's windows has the focus, the window
+  manager may refuse Sonde's activation.** Checking design 0141 in Dolphin on X11 under
+  Openbox, with the focus in a window the same application opened (`ui_open`): the
+  drag's `requestActivate()` on the main window was ignored, so after the 500 ms wait the
+  drag ran in the inactive window, and Qt ignored its QDrag (no source). `input_keys`
+  `Escape` left the focus on the other window too, so the keyboard tools have had this
+  since 0079. Fix, to decide in a design: when the platform hasn't activated the window
+  by the end of the wait, make it active inside Qt for the call, and give the focus back
+  to the window that had it.
+  That window didn't accept focus (`ui_open` without `acceptFocus`), and `xdotool
+  windowfocus` goes around the window manager, so the check was repeated (2026-12-21):
+  with a window opened with `acceptFocus: true` and focused by a click through Openbox,
+  the drag's activation was refused the same way. Design
+  [0142](design/0142-when-the-platform-refuses-activation.md) proposes the fix.
+  Checking 0142's implementation in Dolphin showed that the platform was never asked:
+  `ui_open` gives its windows the application's window as transient parent, and
+  `QWindow::isActive()` is true for a window whose transient child has the focus, so
+  `whenActive()` took the main window for active and went on at once. The QDrag had no
+  source because the focus was in a Qt Quick window, so `QApplication::activeWindow()`,
+  which names widget windows only, was null. With a second window that had no transient
+  parent, Openbox granted the activation and the drag started. So the entry's title is
+  wrong: the window manager didn't refuse; Sonde took a window whose transient child has
+  the focus for the active one. 0142 is withdrawn; design
+  [0143](design/0143-a-window-whose-dialog-has-the-focus.md) proposes the fix. A spike
+  showed the keyboard tools miss a window's shortcut the same way while one of its
+  dialogs has the focus.
+  Fixed in "Activate a window whose dialog has the focus before keys and drags (0143)"
+  (2026-12-21): a window counts as active only when it is Qt's focus window, so Sonde
+  asks the platform to activate it, and Openbox does.
 
 - **2026-12-21: `input_drag` can't drag in a KDE file view whose window isn't active.**
   Checking design 0140 in Dolphin, with the keyboard focus in another window: every move

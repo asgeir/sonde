@@ -1336,6 +1336,7 @@ struct DragSteps
     QStringList held; ///< A line for each hold: where, and what was under the pointer.
     std::function<void()> done; ///< Replies; called once, at the base level, at the end.
     Activation activation; ///< The window made active inside Qt for the call, if it was.
+    QString activated; ///< whenActive()'s line, if it moved the focus out of a dialog.
     bool finished = false; ///< Whether done was called.
 };
 
@@ -1480,10 +1481,13 @@ void mouseDrag(const ToolCall &call)
 
     // A person's press activates the window first: a QDrag parented to
     // QApplication::activeWindow() needs one (design 0141).
-    whenActive(call, w, [call, drag, from, to, button = *button](const Activation &activation) {
-        drag->activation = activation;
-        startDrag(call, drag, from, to, button);
-    });
+    whenActive(call, w,
+               [call, drag, from, to, button = *button](const Activation &activation,
+                                                        const QString &activated) {
+                   drag->activation = activation;
+                   drag->activated = activated;
+                   startDrag(call, drag, from, to, button);
+               });
 }
 
 void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, const Target &from,
@@ -1516,8 +1520,8 @@ void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, con
         const std::shared_ptr<DragWatch> watch = std::move(d->watch);
         const QString held = d->held.join(QString());
         const Activation activation = std::move(d->activation);
-        const Inactive inactive =
-                activation ? insideQtNote(call, d->window) : pointerInactive(d->window);
+        Inactive inactive = activation ? insideQtNote(call, d->window) : pointerInactive(d->window);
+        inactive.text += d->activated;
         const QPointer<QWindow> modalBefore = d->modalBefore;
         d->early.reset();
         if (call.isFinished()) {

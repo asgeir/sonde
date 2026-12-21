@@ -161,6 +161,21 @@ QWindow *keyboardTarget(const QJsonObject &args, QString *error, std::optional<F
 ///        and the platform gets this long to do it.
 constexpr int kActivationTimeoutMs = 500;
 
+/// @brief Whether keys and drags in @p window behave as in an active window: it is Qt's
+///        focus window, or the focus is in a popup or a modal window, which activating
+///        @p window would close or can't get past (design 0143). QWindow::isActive() is
+///        also true while a transient child, such as a dialog, has the focus.
+bool actsAsActive(const QWindow *window)
+{
+    const QWindow *focus = QGuiApplication::focusWindow();
+    if (focus == window)
+        return true;
+    if (!focus || !window->isActive())
+        return false;
+    return focus->type() == Qt::Popup || focus->type() == Qt::ToolTip
+            || focus->modality() != Qt::NonModal;
+}
+
 /// @brief Parses a QKeySequence in portable syntax, rejecting unknown key names.
 std::optional<QKeySequence> parseKeys(const QString &keys)
 {
@@ -229,55 +244,60 @@ void keyPress(const ToolCall &call)
         return;
     }
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
-    whenActive(call, w, [call, w, seq = *seq, repeat, focused](const Activation &activation) {
-        const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-        const ChangesBefore changes = changesBefore(call, w);
-        const FocusBefore before = focused ? *focused : focusBefore(w);
-        QString delivery;
-        bool shortcutFired = false;
-        {
-            const DeliveryRecorder recorder;
-            const NestedLoopAnswer early(call, [&] {
-                return QStringLiteral("Pressed %1 in %2.")
-                               .arg(seq.toString(QKeySequence::PortableText), windowText(w))
-                        + recorder.report();
-            });
-            pressSequence(w, seq, repeat);
-            delivery = recorder.report();
-            shortcutFired = recorder.sawShortcut();
-        }
-        if (call.isFinished()) {
-            // Answered while a nested loop ran: finishAfterSettle() won't release it.
-            if (activation)
-                activation->release();
-            return;
-        }
-        QString missed;
-        QJsonObject fields;
-        if (w && !w->isActive() && !shortcutFired) {
-            if (const auto found = missedShortcut(seq, w)) {
-                missed = found->first;
-                fields.insert(QStringLiteral("missedShortcut"), found->second);
-            }
-        }
-        const Inactive inactive =
-                activation ? insideQtNote(call, w) : inactiveNote(call, w, missed, fields);
-        finishAfterSettle(
-                call,
-                [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
-                 delivery, w, activation, before] {
-                    const QString times =
-                            repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-                    const QString reply =
-                            QStringLiteral("Pressed %1%2 in %3. %4")
-                                    .arg(pressed, times, where, focusChange(w, before))
-                            + delivery;
-                    if (activation)
-                        activation->release();
-                    return reply;
-                },
-                inactive, modalBefore, changes, [w, before] { return focusFields(w, before); });
-    });
+    whenActive(call, w,
+               [call, w, seq = *seq, repeat, focused](const Activation &activation,
+                                                      const QString &activated) {
+                   const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+                   const ChangesBefore changes = changesBefore(call, w);
+                   const FocusBefore before = focused ? *focused : focusBefore(w);
+                   QString delivery;
+                   bool shortcutFired = false;
+                   {
+                       const DeliveryRecorder recorder;
+                       const NestedLoopAnswer early(call, [&] {
+                           return QStringLiteral("Pressed %1 in %2.")
+                                          .arg(seq.toString(QKeySequence::PortableText),
+                                               windowText(w))
+                                   + recorder.report();
+                       });
+                       pressSequence(w, seq, repeat);
+                       delivery = recorder.report();
+                       shortcutFired = recorder.sawShortcut();
+                   }
+                   if (call.isFinished()) {
+                       // Answered while a nested loop ran: finishAfterSettle() won't release it.
+                       if (activation)
+                           activation->release();
+                       return;
+                   }
+                   QString missed;
+                   QJsonObject fields;
+                   if (w && !w->isActive() && !shortcutFired) {
+                       if (const auto found = missedShortcut(seq, w)) {
+                           missed = found->first;
+                           fields.insert(QStringLiteral("missedShortcut"), found->second);
+                       }
+                   }
+                   Inactive inactive = activation ? insideQtNote(call, w)
+                                                  : inactiveNote(call, w, missed, fields);
+                   inactive.text += activated;
+                   finishAfterSettle(
+                           call,
+                           [pressed = seq.toString(QKeySequence::PortableText),
+                            where = windowText(w), repeat, delivery, w, activation, before] {
+                               const QString times =
+                                       repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
+                               const QString reply =
+                                       QStringLiteral("Pressed %1%2 in %3. %4")
+                                               .arg(pressed, times, where, focusChange(w, before))
+                                       + delivery;
+                               if (activation)
+                                   activation->release();
+                               return reply;
+                           },
+                           inactive, modalBefore, changes,
+                           [w, before] { return focusFields(w, before); });
+               });
 }
 
 /// @brief The key code, modifiers and event text that type one character (@p chunk:
@@ -311,9 +331,11 @@ TypedKey keyForCharacter(const QString &chunk)
 }
 
 /// @brief Sends @p text as key events and finishes the call after settling. @p focused is
-///        where focus was before an "object" argument was given it, if there was one.
+///        where focus was before an "object" argument was given it, if there was one;
+///        @p activated is whenActive()'s line for the reply.
 void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &text,
-              const Activation &activation, const std::optional<FocusBefore> &focused)
+              const Activation &activation, const QString &activated,
+              const std::optional<FocusBefore> &focused)
 {
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
     const ChangesBefore changes = changesBefore(call, w);
@@ -347,7 +369,8 @@ void typeText(const ToolCall &call, const QPointer<QWindow> &w, const QString &t
             activation->release();
         return;
     }
-    const Inactive inactive = activation ? insideQtNote(call, w) : inactiveNote(call, w);
+    Inactive inactive = activation ? insideQtNote(call, w) : inactiveNote(call, w);
+    inactive.text += activated;
     finishAfterSettle(
             call,
             [typed, where = windowText(w), delivery, w = QPointer<QWindow>(w), activation, before] {
@@ -376,8 +399,8 @@ void typeTextTool(const ToolCall &call)
     }
     whenActive(call, w,
                [call, w, text = args.value(QStringLiteral("text")).toString(),
-                focused](const Activation &activation) {
-                   typeText(call, w, text, activation, focused);
+                focused](const Activation &activation, const QString &activated) {
+                   typeText(call, w, text, activation, activated, focused);
                });
 }
 
@@ -406,26 +429,35 @@ void Input::installKeyboardTools(Server &server)
 }
 
 void Input::whenActive(const ToolCall &call, const QPointer<QWindow> &window,
-                       const std::function<void(const Activation &)> &action)
+                       const std::function<void(const Activation &, const QString &)> &action)
 {
     if (window && !window->isActive() && applicationInBackground()
         && activateInsideQtState() == QLatin1StringView("on")) {
-        action(std::make_shared<InsideQtActivation>(window));
+        action(std::make_shared<InsideQtActivation>(window), QString());
         return;
     }
-    if (!window || window->isActive() || applicationInBackground()) {
-        action(nullptr);
+    if (!window || actsAsActive(window) || applicationInBackground()) {
+        action(nullptr, QString());
         return;
     }
+    // A transient child of the window, such as a dialog, has the focus when the window
+    // says it is active (design 0143).
+    const QPointer<QWindow> child = window->isActive() ? QGuiApplication::focusWindow() : nullptr;
+    const QString childText = child ? windowText(child) : QString();
     window->requestActivate();
     auto *poll = new QTimer(call.context());
     const auto elapsed = std::make_shared<QElapsedTimer>();
     elapsed->start();
-    QObject::connect(poll, &QTimer::timeout, poll, [poll, window, elapsed, action] {
-        if (window && !window->isActive() && !elapsed->hasExpired(kActivationTimeoutMs))
+    QObject::connect(poll, &QTimer::timeout, poll, [poll, window, elapsed, action, childText] {
+        if (window && !actsAsActive(window) && !elapsed->hasExpired(kActivationTimeoutMs))
             return;
         poll->stop();
-        action(nullptr);
+        QString moved;
+        if (window && !childText.isEmpty() && QGuiApplication::focusWindow() == window) {
+            moved = QStringLiteral("\nActivated %1: the focus was in its %2.")
+                            .arg(windowText(window), childText);
+        }
+        action(nullptr, moved);
     });
     poll->start(5);
 }
