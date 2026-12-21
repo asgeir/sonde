@@ -1254,10 +1254,11 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
   drag." KDE's file views parent their QDrag to
   `QApplication::activeWindow()`, which is null when none of the
   application's widget windows is active, so the line adds where the
-  keyboard focus was. Give the window the focus through the platform (the
-  window manager, or a person's click) and drag again: unlike the keyboard
-  tools, Sonde's mouse input doesn't make a window active inside Qt
-  ([when the window isn't active](#when-the-window-isnt-active)).
+  keyboard focus was. `input_drag` makes the window active inside Qt for
+  the call when the application is in the background
+  ([when the window isn't active](#when-the-window-isnt-active)), so this
+  happens only when that is off (`SONDE_ACTIVATE_INSIDE_QT=0`), which the
+  line then names, or unavailable in the application's Qt.
 - `drag` in the structured content has the same: `pressTakenBy`,
   `movesTo`, `buttonHeld`, `distance`, `dragDistance`, and `sourceless` (the
   number of QDrags Qt ignored). The QDrags with no source are counted once
@@ -1473,16 +1474,20 @@ While the user types to you in a terminal, the application's window is
 usually not active, and Qt treats an inactive window differently: it
 matches no shortcuts, and a Qt Quick item gets no key focus.
 
-**The keyboard tools make the window active inside Qt only** (design
-[0079](../design/0079-activating-a-window-inside-qt.md)). When the
-application is in the background, `input_keys` and `input_text` tell Qt
-that the target window is active for the length of the call, and give the
-focus back afterwards. The platform isn't told, so the keyboard stays with
-the terminal. Shortcuts fire, and keys reach the focus widget or item, as
-in an active window. The first time in a session, the reply says so:
+**The keyboard tools and `input_drag` make the window active inside Qt
+only** (designs [0079](../design/0079-activating-a-window-inside-qt.md) and
+[0141](../design/0141-a-drag-from-the-background.md)). When the
+application is in the background, `input_keys`, `input_text` and
+`input_drag` tell Qt that the target window is active for the length of the
+call, and give the focus back afterwards. The platform isn't told, so the
+keyboard stays with the terminal. Shortcuts fire, and keys reach the focus
+widget or item, as in an active window. A drag starts as it would after a
+person's press, which activates the window first: KDE's file views, for
+one, give their drag to `QApplication::activeWindow()`, and Qt ignores a
+drag given to no window. The first time in a session, the reply says so:
 
 ```
-Note: the application is in the background, so Sonde made @0x... QWidgetWindow "Sonde tour" active inside Qt for this call: shortcuts and focus work as in an active window, and the keyboard stayed with the other application. The application saw its window gain and lose focus.
+Note: the application is in the background, so Sonde made @0x... QWidgetWindow "Sonde tour" active inside Qt for this call: Qt acted as for an active window (shortcuts, focus, QApplication::activeWindow()), and the keyboard stayed with the other application. The application saw its window gain and lose focus.
 ```
 
 After that, the reply says "(Active inside Qt for this call.)", and its
@@ -1507,13 +1512,13 @@ or `unavailable` in a Qt that doesn't export the function Sonde uses), and
 would take the keyboard from the terminal, and on macOS, Wayland and Windows
 it is usually refused (design
 [0078](../design/0078-acting-on-an-inactive-window.md)). The keyboard tools
-ask it only when another of the application's windows is active, as a click
-in the application would.
+and `input_drag` ask it only when another of the application's windows is
+active, as a click in the application would.
 
-**The mouse tools, and the keyboard tools when activation inside Qt is off
-or unavailable,** act on the inactive window. Clicks, moves, drags and
-scrolls arrive as usual, but a click doesn't activate the window, as a
-person's would. Their structured content has `windowActive: false`. Only the
+**The other mouse tools, and the keyboard tools and `input_drag` when
+activation inside Qt is off or unavailable,** act on the inactive window.
+Clicks, moves, drags and scrolls arrive as usual, but a click doesn't
+activate the window, as a person's would. Their structured content has `windowActive: false`. Only the
 keyboard tools add a note, since focus is what it is about
 ([0099](../design/0099-what-input-did.md)); the first in a session ends
 with it in full:

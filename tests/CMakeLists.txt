@@ -299,6 +299,12 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
                      --gtest_filter=GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared)
     set_tests_properties(GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared.minimal PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    # A drag from the background (design 0141): minimal shows the drag's pixmap window, and
+    # focuses it, inside the call.
+    add_test(NAME GuiTest.DragFromTheBackgroundActsInsideQt.minimal
+             COMMAND sonde_gui_tests --gtest_filter=GuiTest.DragFromTheBackgroundActsInsideQt)
+    set_tests_properties(GuiTest.DragFromTheBackgroundActsInsideQt.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
 endif()
 
 # The ticket-triage example (examples/ticket-triage): its ticket server, Chores' own

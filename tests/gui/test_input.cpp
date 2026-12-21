@@ -1469,6 +1469,131 @@ TEST_F(GuiTest, NoDragSaysTheQDragHadNoSource)
     EXPECT_EQ(drag.value(QStringLiteral("sourceless")).toInt(), 4);
 }
 
+namespace {
+
+/// @brief A widget that starts a drag past the drag distance with
+///        QApplication::activeWindow() as its parent, as KDE's item views do (design 0141).
+class ActiveWindowDragSource : public QWidget
+{
+public:
+    using QWidget::QWidget;
+
+    int started = 0; ///< Drags made with a parent.
+    int sourceless = 0; ///< Drags made with none, which Qt ignores.
+
+protected:
+    /// @brief Takes the press.
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        e->accept();
+        m_pressedAt = e->position();
+        m_dragging = false;
+    }
+    /// @brief Starts the drag, once per press.
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (m_dragging
+            || (e->position() - m_pressedAt).manhattanLength() < QApplication::startDragDistance())
+            return;
+        QWidget *const parent = QApplication::activeWindow();
+        ++(parent ? started : sourceless);
+        m_dragging = parent != nullptr;
+        auto *drag = new QDrag(parent);
+        auto *mime = new QMimeData;
+        mime->setText(QStringLiteral("dragged"));
+        drag->setMimeData(mime);
+        drag->exec(Qt::CopyAction);
+    }
+
+private:
+    QPointF m_pressedAt; ///< Where the button went down.
+    bool m_dragging = false; ///< Whether this press started a drag.
+};
+
+/// @brief A window with an ActiveWindowDragSource, shown and then put in the background.
+struct BackgroundDragWindow
+{
+    QWidget window; ///< The window.
+    ActiveWindowDragSource *source = nullptr; ///< The widget that starts the drag.
+};
+
+/// @brief input_drag's arguments from the centre of @p source to the far corner.
+QJsonObject backgroundDragArgs(const QWidget *source)
+{
+    QJsonObject args = centerOf(source);
+    args.insert(QStringLiteral("toX"), 250);
+    args.insert(QStringLiteral("toY"), 150);
+    args.insert(QStringLiteral("steps"), 4);
+    return args;
+}
+
+} // namespace
+
+// Design 0141: from the background, input_drag makes its window active inside Qt for the
+// call, so a QDrag parented to QApplication::activeWindow() has a source and starts.
+TEST_F(GuiTest, DragFromTheBackgroundActsInsideQt)
+{
+    BackgroundDragWindow bg;
+    bg.window.setObjectName(QStringLiteral("backgroundDragWindow"));
+    bg.window.resize(300, 200);
+    bg.source = new ActiveWindowDragSource(&bg.window);
+    bg.source->setGeometry(10, 10, 150, 150);
+    bg.window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&bg.window));
+    putInBackground();
+
+    QJsonObject r = call(QStringLiteral("input_drag"), backgroundDragArgs(bg.source));
+    QString t = resultText(r);
+    EXPECT_EQ(bg.source->started, 1) << t.toStdString();
+    EXPECT_EQ(bg.source->sourceless, 0) << t.toStdString();
+    EXPECT_TRUE(dragFields(r).value(QStringLiteral("started")).toBool()) << t.toStdString();
+    EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
+    EXPECT_TRUE(t.contains(QStringLiteral("Note: the application is in the background, so "
+                                          "Sonde made")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Qt acted as for an active window"))) << t.toStdString();
+    const QJsonObject structured = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(structured.value(QStringLiteral("activatedInQt")), QJsonValue(true));
+    EXPECT_EQ(structured.value(QStringLiteral("windowActive")), QJsonValue(false));
+
+    // The note is short the second time.
+    r = call(QStringLiteral("input_drag"), backgroundDragArgs(bg.source));
+    t = resultText(r);
+    EXPECT_EQ(bg.source->started, 2) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("\n(Active inside Qt for this call.)")))
+            << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
+    EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
+}
+
+// Design 0141: with activation turned off, the drag is sourceless as before, and the reply
+// names the switch.
+TEST_F(GuiTest, DragFromTheBackgroundNamesTheSwitchWhenOff)
+{
+    const ScopedEnv off("SONDE_ACTIVATE_INSIDE_QT", "0");
+    BackgroundDragWindow bg;
+    bg.window.setObjectName(QStringLiteral("backgroundDragWindow"));
+    bg.window.resize(300, 200);
+    bg.source = new ActiveWindowDragSource(&bg.window);
+    bg.source->setGeometry(10, 10, 150, 150);
+    bg.window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&bg.window));
+    putInBackground();
+
+    const QJsonObject r = call(QStringLiteral("input_drag"), backgroundDragArgs(bg.source));
+    const QString t = resultText(r);
+    EXPECT_EQ(bg.source->started, 0) << t.toStdString();
+    EXPECT_GT(bg.source->sourceless, 0) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("\nNo drag started: the application made a QDrag "
+                                          "with no source")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("is off (SONDE_ACTIVATE_INSIDE_QT=0).")))
+            << t.toStdString();
+    EXPECT_FALSE(r.value(QStringLiteral("structuredContent"))
+                         .toObject()
+                         .contains(QStringLiteral("activatedInQt")));
+}
+
 // Design 0140: when Sonde's events met every need, the reply says so: the choice was the
 // application's.
 TEST_F(GuiTest, NoDragSaysEveryNeedWasMet)

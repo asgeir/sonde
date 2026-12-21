@@ -25,6 +25,7 @@
 #include <QtGui/QMouseEvent>
 
 #include <functional>
+#include <memory>
 
 QT_BEGIN_NAMESPACE
 class QWindow;
@@ -559,6 +560,21 @@ private:
 /// @brief The note that @p w was made active inside Qt for @p call (design 0079): in full
 ///        once in the call's session, then a short line.
 Inactive insideQtNote(const ToolCall &call, QWindow *w);
+
+/// @brief A window made active inside Qt for one call, shared by the call's steps; null
+///        when it wasn't (design 0079).
+using Activation = std::shared_ptr<InsideQtActivation>;
+
+/// @brief Runs @p action once @p window is active (or the activation timeout passed), for
+///        the keyboard tools (design 0079) and input_drag (design 0141).
+///
+/// Asks the platform only between the application's own windows: from the background,
+/// that would take the keyboard from whatever the person is typing in (on X11), or be
+/// refused (on macOS). From the background the window is made active inside Qt only, for
+/// the call; if that can't be done, @p action runs at once with a null Activation, and the
+/// reply says what that changed (design 0078).
+void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
+                const std::function<void(const Activation &)> &action);
 
 /// @brief "Focus: <object>" for the current focus object. With no focus object and an
 ///        inactive @p window, names the object its keys go to (design 0078).

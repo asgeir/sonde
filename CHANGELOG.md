@@ -36,6 +36,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **`input_drag` makes the window active inside Qt from the background,** as the
+  keyboard tools do, for the length of the call, so a drag starts as after a person's
+  press: KDE's file views, whose drag Qt ignored while their window wasn't active, now
+  start one. The keyboard stays with the user's application; `SONDE_ACTIVATE_INSIDE_QT=0`
+  turns it off, and the reply then names it when that is why no drag started
+  ([when the window isn't active](docs/guide/tools.md#when-the-window-isnt-active),
+  design 0141).
 - **The server's instructions say an input replies once the application is still,**
   and the sonde skill's new "Drive it" step says what Sonde's input shares with the
   platform's and what it skips, and to wait with `sonde state_wait` in a script that

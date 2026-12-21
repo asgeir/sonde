@@ -12,15 +12,17 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-21: `input_drag` can't drag in a KDE file view whose window isn't active.**
-  Checking design 0140 in Dolphin, with the keyboard focus in another window: every move
-  made a QDrag with no source, parented to `QApplication::activeWindow()`, and Qt ignored
-  them; the reply now says so. A person's press activates the window first; Sonde's
-  doesn't, though its keyboard tools make a window active inside Qt for the call
-  ([0079](design/0079-activating-a-window-inside-qt.md)). Fix: make the drag's window
-  active inside Qt for the call, as the keyboard tools do, when the application is in the
-  background; it needs a design, since the application then sees its window gain and
-  lose focus during a drag.
+- **2026-12-21: when another of the application's windows has the focus, the window
+  manager may refuse Sonde's activation.** Checking design 0141 in Dolphin on X11 under
+  Openbox, with the focus in a window the same application opened (`ui_open`): the
+  drag's `requestActivate()` on the main window was ignored, so after the 500 ms wait the
+  drag ran in the inactive window, and Qt ignored its QDrag (no source). `input_keys`
+  `Escape` left the focus on the other window too, so the keyboard tools have had this
+  since 0079. Qt's request carries the time of the application's last input, older than
+  the focus change, which a window manager that prevents focus stealing may refuse. Fix,
+  to decide in a design: when the platform hasn't activated the window by the end of the
+  wait, make it active inside Qt for the call, and give the focus back to the window that
+  had it.
 
 - **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
   In design 0134's measurement, a drag held over a location bar's arrow until its folder
@@ -111,6 +113,19 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-21: `input_drag` can't drag in a KDE file view whose window isn't active.**
+  Checking design 0140 in Dolphin, with the keyboard focus in another window: every move
+  made a QDrag with no source, parented to `QApplication::activeWindow()`, and Qt ignored
+  them; the reply now says so. A person's press activates the window first; Sonde's
+  doesn't, though its keyboard tools make a window active inside Qt for the call
+  ([0079](design/0079-activating-a-window-inside-qt.md)). Fix: make the drag's window
+  active inside Qt for the call, as the keyboard tools do, when the application is in the
+  background; it needs a design, since the application then sees its window gain and
+  lose focus during a drag.
+  Fixed in "Make input_drag's window active inside Qt from the background (0141)"
+  (2026-12-21): `input_drag` now makes the window active inside Qt for the call, as the
+  keyboard tools do ([0141](design/0141-a-drag-from-the-background.md)).
 
 - **2026-12-20: "No QDrag started" gives no reason when the same steps had started one.**
   In the same measurement, one run sent the same `input_drag` four times (a press on a

@@ -161,42 +161,6 @@ QWindow *keyboardTarget(const QJsonObject &args, QString *error, std::optional<F
 ///        and the platform gets this long to do it.
 constexpr int kActivationTimeoutMs = 500;
 
-/// @brief A window made active inside Qt for one call, shared by the call's steps; null
-///        when it wasn't (design 0079).
-using Activation = std::shared_ptr<InsideQtActivation>;
-
-/// @brief Runs @p action once @p window is active (or the activation timeout passed).
-///
-/// Asks the platform only between the application's own windows: from the background,
-/// that would take the keyboard from whatever the person is typing in (on X11), or be
-/// refused (on macOS). From the background the window is made active inside Qt only, for
-/// the call (design 0079); if that can't be done, the keys are sent at once and the reply
-/// says what that changed (design 0078).
-void whenActive(const ToolCall &call, const QPointer<QWindow> &window,
-                const std::function<void(const Activation &)> &action)
-{
-    if (window && !window->isActive() && applicationInBackground()
-        && activateInsideQtState() == QLatin1StringView("on")) {
-        action(std::make_shared<InsideQtActivation>(window));
-        return;
-    }
-    if (!window || window->isActive() || applicationInBackground()) {
-        action(nullptr);
-        return;
-    }
-    window->requestActivate();
-    auto *poll = new QTimer(call.context());
-    const auto elapsed = std::make_shared<QElapsedTimer>();
-    elapsed->start();
-    QObject::connect(poll, &QTimer::timeout, poll, [poll, window, elapsed, action] {
-        if (window && !window->isActive() && !elapsed->hasExpired(kActivationTimeoutMs))
-            return;
-        poll->stop();
-        action(nullptr);
-    });
-    poll->start(5);
-}
-
 /// @brief Parses a QKeySequence in portable syntax, rejecting unknown key names.
 std::optional<QKeySequence> parseKeys(const QString &keys)
 {
@@ -439,6 +403,31 @@ void Input::installKeyboardTools(Server &server)
             keyboardSchema(QStringLiteral("text"),
                            Schema::property(JsonType::String, QStringLiteral("Text to type."))),
             typeTextTool);
+}
+
+void Input::whenActive(const ToolCall &call, const QPointer<QWindow> &window,
+                       const std::function<void(const Activation &)> &action)
+{
+    if (window && !window->isActive() && applicationInBackground()
+        && activateInsideQtState() == QLatin1StringView("on")) {
+        action(std::make_shared<InsideQtActivation>(window));
+        return;
+    }
+    if (!window || window->isActive() || applicationInBackground()) {
+        action(nullptr);
+        return;
+    }
+    window->requestActivate();
+    auto *poll = new QTimer(call.context());
+    const auto elapsed = std::make_shared<QElapsedTimer>();
+    elapsed->start();
+    QObject::connect(poll, &QTimer::timeout, poll, [poll, window, elapsed, action] {
+        if (window && !window->isActive() && !elapsed->hasExpired(kActivationTimeoutMs))
+            return;
+        poll->stop();
+        action(nullptr);
+    });
+    poll->start(5);
 }
 
 } // namespace Sonde
