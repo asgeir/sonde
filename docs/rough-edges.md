@@ -12,18 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-21: a spec that matches an action of a deleted menu picks it over the one
-  in the open menu.** Checking design 0144 in Dolphin (X11): a second drag into the
-  location bar's folder menu, ending on `QAction[text=target2]`, was cancelled. Dolphin
-  parents each menu's actions to the location bar's button and keeps them after the
-  menu is deleted, so the spec matched two actions, and "the first visible one"
-  (`choose()` in `src/core/objecttree.cpp`) was the old one: an action's `visible`
-  stays true when no menu shows it. The reply said so ("matched 2 objects; used …,
-  the first visible one. Others: …"), and the cancel dropped nothing. Fix: when a spec
-  matches several actions, prefer one shown in a visible menu, menu bar or toolbar,
-  which Sonde::Gui knows and Core doesn't. Proposed
-  in design [0145](design/0145-the-action-that-is-on-screen.md).
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -104,6 +92,19 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-21: a spec that matches an action of a deleted menu picks it over the one
+  in the open menu.** Checking design 0144 in Dolphin (X11): a second drag into the
+  location bar's folder menu, ending on `QAction[text=target2]`, was cancelled. Dolphin
+  parents each menu's actions to the location bar's button and keeps them after the
+  menu is deleted, so the spec matched two actions, and "the first visible one"
+  (`choose()` in `src/core/objecttree.cpp`) was the old one: an action's `visible`
+  stays true when no menu shows it. The reply said so ("matched 2 objects; used …,
+  the first visible one. Others: …"), and the cancel dropped nothing. Fix: when a spec
+  matches several actions, prefer one shown in a visible menu, menu bar or toolbar,
+  which Sonde::Gui knows and Core doesn't. Fixed in "Find
+  the action on screen when a spec matches several (0145)" (2026-12-21), design
+  [0145](design/0145-the-action-that-is-on-screen.md).
 
 - **2026-12-20: `input_drag`'s `via` and `toObject` can't name a popup the drag opens.**
   In design 0134's measurement, a drag held over a location bar's arrow until its folder

@@ -129,6 +129,66 @@ TEST_F(ActionTest, ClickingAnActionClicksItsButton)
     EXPECT_TRUE(wrap->isChecked());
 }
 
+// Design 0145: an application may keep the actions of a menu it deleted. A spec that matches
+// one of them and the one in the menu open now means the one on screen.
+TEST_F(ActionTest, ASpecPrefersTheActionOnScreen)
+{
+    auto *owner = new QWidget(form.get());
+    auto *leftover = new QAction(QStringLiteral("t&arget"), owner);
+    auto *live = new QAction(QStringLiteral("t&arget"), owner);
+    QMenu folders(form.get());
+    folders.addAction(live);
+    const QString spec = QStringLiteral("QAction[text=target]");
+    const auto found = [&] { return ObjectTree::find(spec).value_or(nullptr); };
+
+    // Neither is on screen: the first, as before. A window's action, there for its
+    // shortcut, isn't on screen either.
+    EXPECT_EQ(found(), leftover);
+    form->addAction(live);
+    EXPECT_EQ(found(), leftover);
+    form->removeAction(live);
+
+    folders.popup(form->mapToGlobal(QPoint(20, 20)));
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&folders));
+    EXPECT_EQ(found(), live);
+    const QString note =
+            QStringLiteral("Note: '%1' matched 2 objects; used %2, the first one on screen. "
+                           "Others: %3.")
+                    .arg(spec, ObjectTree::idFor(live), ObjectTree::idFor(leftover));
+    const QString t =
+            text(QStringLiteral("object_inspect"), { { QStringLiteral("object"), spec } });
+    EXPECT_TRUE(t.contains(note)) << t.toStdString();
+    folders.hide();
+    EXPECT_EQ(found(), leftover);
+
+    // On a tool bar, as a button; not while the bar is too narrow to show it.
+    auto *bar = form->findChild<QToolBar *>(QStringLiteral("mainBar"));
+    bar->addAction(live);
+    bar->show();
+    const QWidget *shownBy = bar->widgetForAction(live);
+    ASSERT_NE(shownBy, nullptr);
+    bar->resize(30, 30);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return !shownBy->isVisible(); }));
+    EXPECT_EQ(found(), leftover);
+    bar->resize(400, 30);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return shownBy->isVisible(); }));
+    EXPECT_EQ(found(), live);
+}
+
+// Design 0145: only among actions. A spec that found a widget still finds it.
+TEST_F(ActionTest, AnActionOnScreenDoesNotComeBeforeAWidget)
+{
+    auto *owner = new QWidget(form.get());
+    owner->setProperty("tag", QStringLiteral("save"));
+    owner->show();
+    auto *live = new QAction(QStringLiteral("Save"), owner);
+    live->setProperty("tag", QStringLiteral("save"));
+    auto *bar = form->findChild<QToolBar *>(QStringLiteral("mainBar"));
+    bar->addAction(live);
+    bar->show();
+    EXPECT_EQ(ObjectTree::find(QStringLiteral("[tag=save]")).value_or(nullptr), owner);
+}
+
 TEST_F(ActionTest, ClickingAnActionInAnOpenMenuClicksItsEntry)
 {
     // With the menu open, the action is clicked where the menu shows it; the menu gets the
