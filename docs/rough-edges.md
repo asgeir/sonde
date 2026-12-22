@@ -12,6 +12,13 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-22: a crash in C++ that JIT-compiled QML called shows nothing below the JIT.**
+  Found while designing how a crash is unwound, with a small program outside Sonde: on
+  Linux, `backtrace()`, which Sonde's crash handler uses, stops at code that Qt's QML
+  engine compiled at run time (`QV4_JIT_CALL_THRESHOLD=0` makes it compile everything).
+  `sonde` then names the crash, but not what led to it. Fix: design
+  [0147](design/0147-unwinding-a-crash-afterwards.md).
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several

@@ -6,6 +6,7 @@
 | **Implemented in** | "Say that the application crashed, and where (0139)" (2026-12-21) |
 | **Created** | 2026-12-21 |
 | **Updated** | 2026-12-22 |
+| **Updated by** | [0147](0147-unwinding-a-crash-afterwards.md) (on Linux, the stack is unwound afterwards) |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0105](0105-a-name-another-copy-holds.md) (why the bridge waits), [0129](0129-an-application-stopped-in-a-debugger.md) (an application stopped in a debugger), [0135](0135-stack-samples-a-debugger-lets-through.md) (SIGURG), [0136](0136-pointing-to-the-local-socket.md) (the socket's record) |
 
 ## Summary
