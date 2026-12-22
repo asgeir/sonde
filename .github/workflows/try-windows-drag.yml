@@ -1,6 +1,7 @@
 name: Windows drag experiment
 on:
-  pull_request:
+  push:
+    branches: [try-windows-drag]
 permissions:
   contents: read
 
