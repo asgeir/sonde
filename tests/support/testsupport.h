@@ -39,6 +39,11 @@ void spin(int ms);
 /// @brief Returns a process-unique name with the given prefix (for sockets).
 QString uniqueName(const QString &prefix);
 
+/// @brief Runs @p program with @p args, and the environment "NAME=value" @p env added, for
+///        the crash record's tests: no sanitizer handles its signals.
+/// @return Whether a signal ended it.
+bool runToCrash(const QString &program, const QStringList &args, const QStringList &env);
+
 /// @brief Concatenates the text blocks of a tool result's content array; for a result with
 ///        structured content, its `$message`, then its other fields as indented JSON, then
 ///        its events and trace rows as the lines the tools wrote before design 0040.

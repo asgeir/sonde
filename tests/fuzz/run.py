@@ -3,7 +3,8 @@
 
     python3 tests/fuzz/run.py [--seconds N] [target ...]
 
-Targets: fuzz_http_parser, fuzz_jsonrpc, fuzz_json_variant (default: all).
+Targets: fuzz_http_parser, fuzz_jsonrpc, fuzz_json_variant, fuzz_crash_record
+(default: all).
 Each runs for N seconds (default 60) with AddressSanitizer and
 UndefinedBehaviorSanitizer. The corpus each run builds up is kept in
 build-fuzz/corpus/<target> and reused next time; the seeds in
@@ -23,7 +24,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IMAGE = "sonde-fuzz"
-TARGETS = ["fuzz_http_parser", "fuzz_jsonrpc", "fuzz_json_variant"]
+TARGETS = ["fuzz_http_parser", "fuzz_jsonrpc", "fuzz_json_variant", "fuzz_crash_record"]
 
 
 def main():

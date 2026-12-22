@@ -1,7 +1,9 @@
 // Stack samples through code that Qt's QML JIT compiled (design 0093).
 
+#include "crashreport_p.h"
 #include "ehunwind_p.h"
 #include "stackcapture_p.h"
+#include "testsupport.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -116,6 +118,38 @@ TEST(JitStacks, ASampleReachesPastCodeTheJitCompiled)
     }
     EXPECT_TRUE(reached) << "the last sample: "
                          << QJsonDocument(frames).toJson(QJsonDocument::Compact).toStdString();
+}
+
+// Design 0147: libgcc's unwinder, which has no tables for such code, ended the stack there.
+TEST(JitStacks, ACrashsStackReachesPastCodeTheJitCompiled)
+{
+    const QString name = SondeTest::uniqueName(QStringLiteral("jitcrash"));
+    ASSERT_TRUE(SondeTest::runToCrash(QStringLiteral(SONDE_JIT_CRASH_CHILD), { name },
+                                      { QStringLiteral("QV4_JIT_CALL_THRESHOLD=0") }));
+    const QString socket = CrashReport::socketPathOf(name);
+    const auto report = CrashReport::read(CrashReport::path(socket));
+    const QString note = CrashReport::endedNote(name);
+    for (const QString &path :
+         { socket, LocalName::markerPath(socket), CrashReport::path(socket) }) {
+        QFile::remove(path);
+    }
+    ASSERT_TRUE(report);
+    EXPECT_TRUE(report->missing.isEmpty()) << report->missing.toStdString();
+    // Compiled code is in no module, or in the memory file that Qt makes for it; the program itself is above it, and below it again.
+    QStringList modules;
+    for (const int m : report->frameModules)
+        modules << (m < 0 ? QString() : QFileInfo(report->modules.at(m).path).fileName());
+    const QString program = QFileInfo(QStringLiteral(SONDE_JIT_CRASH_CHILD)).fileName();
+    const std::string shown = modules.join(u' ').toStdString() + '\n' + note.toStdString();
+    EXPECT_EQ(modules.value(0), program) << shown;
+    qsizetype jit = 0;
+    while (jit < modules.size() && !modules.at(jit).isEmpty()
+           && !modules.at(jit).startsWith(QStringLiteral("memfd:"))) {
+        ++jit;
+    }
+    ASSERT_LT(jit, modules.size()) << shown;
+    EXPECT_GT(modules.lastIndexOf(program), jit) << shown;
+    EXPECT_FALSE(report->gaveUp) << shown;
 }
 
 #endif

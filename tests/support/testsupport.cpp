@@ -11,6 +11,8 @@
 #include <sonde/types.h>
 
 #include <QtCore/QAtomicInt>
+#include <QtCore/QProcess>
+#include <QtCore/QProcessEnvironment>
 
 #include <algorithm>
 
@@ -25,6 +27,29 @@ void reportCrashesOnStderr()
         _CrtSetReportFile(type, _CRTDBG_FILE_STDERR);
     }
 #endif
+}
+
+bool runToCrash(const QString &program, const QStringList &args, const QStringList &env)
+{
+    QProcess child;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.remove(QStringLiteral("SONDE_CRASH_RECORD"));
+    // A sanitizer's own handler for these signals would end the program with an exit code:
+    // the default action, as without one, is what Sonde's hands on to here.
+    for (const QString &variable : { QStringLiteral("ASAN_OPTIONS"), QStringLiteral("TSAN_OPTIONS"),
+                                     QStringLiteral("UBSAN_OPTIONS") }) {
+        QStringList options = environment.value(variable).split(u':', Qt::SkipEmptyParts);
+        options << QStringLiteral("handle_segv=0") << QStringLiteral("handle_sigbus=0")
+                << QStringLiteral("handle_abort=0") << QStringLiteral("handle_sigill=0")
+                << QStringLiteral("handle_sigfpe=0");
+        environment.insert(variable, options.join(u':'));
+    }
+    for (const QString &pair : env)
+        environment.insert(pair.section(u'=', 0, 0), pair.section(u'=', 1));
+    child.setProcessEnvironment(environment);
+    child.setProcessChannelMode(QProcess::ForwardedChannels);
+    child.start(program, args);
+    return child.waitForFinished(30'000) && child.exitStatus() == QProcess::CrashExit;
 }
 
 bool waitUntil(const std::function<bool()> &predicate, int timeoutMs)

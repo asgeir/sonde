@@ -6,7 +6,7 @@
 #include "localname_p.h"
 #include "testsupport.h"
 
-#include <QtCore/QElapsedTimer>
+#include <QtCore/QBuffer>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
@@ -20,7 +20,11 @@
 #include <algorithm>
 #include <cmath>
 #include <csignal>
+#include <cstdio>
+#include <cstring>
 #include <memory>
+#include <random>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
@@ -295,29 +299,10 @@ TEST(LocalTransport, ALineIsHandledOnceWhenAToolRunsAnEventLoop)
 #if !defined(Q_OS_WIN)
 namespace {
 
-/// @brief Runs the crashing program on a socket named @p n with @p args after the name, and
-///        the environment @p env added; whether it ended by SIGSEGV.
+/// @brief Runs the crashing program on a socket named @p n, as runToCrash() does.
 bool crashChild(const QString &n, const QStringList &args = { }, const QStringList &env = { })
 {
-    QProcess child;
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.remove(QStringLiteral("SONDE_CRASH_RECORD"));
-    // A sanitizer's own handler for these signals would end the program with an exit code:
-    // the default action, as without one, is what Sonde's hands on to here.
-    for (const QString &variable : { QStringLiteral("ASAN_OPTIONS"), QStringLiteral("TSAN_OPTIONS"),
-                                     QStringLiteral("UBSAN_OPTIONS") }) {
-        QStringList options = environment.value(variable).split(u':', Qt::SkipEmptyParts);
-        options << QStringLiteral("handle_segv=0") << QStringLiteral("handle_sigbus=0")
-                << QStringLiteral("handle_abort=0") << QStringLiteral("handle_sigill=0")
-                << QStringLiteral("handle_sigfpe=0");
-        environment.insert(variable, options.join(u':'));
-    }
-    for (const QString &pair : env)
-        environment.insert(pair.section(u'=', 0, 0), pair.section(u'=', 1));
-    child.setProcessEnvironment(environment);
-    child.setProcessChannelMode(QProcess::ForwardedChannels);
-    child.start(QStringLiteral(SONDE_CRASH_CHILD), QStringList{ n } + args);
-    return child.waitForFinished(30'000) && child.exitStatus() == QProcess::CrashExit;
+    return runToCrash(QStringLiteral(SONDE_CRASH_CHILD), QStringList{ n } + args, env);
 }
 
 /// @brief Whether a signal the application handles itself is recorded: not on macOS, which
@@ -419,34 +404,279 @@ TEST(CrashRecord, ADefaultActionWithAFlagEndsTheApplication)
     removeLeftovers(n);
 }
 
-#  if defined(Q_OS_LINUX)
-TEST(CrashRecord, GivesUpAnUnwinderThatFaultsOrHangs)
+#  if defined(SONDE_EH_UNWIND)
+namespace {
+
+/// @brief The bytes of the file @p path.
+QByteArray contents(const QString &path)
 {
-    // The review of 1.21.0: libgcc's unwinder isn't safe in a signal handler. Where it
-    // crashed is recorded, and the application's own handler still runs.
-    for (const QString &how : { QStringLiteral("fault"), QStringLiteral("hang") }) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+/// @brief The file name of the module of frame @p i of @p report, or empty.
+QString moduleOf(const CrashReport::Report &report, int i)
+{
+    const int m = report.frameModules.value(i, -1);
+    return m < 0 ? QString() : QFileInfo(report.modules.at(m).path).fileName();
+}
+
+/// @brief The crashing program's file name.
+QString childName()
+{
+    return QFileInfo(QStringLiteral(SONDE_CRASH_CHILD)).fileName();
+}
+
+} // namespace
+
+TEST(CrashRecord, TheFramesAreTheOnesBacktraceGives)
+{
+    // Design 0147: unwound afterwards, from the record and the modules' files.
+    const QString n = uniqueName(QStringLiteral("frames"));
+    const QTemporaryDir dir;
+    const QString file = dir.filePath(QStringLiteral("backtrace"));
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("frames"), file }));
+    const auto report = CrashReport::read(CrashReport::path(socketPath(n)));
+    ASSERT_TRUE(report);
+    EXPECT_TRUE(report->missing.isEmpty()) << report->missing.toStdString();
+    EXPECT_FALSE(report->gaveUp);
+    const QByteArray bytes = contents(file);
+    QList<quint64> expected(bytes.size() / static_cast<qsizetype>(sizeof(quint64)));
+    std::memcpy(expected.data(), bytes.constData(),
+                static_cast<std::size_t>(expected.size()) * sizeof(quint64));
+    // backtrace() begins in the handler: the thread's own frames are from where it stopped.
+    const qsizetype from = expected.indexOf(report->frames.first());
+    ASSERT_GE(from, 0);
+    ASSERT_GT(report->frames.size(), 5);
+    EXPECT_EQ(report->frames, expected.mid(from));
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, TheFramesReplaceTheStackOnceRead)
+{
+    // Design 0147: a rebuild after the first message then loses nothing.
+    const QString n = uniqueName(QStringLiteral("kept"));
+    ASSERT_TRUE(crashChild(n));
+    const QString record = CrashReport::path(socketPath(n));
+    EXPECT_TRUE(contents(record).contains("\nstack 0x"));
+    const auto first = CrashReport::read(record);
+    ASSERT_TRUE(first);
+    EXPECT_TRUE(first->unwound);
+    EXPECT_FALSE(contents(record).contains("\nstack 0x"));
+    EXPECT_FALSE(contents(record).contains("\nreg "));
+    const auto second = CrashReport::read(record);
+    ASSERT_TRUE(second);
+    EXPECT_FALSE(second->unwound);
+    EXPECT_EQ(second->frames, first->frames);
+    EXPECT_EQ(second->frameModules, first->frameModules);
+    EXPECT_EQ(second->pid, first->pid);
+    EXPECT_EQ(second->time, first->time);
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, ABrokenStackIsRecordedAndTheHandlerRuns)
+{
+    for (const QString &how : { QStringLiteral("overflow"), QStringLiteral("badstack"),
+                                QStringLiteral("smash"), QStringLiteral("null") }) {
         const QString n = uniqueName(how);
-        const QString chained = QDir::tempPath() + u'/' + n + QStringLiteral(".chained");
-        QElapsedTimer took;
-        took.start();
-        ASSERT_TRUE(crashChild(n, { QStringLiteral("chain"), chained },
-                               { QStringLiteral("SONDE_TEST_UNWINDER=") + how }))
-                << how.toStdString();
-        EXPECT_LT(took.elapsed(), 20'000) << how.toStdString();
+        const QTemporaryDir dir;
+        const QString chained = dir.filePath(QStringLiteral("chained"));
+        ASSERT_TRUE(crashChild(n, { how, chained })) << how.toStdString();
         EXPECT_TRUE(QFile::exists(chained)) << how.toStdString();
         const auto report = CrashReport::read(CrashReport::path(socketPath(n)));
         ASSERT_TRUE(report) << how.toStdString();
-        EXPECT_EQ(report->signal, SIGSEGV);
-        EXPECT_TRUE(report->gaveUp) << how.toStdString();
-        ASSERT_EQ(report->frames.size(), 1) << how.toStdString();
-        ASSERT_GE(report->frameModules.value(0, -1), 0) << how.toStdString();
-        EXPECT_EQ(QFileInfo(report->modules.at(report->frameModules.at(0)).path).fileName(),
-                  QFileInfo(QStringLiteral(SONDE_CRASH_CHILD)).fileName());
-        EXPECT_TRUE(CrashReport::endedNote(n).contains(QStringLiteral("too damaged")))
-                << CrashReport::endedNote(n).toStdString();
-        QFile::remove(chained);
+        EXPECT_TRUE(report->complete) << how.toStdString();
+        ASSERT_FALSE(report->frames.isEmpty()) << how.toStdString();
+        if (how == QLatin1String("null")) {
+            // The caller, whose return address is all there is of the call.
+            EXPECT_EQ(report->frames.first(), 0U);
+            EXPECT_EQ(moduleOf(*report, 1), childName());
+            EXPECT_GT(report->frames.size(), 5);
+            EXPECT_FALSE(report->gaveUp);
+        } else {
+            EXPECT_EQ(moduleOf(*report, 0), childName()) << how.toStdString();
+        }
+        if (how == QLatin1String("overflow")) {
+            // As many frames as are kept, all of the function that calls itself.
+            EXPECT_EQ(report->frames.size(), 64);
+            EXPECT_EQ(moduleOf(*report, 63), childName());
+        }
+        if (how == QLatin1String("badstack")) {
+            EXPECT_EQ(report->frames.size(), 1);
+        }
+        if (how == QLatin1String("smash")) {
+            EXPECT_LT(report->frames.size(), 5);
+            EXPECT_TRUE(CrashReport::endedNote(n).contains(QStringLiteral("too damaged")))
+                    << CrashReport::endedNote(n).toStdString();
+        }
         removeLeftovers(n);
     }
+}
+
+TEST(CrashRecord, HasNoneOfTheTextOnTheStack)
+{
+    // Design 0147, D2: a stack holds what the application worked on.
+    const QString n = uniqueName(QStringLiteral("text"));
+    const QTemporaryDir dir;
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("text"), dir.filePath(QStringLiteral("chained")) }));
+    const QByteArray record = contents(CrashReport::path(socketPath(n)));
+    ASSERT_TRUE(record.contains("\nstack 0x"));
+    const QByteArray text = "correct horse battery staple, correct horse battery staple";
+    EXPECT_FALSE(record.contains("horse"));
+    for (qsizetype i = 0; i + 8 <= text.size(); ++i) {
+        quint64 word = 0;
+        std::memcpy(&word, text.constData() + i, sizeof word);
+        EXPECT_FALSE(record.contains(QByteArray::number(word, 16))) << i;
+    }
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, AReplacedFileGivesNoWrongFrames)
+{
+    // Design 0147: its unwind tables are of another build.
+    const QString n = uniqueName(QStringLiteral("replaced"));
+    const QTemporaryDir dir;
+    const QString program = dir.filePath(QStringLiteral("child"));
+    ASSERT_TRUE(QFile::copy(QStringLiteral(SONDE_CRASH_CHILD), program));
+    ASSERT_TRUE(runToCrash(program, { n }, { }));
+    const QString path = CrashReport::path(socketPath(n));
+    const QByteArray record = contents(path);
+    const auto before = CrashReport::parse(record);
+    ASSERT_TRUE(before);
+    ASSERT_TRUE(before->missing.isEmpty()) << before->missing.toStdString();
+    // Both files exist at once, so that they can't have the same inode.
+    const QString other = dir.filePath(QStringLiteral("other"));
+    ASSERT_TRUE(QFile::copy(QStringLiteral(SONDE_CRASH_CHILD), other));
+    ASSERT_EQ(std::rename(qPrintable(other), qPrintable(program)), 0);
+    const auto after = CrashReport::read(path);
+    ASSERT_TRUE(after);
+    EXPECT_EQ(QFileInfo(after->missing).fileName(), QStringLiteral("child"));
+    // Only where it stopped: by the frame pointer, optimised code would give wrong ones.
+    EXPECT_GT(before->frames.size(), 5);
+    EXPECT_EQ(after->frames, before->frames.first(1));
+    // Said, and left for a reader that has the file.
+    EXPECT_TRUE(CrashReport::endedNote(n).contains(QStringLiteral("can't be followed further")))
+            << CrashReport::endedNote(n).toStdString();
+    EXPECT_EQ(contents(path), record);
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, ACutOrDamagedRecordIsRead)
+{
+    const QString n = uniqueName(QStringLiteral("damaged"));
+    ASSERT_TRUE(crashChild(n));
+    const QByteArray record = contents(CrashReport::path(socketPath(n)));
+    removeLeftovers(n);
+    const auto whole = CrashReport::parse(record);
+    ASSERT_TRUE(whole);
+    EXPECT_TRUE(whole->complete);
+    for (qsizetype size = record.size() - 3; size > 0; size -= record.size() / 40) {
+        const auto cut = CrashReport::parse(record.left(size));
+        if (cut) {
+            EXPECT_FALSE(cut->complete);
+            EXPECT_LE(cut->frames.size(), 64);
+        }
+    }
+    // NOLINTNEXTLINE(cert-msc32-c, cert-msc51-cpp, bugprone-random-generator-seed): repeatable
+    std::mt19937_64 random(147);
+    constexpr std::string_view kCharacters = "0123456789abcdef \n";
+    const qsizetype stackAt = record.indexOf("\nreg ");
+    ASSERT_GT(stackAt, 0);
+    for (int round = 0; round < 100; ++round) {
+        QByteArray damaged = record;
+        for (int i = 0; i < 50; ++i) {
+            const auto at = stackAt
+                    + static_cast<qsizetype>(random()
+                                             % static_cast<quint64>(record.size() - stackAt));
+            damaged.data()[at] = kCharacters.at(random() % kCharacters.size());
+        }
+        const auto report = CrashReport::parse(damaged);
+        ASSERT_TRUE(report);
+        EXPECT_GE(report->frames.size(), 1);
+        EXPECT_LE(report->frames.size(), 64);
+    }
+}
+
+namespace {
+
+/// @brief The first executable segment of the ELF file @p file.
+Elf64_Phdr codeOf(const QByteArray &file)
+{
+    Elf64_Ehdr elf{ };
+    std::memcpy(&elf, file.constData(), sizeof elf);
+    const QByteArray segments = file.mid(static_cast<qsizetype>(elf.e_phoff));
+    for (qsizetype i = 0; i < elf.e_phnum; ++i) {
+        Elf64_Phdr segment{ };
+        constexpr auto kSize = static_cast<qsizetype>(sizeof segment);
+        std::memcpy(&segment, segments.mid(i * kSize, kSize).constData(), sizeof segment);
+        if (segment.p_type == PT_LOAD && (segment.p_flags & static_cast<Elf64_Word>(PF_X)) != 0)
+            return segment;
+    }
+    return { };
+}
+
+/// @brief Changes @p count of the first @p within bytes of @p bytes.
+void damage(QByteArray &bytes, int count, qsizetype within, std::mt19937_64 &random)
+{
+    for (int i = 0; i < count; ++i) {
+        const auto at = static_cast<qsizetype>(random() % static_cast<quint64>(within));
+        bytes.replace(at, 1, QByteArray(1, static_cast<char>(random())));
+    }
+}
+
+/// @brief Steps once from places all over the code @p code with @p module's tables.
+/// @return How many of them the tables cover.
+int stepEverywhere(const Detail::EhUnwind::Module &module, const Elf64_Phdr &code, quint64 base)
+{
+    const std::array<quintptr, 64> words{ };
+    int found = 0;
+    for (quint64 pc = code.p_offset; pc < code.p_offset + code.p_filesz; pc += 64) {
+        Detail::EhUnwind::Entry entry;
+        const quint64 lookup = base + pc + module.shift;
+        if (!Detail::EhUnwind::findFde(module, lookup, entry))
+            continue;
+        ++found;
+        Detail::EhUnwind::Frame frame;
+        frame.known.fill(true);
+        Detail::EhUnwind::stepWithTables(
+                entry, lookup,
+                { 0, reinterpret_cast<const unsigned char *>(words.data()), sizeof words }, frame);
+    }
+    return found;
+}
+
+} // namespace
+
+TEST(CrashRecord, ADamagedFileHasNoTablesOrHarmlessOnes)
+{
+    // The files are untrusted, as the record is: each round reads the program's, damaged.
+    const QByteArray whole = contents(QStringLiteral(SONDE_CRASH_CHILD));
+    ASSERT_GT(whole.size(), static_cast<qsizetype>(sizeof(Elf64_Ehdr)));
+    const Elf64_Phdr code = codeOf(whole);
+    ASSERT_NE(code.p_filesz, 0U);
+    constexpr quint64 kBase = 0x7f0000000000;
+    // NOLINTNEXTLINE(cert-msc32-c, cert-msc51-cpp, bugprone-random-generator-seed): repeatable
+    std::mt19937_64 random(1470);
+    int read = 0;
+    for (int round = 0; round < 60; ++round) {
+        QByteArray bytes = whole;
+        if (round % 2 == 1) {
+            damage(bytes, 2000, bytes.size(), random);
+        } else if (round > 0) {
+            damage(bytes, 4, 1024, random); // the headers
+        }
+        if (round % 5 == 4)
+            bytes.truncate(static_cast<qsizetype>(random() % static_cast<quint64>(bytes.size())));
+        QBuffer file(&bytes);
+        ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+        CrashReport::Detail::Tables tables;
+        if (!CrashReport::Detail::readTables(file, kBase + code.p_offset, code.p_offset, tables))
+            continue;
+        ++read;
+        const int found = stepEverywhere(tables.module, code, kBase);
+        EXPECT_TRUE(round > 0 || found > 0);
+    }
+    EXPECT_GT(read, 1);
 }
 #  endif
 
@@ -493,7 +723,8 @@ TEST(CrashRecord, NamesTheMappingTheCrashWasIn)
             "maps\n"
             "1000-2000 r--p 00000000 08:01 1 /bin/app\n"
             "5000-6000 r-xp 00004000 08:01 1 /bin/app\n"
-            "9000-a000 r--p 00000000 08:01 1 /bin/app\n");
+            "9000-a000 r--p 00000000 08:01 1 /bin/app\n"
+            "b000-c000 r-xp 00000000 00:00 0\n");
     ASSERT_TRUE(report);
     EXPECT_EQ(report->linkRegister, 1);
     ASSERT_EQ(report->frameModules.value(0, -1), 0);

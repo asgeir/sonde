@@ -3,6 +3,19 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Changed
+
+- **On Linux, a crash's stack is unwound afterwards, not in the crashed application.** It
+  now goes on through JavaScript that Qt's QML engine compiled, where it used to stop, and
+  a call of a null function shows the caller. The signal handler only writes addresses
+  down, so nothing in it can hang or fault. The record keeps no other data from the
+  stack. `sonde` or `sonde-bridge` works out the frames when it first reads the record, and
+  says so if a file it needs was replaced
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed),
+  design 0147).
+
 ## 1.21.0 (2026-12-22)
 
 ### Added

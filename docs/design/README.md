@@ -159,7 +159,7 @@ supersedes it.
 | [0144](0144-a-drag-into-a-popup.md) | A drag into a popup it opens | Implemented | 2026-12-21 |
 | [0145](0145-the-action-that-is-on-screen.md) | The action that is on screen | Implemented | 2026-12-21 |
 | [0146](0146-a-drag-that-waits-for-the-mouse.md) | A drag that waits for the mouse | Implemented | 2026-12-22 |
-| [0147](0147-unwinding-a-crash-afterwards.md) | Unwinding a crash afterwards | Accepted | |
+| [0147](0147-unwinding-a-crash-afterwards.md) | Unwinding a crash afterwards | Implemented | 2026-12-22 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

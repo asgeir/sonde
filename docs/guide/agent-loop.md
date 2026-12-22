@@ -534,6 +534,17 @@ The application (pid 4711) crashed: SIGSEGV, a bad memory access, at 10:12:39 UT
 `sonde symbolize` with that file names the frames, with file and line, as it
 does a stall's ([stack samples](tools.md#where-the-main-thread-was-stack-samples)).
 If a library was rebuilt after the crash, its frames stay unnamed.
+
+On Linux, the stack is unwound when the record is first read, by whichever of these
+commands does it, from the application's own files. It goes on through JavaScript that
+Qt's QML engine compiled, to the C++ that called it. The frames then replace the rest of
+the stack in the record, so a rebuild after that loses none. A rebuild before it, while the
+application ran or since it crashed, may: the stack then ends at the replaced file's code,
+and Sonde says so and names the file. So does a `sonde-bridge` in another container than the application's; it
+leaves the record as it was, for a `sonde` that can see the files. On processors other than
+x86-64 and 64-bit Arm, and where a sandbox forbids `process_vm_readv()`, the record has only
+where the application crashed.
+
 `sonde status` also shows the last lines of the log, when `sonde start`
 started the application.
 
@@ -550,15 +561,17 @@ reporter still runs and the process still ends as it would have. A handler that
 repairs the fault, as a language runtime's may, lets the application go on: the
 record is then removed, and Sonde leaves that signal to it from then on. On
 macOS, Sonde records only the signals the application doesn't handle itself, as
-it can't tell there how a handler was installed. On
-Linux, a stack too damaged to unwind, or one that takes over two seconds, is given
-up: the record then has only where the application crashed. The file
-holds the process's memory map, as a core file would, and is readable by
-your user only. A new copy listening on the socket removes it. Set
+it can't tell there how a handler was installed.
+
+The file is readable by your user only. It holds the process's memory map and, on Linux
+until it is first read, addresses from up to 1 MiB of the crashed thread's stack: those of
+code and of the stack itself. What else is on the stack, such as text, passwords and other
+values, is left out. A new copy listening on the socket removes it. Set
 `SONDE_CRASH_RECORD=0` for the application to leave the handler out. A
 debugger sees the signal before any handler, so a crash under a debugger
 stops there as before (design
-[0139](../design/0139-saying-that-the-application-crashed.md)).
+[0139](../design/0139-saying-that-the-application-crashed.md), and
+[0147](../design/0147-unwinding-a-crash-afterwards.md) for the stack on Linux).
 
 ## What is tested
 

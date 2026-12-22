@@ -116,6 +116,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     latecalls_p.h
     maincalls_p.h
     stalleventsource.cpp
+    ehframe_p.h
     ehunwind_p.h
     ehunwind.cpp
     stackcapture_p.h
@@ -123,6 +124,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     crashrecord_p.h
     crashrecord.cpp
     crashreport_p.h
+    crashunwind_p.h
     stacksampler_p.h
     stacksampler.cpp
     instance.cpp

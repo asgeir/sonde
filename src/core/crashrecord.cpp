@@ -26,8 +26,8 @@
 #  include <unistd.h>
 #endif
 #if defined(Q_OS_LINUX)
-#  include <csetjmp>
 #  include <sys/syscall.h>
+#  include <sys/uio.h>
 #elif defined(Q_OS_MACOS)
 #  include <dlfcn.h>
 #  include <mach-o/dyld.h>
@@ -228,79 +228,161 @@ SONDE_NOT_INSTRUMENTED quintptr thisThread()
 #  endif
 }
 
+#  if defined(Q_OS_MACOS)
 /// @brief The crashed thread's stack: static, as the handler may run on a small stack.
 RawStack g_stack;
-#  if defined(Q_OS_LINUX)
+#  else
 /// @brief What is copied of /proc/self/maps at a time: static, for the same reason.
 std::array<char, 4096> g_chunk{ };
 #  endif
 
-#  if defined(Q_OS_LINUX)
-/// @brief How long unwinding may take before it is given up, in seconds.
-constexpr int kUnwindSeconds = 2;
-/// @brief The thread that unwinds, as thisThread(); 0 if none does. A fatal signal in it
-///        meanwhile is the unwinder's, or the time limit's, and gives the unwinding up.
-std::atomic<quintptr> g_unwinder{ 0 };
-/// @brief Where giving up goes on.
-sigjmp_buf g_giveUp;
+#  if defined(SONDE_EH_UNWIND)
+/// @brief The most of the stack the record has, from the stack pointer up (design 0147).
+constexpr quintptr kStackBytes = quintptr{ 1 } * 1024 * 1024;
+/// @brief How much of the stack is read at a time, up to a boundary of this size: no page is
+///        smaller, so a read is of one page.
+constexpr quintptr kPieceBytes = 4096;
 
-/// @brief Starts the time limit: a SIGSEGV to this thread in kUnwindSeconds, which
-///        onFatalSignal() takes as giving up. By system calls, which are safe in a handler:
-///        timer_create() isn't said to be.
-/// @return Whether there is one, as @p timer.
-// NOLINTNEXTLINE(misc-const-correctness): the system call writes it
-SONDE_NOT_INSTRUMENTED bool startTimeLimit(int *timer)
+/// @brief A range of addresses.
+struct Range
 {
-    struct sigevent event = { };
-    event.sigev_notify = SIGEV_THREAD_ID;
-    event.sigev_signo = SIGSEGV;
-#    if defined(sigev_notify_thread_id)
-    event.sigev_notify_thread_id = static_cast<pid_t>(syscall(SYS_gettid));
-#    else
-    event._sigev_un._tid = static_cast<pid_t>(syscall(SYS_gettid));
-#    endif
-    if (syscall(SYS_timer_create, CLOCK_MONOTONIC, &event, timer) != 0)
-        return false;
-    struct itimerspec limit = { };
-    limit.it_value.tv_sec = kUnwindSeconds;
-    syscall(SYS_timer_settime, *timer, 0, &limit, nullptr);
-    return true;
-}
+    quintptr low = 0; ///< The first.
+    quintptr high = 0; ///< One past the last.
+};
 
-/// @brief Unwinds the thread stopped at @p context into g_stack. The unwinder (libgcc's)
-///        isn't safe in a signal handler: on a broken stack it may fault, and it may wait for
-///        a lock the crashed thread holds. Either gives it up (the review of 1.21.0).
-/// @return Whether it came to an end.
-SONDE_NOT_INSTRUMENTED bool unwindGuarded(const void *context)
+/// @brief The registers of the crashed thread. This and what follows are static, for the
+///        same reason as g_chunk.
+EhUnwind::Registers g_registers{ };
+/// @brief The piece of the stack last read.
+std::array<quintptr, kPieceBytes / sizeof(quintptr)> g_piece{ };
+/// @brief The executable mappings, by address.
+std::array<Range, 4096> g_code{ };
+
+/// @brief Notes the mappings a crash's record needs, from the text of /proc/self/maps as it
+///        is read, in any pieces: the executable ones, in g_code, and the stack's.
+class MapsScanner
 {
-    // Not blocked meanwhile, or the kernel would end the process at the unwinder's fault,
-    // before the application's own handler. sigsetjmp() saves the mask as it was.
-    volatile int timer = 0;
-    volatile bool limited = false;
-    volatile bool done = false;
-    // NOLINTNEXTLINE(cert-err52-cpp, modernize-avoid-setjmp-longjmp): only C is jumped over
-    if (sigsetjmp(g_giveUp, 1) == 0) {
-        g_unwinder.store(thisThread());
-        int id = 0;
-        limited = startTimeLimit(&id);
-        timer = id;
-        sigset_t fatal = { };
-        sigemptyset(&fatal);
-        for (const int sig : kSignals)
-            sigaddset(&fatal, sig);
-        sigset_t before = { };
-        pthread_sigmask(SIG_UNBLOCK, &fatal, &before);
-        StackCapture::crashStack(context, g_stack);
-        done = true; // the time limit may still come, until the timer is gone
-        if (limited)
-            syscall(SYS_timer_delete, static_cast<int>(timer));
-        limited = false;
-        pthread_sigmask(SIG_SETMASK, &before, nullptr);
-    } else if (limited) {
-        syscall(SYS_timer_delete, static_cast<int>(timer));
+public:
+    /// @brief Looks for the stack that the stack pointer @p sp is in.
+    SONDE_NOT_INSTRUMENTED explicit MapsScanner(quintptr sp) : m_sp(sp) { }
+
+    /// @brief Reads @p size more characters at @p text.
+    SONDE_NOT_INSTRUMENTED void feed(const char *text, std::size_t size)
+    {
+        for (std::size_t i = 0; i < size; ++i)
+            feed(text[i]);
     }
-    g_unwinder.store(0);
-    return done;
+    /// @brief Whether the record keeps @p word: it points to code, or into the stack from the
+    ///        stack pointer up. Anything else may be the application's data (design 0147).
+    SONDE_NOT_INSTRUMENTED bool keeps(quintptr word) const
+    {
+        if (word >= m_sp && word < m_stack.high)
+            return true;
+        std::size_t low = 0;
+        std::size_t high = m_codes;
+        while (low < high) {
+            const std::size_t middle = low + (high - low) / 2;
+            if (g_code[middle].high <= word) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low < m_codes && word >= g_code[low].low;
+    }
+    /// @brief The stack from the stack pointer up, or from its first page that can be read,
+    ///        where an overflow left the stack pointer below it; empty if it is nowhere near.
+    SONDE_NOT_INSTRUMENTED Range stack() const { return m_stack; }
+
+private:
+    /// @brief What of a line is read: `start-end perms ...`.
+    enum Field : quint8 { Start, End, Permissions, Rest };
+
+    /// @brief Reads one more character.
+    SONDE_NOT_INSTRUMENTED void feed(char c)
+    {
+        if (c == '\n') {
+            m_field = Start;
+            m_line = { };
+            m_readable = false;
+            m_executable = false;
+        } else if (m_field == Start || m_field == End) {
+            quintptr &value = m_field == Start ? m_line.low : m_line.high;
+            if (c >= '0' && c <= '9') {
+                value = value * 16 + static_cast<quintptr>(c - '0');
+            } else if (c >= 'a' && c <= 'f') {
+                value = value * 16 + static_cast<quintptr>(c - 'a' + 10);
+            } else {
+                m_field = m_field == Start ? End : Permissions;
+            }
+        } else if (m_field == Permissions) {
+            m_readable = m_readable || c == 'r';
+            m_executable = m_executable || c == 'x';
+            if (c == ' ') {
+                m_field = Rest;
+                note();
+            }
+        }
+    }
+    /// @brief Notes the mapping of the line read. They come in the order of their addresses.
+    SONDE_NOT_INSTRUMENTED void note()
+    {
+        if (m_executable) {
+            if (m_codes > 0
+                && (g_code[m_codes - 1].high == m_line.low || m_codes == g_code.size())) {
+                g_code[m_codes - 1].high = m_line.high; // adjacent, or no room: together
+            } else {
+                g_code[m_codes++] = m_line;
+            }
+        }
+        if (m_readable && m_stack.high == 0 && m_line.high > m_sp
+            && (m_line.low <= m_sp || m_line.low - m_sp <= kStackBytes)) {
+            m_stack = { m_line.low > m_sp ? m_line.low : m_sp, m_line.high };
+        }
+    }
+
+    quintptr m_sp; ///< The crashed thread's stack pointer.
+    Range m_stack; ///< As stack() returns.
+    std::size_t m_codes = 0; ///< How much of g_code is used.
+    Field m_field = Start; ///< What is being read.
+    Range m_line; ///< The mapping being read.
+    bool m_readable = false; ///< Whether it can be read.
+    bool m_executable = false; ///< Whether it holds code.
+};
+
+/// @brief Writes the registers and the stack that unwinding needs, for the program that reads
+///        the record to unwind (design 0147): only the words that @p maps keeps.
+SONDE_NOT_INSTRUMENTED void writeStack(Writer &out, const MapsScanner &maps)
+{
+    for (std::size_t i = 0; i < g_registers.values.size(); ++i) {
+        const quintptr value = EhUnwind::stripSignature(g_registers.values[i]);
+        if (maps.keeps(value))
+            out.text("reg ").number(static_cast<qint64>(i)).text(" ").hex(value).text("\n");
+    }
+    const Range stack = maps.stack();
+    constexpr quintptr kWord = sizeof(quintptr);
+    quintptr at = (stack.low + kWord - 1) / kWord * kWord;
+    const quintptr end =
+            stack.high - stack.low > kStackBytes ? stack.low + kStackBytes : stack.high;
+    while (at < end) {
+        const quintptr boundary = (at / kPieceBytes + 1) * kPieceBytes;
+        const quintptr size = ((boundary < end ? boundary : end) - at) / kWord * kWord;
+        if (size == 0)
+            return;
+        iovec local = { g_piece.data(), size };
+        iovec remote = { reinterpret_cast<void *>(at), size };
+        // A system call: it fails where the memory can't be read, and can't fault.
+        const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+        if (copied <= 0)
+            return;
+        const std::size_t words = static_cast<std::size_t>(copied) / kWord;
+        for (std::size_t i = 0; i < words; ++i) {
+            const quintptr value = EhUnwind::stripSignature(g_piece[i]);
+            if (maps.keeps(value))
+                out.text("stack ").hex(at + i * kWord).text(" ").hex(value).text("\n");
+        }
+        at += size;
+    }
 }
 #  endif
 
@@ -325,22 +407,28 @@ SONDE_NOT_INSTRUMENTED void writeRecord(const char *path, int sig, const void *c
                 .text("\ntime ")
                 .number(static_cast<qint64>(time(nullptr)));
 #  if defined(Q_OS_LINUX)
-        // All that is safe to write first: where it crashed, and the process's mappings, which
-        // say which module each frame is in.
+        // Where it crashed, the process's mappings, which say which module each frame is in,
+        // and what the stack is unwound from, by the program that reads this (design 0147).
         out.text("\nat ").hex(StackCapture::crashAddress(context)).text("\nmaps\n");
         out.flush();
+#    if defined(SONDE_EH_UNWIND)
+        StackCapture::crashRegisters(context, g_registers);
+        MapsScanner scanner(g_registers.values[EhUnwind::kStackPointer]);
+#    endif
         const int maps = ::open("/proc/self/maps", O_RDONLY | O_CLOEXEC);
         if (maps >= 0) {
-            for (ssize_t n = 0; (n = ::read(maps, g_chunk.data(), g_chunk.size())) > 0;)
+            for (ssize_t n = 0; (n = ::read(maps, g_chunk.data(), g_chunk.size())) > 0;) {
                 out.raw(g_chunk.data(), static_cast<std::size_t>(n));
+#    if defined(SONDE_EH_UNWIND)
+                scanner.feed(g_chunk.data(), static_cast<std::size_t>(n));
+#    endif
+            }
             ::close(maps);
         }
-        if (unwindGuarded(context)) {
-            for (int i = 0; i < g_stack.count; ++i)
-                out.text("frame ").hex(g_stack.pcs[static_cast<std::size_t>(i)]).text("\n");
-        } else {
-            out.text("gaveup 1\n");
-        }
+#    if defined(SONDE_EH_UNWIND)
+        writeStack(out, scanner);
+#    endif
+        out.text("end 1\n");
 #  else
         StackCapture::crashStack(context, g_stack);
         for (int i = 0; i < g_stack.count; ++i) {
@@ -411,7 +499,7 @@ SONDE_NOT_INSTRUMENTED const char *recordOnce(int sig, const void *context)
     if (path == nullptr)
         return nullptr;
     const auto self = thisThread();
-    // Up to three seconds: longer than unwinding may take.
+    // Up to three seconds: far longer than writing takes.
     for (int i = 0; i < 300; ++i) {
         quintptr writer = 0;
         if (g_writer.compare_exchange_strong(writer, self)) {
@@ -455,10 +543,6 @@ SONDE_NOT_INSTRUMENTED bool isFault(int sig, const siginfo_t *info)
 // NOLINTNEXTLINE(misc-const-correctness): sa_sigaction's type
 SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *context)
 {
-#  if defined(Q_OS_LINUX)
-    if (g_unwinder.load() == thisThread())
-        siglongjmp(g_giveUp, 1); // NOLINT(cert-err52-cpp, modernize-avoid-setjmp-longjmp)
-#  endif
     const int savedErrno = errno;
     const char *record = recordOnce(sig, context);
     const int i = indexOf(sig);
@@ -544,7 +628,6 @@ void installNow()
     // Not if the server went before this turn.
     if (g_installation.installed || g_path.load() == nullptr)
         return;
-    StackCapture::prepareCrashStack();
 #  if defined(Q_OS_MACOS)
     // Once: dyld tells of every loaded image again for each registration, and has no way
     // to end one.
