@@ -729,7 +729,7 @@ the protocol code (`dispatch.cpp`, `modern.cpp`, the transports). CI runs it in 
   suite runs without scoring, such as the tasks extension, are printed but can't fail.
 - **What Sonde fails** is in `expected-2025-11-25.yaml` and `expected-2026-07-28.yaml`,
   each entry with its reason: not offered (prompts, sampling, elicitation, multi
-  round-trip requests), API gap (resource templates), or bug. The suite fails the run
+  round-trip requests), API gap (none now), or bug. The suite fails the run
   when an entry passes, so a fix removes its entry. It counts a warning, a SHOULD, as a
   failure.
 - **A new version of the suite** goes in a commit of its own: change the version in

@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; implemented |
+| **Status** | Implemented |
 | **Created** | 2026-12-10 |
-| **Updated** | 2026-12-10 |
+| **Updated** | 2026-12-22 |
+| **Implemented in** | "Refuse ids of objects that have gone (0091)" (2026-12-10) |
 | **Related** | [0042](0042-a-focused-set-of-tool-changes.md) (ids through properties), [0050](0050-the-nearest-ancestor-in-a-spec.md) (paths from an id), [0052](0052-objects-that-arent-qobjects.md) (stand-ins) |
 
 ## Summary

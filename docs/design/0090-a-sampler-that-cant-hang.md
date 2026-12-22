@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; implemented |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-22 |
+| **Implemented in** | "A stack sampler that can't hang the application (0090 phase 1), and a sonde view fix" (2026-12-10), "Unwind a copy of the stack on Windows (0090 phase 2)" (2026-12-10) |
 | **Updated by** | [0093](0093-unwinding-a-copy-on-linux.md) (Linux unwinds a copy) |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0061](0061-stalls-while-they-last-and-every-thread.md) (every thread, late signals), [0080](0080-what-a-stall-was.md) (a stall's level), [0085](0085-folding-qt-and-sonde-frames.md) (naming) |
 

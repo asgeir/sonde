@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; the tasks, the harness and the baseline done |
+| **Status** | Implemented |
 | **Created** | 2026-12-16 |
-| **Updated** | 2026-12-16 |
+| **Updated** | 2026-12-22 |
+| **Implemented in** | "Add the guidance tasks to the tool-list test (0122)" (2026-12-16), "Record the guidance baseline (0122)" (2026-12-16) |
 | **Related** | [0039](0039-testing-the-tool-list.md) (the tool-list test), [0088](0088-a-skill-for-checking-work.md) (the `sonde` skill), [0096](0096-guidance-that-reaches-the-agent.md) (guidance that reaches the agent), [0040](0040-what-the-model-sees.md) (what the model sees), [0027](0027-tool-names-and-token-cost.md) (what the tool list costs) |
 
 ## Summary
