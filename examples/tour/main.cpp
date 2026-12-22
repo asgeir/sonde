@@ -330,6 +330,8 @@ private:
         m_table->verticalHeader()->hide();
         connect(m_table->selectionModel(), &QItemSelectionModel::currentRowChanged, this,
                 &TourWindow::updateDetails);
+        // The selected item's state changes too, as the worker gets to it.
+        connect(m_filter, &QAbstractItemModel::dataChanged, this, &TourWindow::updateDetails);
         column->addWidget(m_table, 1);
 
         auto *addRow = new QHBoxLayout;

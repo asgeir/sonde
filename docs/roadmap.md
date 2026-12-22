@@ -16,9 +16,9 @@ is the order of work; the maintainer decides it.
 ## Next
 
 - **The tour with an agent as the user, phase 2**
-  ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): first check
-  [what the runs found](field-tests/tour-runs.md#what-the-runs-found) against today's
-  tour, then the report with its objective checks.
+  ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): the report with its
+  objective checks, then new runs. What the first runs found is
+  [checked and fixed](field-tests/tour-runs.md#the-findings-checked).
 - **The open [rough edges](rough-edges.md#open),** smallest first.
 
 ## Later

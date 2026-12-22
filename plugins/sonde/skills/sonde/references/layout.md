@@ -15,7 +15,8 @@ come first, as its message, and again in `notes`:
 - overlapped by what is drawn over it, from anywhere in the window, which
   gets the clicks there (`itemsAbove` for Qt Quick, `siblingsAbove` for
   widgets);
-- fully transparent, but still taking input.
+- fully transparent, but still taking input;
+- without a size hint, which Qt gives as -1: a plain `QWidget` with no layout.
 
 The rest is the data:
 - For a widget: size hints, minimum and maximum sizes, size policy, the

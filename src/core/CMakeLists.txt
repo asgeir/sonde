@@ -56,6 +56,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     sonde/threadport.h
     sonde/marks.h
     server_p.h
+    extravalues_p.h
+    reproscript_p.h
     signalcapture_p.h
     instance_p.h
     ${CMAKE_CURRENT_BINARY_DIR}/sonde_wordlist_p.h

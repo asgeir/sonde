@@ -28,7 +28,8 @@ instead, and leave this file aside.
 - **Skip what the user says they know.** Don't explain it anyway.
 - **The user's turns** are offers, not requests. Where a chapter has one, say that they
   can try it, and hand them the window with `app_handover` if they want to. If they don't,
-  go on.
+  go on. Once they hand it back, the panel stays, saying "Agent working": close it with
+  `app_handover {"to": "close"}`.
 - **When the tour ends,** stop the application with `../../build/sonde stop`, unless the
   user wants to keep using it.
 
@@ -103,7 +104,8 @@ waiting for the result rather than sleeping.
 
 **Shows:** reading the data behind a table, finding a row, and acting on it.
 
-**Calls:**
+**Calls:** (if chapter 2 was skipped, first add Tamarind: `input_text {"object":
+"nameEdit", "text": "Tamarind\n"}`)
 - `model_read {"object": "itemsTable", "find": "Tamarind"}`
 - `model_locate {"object": "itemsTable", "row": R, "column": 0, "scroll": true}`, with the
   row `model_read` gave
@@ -116,7 +118,8 @@ waiting for the result rather than sleeping.
   view, with the headers.
 - `model_locate` says where a cell is on screen, scrolling to it first, and the input
   tools click it there.
-- After Remove, the row is gone from the model.
+- After Remove, the row is gone from the model. Qt selects the row next to it by itself,
+  so the details panel shows another item: nobody clicked it.
 
 **Guide:** [Tables, lists and trees](../../docs/guide/tools.md#tables-lists-and-trees)
 
@@ -158,8 +161,8 @@ waiting for the result rather than sleeping.
 - `window_resize {"width": 900, "height": 560}`, and `layout_overflow` again
 
 **Point out:**
-- `layout_explain` says what sets the row's size: the form layout, its policy and its
-  hints.
+- `layout_explain` says what sets the row's size: the form layout and its policy. It has
+  no size hint of its own, which Qt gives as -1.
 - Narrow, the last tag is cut off: `layout_overflow` names it, says by how much, and
   which parent clips it. The tags are placed by hand, not by a layout, which is the
   cause.
@@ -181,6 +184,8 @@ waiting for the result rather than sleeping.
 - `event_read {"sources": ["log"], "sinceSequence": N}`
 
 **Point out:**
+- The status bar says "Type a name first" for three seconds, so the user may miss it. The
+  click's answer has it, as the status bar's `currentMessage`.
 - The warning was logged with `qCWarning`, and Sonde has it with its category
   (`tour.items`), level, and the file and line that logged it.
 - `sinceSequence` makes `event_wait` wait for what comes after the action, not what came
@@ -198,7 +203,11 @@ waiting for the result rather than sleeping.
 - `qml_eval {"object": "levelSlider", "expression": "Math.round(value)"}`
 - `qml_binding {"object": "levelDial"}`
 - `object_at` at the dial's middle (from `window_screenshot {"object": "levelDial"}`)
-- `input_drag` along the slider: from its middle, 80 to the right (`x`, `y`, `toX`, `toY`)
+- `input_move {"object": "levelSlider"}`: its answer gives the slider's middle, X and Y
+- `input_drag {"object": "levelSlider", "toX": X + 80, "toY": Y}`: from its middle, 80 to
+  the right
+- The user's turn, below, if they want it: before Reset dial, as only a restart binds the
+  dial again
 - `input_click {"object": "resetDialButton"}`, then `object_set {"object": "levelSlider",
   "property": "value", "value": 70}`, and `qml_binding {"object": "levelDial"}` again
 
@@ -213,7 +222,8 @@ waiting for the result rather than sleeping.
 
 **User's turn:** they can drag the slider before and after Reset dial. `app_handover
 {"to": "user", "message": "Drag the slider, press Reset dial, drag again. Then press Hand
-to agent."}` and wait on `handover` events.
+to agent."}` and wait on `handover` events. If they pressed Reset dial, leave out that
+click.
 
 **Guide:** [QML state](../../docs/guide/tools.md#qml-state-qml_eval) and
 [Is it still bound?](../../docs/guide/tools.md#is-it-still-bound-qml_binding)
@@ -229,6 +239,7 @@ own.
   ["items.done", "items.count"]}}`
 - `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
   "items"}, "series": ["items.done"], "durationMs": 3000}`
+- `window_screenshot {"window": W}`, to see the chart yourself
 - `ui_close {"window": W}`, with the window `ui_open` gave, when the user has seen it
 
 **Point out:**
@@ -308,7 +319,8 @@ and run it: `../../build/sonde run add.js`, then `echo $?`.
 
 **Calls:** `object_invoke {"object": "plantBugAction", "method": "trigger"}` plants the bug
 ("Plant the bug" in the Tour menu). Then tell the user it is planted, in a sentence that
-doesn't give it away: something about removing items no longer works as it should.
+doesn't give it away: removing an item no longer works as it should when the table is
+filtered.
 
 **The user's turn:** they can find the symptom themselves, with `app_handover`; or ask
 you to. Then find the cause with the tools, as you would in any application, and say
@@ -316,7 +328,10 @@ which tool showed what.
 
 **Point out,** once it is found: the planted bug is in `removeItem()` in `main.cpp`. With
 a filter typed, the table's row numbers aren't the model's, and the bug skips the
-mapping. Then `object_invoke` the same action again to remove the bug.
+mapping. Then `object_invoke` the same action again to take the bug out, and show that it
+is gone: with the filter still typed, select a row and remove it, and the item that goes
+is the one selected. In an application of the user's, this is where you would change the
+source.
 
 **Guide:** [What a typical agent session looks like](../../docs/guide/tools.md#what-a-typical-agent-session-looks-like)
 

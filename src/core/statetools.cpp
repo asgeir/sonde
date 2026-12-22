@@ -1,6 +1,7 @@
 /// @file statetools.cpp
 /// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application state.
 
+#include "extravalues_p.h"
 #include "freeze_p.h"
 #include "inputchanges_p.h"
 #include "objectspec_p.h"
@@ -429,7 +430,14 @@ bool sameValue(const Detail::Value &a, const Detail::Value &b)
     return textOf(a) == textOf(b);
 }
 
-/// @brief The readable properties of @p o, leaving out those that change with time alone,
+/// @brief Where values that aren't properties come from; see Detail::setExtraValues().
+Detail::ExtraValues &extraValues()
+{
+    static Detail::ExtraValues values;
+    return values;
+}
+
+/// @brief The readable properties of @p o, with what it shows that isn't one, leaving out those that change with time alone,
 /// and with SnapshotProperties::QtAndQml those an input doesn't read (design 0133). None for
 /// an object of another thread, whose properties are its thread's to read (design 0059). With
 /// @p asRead, values keepsAsRead() allows are kept as read (design 0138, D1).
@@ -454,6 +462,10 @@ QMap<QString, Detail::Value> propertyValues(const QObject *o, SnapshotProperties
             value.text = textOf(v);
         }
         values.insert(QString::fromLatin1(p.name()), value);
+    }
+    if (const Detail::ExtraValues &extra = extraValues()) {
+        for (const auto &[name, text] : extra(o))
+            values.insert(name, { { }, textOf(text) });
     }
     return values;
 }
@@ -1322,6 +1334,11 @@ Detail::InputChanges Detail::InputChanges::record(const QObjectList &roots, cons
         before->start << o;
     changes.m_before = std::move(before);
     return changes;
+}
+
+void Detail::setExtraValues(ExtraValues values)
+{
+    extraValues() = std::move(values);
 }
 
 void Detail::InputChanges::setBudgetForTests(int ms)

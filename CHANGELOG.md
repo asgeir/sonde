@@ -15,6 +15,20 @@ documents in [docs/design/](docs/design/README.md) say why.
   says so if a file it needs was replaced
   ([the application crashed](docs/guide/agent-loop.md#the-application-crashed),
   design 0147).
+- **The guided tour** works better as a conversation: chapter 3 stands on its own,
+  the user gets the slider before its binding is broken, and the last chapter checks on
+  screen that the bug is gone ([the tour](examples/tour/README.md)).
+
+### Fixed
+
+- **An input that changes only a status bar's message says so,** as `currentMessage`,
+  where it said "Nothing changed in the window". `state_diff` and `object_inspect` give
+  the message too ([driving the application](docs/guide/tools.md#driving-the-application)).
+- **A click on a table's cell in a "show me" turn is listed as calls of tools,** not as
+  `cell_click`, which is none
+  ([taking turns](docs/guide/tools.md#taking-turns-with-the-user)).
+- **`layout_explain` says when a widget has no size hint,** which Qt gives as -1
+  ([why is it that size?](docs/guide/tools.md#why-is-it-that-size)).
 
 ## 1.21.0 (2026-12-22)
 

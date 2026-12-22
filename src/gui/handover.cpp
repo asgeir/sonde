@@ -7,6 +7,7 @@
 #include "eventsource_p.h"
 
 #include "inputtools_p.h"
+#include "reproscript_p.h"
 
 #include "server_p.h"
 
@@ -441,6 +442,12 @@ QString showedSteps(const QJsonObject &recording, QJsonObject &data)
         if (const qint64 paused = step.value(QStringLiteral("pauseMs")).toInteger(); paused > 0) {
             lines << QStringLiteral("  // paused %1 s")
                              .arg(static_cast<double>(paused) / 1000.0, 0, 'f', 1);
+        }
+        // The recorder's own name for a click on a cell, which no tool has.
+        if (step.value(QStringLiteral("call")) == QLatin1StringView("cell_click")) {
+            lines << QStringLiteral("  ")
+                            + Detail::cellClickLine(step.value(QStringLiteral("args")).toObject());
+            continue;
         }
         lines << QStringLiteral("  %1(%2)")
                          .arg(step.value(QStringLiteral("call")).toString(),

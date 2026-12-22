@@ -7,6 +7,7 @@
 #include <sonde/objecttree.h>
 
 #include "clickpoint_p.h"
+#include "extravalues_p.h"
 #include "shownactions_p.h"
 #include "graphicsitems_p.h"
 #include "handoverpanel_p.h"
@@ -39,6 +40,7 @@
 #include <QtWidgets/QLayout>
 #include <QtWidgets/QScrollArea>
 #include <QtWidgets/QScroller>
+#include <QtWidgets/QStatusBar>
 #include <QtWidgets/QTableView>
 #include <QtWidgets/QTreeView>
 #include <QtWidgets/QWidget>
@@ -310,6 +312,10 @@ QJsonArray sizeNotes(const QWidget *w)
     }
     if (!siblingsAbove(w).isEmpty())
         notes.append(QStringLiteral("overlapped by widgets stacked above it (see siblingsAbove)"));
+    if (!w->sizeHint().isValid()) {
+        notes.append(QStringLiteral("no size hint (-1): neither its class nor a layout of its own "
+                                    "says how big it wants to be"));
+    }
     return notes;
 }
 
@@ -902,14 +908,36 @@ QStringList sectionLines(const QObject *object)
     return lines;
 }
 
+/// @brief A QStatusBar's temporary message, which isn't a property, under its getter's name;
+///        nothing for other objects.
+QList<std::pair<QString, QString>> statusValues(const QObject *object)
+{
+    const auto *bar = qobject_cast<const QStatusBar *>(object);
+    if (!bar)
+        return { };
+    return { { QStringLiteral("currentMessage"), bar->currentMessage() } };
+}
+
+/// @brief object_inspect's line for a QStatusBar: the message it shows now, if any.
+QStringList statusLines(const QObject *object)
+{
+    QStringList lines;
+    for (const auto &[name, message] : statusValues(object)) {
+        if (!message.isEmpty())
+            lines << QStringLiteral("%1: \"%2\"").arg(name, message);
+    }
+    return lines;
+}
+
 } // namespace
 
 void installWidgetsIntegration()
 {
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
     ObjectTree::addInspectProvider(QStringLiteral("widgets"), [](const QObject *object) {
-        return tabLines(object) + sectionLines(object);
+        return tabLines(object) + sectionLines(object) + statusLines(object);
     });
+    Detail::setExtraValues(statusValues);
     static const bool once = [] {
         Graphics::install();
         ClickPoint::addResolver(checkableClickPoint);
