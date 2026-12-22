@@ -93,6 +93,18 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-22: `object_inspect` with `properties` leaves out the object's thread.** In tour
+  runs 5 and 6, the guide asked `object_inspect {"object": "processor", "properties":
+  ["objectName"]}` to see that `processor` lives on `tour-worker`, and the reply had only the
+  name. Without `properties` it has the line `thread: tour-worker`. Fixed in
+  "Fix what tour run 6 found" (2026-12-22): the short reply has that line too.
+
+- **2026-12-22: a `handover` event's `steps` name a click on a cell `cell_click`,** which no
+  tool is called. The event's message has it as `model_locate` and `input_click`, since "Fix
+  what the tour runs found" (2026-12-22); its data didn't (tour run 6). Fixed in
+  "Fix what tour run 6 found" (2026-12-22): the step has those calls as `script`. Its `call`
+  stays, as a program may read it already.
+
 - **2026-12-22: a stall's replies are large, and say it twice.** One 1.2 s stall in the
   tour (a debug build on macOS) is 17.6 kB of compact JSON, with its samples in both
   `message` and `data`. `app_status` repeats every recent stall in full, and `sonde

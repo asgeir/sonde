@@ -1028,6 +1028,7 @@ struct InspectedObject
     QString spec; ///< Its id.
     QString className; ///< classOf() it.
     QString brief; ///< describeBrief() it.
+    QString thread; ///< threadOf() it: empty for an object of the server's thread.
 };
 
 /// @brief object_inspect's reply for "properties": just those, one line each, and a line
@@ -1039,6 +1040,8 @@ ToolResult inspectList(QObject *o, const InspectedObject &who, const QStringList
     ValueBudget budget;
     bool cut = false;
     QStringList out{ who.brief };
+    if (!who.thread.isEmpty())
+        out << QStringLiteral("thread: ") + who.thread;
     QJsonArray properties;
     QJsonArray missing;
     QString hint;
@@ -1117,11 +1120,11 @@ void inspectProperties(const ToolCall &call, const Server &server, QObject *o,
         return;
     }
     const bool structured = wantsStructure(call);
-    const InspectedObject who{ idFor(o), classOf(o), describeBrief(o) };
+    const InspectedObject who{ idFor(o), classOf(o), describeBrief(o), threadOf(o) };
     const auto read = [o, who, names, structured] {
         return inspectList(o, who, names, structured);
     };
-    if (!threadOf(o).isEmpty()) {
+    if (!who.thread.isEmpty()) {
         runOnObjectThread(call, server, o, read);
     } else if (const auto portObject = Detail::portObjectOf(o)) {
         onPortObject(call, server, o, portObject->first, portObject->second, { }, std::nullopt,
