@@ -15,9 +15,8 @@ the entry links to it.
 - **2026-12-22: a stall's replies are large, and say it twice.** One 1.2 s stall in the
   tour (a debug build on macOS) is 17.6 kB of compact JSON, with its samples in both
   `message` and `data`. `app_status` repeats every recent stall in full, and `sonde
-  symbolize` prints every stall in the buffer, with no way to ask for the last. It needs a
-  design: 1.x keeps the fields of the event and of `app_status`, whose `recentStalls`
-  `symbolize` reads, and `symbolize` needs a way to ask for one stall.
+  symbolize` prints every stall in the buffer, with no way to ask for the last. Designed in
+  [0149](design/0149-smaller-stall-replies.md), not implemented yet.
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde

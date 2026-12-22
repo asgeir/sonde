@@ -6,6 +6,7 @@
 | **Implemented in** | "Implement five fixes from the tour's trial run (0082-0086)" (2026-12-09) |
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-13 |
+| **Updated by** | [0149](0149-smaller-stall-replies.md) (frames shared with the sample before) |
 | **Updates** | [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (folding library frames) |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0061](0061-stalls-while-they-last-and-every-thread.md) (every thread's stack), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour trial run), [0080](0080-what-a-stall-was.md) (what a stall was) |
 
