@@ -1728,10 +1728,12 @@ TEST_F(GuiTest, ADragSurvivesAHandlerThatProcessesEvents)
 {
     QWidget window;
     window.resize(400, 200);
-    auto *source = new ActsOnDrag(&window, [] {
+    ActsOnDrag *source = nullptr;
+    source = new ActsOnDrag(&window, [&source] {
+        // Until the rest of the drag was delivered from inside this loop.
         QElapsedTimer busy;
         busy.start();
-        while (busy.elapsed() < 70) // over the 30 ms a step waits, under the settle time
+        while (source->releases == 0 && busy.elapsed() < 5000)
             QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
     });
     source->setObjectName(QStringLiteral("busySource"));
@@ -1741,7 +1743,9 @@ TEST_F(GuiTest, ADragSurvivesAHandlerThatProcessesEvents)
     const QJsonObject r = call(QStringLiteral("input_drag"),
                                { { QStringLiteral("object"), QStringLiteral("busySource") },
                                  { QStringLiteral("toX"), 250 },
-                                 { QStringLiteral("toY"), 150 } });
+                                 { QStringLiteral("toY"), 150 },
+                                 // Long: a handler that runs over it gets the early answer.
+                                 { QStringLiteral("settleMs"), 2000 } });
     EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).startsWith(QStringLiteral("Dragged"))) << resultText(r).toStdString();
     EXPECT_EQ(source->releases, 1);
