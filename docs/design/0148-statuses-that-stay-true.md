@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-22 |
 | **Updated** | 2026-12-22 |
+| **Implemented in** | "Write the design roster from the documents, and keep Accepted designs on the roadmap (0148)" (2026-12-22) |
 | **Updates** | [0001](0001-design-documents.md) (how the roster is kept), [0104](0104-adopting-the-project-workflow.md) (its design check, and the roadmap's enforcement) |
 | **Related** | [0097](0097-faster-checks.md) (what runs when), [0054](0054-every-feature-in-a-guide.md) (a check that a guide says what it must) |
 
@@ -171,6 +172,18 @@ As decided:
 
 Tests: the script's checks have none in Sonde today. The plugin's change comes with unit
 tests, on a small tree with each mistake above in it.
+
+## Implementation notes
+
+- **The plugin's part** is "Write the roster from the documents, and keep Accepted designs
+  on the roadmap" (2026-12-22) in its repository, version 0.3.0 of the plugin and of
+  `workflow_checks.py`. Its tests set up a project and make each mistake in it.
+- **The roadmap's check is a function of its own,** `check_roadmap()`, not an argument of
+  `check_design()` as D4 says: the two run at different times, and the plugin's
+  configuration names the times of each check separately. In Sonde, `check.py design`
+  still runs both, and the pre-commit hook leaves the roadmap's out.
+- **Every row is written whole,** so the check compares the whole row. The titles in the
+  roster all matched already. 38 rows changed, not 39: 0122's was right by then.
 
 ## References
 
