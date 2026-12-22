@@ -546,7 +546,13 @@ is what you see after `kill -9`, on Windows, and with the record turned off.
 The record is written by a signal handler that Sonde installs once the event
 loop has started, after the application's own, such as KCrash's. It writes the
 file and hands the signal on to the handler that was there before, so a crash
-reporter still runs and the process still ends as it would have. The file
+reporter still runs and the process still ends as it would have. A handler that
+repairs the fault, as a language runtime's may, lets the application go on: the
+record is then removed, and Sonde leaves that signal to it from then on. On
+macOS, Sonde records only the signals the application doesn't handle itself, as
+it can't tell there how a handler was installed. On
+Linux, a stack too damaged to unwind, or one that takes over two seconds, is given
+up: the record then has only where the application crashed. The file
 holds the process's memory map, as a core file would, and is readable by
 your user only. A new copy listening on the socket removes it. Set
 `SONDE_CRASH_RECORD=0` for the application to leave the handler out. A

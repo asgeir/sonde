@@ -400,6 +400,36 @@ QString whyNotNamed(const QJsonObject &module, const BinaryFacts &facts, QString
 
 } // namespace
 
+namespace {
+
+/// @brief @p samples without a frame a crash's record took from the link register that is in
+///        the same function as the one before it: a value left from an earlier call, not a
+///        caller, as FrameNamer::frames() leaves out of a stall's.
+QJsonArray withoutStaleLinkRegister(QJsonArray samples)
+{
+    const QString name = QStringLiteral("name");
+    const QString mark = QStringLiteral("linkRegister");
+    for (qsizetype s = 0; s < samples.size(); ++s) {
+        QJsonObject sample = samples.at(s).toObject();
+        const QJsonArray before = sample.value(QStringLiteral("frames")).toArray();
+        QJsonArray frames;
+        for (const auto &value : before) {
+            QJsonObject frame = value.toObject();
+            const bool fromRegister = frame.take(mark).toBool();
+            if (fromRegister && !frames.isEmpty() && !frame.value(name).toString().isEmpty()
+                && frame.value(name) == frames.last().toObject().value(name)) {
+                continue;
+            }
+            frames.append(frame);
+        }
+        sample.insert(QStringLiteral("frames"), frames);
+        samples.replace(s, sample);
+    }
+    return samples;
+}
+
+} // namespace
+
 QJsonObject nameFrames(QJsonObject stall, QStringList &notes)
 {
 #if defined(Q_OS_WIN)
@@ -442,7 +472,7 @@ QJsonObject nameFrames(QJsonObject stall, QStringList &notes)
                              .arg(guesses);
         }
     }
-    stall.insert(QStringLiteral("samples"), samples);
+    stall.insert(QStringLiteral("samples"), withoutStaleLinkRegister(samples));
     return stall;
 }
 
@@ -492,8 +522,7 @@ void symbolizeCommand(const Options &options, const QStringList &args)
         const QByteArray data = file.readAll();
         if (data.startsWith(CrashReport::kHeader)) {
             // A crash's record beside the socket (design 0139).
-            file.close();
-            const auto report = CrashReport::read(input);
+            const auto report = CrashReport::parse(data);
             if (!report)
                 fail(QStringLiteral("%1 is a crash record that can't be read").arg(input));
             source =

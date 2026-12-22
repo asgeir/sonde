@@ -6,6 +6,8 @@
 #include "localname_p.h"
 #include "testsupport.h"
 
+#include <QtCore/QElapsedTimer>
+#include <QtCore/QTemporaryDir>
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -318,6 +320,14 @@ bool crashChild(const QString &n, const QStringList &args = { }, const QStringLi
     return child.waitForFinished(30'000) && child.exitStatus() == QProcess::CrashExit;
 }
 
+/// @brief Whether a signal the application handles itself is recorded: not on macOS, which
+///        doesn't say how the handler was installed.
+#  if defined(Q_OS_MACOS)
+constexpr bool kRecordsHandled = false;
+#  else
+constexpr bool kRecordsHandled = true;
+#  endif
+
 /// @brief Removes what a crashed copy on socket @p n left.
 void removeLeftovers(const QString &n)
 {
@@ -366,10 +376,130 @@ TEST(CrashRecord, TheApplicationsOwnHandlerStillRuns)
     const QString n = uniqueName(QStringLiteral("chain"));
     const QString chained = QDir::tempPath() + u'/' + n + QStringLiteral(".chained");
     ASSERT_TRUE(crashChild(n, { QStringLiteral("chain"), chained }));
-    EXPECT_TRUE(CrashReport::read(CrashReport::path(socketPath(n))));
+    EXPECT_EQ(CrashReport::read(CrashReport::path(socketPath(n))).has_value(), kRecordsHandled);
     EXPECT_TRUE(QFile::exists(chained));
     QFile::remove(chained);
     removeLeftovers(n);
+}
+
+TEST(CrashRecord, AFaultTheApplicationRepairsLeavesNoRecord)
+{
+    // The review of 1.21.0: a language runtime handles some faults and goes on.
+    const QString n = uniqueName(QStringLiteral("repair"));
+    QProcess child;
+    child.setProcessChannelMode(QProcess::ForwardedChannels);
+    child.start(QStringLiteral(SONDE_CRASH_CHILD), { n, QStringLiteral("repair") });
+    ASSERT_TRUE(child.waitForFinished(30'000));
+    EXPECT_EQ(child.exitStatus(), QProcess::NormalExit);
+    EXPECT_EQ(child.exitCode(), 0);
+    EXPECT_FALSE(QFile::exists(CrashReport::path(socketPath(n))));
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, AHandlerForOneSignalRunsOnceAndTheRecordStays)
+{
+    // A crash logger installed with SA_RESETHAND returns, and the fault ends the process.
+    const QString n = uniqueName(QStringLiteral("once"));
+    const QString chained = QDir::tempPath() + u'/' + n + QStringLiteral(".chained");
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("once"), chained }));
+    EXPECT_EQ(CrashReport::read(CrashReport::path(socketPath(n))).has_value(), kRecordsHandled);
+    QFile f(chained);
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    EXPECT_EQ(f.readAll(), "once\n");
+    f.remove();
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, ADefaultActionWithAFlagEndsTheApplication)
+{
+    // SIG_DFL with SA_SIGINFO, as a parent or a sanitizer may leave it: nothing to call.
+    const QString n = uniqueName(QStringLiteral("flagged"));
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("flagged") }));
+    EXPECT_TRUE(CrashReport::read(CrashReport::path(socketPath(n))));
+    removeLeftovers(n);
+}
+
+#  if defined(Q_OS_LINUX)
+TEST(CrashRecord, GivesUpAnUnwinderThatFaultsOrHangs)
+{
+    // The review of 1.21.0: libgcc's unwinder isn't safe in a signal handler. Where it
+    // crashed is recorded, and the application's own handler still runs.
+    for (const QString &how : { QStringLiteral("fault"), QStringLiteral("hang") }) {
+        const QString n = uniqueName(how);
+        const QString chained = QDir::tempPath() + u'/' + n + QStringLiteral(".chained");
+        QElapsedTimer took;
+        took.start();
+        ASSERT_TRUE(crashChild(n, { QStringLiteral("chain"), chained },
+                               { QStringLiteral("SONDE_TEST_UNWINDER=") + how }))
+                << how.toStdString();
+        EXPECT_LT(took.elapsed(), 20'000) << how.toStdString();
+        EXPECT_TRUE(QFile::exists(chained)) << how.toStdString();
+        const auto report = CrashReport::read(CrashReport::path(socketPath(n)));
+        ASSERT_TRUE(report) << how.toStdString();
+        EXPECT_EQ(report->signal, SIGSEGV);
+        EXPECT_TRUE(report->gaveUp) << how.toStdString();
+        ASSERT_EQ(report->frames.size(), 1) << how.toStdString();
+        ASSERT_GE(report->frameModules.value(0, -1), 0) << how.toStdString();
+        EXPECT_EQ(QFileInfo(report->modules.at(report->frameModules.at(0)).path).fileName(),
+                  QFileInfo(QStringLiteral(SONDE_CRASH_CHILD)).fileName());
+        EXPECT_TRUE(CrashReport::endedNote(n).contains(QStringLiteral("too damaged")))
+                << CrashReport::endedNote(n).toStdString();
+        QFile::remove(chained);
+        removeLeftovers(n);
+    }
+}
+#  endif
+
+TEST(CrashRecord, IsStillMadeAfterTheServerMoves)
+{
+    // The review of 1.21.0: the first socket's end took the handler with it.
+    const QString n = uniqueName(QStringLiteral("moved"));
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("moved") }));
+    const auto report = CrashReport::read(CrashReport::path(socketPath(n)));
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->signal, SIGSEGV);
+    EXPECT_FALSE(QFile::exists(CrashReport::path(socketPath(n + QStringLiteral("-old")))));
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, IsNotWrittenThroughALink)
+{
+    // The review of 1.21.0: the name can be guessed, and /tmp is shared. The program
+    // makes the link as it crashes, since a new copy removes one that is there.
+    const QString n = uniqueName(QStringLiteral("link"));
+    const QString record = CrashReport::path(socketPath(n));
+    const QTemporaryDir other;
+    const QString victim = other.filePath(QStringLiteral("victim"));
+    {
+        QFile f(victim);
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write("kept");
+    }
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("link"), victim, record }));
+    EXPECT_TRUE(CrashReport::read(record));
+    EXPECT_FALSE(QFileInfo(record).isSymLink());
+    QFile f(victim);
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    EXPECT_EQ(f.readAll(), "kept");
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, NamesTheMappingTheCrashWasIn)
+{
+    // The review of 1.21.0: the file may be mapped again, to be read; and a link register's
+    // address isn't said to be a caller.
+    const auto report = CrashReport::parse(
+            "sonde-crash 1\npid 7\nsignal 11\ntime 1\nframe 0x5010\nlr 0x5020\nframe 0x5030\n"
+            "maps\n"
+            "1000-2000 r--p 00000000 08:01 1 /bin/app\n"
+            "5000-6000 r-xp 00004000 08:01 1 /bin/app\n"
+            "9000-a000 r--p 00000000 08:01 1 /bin/app\n");
+    ASSERT_TRUE(report);
+    EXPECT_EQ(report->linkRegister, 1);
+    ASSERT_EQ(report->frameModules.value(0, -1), 0);
+    EXPECT_EQ(report->modules.first().base, 0x1000U);
+    EXPECT_EQ(CrashReport::frameText(*report, 0), QStringLiteral("app+0x4010"));
+    EXPECT_FALSE(CrashReport::parse("something else"));
 }
 
 TEST(CrashRecord, OffWithTheVariable)

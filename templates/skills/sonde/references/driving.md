@@ -73,6 +73,11 @@ its centre); see [Coordinates and screenshots](finding.md#coordinates-and-screen
   (design [0144](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0144-a-drag-into-a-popup.md)). A point without
   a hold before it must be there when the call starts, so a misspelt name
   fails before anything is pressed.
+- If a modal dialog opens while the drag holds, the call is answered at once,
+  naming it, and the rest of the drag goes on when it closes. Cancelling the
+  call ends the drag where the pointer is, with Escape for the application's
+  own. The other pointer tools, and another `input_drag`, are refused while
+  a drag that isn't answered yet holds the button.
 
   Dragging a file in Dolphin, held over the location bar's arrow until its
   folder menu opened, onto an entry of that menu:

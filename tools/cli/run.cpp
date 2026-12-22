@@ -541,6 +541,32 @@ void start(const QJsonObject &config, const Project &project, bool build)
     exitWith(1);
 }
 
+namespace {
+
+/// @brief After `sonde stop`: removes the record beside the project's own socket if the
+///        process that listened there is gone. clearMarkersOf() doesn't find it when the
+///        socket isn't in the temporary directory, or when the command `sonde` started was a
+///        wrapper with the application as its child, which may end a little after it.
+/// @param stopped The process that was stopped.
+void clearOwnMarker(const Project &project, qint64 stopped)
+{
+    const Endpoints ends(loadConfig(project), project.root);
+    if (ends.local().isEmpty())
+        return;
+    const QString socket = CrashReport::socketPathOf(ends.local());
+    const qint64 marked = LocalName::markedPid(socket);
+    if (marked <= 0)
+        return;
+    for (int i = 0; marked != stopped && processAlive(marked); ++i) {
+        if (i == kStopChecks / 5)
+            return; // another copy's, which wasn't stopped
+        QThread::msleep(kCheckIntervalMs);
+    }
+    LocalName::clearMarker(socket, marked);
+}
+
+} // namespace
+
 std::optional<qint64> stop(const Project &project, bool quiet)
 {
     const std::optional<qint64> pid = readPid(project);
@@ -554,6 +580,7 @@ std::optional<qint64> stop(const Project &project, bool quiet)
     for (int i = 0; i < kStopChecks; ++i) {
         if (!processAlive(*pid)) {
             LocalName::clearMarkersOf(*pid); // stopped, not crashed (design 0139)
+            clearOwnMarker(project, *pid);
             finishRelay(project, false); // its last lines, before the log is read or emptied
             if (!quiet)
                 print(QStringLiteral("stopped pid %1").arg(*pid));
@@ -563,6 +590,7 @@ std::optional<qint64> stop(const Project &project, bool quiet)
     }
     signalGroup(*pid, true);
     LocalName::clearMarkersOf(*pid);
+    clearOwnMarker(project, *pid);
     finishRelay(project, false);
     print(QStringLiteral("stopped pid %1 (killed after 5 s)").arg(*pid));
     return pid;

@@ -183,7 +183,7 @@ interface InputScrollArgs {
 declare function input_scroll(args?: InputScrollArgs): SondeResult;
 
 interface InputDragArgs {
-    /** Mouse button. */
+    /** Button. */
     button?: "left" | "right" | "middle";
     /** Modifier keys held during it. */
     modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
@@ -193,13 +193,13 @@ interface InputDragArgs {
     settleMs?: number;
     /** Moves per leg. */
     steps?: number;
-    /** Drop target spec. */
+    /** End spec. */
     toObject?: string;
     /** End X. */
     toX?: number;
     /** End Y. */
     toY?: number;
-    /** At most 10 points on the way: {object} or {x, y}, holdMs to stay; after a hold, also in a menu it opens. */
+    /** Up to 10 points on the way: {object} or {x, y}, holdMs to stay; after one, also in a menu it opens. */
     via?: unknown[];
     /** Window. */
     window?: string;
@@ -208,7 +208,7 @@ interface InputDragArgs {
     /** Y in window coordinates. */
     y?: number;
 }
-/** Press, move in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. A drag the application starts (QDrag) is dropped at the end, except on Windows and macOS. */
+/** Press, move in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. A drag the application starts (QDrag) is carried to the end and released there, except on Windows and macOS. */
 declare function input_drag(args?: InputDragArgs): SondeResult;
 
 interface InputMoveArgs {

@@ -59,6 +59,10 @@ struct Report
     int signal = 0; ///< The signal that stopped it.
     QDateTime time; ///< When, to the second.
     QList<quint64> frames; ///< The crashed thread's frames, innermost first.
+    int linkRegister = -1; ///< The index in frames of the one from the link register, or -1:
+    ///< the caller only if the crash was in a function that calls none.
+    quint64 at = 0; ///< Where it crashed, if the record says so apart from the frames.
+    bool gaveUp = false; ///< Whether unwinding was given up: frames then has only at.
     QList<Module> modules; ///< What it had loaded.
     QList<int> frameModules; ///< The index in modules of each frame's module, or -1.
 };
@@ -118,20 +122,25 @@ inline std::optional<Mapping> parseMapping(const QString &line)
 namespace Detail {
 
 /// @brief The index in @p modules of the Linux module mapped at @p pc in @p maps, adding it
-///        if needed; -1 if no file is mapped there. A module is loaded where its offset 0 is.
+///        if needed; -1 if no file is mapped there. A module is loaded where its offset 0 is,
+///        the nearest at or below: the file may be mapped again elsewhere, to be read.
 inline int linuxModule(quint64 pc, const QList<Mapping> &maps, QList<Module> &modules)
 {
     for (const Mapping &m : maps) {
         if (pc < m.start || pc >= m.end)
             continue;
-        for (qsizetype i = 0; i < modules.size(); ++i) {
-            if (modules.at(i).path == m.path)
-                return static_cast<int>(i);
-        }
         quint64 base = m.start - m.offset;
+        quint64 nearest = 0;
         for (const Mapping &other : maps) {
-            if (other.path == m.path && other.offset == 0)
+            if (other.path == m.path && other.offset == 0 && other.start <= m.start
+                && other.start >= nearest) {
+                nearest = other.start;
                 base = other.start;
+            }
+        }
+        for (qsizetype i = 0; i < modules.size(); ++i) {
+            if (modules.at(i).path == m.path && modules.at(i).base == base)
+                return static_cast<int>(i);
         }
         modules.append({ m.path, base });
         return static_cast<int>(modules.size() - 1);
@@ -166,6 +175,13 @@ inline void readField(Report &r, const QString &key, const QString &value)
         r.time = QDateTime::fromSecsSinceEpoch(value.toLongLong(), QTimeZone::UTC);
     } else if (key == QLatin1String("frame")) {
         r.frames << value.toULongLong(nullptr, 16);
+    } else if (key == QLatin1String("at")) {
+        r.at = value.toULongLong(nullptr, 16);
+    } else if (key == QLatin1String("gaveup")) {
+        r.gaveUp = true;
+    } else if (key == QLatin1String("lr")) {
+        r.linkRegister = static_cast<int>(r.frames.size());
+        r.frames << value.toULongLong(nullptr, 16);
     } else if (key == QLatin1String("image")) {
         r.modules.append(
                 { value.section(u' ', 1), value.section(u' ', 0, 0).toULongLong(nullptr, 16) });
@@ -174,13 +190,10 @@ inline void readField(Report &r, const QString &key, const QString &value)
 
 } // namespace Detail
 
-/// @brief The record at @p file, if it is one.
-inline std::optional<Report> read(const QString &file)
+/// @brief The record in @p data, if it is one.
+inline std::optional<Report> parse(const QByteArray &data)
 {
-    QFile f(file);
-    if (!LocalName::ownedHere(file) || !f.open(QIODevice::ReadOnly))
-        return std::nullopt;
-    const QStringList lines = QString::fromUtf8(f.readAll()).split(u'\n');
+    const QStringList lines = QString::fromUtf8(data).split(u'\n');
     if (lines.isEmpty() || lines.first() != QLatin1String(kHeader))
         return std::nullopt;
     Report r;
@@ -188,19 +201,34 @@ inline std::optional<Report> read(const QString &file)
     const qsizetype mapsAt = lines.indexOf(QStringLiteral("maps"));
     for (qsizetype i = 1; i < lines.size(); ++i) {
         if (mapsAt > 0 && i > mapsAt) {
-            if (const auto m = Detail::parseMapping(lines.at(i)))
+            if (const auto m = Detail::parseMapping(lines.at(i))) {
                 maps << *m;
+                continue;
+            }
+            // The frames come after the mappings, which are safe to write.
+            Detail::readField(r, lines.at(i).section(u' ', 0, 0), lines.at(i).section(u' ', 1));
         } else if (i != mapsAt) {
             Detail::readField(r, lines.at(i).section(u' ', 0, 0), lines.at(i).section(u' ', 1));
         }
     }
     if (r.pid <= 0 || r.signal == 0)
         return std::nullopt;
+    if (r.frames.isEmpty() && r.at != 0)
+        r.frames << r.at; // unwinding was given up, or ended the process
     for (const quint64 pc : std::as_const(r.frames)) {
         r.frameModules << (maps.isEmpty() ? Detail::macModule(pc, r.modules)
                                           : Detail::linuxModule(pc, maps, r.modules));
     }
     return r;
+}
+
+/// @brief The record at @p file, if it is one that this user wrote.
+inline std::optional<Report> read(const QString &file)
+{
+    QFile f(file);
+    if (!LocalName::ownedHere(file) || !f.open(QIODevice::ReadOnly))
+        return std::nullopt;
+    return parse(f.readAll());
 }
 
 /// @brief Frame @p i of @p r as "module+0xoffset", or its address if no module had it.
@@ -216,7 +244,8 @@ inline QString frameText(const Report &r, qsizetype i)
 }
 
 /// @brief @p r as a stall's samples are, so that `sonde symbolize` names its frames: one
-///        sample, with "frames" ("module", "offset") and "modules" ("name", "path", "base").
+///        sample, with "frames" ("module", "offset", and "linkRegister" for the one from
+///        there) and "modules" ("name", "path", "base").
 ///        Only the modules its frames are in.
 inline QJsonObject asSamples(const Report &r, const QString &title)
 {
@@ -227,10 +256,13 @@ inline QJsonObject asSamples(const Report &r, const QString &title)
         used << -1;
     for (qsizetype i = 0; i < r.frames.size(); ++i) {
         const int m = r.frameModules.value(i, -1);
+        QJsonObject frame;
+        if (i == r.linkRegister)
+            frame.insert(QStringLiteral("linkRegister"), true);
         if (m < 0) {
-            frames.append(QJsonObject{
-                    { QStringLiteral("module"), -1 },
-                    { QStringLiteral("offset"), static_cast<qint64>(r.frames.at(i)) } });
+            frame.insert(QStringLiteral("module"), -1);
+            frame.insert(QStringLiteral("offset"), static_cast<qint64>(r.frames.at(i)));
+            frames.append(frame);
             continue;
         }
         const Module &module = r.modules.at(m);
@@ -243,9 +275,9 @@ inline QJsonObject asSamples(const Report &r, const QString &title)
                                    QStringLiteral("0x") + QString::number(module.base, 16) },
                                  { QStringLiteral("buildId"), QString() } });
         }
-        frames.append(QJsonObject{
-                { QStringLiteral("module"), used.at(m) },
-                { QStringLiteral("offset"), static_cast<qint64>(r.frames.at(i) - module.base) } });
+        frame.insert(QStringLiteral("module"), used.at(m));
+        frame.insert(QStringLiteral("offset"), static_cast<qint64>(r.frames.at(i) - module.base));
+        frames.append(frame);
     }
     return QJsonObject{ { QStringLiteral("title"), title },
                         { QStringLiteral("samples"),
@@ -276,13 +308,18 @@ inline QString endedNote(const QString &name)
                                 report->time.toString(QStringLiteral("HH:mm:ss")));
     if (!report->frames.isEmpty()) {
         QStringList shown;
-        for (qsizetype i = 0; i < report->frames.size() && i < kFramesShown; ++i)
-            shown << frameText(*report, i);
+        qsizetype i = 0;
+        for (; i < report->frames.size() && shown.size() < kFramesShown; ++i) {
+            if (i != report->linkRegister) // it may not be a caller: only names can tell
+                shown << frameText(*report, i);
+        }
         text += QStringLiteral(" Where: %1%2. To name the frames: sonde symbolize %3")
                         .arg(shown.join(QStringLiteral(", in ")),
-                             report->frames.size() > kFramesShown ? QStringLiteral(", and on")
-                                                                  : QString(),
+                             report->frames.size() > i ? QStringLiteral(", and on") : QString(),
                              file);
+        if (report->gaveUp) {
+            text += QStringLiteral(" The stack was too damaged, or took too long, to unwind.");
+        }
     }
     return text;
 }
