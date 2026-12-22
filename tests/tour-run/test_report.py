@@ -20,6 +20,9 @@ TOUR = """# The tour
 
 **Point out:** `object_tree {"root": "notACall"}`
 
+**User's turn:** they can look themselves. `app_handover {"to": "show", "message":
+"Look."}`, then `event_wait {"sources": ["handover"]}`.
+
 ### 2. Adding
 
 **Calls:** (if chapter 1 was skipped, `window_list {}`)
@@ -140,6 +143,21 @@ class ReportTest(unittest.TestCase):
             self.assertIn(line + "\n", text)
         self.assertIn("## Tool errors\n\nNone.\n", text)
 
+    def test_a_hand_over_is_its_own_chapters(self):
+        """The call before it is one that only the next chapter lists, as in tour run 6."""
+        run = self.run_
+        run.call("window_list")
+        run.call("object_inspect", {"object": "addButton"})
+        run.call("event_read", {"limit": 0})
+        run.call("app_handover", {"to": "show", "message": "Try it."})
+        run.call("event_wait", {"sources": ["handover"]})
+        run.call("app_handover", {"to": "close"})
+        run.call("input_click", {"object": "addButton"})
+        run.call("event_read", {"sources": ["log"], "sinceSequence": 7})
+        text = run.report()
+        self.assertIn("- Handed the window to the user: 1 time(s), in chapter(s) 1.\n", text)
+        self.assertIn("| 1. Looking | 2 of 2 |", text)
+
     def test_what_went_wrong_is_said(self):
         run = self.run_
         run.starts(2)
@@ -183,6 +201,7 @@ class ReportTest(unittest.TestCase):
         for chapter in chapters:
             self.assertTrue(chapter.expected, f"chapter {chapter.number} has no calls")
         self.assertIn("plantBugAction", chapters[-1].expected[0].text)
+        self.assertEqual([c.number for c in chapters if c.turn], [2, 7])
 
 
 if __name__ == "__main__":

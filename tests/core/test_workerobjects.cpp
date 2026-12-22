@@ -121,6 +121,17 @@ TEST_F(WorkerObjectsTest, InspectReadsTheObjectOnItsThread)
     EXPECT_EQ(counter.lastThread.load(), &thread);
 }
 
+TEST_F(WorkerObjectsTest, InspectingSomePropertiesNamesTheThreadToo)
+{
+    const QString t =
+            text(QStringLiteral("object_inspect"),
+                 { { QStringLiteral("object"), QStringLiteral("counter") },
+                   { QStringLiteral("properties"), QJsonArray{ QStringLiteral("count") } } });
+    EXPECT_TRUE(t.contains(QStringLiteral("#counter\nthread: counter-thread\n  count: int = 0")))
+            << t.toStdString();
+    EXPECT_EQ(counter.lastThread.load(), &thread);
+}
+
 TEST_F(WorkerObjectsTest, AStructuredInspectReadsTheObjectOnItsThread)
 {
     const QJsonObject r =

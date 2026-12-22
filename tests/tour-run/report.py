@@ -80,11 +80,28 @@ class Chapter:
         self.number = number
         self.title = title
         self.expected = []
+        self.turn = []  # the calls of its user's turn: an offer, so none is missing
+
+    def lists(self, call):
+        return any(e.matches(call) for e in self.expected + self.turn)
+
+
+def listed_calls(text):
+    """The calls in @p text's code: a tool with its arguments, or one of sonde's commands."""
+    found = []
+    for code in re.findall(r"`([^`]+)`", text):
+        code = " ".join(code.split())
+        tool = re.match(r"([a-z]+(?:_[a-z]+)+) ?\{", code)
+        if tool:
+            found.append(Expected(tool[1], literal_arguments(code), code))
+        elif re.match(r"\S*build/sonde (run|symbolize)\b", code):
+            found.append(Expected("sonde " + code.split()[1], {}, code))
+    return found
 
 
 def chapters_of(tour):
-    """TOUR.md's chapters, each with the calls its **Calls:** part lists: a tool with its
-    arguments, as a tool's bare name only mentions it. A placeholder, such as `"row": R`,
+    """TOUR.md's chapters, each with the calls its **Calls:** part lists, and those of its
+    user's turn: a tool with its arguments, as a tool's bare name only mentions it. A placeholder, such as `"row": R`,
     isn't one of the telling arguments, so it needs no value here."""
     chapters = []
     for section in re.split(r"^### ", tour, flags=re.M)[1:]:
@@ -93,19 +110,16 @@ def chapters_of(tour):
             continue
         chapter = Chapter(int(heading[1]), heading[2].strip())
         chapters.append(chapter)
+        turn = re.search(r"^\*\*(?:The u|U)ser's turn:\*\*(.*?)(?=^\*\*|\Z)", section,
+                         flags=re.M | re.S)
+        chapter.turn = listed_calls(turn[1]) if turn else []
         calls = re.search(r"^\*\*Calls:\*\*(.*?)(?=^\*\*|\Z)", section, flags=re.M | re.S)
         if not calls:
             continue
         # An aside in brackets right after "Calls:" says what to do if a chapter was skipped.
         listed = re.sub(r"\A\s*\(if .*?\)\n(?=- )", "\n", calls[1], flags=re.S)
         listed = re.sub(r"^```.*?^```$", "", listed, flags=re.M | re.S)  # a script, not a call
-        for code in re.findall(r"`([^`]+)`", listed):
-            code = " ".join(code.split())
-            tool = re.match(r"([a-z]+(?:_[a-z]+)+) ?\{", code)
-            if tool:
-                chapter.expected.append(Expected(tool[1], literal_arguments(code), code))
-            elif re.match(r"\S*build/sonde (run|symbolize)\b", code):
-                chapter.expected.append(Expected("sonde " + code.split()[1], {}, code))
+        chapter.expected = listed_calls(listed)
     return chapters
 
 
@@ -199,7 +213,7 @@ def assign_chapters(calls, chapters):
     numbers = range(len(chapters))
 
     def worth(call, at):
-        listed = [c.number for c in chapters if any(e.matches(call) for e in c.expected)]
+        listed = [c.number for c in chapters if c.lists(call)]
         matches = chapters[at].number in listed
         # One that only this chapter lists says twice as much.
         return (matches * (2 if len(listed) == 1 else 1)

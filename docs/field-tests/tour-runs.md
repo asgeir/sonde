@@ -22,6 +22,7 @@ and tour)" (2026-12-08) was merged.
 | 3 | 1–11 | The user stopping, after chapter 11 | 15 | 7.2 | $1.19 + $0.04 |
 | 4 | 1–11 | The guide stopping the application, after chapter 11 | 16 | 9.0 | $1.06 + $0.04 |
 | 5 | 1–11 | The user stopping, after chapter 11 | 15 | 7.5 | $1.60 + $0.07 |
+| 6 | 1–11 | The guide stopping the application, after chapter 11 | 16 | 8.1 | $1.01 + $0.11 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
@@ -29,6 +30,9 @@ taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix
 
 Run 5 was on 22 December 2026, with the fixes of "Fix what the tour runs found" and with
 [its report](../../tests/tour-run/README.md#the-report): [below](#run-5-after-the-fixes).
+
+Run 6 was later the same day, on master after "Make stall replies smaller (0149)":
+[below](#run-6-smaller-stall-replies).
 
 Between the runs the harness changed:
 - **After run 1:** the user agent got the guide's tool calls as one line each, as
@@ -173,13 +177,72 @@ The guide also reported that the panel's reply box doesn't take the user's text.
 two replies came through, and the others were empty because the user pressed the button
 first.
 
+## Run 6: smaller stall replies
+
+The user took the chapters in order, with hand-overs in chapters 2, 7 and 11. The guide
+made every listed call but the click on Reset dial, which the user had already made.
+
+What the fixes since run 5 changed:
+- **Stall replies** ([0149](../design/0149-smaller-stall-replies.md)) are a third of what
+  they were: 22 kB in all, from 63. All the tools' text together was 102 kB, from 165,
+  and the guide cost $1.01, from $1.60, though the two runs weren't the same conversation.
+
+  | Reply in chapter 9 | Run 5 | Run 6 |
+  |---|---|---|
+  | The click that froze it | 9.9 kB | 0.7 kB |
+  | `event_wait` on `stalls` | 21.4 kB | 7.7 kB |
+  | `app_status` during the freeze | 23.8 kB | 10.3 kB |
+  | `sonde symbolize` | 7.8 kB | 3.3 kB, with `--last` |
+
+  The guide no longer put them first, but still called `app_status` and `event_wait` too
+  large. Of `app_status`'s 10.3 kB, 7.8 were the two stalls before, which it had seen.
+- **Qt's "no JS engine" warning** came in no reply, and chapter 6's wait found the
+  application's own warning.
+- **`qml_eval` with `levelSlider`** failed again, but the error gave the id, and the next
+  call worked. The guide named that error among what helped.
+- **What the user types into the terminal** reached the guide, in each exchange.
+- **Chapter 11** ended with the bug taken out and checked: "an" typed, Orange selected, and
+  Orange removed.
+
+What it found, checked in the code, the trace or `TOUR.md`:
+- **Chapter 2's scroll goes the wrong way.** Its `deltaY` of -3 scrolls up, and the table is
+  at the top, so nothing moves. The guide told the user the table was short; it had 32
+  rows. Run 5's guide reported it too. It should be 3.
+- **`object_inspect` with `properties` leaves out the thread,** which is chapter 9's point.
+  Runs 5 and 6 both hit it ([rough edges](../rough-edges.md#fixed)).
+- **The `handover` event's data still says `cell_click`,** which no tool is called. Its
+  message was fixed after run 4, the `steps` in its data weren't
+  ([rough edges](../rough-edges.md#fixed)).
+- **Chapter 8 tells the user to watch, then clicks at once.** The guide can't pause within a
+  turn, so the user saw only the end of the climb. The chapter should end the turn there,
+  and click after the user's answer.
+- **The application's window takes the keyboard when it starts,** as on any desktop, so the
+  user's first answer went into the filter field. `TOUR.md` could have the guide say so
+  when it starts it.
+- **Chapter 4's empty field** confused the user, who asked whether Kumquat had been added.
+  The chapter says what the status bar shows, but not that the field is empty because the
+  item was just added.
+- **The planted bug's comment** in `main.cpp` says which line it is, so one search in the
+  source finds it. The guide had the models' answer first.
+
+All but the last are fixed in "Fix what tour run 6 found" (2026-12-22), which no run has
+tried yet. The comment stays: a user's agent may read the source, as it would in any
+application.
+
+Reported, and left as it is: the size hints in an input's "Changed:" list, which followed
+the one change that mattered in four chapters.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,
   though its part tells it not to. They are lost: the guide missed the request for the
   tour, and a question the user typed there after a hand-over. Telling it wasn't enough: since
-  "Fix what tour run 5 found" (2026-12-22), `run.py` passes on what is typed there, which
-  no run has tried yet.
+  "Fix what tour run 5 found" (2026-12-22), `run.py` passes on what is typed there, and in
+  run 6 it all arrived.
+- The report put run 6's first hand-over in chapter 6: it was chapter 2's. The call before
+  it, `event_read {"limit": 0}`, is one that chapter 6 lists. Since
+  "Fix what tour run 6 found" (2026-12-22), the report also counts the calls of a chapter's
+  user's turn, and puts that hand-over in chapter 2.
 - The user agent acted on its own as well as at hand-overs: in run 1 it added an item
   before the guide handed it the window, so Sonde didn't record its steps as the user's.
 - A run takes 5 to 10 minutes, not the hour the trial run with a person took, and costs

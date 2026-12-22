@@ -11,6 +11,9 @@ instead, and leave this file aside.
   application if it needs to, starts it, and waits until Sonde listens. If `build/sonde`
   isn't there, Sonde isn't built yet: say so, and give the user the commands in
   [README.md](README.md).
+- **Its window takes the keyboard when it opens,** as any new window does. Tell the user
+  so, and to click the terminal before they type an answer: until then, what they type
+  goes into the application.
 - **Call the tools** through MCP if this session has them (`.mcp.json` connects them
   through `sonde bridge`), or else through `sonde`:
   `../../build/sonde object_tree '{"root": "tourWindow", "depth": 3}'`. `sonde describe
@@ -82,7 +85,7 @@ waiting for the result rather than sleeping.
 - `state_wait {"object": "nameEdit", "property": "text", "equals": "", "timeoutMs": 2000}`
 - `input_text {"object": "nameEdit", "text": "Yuzu"}`, then `input_keys {"keys": "Ctrl+N"}`
 - `action_list {}`
-- `input_move {"object": "processButton"}`, and `input_scroll {"object": "itemsTable", "deltaY": -3}`
+- `input_move {"object": "processButton"}`, and `input_scroll {"object": "itemsTable", "deltaY": 3}`
 
 **Point out:**
 - The click's answer says which object it reached ("Delivered to"). When a click
@@ -143,7 +146,9 @@ waiting for the result rather than sleeping.
   panel now shows the row clicked.
 - The watched signal's event carries its arguments, the name and the quantity.
 - The trace shows every signal that fired below the window, without naming any first:
-  the click, and what it led to, in the order they began. A signal emitted inside the
+  the click, and what it led to, in the order they began. Kumquat was added before the
+  trace began, which emptied the name field, so this click adds nothing: tell the user
+  that it is refused, and why. A signal emitted inside the
   click's handler is indented under `clicked`: the status bar's message, here.
 
 **Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
@@ -237,6 +242,9 @@ own.
 - `ui_template_list {}`
 - `ui_open {"template": "strip-chart", "objects": {"items": "items"}, "params": {"series":
   ["items.done", "items.count"]}}`
+- End your turn here: tell the user that you will press "Process all" and that the chart
+  then climbs, and ask them to say when they are watching it. Nothing you write reaches
+  them in time if you click in the same turn
 - `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
   "items"}, "series": ["items.done"], "durationMs": 3000}`
 - `window_screenshot {"window": W}`, to see the chart yourself
@@ -244,8 +252,7 @@ own.
 
 If chapter 9 came first, every item is processed already, and the button says "Nothing new to
 process": before the click, add some, by typing names with a line break after each into
-`nameEdit`. The chart keeps the last ten seconds, so tell the user to watch it before you
-click.
+`nameEdit`. The chart keeps the last ten seconds.
 
 **Point out:**
 - Sonde comes with instruments, windows in QML that an agent opens inside the application

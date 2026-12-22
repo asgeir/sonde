@@ -395,6 +395,10 @@ TEST_F(RecordingTest, ShowMeGivesACellsClickAsToolCalls)
             R"(const cell = model_locate({ object: \"#list\", row: 1 }); input_click()")))
             << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("cell_click({"))) << t.toStdString();
+    // In the data, the recorder's step has the calls too: no tool is called cell_click.
+    EXPECT_TRUE(t.contains(QStringLiteral(
+            R"("script": "{ const cell = model_locate({ object: \"#list\", row: 1 }); input_click()")))
+            << t.toStdString();
 }
 
 TEST_F(RecordingTest, OneRecordingAtATime)

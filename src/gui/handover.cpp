@@ -437,16 +437,21 @@ QString showedSteps(const QJsonObject &recording, QJsonObject &data)
     QJsonArray steps;
     QStringList lines;
     for (qsizetype i = 0; i < qMin(all.size(), kMaxShownSteps); ++i) {
-        const QJsonObject step = all.at(i).toObject();
+        QJsonObject step = all.at(i).toObject();
+        // The recorder's own name for a click on a cell, which no tool has: the calls that
+        // make it, in the data too.
+        const bool cell = step.value(QStringLiteral("call")) == QLatin1StringView("cell_click");
+        if (cell) {
+            step.insert(QStringLiteral("script"),
+                        Detail::cellClickLine(step.value(QStringLiteral("args")).toObject()));
+        }
         steps.append(step);
         if (const qint64 paused = step.value(QStringLiteral("pauseMs")).toInteger(); paused > 0) {
             lines << QStringLiteral("  // paused %1 s")
                              .arg(static_cast<double>(paused) / 1000.0, 0, 'f', 1);
         }
-        // The recorder's own name for a click on a cell, which no tool has.
-        if (step.value(QStringLiteral("call")) == QLatin1StringView("cell_click")) {
-            lines << QStringLiteral("  ")
-                            + Detail::cellClickLine(step.value(QStringLiteral("args")).toObject());
+        if (cell) {
+            lines << QStringLiteral("  ") + step.value(QStringLiteral("script")).toString();
             continue;
         }
         lines << QStringLiteral("  %1(%2)")
@@ -585,9 +590,16 @@ QJsonObject handoverDataSchema()
 {
     using Schema::property;
     const QJsonObject step = Detail::closedObject(
-            { { QStringLiteral("call"), property(JsonType::String, QStringLiteral("The tool.")) },
+            { { QStringLiteral("call"),
+                property(JsonType::String,
+                         QStringLiteral("The tool; or cell_click, which isn't one: see "
+                                        "script.")) },
               { QStringLiteral("args"),
                 property(JsonType::Object, QStringLiteral("Its arguments.")) },
+              { QStringLiteral("script"),
+                property(JsonType::String,
+                         QStringLiteral("For cell_click: the tool calls that find the cell and "
+                                        "click it.")) },
               { QStringLiteral("note"),
                 property(JsonType::String, QStringLiteral("Why the step may be fragile.")) },
               { QStringLiteral("pauseMs"),

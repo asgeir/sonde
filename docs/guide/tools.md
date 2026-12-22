@@ -514,7 +514,9 @@ Note: a value marked (cut) is longer than its line. Read it whole, a part at a t
 ### Reading several properties
 
 `properties` reads just the ones named, one line each, without the class,
-parent and children (design [0100](../design/0100-reading-values.md)):
+parent and children (design [0100](../design/0100-reading-values.md)). An
+object of [another thread](#applications-with-worker-threads) has a line with
+that thread's name too:
 
 ```json
 {"object": "partsTable/QScrollBar", "properties": ["value", "maximum", "visible"]}
@@ -1164,6 +1166,8 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   A click on a table's cell is a line that finds the cell, then clicks it,
   since a cell has no name: `{ const cell = model_locate({ object:
   "#itemsTable", row: 2 }); input_click({ window: cell.window, x: … }); }`.
+  In the data, that step's `call` is `cell_click`, the recorder's name for it
+  and not a tool, and its `script` is this line.
   Call the same tools to reproduce it, or put them in a
   [repro script](repro-scripts.md) with a check. "Hand back without it"
   ends the turn and throws the recording away. While `sonde record`

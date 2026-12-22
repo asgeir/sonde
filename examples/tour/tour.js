@@ -54,7 +54,7 @@ check(event_wait({ contains: "Added Yuzu", sinceSequence: 0, timeoutMs: 2000 }),
       "2: the shortcut adds an item too");
 expect(action_list({}), "Ctrl+P", "2: action_list shows the shortcuts");
 expect(input_move({ object: "processButton" }), "processButton", "2: hovering the button");
-input_scroll({ object: "itemsTable", deltaY: -3 });
+input_scroll({ object: "itemsTable", deltaY: 3 });
 
 // 3. Tables --------------------------------------------------------------------------
 

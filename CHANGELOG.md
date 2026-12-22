@@ -25,8 +25,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   folds the library frames that it could name
   ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
 - **The guided tour** works better as a conversation: chapter 3 stands on its own,
-  the user gets the slider before its binding is broken, and the last chapter checks on
-  screen that the bug is gone ([the tour](examples/tour/README.md)).
+  the user gets the slider before its binding is broken, chapter 8 waits until the user
+  is watching the chart, and the last chapter checks on screen that the bug is gone
+  ([the tour](examples/tour/README.md)).
 
 ### Fixed
 
@@ -43,8 +44,11 @@ documents in [docs/design/](docs/design/README.md) say why.
   where it said "Nothing changed in the window". `state_diff` and `object_inspect` give
   the message too ([driving the application](docs/guide/tools.md#driving-the-application)).
 - **A click on a table's cell in a "show me" turn is listed as calls of tools,** not as
-  `cell_click`, which is none
+  `cell_click`, which is none. In the event's data, that step has the calls as `script`
   ([taking turns](docs/guide/tools.md#taking-turns-with-the-user)).
+- **`object_inspect` with `properties` names the thread** of an object that lives on
+  another one, as it does without `properties`
+  ([reading several properties](docs/guide/tools.md#reading-several-properties)).
 - **`layout_explain` says when a widget has no size hint,** which Qt gives as -1
   ([why is it that size?](docs/guide/tools.md#why-is-it-that-size)).
 
