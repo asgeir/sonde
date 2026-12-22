@@ -58,7 +58,7 @@ public:
                            qintptr * /*result*/) override
     {
         const auto *msg = static_cast<const MSG *>(message);
-        return msg->message == WM_MOUSEMOVE && msg->lParam == kMark;
+        return msg->message == WM_MOUSEMOVE && msg->lParam == kMark + 1;
     }
 };
 

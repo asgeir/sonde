@@ -111,6 +111,6 @@ jobs:
         shell: bash
         run: |
           set +e +o pipefail
-          for i in 1 2 3; do ctest --test-dir build -R 'DragWait.*windows' --output-on-failure 2>&1; done | cut -c1-600 | head -400
+          for i in 1; do ctest --test-dir build -V -R 'DragWait.*windows' --output-on-failure 2>&1; done | cut -c1-600 | head -400
           QT_QPA_PLATFORM=windows timeout 60 ./build/sonde_gui_tests.exe --gtest_filter='DragWait.ADragFromATimer*'
           ctest --test-dir build -j4 -R 'GuiTest' 2>&1 | grep -E 'Failed|passed|Timeout'
