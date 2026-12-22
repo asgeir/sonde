@@ -12,6 +12,13 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-22: a stall's replies are large, and say it twice.** One 1.2 s stall in the
+  tour (a debug build on macOS) is 17.6 kB of compact JSON, with its samples in both
+  `message` and `data`. `app_status` repeats every recent stall in full, and `sonde
+  symbolize` prints every stall in the buffer, with no way to ask for the last. It needs a
+  design: 1.x keeps the fields of the event and of `app_status`, whose `recentStalls`
+  `symbolize` reads, and `symbolize` needs a way to ask for one stall.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -92,6 +99,27 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-22: an input that changes only the status bar says "Nothing changed in the
+  window".** Checking the tour runs' findings: in `examples/tour`, `input_click {"object":
+  "addButton"}` with the name field empty shows "Type a name first" for 3 s, and the reply
+  says "Nothing changed in the window." `QStatusBar::currentMessage()` isn't a property, so
+  the comparison doesn't see it, and neither do `object_inspect` or a snapshot. An agent
+  is told that nothing happened where a person sees the application answer. Fix: count the
+  status bar's message among what an input's comparison and `object_inspect` read. Fixed in "Fix what the tour runs found" (2026-12-22):
+  the comparisons and `object_inspect` give it as `currentMessage`.
+
+- **2026-12-22: "show me" lists a step as `cell_click`, which isn't a tool.** The
+  `handover` event says to call the same tools to reproduce the turn, but a click on a
+  table's cell is printed by the recorder's own name for it (`showedSteps()` in
+  `src/gui/handover.cpp`). `sonde record`'s script already turns it into `model_locate` and
+  `input_click` (`stepLine()` in `src/core/reproscript.cpp`). Fix: print the same there. Fixed in "Fix what the tour runs found" (2026-12-22): the
+  event's message prints the script's line.
+
+- **2026-12-22: `layout_explain` gives a size hint of -1 without saying what it means.**
+  A widget with no layout and no hint of its own, such as the tour's `tagsRow`, has
+  `"sizeHint": {"width": -1, "height": -1}`. Fix: a note that it has no size hint. Fixed in "Fix what the tour runs found" (2026-12-22),
+  with a finding that says so.
 
 - **2026-12-22: the fuzzers hadn't built since 2026-12-10.** `python3 tests/fuzz/run.py`
   failed twice over while adding a target for crash records: its image has no git to fetch

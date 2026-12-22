@@ -1,6 +1,8 @@
 /// @file reproscript.cpp
 /// @brief The repro script writer, and saving a recorded bug (designs 0035 and 0055).
 
+#include "reproscript_p.h"
+
 #include <sonde/reproscript.h>
 
 #include <QtCore/QCoreApplication>
@@ -77,18 +79,8 @@ QString stepLine(const QJsonObject &step)
     if (!toolName.match(call).hasMatch())
         return comment(QStringLiteral("a step with no tool to call: %1").arg(js(call)));
     QJsonObject args = step.value(QStringLiteral("args")).toObject();
-    if (call == QLatin1StringView("cell_click")) {
-        // A cell has no object to name: find it, then click there.
-        QJsonObject click{ { QStringLiteral("window"), QStringLiteral("@@cell.window") },
-                           { QStringLiteral("x"), QStringLiteral("@@cell.centerX") },
-                           { QStringLiteral("y"), QStringLiteral("@@cell.centerY") } };
-        if (args.contains(QStringLiteral("count")))
-            click.insert(QStringLiteral("count"), args.take(QStringLiteral("count")));
-        QString line = QStringLiteral("{ const cell = model_locate(%1); input_click(%2); }")
-                               .arg(js(args), js(click));
-        return line.replace(QRegularExpression(QStringLiteral("\"@@([a-zA-Z.]+)\"")),
-                            QStringLiteral("\\1"));
-    }
+    if (call == QLatin1StringView("cell_click"))
+        return Detail::cellClickLine(args);
     if (step.contains(QStringLiteral("secret"))) {
         const int index = step.value(QStringLiteral("secret")).toInt();
         const QString object = args.value(QStringLiteral("object")).toString();
@@ -166,6 +158,19 @@ QString valuesText(const QVariantMap &values)
 }
 
 } // namespace
+
+QString Detail::cellClickLine(QJsonObject args)
+{
+    QJsonObject click{ { QStringLiteral("window"), QStringLiteral("@@cell.window") },
+                       { QStringLiteral("x"), QStringLiteral("@@cell.centerX") },
+                       { QStringLiteral("y"), QStringLiteral("@@cell.centerY") } };
+    if (args.contains(QStringLiteral("count")))
+        click.insert(QStringLiteral("count"), args.take(QStringLiteral("count")));
+    QString line = QStringLiteral("{ const cell = model_locate(%1); input_click(%2); }")
+                           .arg(js(args), js(click));
+    return line.replace(QRegularExpression(QStringLiteral("\"@@([a-zA-Z.]+)\"")),
+                        QStringLiteral("\\1"));
+}
 
 QString reproScript(const QJsonObject &recording, const ReproScriptOptions &options)
 {

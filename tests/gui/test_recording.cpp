@@ -371,6 +371,32 @@ TEST_F(RecordingTest, ShowMeRecordsTheUsersTurn)
     stop();
 }
 
+TEST_F(RecordingTest, ShowMeGivesACellsClickAsToolCalls)
+{
+    call(QStringLiteral("app_handover"),
+         { { QStringLiteral("to"), QStringLiteral("show") },
+           { QStringLiteral("message"), QStringLiteral("Show me the row") },
+           { QStringLiteral("window"), QStringLiteral("form") } });
+    const auto *panel = form->findChild<QWidget *>(QStringLiteral("sondeHandoverPanel"));
+    ASSERT_TRUE(panel);
+    list->scrollToTop();
+    QApplication::processEvents();
+    person.click(list->viewport(), list->visualItemRect(list->item(1)).center());
+    auto *handBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverButton"));
+    ASSERT_TRUE(handBack);
+    person.click(handBack);
+
+    const QString t =
+            text(QStringLiteral("event_wait"),
+                 { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("handover") } },
+                   { QStringLiteral("sinceSequence"), 0 } });
+    EXPECT_TRUE(t.contains(QStringLiteral("showed you 1 step(s)"))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral(
+            R"(const cell = model_locate({ object: \"#list\", row: 1 }); input_click()")))
+            << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("cell_click({"))) << t.toStdString();
+}
+
 TEST_F(RecordingTest, OneRecordingAtATime)
 {
     // sonde record first: the agent can't record the user's turn.

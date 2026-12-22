@@ -127,6 +127,9 @@ const chart = ui_open({ template: "strip-chart", objects: { items: "items" },
 input_click({ object: "processButton" });
 const recorded = state_record({ objects: { items: "items" }, series: ["items.done"], durationMs: 2000 });
 expect(recorded, "items.done", "8: the recording follows the items done");
+check(window_screenshot({ window: chart.window }).images.length === 1, "8: a screenshot of the chart");
+check(state_wait({ object: "selectedState", property: "text", equals: "done", timeoutMs: 5000 }),
+      "8: the details follow the selected item's state");
 ui_close({ window: chart.window });
 
 // 9. Freezes and threads -------------------------------------------------------------
@@ -162,5 +165,12 @@ const removed = event_wait({ contains: "Removed", sinceSequence: beforeRemove, t
 check(removed.met && !says(removed, `Removed ${selected}`),
       "11: with the bug planted, Remove takes another item than the one selected");
 object_invoke({ object: "plantBugAction", method: "trigger" });
+const again = model_locate({ object: "itemsTable", row: 1, column: 0 });
+input_click({ window: again.window, x: again.centerX, y: again.centerY });
+const chosen = model_read({ object: "itemsTable", row: 1, rows: 1 }).rows[0].cells[0].display;
+const beforeCheck = event_read({ limit: 0 }).lastSequence;
+input_click({ object: "removeButton" });
+check(event_wait({ contains: `Removed ${chosen}`, sinceSequence: beforeCheck, timeoutMs: 2000 }),
+      "11: without the bug, Remove takes the item selected");
 app_handover({ to: "agent", message: "The tour is over." });
 app_handover({ to: "close" });

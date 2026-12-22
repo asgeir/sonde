@@ -771,19 +771,17 @@ meanwhile (design [0131](../design/0131-what-an-input-logged.md)). In the widget
 demo, with "Ada" typed and Shout checked, a click on Greet:
 
 ```
-Clicked at (210, 189.5) in @0x16ee45400 QMainWindow "Sonde Widgets Demo" on @0x8a706e790 QPushButton#greetButton text="&Greet"
+Clicked at (210, 189.5) in @0x16b46d470 QMainWindow "Sonde Widgets Demo" on @0xa3ce39b90 QPushButton#greetButton text="&Greet"
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0x8a706e790 QPushButton#greetButton
+  press, release: @0xa3ce39b90 QPushButton#greetButton
 Changed:
-  ~ @0x8a735fc90 QLabel#greetingLabel: text "Nobody greeted yet." -> "HELLO, ADA!"
-  ~ @0x8a735fcc0 QListWidget#historyList: count 0 -> 1
-  ~ @0x8a735fc90 QLabel#greetingLabel: minimumSizeHint {"height":15,"width":120} -> {"height":15,"width":75}
-  ~ @0x8a735fd20 QScrollBar: pageStep 10 -> 400
-  ~ @0x8a735fd20 QScrollBar: singleStep 1 -> 81
-  ~ @0x8a735fd80 QScrollBar: pageStep 10 -> 2
-  ~ @0x8a735fc90 QLabel#greetingLabel: sizeHint {"height":15,"width":120} -> {"height":15,"width":75}
+  ~ @0xa3d2b5290 QStatusBar: currentMessage "Ready" -> "Greeted 1 time(s)"
+  ~ @0xa3d2b5200 QLabel#greetingLabel: text "Nobody greeted yet." -> "HELLO, ADA!"
+  ~ @0xa3ce150e0 QListWidget#historyList: count 0 -> 1
+  ~ @0xa3d2b5200 QLabel#greetingLabel: minimumSizeHint {"height":15,"width":120} -> {"height":15,"width":75}
+  ~ @0xa3d2b5200 QLabel#greetingLabel: sizeHint {"height":15,"width":120} -> {"height":15,"width":75}
 Logged:
-  #7 12:11:17.372 info log[demo.ui]: Greeted "Ada" in "Red" (main.cpp:179)
+  #7 17:34:30.396 info log[demo.ui]: Greeted "Ada" in "Red" (main.cpp:179)
 ```
 
 The most telling changes come first: the values people read (text, a
@@ -797,8 +795,9 @@ window only: a click that placed an order may change nothing in it, and
 write a log line, which the `Logged:` block shows.
 
 The comparison reads the properties of Qt's own classes, a `QLabel`'s `text`
-or a `Slider`'s `value`, and the properties declared in QML. It doesn't read
-the C++ properties of the application's own classes, or of a library such as
+or a `Slider`'s `value`, and the properties declared in QML. It also reads a
+status bar's message, as `currentMessage`, though that isn't a property. It
+doesn't read the C++ properties of the application's own classes, or of a library such as
 KDE Frameworks: reading a property runs its getter, and an application's
 getter may expect to be called only the ways the application calls it
 (design [0133](../design/0133-getters-an-input-reads.md)). A label or a
@@ -929,7 +928,8 @@ come first, as its message, and again in `notes`:
 - overlapped by what is drawn over it, from anywhere in the window, which
   gets the clicks there (`itemsAbove` for Qt Quick, `siblingsAbove` for
   widgets);
-- fully transparent, but still taking input.
+- fully transparent, but still taking input;
+- without a size hint, which Qt gives as -1: a plain `QWidget` with no layout.
 
 The rest is the data:
 - For a widget: size hints, minimum and maximum sizes, size policy, the
@@ -1158,6 +1158,9 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
     input_click({"object":"#applyCoupon"})
   ```
 
+  A click on a table's cell is a line that finds the cell, then clicks it,
+  since a cell has no name: `{ const cell = model_locate({ object:
+  "#itemsTable", row: 2 }); input_click({ window: cell.window, x: … }); }`.
   Call the same tools to reproduce it, or put them in a
   [repro script](repro-scripts.md) with a check. "Hand back without it"
   ends the turn and throws the recording away. While `sonde record`

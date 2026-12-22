@@ -12,6 +12,7 @@
 #include <QtGui/QAction>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLayout>
+#include <QtWidgets/QStatusBar>
 
 #include <atomic>
 
@@ -195,6 +196,32 @@ TEST_F(InputChanges, NothingChangedIsSaid)
             << messageOf(r).toStdString();
     EXPECT_TRUE(changesOf(r).isEmpty());
     EXPECT_EQ(countOf(r), 0);
+}
+
+TEST_F(InputChanges, AStatusBarsMessageIsAChange)
+{
+    auto *bar = new QStatusBar;
+    bar->setObjectName(QStringLiteral("bar"));
+    form->layout()->addWidget(bar);
+    bar->showMessage(QStringLiteral("Ready"));
+    button->disconnect(status);
+    QObject::connect(button, &QPushButton::clicked, bar,
+                     [bar] { bar->showMessage(QStringLiteral("Type a name first")); });
+    QCoreApplication::processEvents();
+
+    const QStringList changes =
+            changesOf(call(QStringLiteral("input_click"),
+                           { { QStringLiteral("object"), QStringLiteral("button") } }));
+    EXPECT_EQ(indexOf(changes,
+                      QStringLiteral("QStatusBar#bar: currentMessage \"Ready\" -> "
+                                     "\"Type a name first\"")),
+              0)
+            << changes.join(u'\n').toStdString();
+    const QString inspected =
+            messageOf(call(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("bar") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral("currentMessage: \"Type a name first\"")))
+            << inspected.toStdString();
 }
 
 TEST_F(InputChanges, ObjectSetAndObjectInvokeSayWhatTheyChanged)

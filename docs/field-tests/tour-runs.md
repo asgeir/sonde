@@ -65,7 +65,8 @@ New, reported by the agents and not yet checked:
   click it hadn't made; and chapter 8's details panel keeps the old state after Process
   all (run 1).
 
-Each becomes a bug or a change to `TOUR.md`, with its own test, after a check.
+Each becomes a bug or a change to `TOUR.md`, with its own test, after
+[a check](#the-findings-checked).
 
 ## Run 4: the inactive window
 
@@ -99,6 +100,37 @@ New, reported by the agents and not yet checked:
 
 Found again: the large stall replies, `object_inspect` without a filter, and no way to
 get a widget's centre for chapter 7's drag.
+
+## The findings, checked
+
+Checked on 22 December 2026 against master and today's `TOUR.md`: by reading both, and by
+running the tour's application offscreen on macOS and making the calls. The two stalls were
+looked up in run 4's trace. No new run was made. "Fix what the tour runs found"
+(2026-12-22) then fixed what is marked **still so** or **a bug**, and the chapters'
+wording, all but the size of the stall replies and of `sonde symbolize`'s output, which
+[need a design](../rough-edges.md#open).
+
+| Finding | Verdict |
+|---|---|
+| Ch. 7: the hand-over comes after Reset dial | **Still so.** The dial's binding is gone by then, and only a restart brings it back. The hand-over should come before Reset dial |
+| Ch. 7: no way to get an object's centre | **Mostly answered.** `input_drag` takes `object` as its start, and `input_move` on the slider answers with the point it used. The chapter should say so; no new tool is needed |
+| The "Agent working" panel stays | **As designed,** but `TOUR.md` never says to close it with `app_handover {"to": "close"}` |
+| A recorded step named `cell_click` | **A bug in Sonde.** The `handover` event promises tool calls, and `sonde record`'s script turns the step into `model_locate` and `input_click`, but the event's message prints the step's own name |
+| Ch. 11 ends with the bug turned off, not checked | **Still so.** The chapter should repeat the removal after turning it off |
+| Ch. 11: the hint sends the user to Remove with no filter | **Still so.** The hint should mention the filter |
+| Stall replies too large | **Still so.** One 1.2 s stall in a debug build is 17.6 kB of compact JSON, its samples in both `message` and `data`. `app_status` repeats every recent stall in full |
+| `sonde symbolize` prints every stall in the buffer | **Still so,** with no option for the last one |
+| `object_inspect` without a filter is too large | **Not a problem:** 3.9 kB for `addButton`, and the chapter is there to show the list |
+| A status-bar message is gone before a person looks | **Still so, and worse for an agent:** an input that changes only the status bar's message says "Nothing changed in the window" |
+| Ch. 3: Remove moves the selection to the next row | **Qt's own behaviour.** The chapter should say so |
+| Ch. 8: the details panel keeps the old state after Process all | **A bug in the tour's application,** and not a planted one: `updateDetails()` runs when the current row changes or an item is removed, not when the item's state does |
+| Ch. 8: the guide never sees the chart | **Still so.** The chapter needs a `window_screenshot` |
+| Ch. 4: the trace's Add adds nothing | **On purpose:** the chapter points out the status bar's message. A name typed first would show more |
+| Chapters depend on each other | **Still so** for chapter 3, which needs chapter 2's item, though the user may choose chapters in any order |
+| Ch. 5: size hints of -1, unexplained | **Still so.** It means that the widget has no hint, and neither the reply nor the guide says it |
+| Ch. 9: two stalls for one click | **Wrong.** They began 30 s apart, one for each Process all. The guide read the earlier one again in `app_status` |
+| Ch. 10: a heredoc was refused | **The harness's permissions,** not the tour |
+| The window goes inactive as the user types | **Fixed** by design [0079](../design/0079-activating-a-window-inside-qt.md), after run 4. No run has confirmed it yet |
 
 ## About the harness
 
