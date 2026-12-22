@@ -17,6 +17,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QThread>
+#include <QtQml/QJSEngine>
 #include <QtQml/QQmlComponent>
 #include <QtQuick/QQuickItem>
 
@@ -330,6 +331,7 @@ TEST_F(GuiTest, QmlEvalSeesTheImportsOfATypesOwnFile)
           "import QtQuick\nimport \"components\"\n"
           "Item { id: outerRoot\n"
           "  Panel { id: thePanel; objectName: 'evalPanel' }\n"
+          "  Item { objectName: 'evalNoId' }\n"
           "  Leaf { objectName: 'evalLeaf' } }\n");
     QQmlComponent component(&engine,
                             QUrl::fromLocalFile(base.filePath(QStringLiteral("Outer.qml"))));
@@ -357,7 +359,7 @@ TEST_F(GuiTest, QmlEvalSeesTheImportsOfATypesOwnFile)
               QJsonValue(true)); // a relative import of Panel.qml
     EXPECT_EQ(value(panel, QStringLiteral("panelRoot.speed + speed")), QJsonValue(6));
     EXPECT_EQ(value(panel, QStringLiteral("thePanel.speed")), QJsonValue(3)); // Outer.qml's id
-    EXPECT_EQ(value(panel, QStringLiteral("outerRoot.children.length")), QJsonValue(2));
+    EXPECT_EQ(value(panel, QStringLiteral("outerRoot.children.length")), QJsonValue(3));
     // Inside the file, its imports were in scope already, and still are.
     EXPECT_EQ(value(QStringLiteral("evalDelegate"), QStringLiteral("EvalSettings.objectName")),
               QJsonValue(QStringLiteral("evalSettings")));
@@ -368,6 +370,17 @@ TEST_F(GuiTest, QmlEvalSeesTheImportsOfATypesOwnFile)
     EXPECT_TRUE(resultText(leaf).contains(QStringLiteral("EvalSettings is not defined")))
             << resultText(leaf).toStdString();
     EXPECT_TRUE(resultText(leaf).contains(QStringLiteral("ui_open")))
+            << resultText(leaf).toStdString();
+
+    // An objectName isn't an id: the error says which id to write, or that there is none.
+    const QJsonObject byName = eval(QStringLiteral("evalLeaf"), QStringLiteral("evalPanel.speed"));
+    EXPECT_TRUE(byName.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(byName).contains(QStringLiteral("here its id is thePanel.")))
+            << resultText(byName).toStdString();
+    const QJsonObject noId = eval(QStringLiteral("evalLeaf"), QStringLiteral("evalNoId.width"));
+    EXPECT_TRUE(resultText(noId).contains(QStringLiteral("no id here: give it as 'object'")))
+            << resultText(noId).toStdString();
+    EXPECT_FALSE(resultText(leaf).contains(QStringLiteral("objectName")))
             << resultText(leaf).toStdString();
 
     // Design 0092: a name neither file has isn't run again in the other: what the expression
@@ -822,4 +835,63 @@ TEST_F(ReleasedDelegateTest, ADelegateReadingItsRoleFromTheContextIsReleasedToo)
     ASSERT_TRUE(QTest::qWaitFor([&] { return heldAt(view, 0) == c1; }));
     EXPECT_EQ(ObjectTree::hiddenReason(c0), QStringLiteral("released by its view"));
     EXPECT_TRUE(ObjectTree::hiddenReason(c1).isEmpty());
+}
+
+namespace {
+
+/// @brief The messages Qt logged about a text with no JavaScript engine.
+int &noEngineWarnings()
+{
+    static int count = 0;
+    return count;
+}
+
+/// @brief Counts such a message; drops the others.
+void countNoEngineWarnings(QtMsgType /*type*/, const QMessageLogContext & /*context*/,
+                           const QString &message)
+{
+    if (message.contains(QStringLiteral("no JS engine")))
+        ++noEngineWarnings();
+}
+
+} // namespace
+
+TEST_F(GuiTest, ReadingEveryPropertyMakesQtLogNothingAboutFontInfo)
+{
+    // The text inside a control's label is made by Qt, with no engine, and Qt logs a warning
+    // when its fontInfo is read: the application's log had one for most inputs.
+    QQmlComponent component(&engine);
+    component.setData("import QtQuick.Controls.Fusion\nButton { objectName: 'fontButton'; "
+                      "text: 'Go' }",
+                      QUrl());
+    if (component.isError())
+        GTEST_SKIP() << "QtQuick.Controls.Fusion is not installed";
+    const std::unique_ptr<QObject> root(component.create());
+    ASSERT_TRUE(root) << component.errorString().toStdString();
+    auto *item = qobject_cast<QQuickItem *>(root.get());
+    ASSERT_NE(item, nullptr);
+    item->setParentItem(quick->contentItem());
+    const QObject *plain = nullptr;
+    QObjectList queue{ item };
+    for (qsizetype i = 0; i < queue.size(); ++i) {
+        const QObject *o = queue.at(i);
+        if (o->inherits("QQuickText") && !qjsEngine(o))
+            plain = o;
+        queue += ObjectTree::children(queue.at(i));
+    }
+    ASSERT_NE(plain, nullptr) << "no text without an engine: this tests nothing";
+
+    noEngineWarnings() = 0;
+    const QtMessageHandler before = qInstallMessageHandler(countNoEngineWarnings);
+    EXPECT_FALSE(plain->property("fontInfo").isNull());
+    const int direct = noEngineWarnings();
+    call(QStringLiteral("state_snapshot"),
+         { { QStringLiteral("root"), QStringLiteral("fontButton") } });
+    const QString inspected = text(QStringLiteral("object_inspect"),
+                                   { { QStringLiteral("object"), ObjectTree::idFor(plain) } });
+    qInstallMessageHandler(before);
+    EXPECT_EQ(direct, 1);
+    EXPECT_EQ(noEngineWarnings(), direct);
+    EXPECT_TRUE(inspected.contains(QStringLiteral("fontInfo: QJSValue")))
+            << inspected.toStdString();
 }

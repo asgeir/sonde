@@ -176,6 +176,29 @@ bool definedIn(QQmlEngine *engine, QQmlContext *context, QObject *scope, const Q
     return e.error.isEmpty() && !e.interrupted && e.value.toBool();
 }
 
+/// @brief What to write instead of @p name, which isn't defined for @p o, if it is an object's
+///        objectName: its id, when @p o's file or its own type's has one; else the object
+///        itself, as 'object'. Empty if no object declared in QML has the name.
+QString objectNameHint(QObject *o, const QString &name)
+{
+    if (name.isEmpty())
+        return { };
+    const auto named = find(QLatin1Char('#') + name);
+    if (!named || (*named)->thread() != QThread::currentThread() || !qmlContext(*named))
+        return { };
+    for (const QQmlContext *context : { qmlContext(o), ownFileContext(o) }) {
+        const QString id = context ? context->nameForObject(*named) : QString();
+        if (!id.isEmpty()) {
+            return QStringLiteral(" %1 is an objectName, which QML doesn't look up: here its id "
+                                  "is %2.")
+                    .arg(name, id);
+        }
+    }
+    return QStringLiteral(" %1 is an objectName, which QML doesn't look up, and the object has no "
+                          "id here: give it as 'object'.")
+            .arg(name);
+}
+
 /// @brief The qml_eval tool.
 ToolResult qmlEval(const QJsonObject &args)
 {
@@ -225,11 +248,11 @@ ToolResult qmlEval(const QJsonObject &args)
     }
     if (e.referenceError) {
         return ToolResult::error(
-                QStringLiteral("Error: %1. In scope: the object's properties, and the ids and "
+                QStringLiteral("Error: %1.%2 In scope: the object's properties, and the ids and "
                                "imports of the file that declares it (object_inspect's "
                                "'qml:') and of its own type's file. An application object "
                                "imported elsewhere can be given to ui_open in 'objects'")
-                        .arg(e.error));
+                        .arg(e.error, objectNameHint(o, missingName(e.error))));
     }
     if (!e.error.isEmpty())
         return ToolResult::error(QStringLiteral("Error: ") + e.error);

@@ -100,6 +100,27 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-22: Sonde makes Qt log "fontInfo: item has no JS engine".** Tour run 5: most
+  inputs' replies list, under "Logged:", `QML IconLabel (parent or ancestor of
+  MnemonicLabel): fontInfo: item has no JS engine`. Nothing in the application logs it. In
+  `examples/tour`, `state_snapshot {"root": "levelView"}` alone adds one: it reads
+  every property, and the getter of a text's `fontInfo` warns, apparently because the
+  label inside a button is made without an engine. It goes to the application's own log too,
+  and `event_wait {"minLevel": "warning"}` finds it instead of the application's warning.
+  Fixed in "Fix what tour run 5 found" (2026-12-22): `fontInfo` of a text with no
+  engine isn't read by snapshots, comparisons and `object_inspect`.
+
+- **2026-12-22: `input_drag`'s `x` and `y` aren't what its description says.** They are
+  "in window coordinates", but with `object` they count from the object's corner, while
+  `toX` and `toY` stay in window coordinates. In tour run 5 the guide passed the middle
+  that `input_move` had given and got "Point (1265, 456.5) is outside". Fixed in "Fix what tour run 5 found" (2026-12-22): the description of every pointer tool says it, and so does the error when
+  an `object` was given.
+
+- **2026-12-22: `qml_eval`'s "is not defined" doesn't name the ids it could have used.** In
+  tour runs 4 and 5 the guide wrote `levelSlider.value`, an `objectName`; the id is
+  `slider`. The error says that ids of the file are in scope, but not which. Fixed in "Fix what tour run 5 found" (2026-12-22): the error gives the id of the object with that `objectName`, or says to
+  give the object as `object`.
+
 - **2026-12-22: an input that changes only the status bar says "Nothing changed in the
   window".** Checking the tour runs' findings: in `examples/tour`, `input_click {"object":
   "addButton"}` with the name field empty shows "Type a name first" for 3 s, and the reply

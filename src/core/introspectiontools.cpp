@@ -3,6 +3,7 @@
 
 #include "inputchanges_p.h"
 #include "connections_p.h"
+#include "jsvalues_p.h"
 #include "modelargs_p.h"
 #include "objectnames_p.h"
 #include "objectspec_p.h"
@@ -533,7 +534,7 @@ QStringList propertyLines(QObject *o, const QString &filter, ValueBudget &budget
         const QMetaProperty p = mo->property(i);
         if (!wanted(p.name()))
             continue;
-        out << propertyLine(o, p, shortValue(p.read(o), budget, cut));
+        out << propertyLine(o, p, shortValue(JsValues::readProperty(o, p), budget, cut));
     }
     const auto dynamicNames = o->dynamicPropertyNames();
     for (const QByteArray &name : dynamicNames) {
@@ -756,13 +757,13 @@ ToolResult inspectStructure(const QObject *o, const QString &spec, const QString
         const QMetaProperty p = mo->property(i);
         if (!wanted(p.name()))
             continue;
-        properties.append(
-                QJsonObject{ { QStringLiteral("name"), QString::fromLatin1(p.name()) },
-                             { QStringLiteral("type"), QString::fromLatin1(p.typeName()) },
-                             { QStringLiteral("class"), declaringClass(mo, i) },
-                             { QStringLiteral("value"), variantToJson(p.read(o), budget) },
-                             { QStringLiteral("writable"), p.isWritable() },
-                             { QStringLiteral("dynamic"), false } });
+        properties.append(QJsonObject{
+                { QStringLiteral("name"), QString::fromLatin1(p.name()) },
+                { QStringLiteral("type"), QString::fromLatin1(p.typeName()) },
+                { QStringLiteral("class"), declaringClass(mo, i) },
+                { QStringLiteral("value"), variantToJson(JsValues::readProperty(o, p), budget) },
+                { QStringLiteral("writable"), p.isWritable() },
+                { QStringLiteral("dynamic"), false } });
     }
     const auto dynamicNames = o->dynamicPropertyNames();
     for (const QByteArray &name : dynamicNames) {
@@ -1047,7 +1048,7 @@ ToolResult inspectList(QObject *o, const InspectedObject &who, const QStringList
         const int index = latin.startsWith("_q_") ? -1 : mo->indexOfProperty(latin.constData());
         if (index >= 0) {
             const QMetaProperty p = mo->property(index);
-            const QVariant value = p.read(o);
+            const QVariant value = JsValues::readProperty(o, p);
             out << propertyLine(o, p, shortValue(value, budget, &cut));
             properties.append(
                     QJsonObject{ { QStringLiteral("name"), name },

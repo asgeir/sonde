@@ -21,10 +21,14 @@ and tour)" (2026-12-08) was merged.
 | 2 | none | The harness: a stream event it didn't expect | 0 | 0.5 | — |
 | 3 | 1–11 | The user stopping, after chapter 11 | 15 | 7.2 | $1.19 + $0.04 |
 | 4 | 1–11 | The guide stopping the application, after chapter 11 | 16 | 9.0 | $1.06 + $0.04 |
+| 5 | 1–11 | The user stopping, after chapter 11 | 15 | 7.5 | $1.60 + $0.07 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
 "Keep the trace across restarts, and clearer replies" on its branch.
+
+Run 5 was on 22 December 2026, with the fixes of "Fix what the tour runs found" and with
+[its report](../../tests/tour-run/README.md#the-report): [below](#run-5-after-the-fixes).
 
 Between the runs the harness changed:
 - **After run 1:** the user agent got the guide's tool calls as one line each, as
@@ -130,18 +134,59 @@ wording, all but the size of the stall replies and of `sonde symbolize`'s output
 | Ch. 5: size hints of -1, unexplained | **Still so.** It means that the widget has no hint, and neither the reply nor the guide says it |
 | Ch. 9: two stalls for one click | **Wrong.** They began 30 s apart, one for each Process all. The guide's `event_wait` started from before the first, so it got both |
 | Ch. 10: a heredoc was refused | **The harness's permissions,** not the tour |
-| The window goes inactive as the user types | **Fixed** by design [0079](../design/0079-activating-a-window-inside-qt.md), after run 4. No run has confirmed it yet |
+| The window goes inactive as the user types | **Fixed** by design [0079](../design/0079-activating-a-window-inside-qt.md), after run 4, and run 5 confirmed it |
+
+## Run 5: after the fixes
+
+The user chose its own order: chapters 1, 2, 7, 4, 3, 5, 9, 8, 10, 6 and 11. The guide
+made every call `TOUR.md` lists but one, the click on Reset dial, which the user had
+already made. There were five hand-overs, two of them in chapters that have none.
+
+What the fixes and designs since run 4 changed:
+- **The inactive window is no problem any more.** `Ctrl+N` fired from the background, and
+  the keyboard stayed with the terminal but for the application's start
+  ([0079](../design/0079-activating-a-window-inside-qt.md)). Neither agent complained of it.
+- **The status bar's message** was in the replies, and both agents used it.
+- **Chapter 7's hand-over** came before Reset dial, and the user saw the dial follow and
+  then stop.
+- **Chapter 11** worked on screen: with "an" typed and Mango selected, the user saw
+  "Removed Blueberry". The guide named the cause, took the bug out, and checked.
+
+What it found, checked afterwards unless it says otherwise. All but the stall replies and
+the trace's length were fixed in "Fix what tour run 5 found" (2026-12-22):
+- **Sonde makes Qt log a warning on most inputs,** "fontInfo: item has no JS engine". An
+  input's comparison reads the property, so it shows under "Logged:", and chapter 6's wait
+  for a warning finds it first ([rough edges](../rough-edges.md#open)).
+- **The stall replies are the largest cost again:** 23.8 kB from `app_status`, 21.4 kB from
+  `event_wait` and 9.9 kB from the click itself, a third of all the text the tools
+  answered with. The guide put it first in its feedback.
+- **`input_drag` with an `object` takes `x` and `y` from the object's corner,** but its
+  description said window coordinates. Chapter 7's wording led the guide into it.
+- **Chapter 8 after chapter 9 has nothing to process:** the guide had to add items, which
+  `TOUR.md` doesn't say. By the time the user looked, the chart was flat.
+- **`qml_eval` on `levelDial` with `levelSlider.value`** failed in runs 4 and 5 alike: an
+  `objectName` isn't an id. The error didn't give the right id.
+- **A trace ends after 5 s, and at most 60,** too short for a user's turn in chapter 4,
+  which the guide made up. Reported, not checked.
+
+The guide also reported that the panel's reply box doesn't take the user's text. It does:
+two replies came through, and the others were empty because the user pressed the button
+first.
 
 ## About the harness
 
+- **The user agent still types some messages into the terminal window,** in run 5 too,
+  though its part tells it not to. They are lost: the guide missed the request for the
+  tour, and a question the user typed there after a hand-over. Telling it wasn't enough: since
+  "Fix what tour run 5 found" (2026-12-22), `run.py` passes on what is typed there, which
+  no run has tried yet.
 - The user agent acted on its own as well as at hand-overs: in run 1 it added an item
   before the guide handed it the window, so Sonde didn't record its steps as the user's.
 - A run takes 5 to 10 minutes, not the hour the trial run with a person took, and costs
-  about $1.20. Run 4's 14.3 minutes included building the images; the harness now
+  $1 to $1.70. Run 4's 14.3 minutes included building the images; the harness now
   counts from the conversation.
 - In run 4 the user agent's first message was what it said after typing, not what it
   typed, so the guide got no request until the second exchange. What the user types
-  in the terminal should be what reaches the guide. Since "Report on a tour run (0076)"
-  (2026-12-22), the user agent's part says so; no run has tried it yet.
+  in the terminal should be what reaches the guide.
 - The application's platform is `xcb` and its paths are the container's, while the
   guide's shell is on the host. It puzzled one guide, but did no harm.

@@ -962,6 +962,21 @@ TEST_F(GuiTest, ClickThroughAnOverlayIsExplained)
     EXPECT_TRUE(t.contains(QStringLiteral("Note: the press did not reach"))) << t.toStdString();
 }
 
+TEST_F(GuiTest, APointOutsideWithAnObjectSaysWhatItCountsFrom)
+{
+    // A point of the window, given with an object: the error said only that points are the
+    // window's, and named one the caller hadn't given.
+    const QJsonObject r = call(QStringLiteral("input_move"),
+                               { { QStringLiteral("object"), QStringLiteral("box") },
+                                 { QStringLiteral("x"), 5000 },
+                                 { QStringLiteral("y"), 3 } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).startsWith(QStringLiteral("Point (5000, 3) of ")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("count from its top-left corner")))
+            << resultText(r).toStdString();
+}
+
 TEST_F(GuiTest, DoubleClickAndDragReportDelivery)
 {
     QJsonObject args = centerOf(edit);

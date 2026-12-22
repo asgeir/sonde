@@ -205,7 +205,7 @@ waiting for the result rather than sleeping.
 - `object_at` at the dial's middle (from `window_screenshot {"object": "levelDial"}`)
 - `input_move {"object": "levelSlider"}`: its answer gives the slider's middle, X and Y
 - `input_drag {"object": "levelSlider", "toX": X + 80, "toY": Y}`: from its middle, 80 to
-  the right
+  the right. Leave out `x` and `y`: with an `object`, they count from its corner
 - The user's turn, below, if they want it: before Reset dial, as only a restart binds the
   dial again
 - `input_click {"object": "resetDialButton"}`, then `object_set {"object": "levelSlider",
@@ -241,6 +241,11 @@ own.
   "items"}, "series": ["items.done"], "durationMs": 3000}`
 - `window_screenshot {"window": W}`, to see the chart yourself
 - `ui_close {"window": W}`, with the window `ui_open` gave, when the user has seen it
+
+If chapter 9 came first, every item is processed already, and the button says "Nothing new to
+process": before the click, add some, by typing names with a line break after each into
+`nameEdit`. The chart keeps the last ten seconds, so tell the user to watch it before you
+click.
 
 **Point out:**
 - Sonde comes with instruments, windows in QML that an agent opens inside the application

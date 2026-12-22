@@ -125,9 +125,9 @@ interface InputClickArgs {
     settleMs?: number;
     /** Window. */
     window?: string;
-    /** X in window coordinates. */
+    /** X in 'object' or window. */
     x?: number;
-    /** Y in window coordinates. */
+    /** Y in 'object' or window. */
     y?: number;
 }
 /** Click (or double-click) at a window coordinate or on an object. */
@@ -174,9 +174,9 @@ interface InputScrollArgs {
     settleMs?: number;
     /** Window. */
     window?: string;
-    /** X in window coordinates. */
+    /** X in 'object' or window. */
     x?: number;
-    /** Y in window coordinates. */
+    /** Y in 'object' or window. */
     y?: number;
 }
 /** Turn the mouse wheel over a window coordinate or an object: a Qt event with the modifiers set, not through the platform. */
@@ -203,9 +203,9 @@ interface InputDragArgs {
     via?: unknown[];
     /** Window. */
     window?: string;
-    /** X in window coordinates. */
+    /** X in 'object' or window. */
     x?: number;
-    /** Y in window coordinates. */
+    /** Y in 'object' or window. */
     y?: number;
 }
 /** Press, move in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. A drag the application starts (QDrag) is carried to the end and released there, except on Windows and macOS. */
@@ -220,9 +220,9 @@ interface InputMoveArgs {
     settleMs?: number;
     /** Window. */
     window?: string;
-    /** X in window coordinates. */
+    /** X in 'object' or window. */
     x?: number;
-    /** Y in window coordinates. */
+    /** Y in 'object' or window. */
     y?: number;
 }
 /** Move the pointer (hover) to a window coordinate or an object. */

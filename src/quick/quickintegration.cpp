@@ -880,6 +880,7 @@ void installQuickGuiIntegration()
     }();
     Q_UNUSED(once);
     JsValues::setUnwrapper(unwrapJsValue);
+    JsValues::setEngineCheck([](const QObject *o) { return qjsEngine(o) != nullptr; });
 }
 
 bool qmlEngineExists()

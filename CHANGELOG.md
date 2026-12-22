@@ -21,6 +21,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **Sonde no longer makes Qt log "fontInfo: item has no JS engine".** Snapshots, and the
+  comparison after an input, read that property of the text inside a Qt Quick control, so
+  the warning was in the application's log and in most replies
+  ([driving the application](docs/guide/tools.md#driving-the-application)).
+- **A point outside the window, given with an `object`, says what it counts from:** the
+  object's corner. The pointer tools' descriptions say so too
+  ([driving the application](docs/guide/tools.md#driving-the-application)).
+- **`qml_eval` gives the id** when an expression uses an object's `objectName` in its place
+  ([QML state](docs/guide/tools.md#qml-state-qml_eval)).
 - **An input that changes only a status bar's message says so,** as `currentMessage`,
   where it said "Nothing changed in the window". `state_diff` and `object_inspect` give
   the message too ([driving the application](docs/guide/tools.md#driving-the-application)).
