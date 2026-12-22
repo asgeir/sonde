@@ -161,6 +161,7 @@ supersedes it.
 | [0146](0146-a-drag-that-waits-for-the-mouse.md) | A drag that waits for the mouse | Implemented | 2026-12-22 |
 | [0147](0147-unwinding-a-crash-afterwards.md) | Unwinding a crash afterwards | Implemented | 2026-12-22 |
 | [0148](0148-statuses-that-stay-true.md) | Design statuses that stay true | Implemented | 2026-12-22 |
+| [0149](0149-smaller-stall-replies.md) | Smaller stall replies | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
