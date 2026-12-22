@@ -5,8 +5,9 @@
 | **Status** | Implemented (released in 1.17.0) |
 | **Implemented in** | "Make the design documents consistent for their check (0104)" (2026-12-13), "Check the design documents, the changelog and the branch (0104)" (2026-12-13), "Rules, a roadmap and the guides for the project workflow (0104)" (2026-12-13) |
 | **Created** | 2026-12-13 |
-| **Updated** | 2026-12-13 |
+| **Updated** | 2026-12-22 |
 | **Updates** | [0001](0001-design-documents.md) (decisions and prior art in design documents), [0097](0097-faster-checks.md) (what the hooks run) |
+| **Updated by** | [0148](0148-statuses-that-stay-true.md) (statuses that stay true) |
 | **Related** | [0014](0014-code-style-and-hooks.md) (the hooks), [0054](0054-every-feature-in-a-guide.md) (a check that a document says what it must) |
 
 ## Summary

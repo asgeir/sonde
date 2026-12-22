@@ -11,19 +11,13 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- Nothing started; the next item is the maintainer's choice from "Next".
+- **Design statuses that stay true**
+  ([0148](design/0148-statuses-that-stay-true.md)): a review of the hooks, after five
+  finished designs were found still "Accepted". Accepted; the project-workflow plugin's
+  part comes first.
 
 ## Next
 
-- **A review of the hooks, so that the design roster can't rot.** On 2026-12-22, five
-  finished designs still said "Accepted", three of them "Accepted; implemented", and the
-  open phases of five others were not in this file. `check.py design` passed all of it: it
-  checks that a document and the [roster](design/README.md) agree, not that either is
-  true. The review decides what `tools/check.py` should refuse: "Accepted" on a document
-  that says it is implemented; an Accepted document this file doesn't mention; a commit
-  that names a design's number and leaves its status alone; and a guide that calls
-  something missing after a design added it. `tools/workflow_checks.py` is copied from the
-  project-workflow plugin, so a check for every project belongs there.
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): first check
   [what the runs found](field-tests/tour-runs.md#what-the-runs-found) against today's
