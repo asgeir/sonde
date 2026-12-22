@@ -238,6 +238,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/guifixture.h
         gui/test_windows.cpp
         gui/test_input.cpp
+        gui/test_dragwait.cpp
         gui/test_inputchanges.cpp
         gui/test_inputlogged.cpp
         gui/test_handover.cpp
@@ -337,6 +338,23 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
                      --gtest_filter=GuiTest.DragActivatesAWindowWhoseTransientChildHasTheFocus)
     set_tests_properties(GuiTest.DragActivatesAWindowWhoseTransientChildHasTheFocus.minimal
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    # Qt's real platform on Windows, where a drag waits for the mouse (design 0146). One at a
+    # time, by themselves: they need the keyboard focus, which another window would take.
+    if(WIN32)
+        foreach(test IN ITEMS
+                ADragFromThePressIsEnded
+                ADragFromAMoveIsEnded
+                ADragFromATimerIsEnded
+                ADragWithoutTheFocusIsEnded
+                AClickThatStartsADragIsAnswered
+                ASlowHandlerSeesNothingOfTheGuard)
+            add_test(NAME DragWait.${test}.windows
+                     COMMAND sonde_gui_tests --gtest_filter=DragWait.${test})
+            set_tests_properties(DragWait.${test}.windows PROPERTIES
+                ENVIRONMENT "QT_QPA_PLATFORM=windows" RUN_SERIAL TRUE
+                TIMEOUT ${SONDE_TEST_TIMEOUT})
+        endforeach()
+    endif()
 endif()
 
 # The ticket-triage example (examples/ticket-triage): its ticket server, Chores' own

@@ -454,12 +454,13 @@ QString windowText(QWindow *w);
 /// @param changes changesBefore() when the tool started: the reply says what changed
 ///        (design 0130) and what was logged (design 0131).
 /// @param fields Structured content worked out when the reply is (focusFields()), if any.
-/// @param failed Whether the result is an error: the input didn't do what was asked, as a
-///        drag cancelled because a point never appeared (design 0144).
+/// @param failed Asked last: whether the result is an error, as the input didn't do what was
+///        asked. A drag was cancelled because a point never appeared (design 0144), or ended
+///        because Windows waits for the real mouse (design 0146). Never one if empty.
 void finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
                        const Inactive &inactive, const QPointer<QWindow> &modalBefore,
                        const ChangesBefore &changes, std::function<QJsonObject()> fields = { },
-                       bool failed = false);
+                       std::function<bool()> failed = { });
 
 /// @brief Answers an input tool's call if, while it delivers, a nested event loop runs for
 ///        the settle time (at least 100 ms): a modal dialog's exec(), a menu's, a drag's
