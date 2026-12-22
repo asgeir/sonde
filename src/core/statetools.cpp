@@ -2,6 +2,7 @@
 /// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application state.
 
 #include "extravalues_p.h"
+#include "jsvalues_p.h"
 #include "freeze_p.h"
 #include "inputchanges_p.h"
 #include "objectspec_p.h"
@@ -454,7 +455,7 @@ QMap<QString, Detail::Value> propertyValues(const QObject *o, SnapshotProperties
             continue;
         if (which == SnapshotProperties::QtAndQml && !readByInputs(p.enclosingMetaObject()))
             continue;
-        QVariant v = p.read(o);
+        QVariant v = JsValues::readProperty(o, p);
         Detail::Value value;
         if (asRead && keepsAsRead(v)) {
             value.raw = std::move(v);

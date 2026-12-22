@@ -276,6 +276,22 @@ exec docker exec -i -w "$folder" {self.container} {SONDE_IN_CONTAINER} "$@"
         """The user has typed an answer: the terminal is the active window again."""
         self.exec("xdotool", "search", "--name", "^terminal$", "windowactivate", "--sync")
 
+    def typed_in_terminal(self):
+        """What the user typed into the terminal's window since its last turn, which a person's
+        agent would get. The marker comes after it, so when terminal.sh has seen the marker,
+        everything typed before it is in the file."""
+        sent = "/home/app/typed.txt.sent"
+        self.exec("xdotool", "key", "Return")  # ends a line left unfinished
+        self.exec("xdotool", "type", "--delay", "10", "--", "[sent]\n")
+        deadline = time.time() + 30
+        while self.exec("test", "-e", sent).returncode != 0:
+            if time.time() > deadline:
+                raise RuntimeError("the terminal didn't take what was typed")
+            time.sleep(0.1)
+        text = self.exec("cat", sent).stdout
+        self.exec("rm", sent)
+        return text.strip()
+
     def start_agents(self):
         a = self.args
         guide_config = os.path.join(self.tour, ".mcp.json")
@@ -317,7 +333,9 @@ exec docker exec -i -w "$folder" {self.container} {SONDE_IN_CONTAINER} "$@"
     def user_turn(self, prompt):
         turn = take_turn(self.user, prompt)
         self.activate_terminal()
-        reply = turn.result.get("result") or ""
+        # Typed first: what follows is often only "I've sent the agent my note".
+        reply = "\n\n".join(p for p in (self.typed_in_terminal(),
+                                        turn.result.get("result") or "") if p)
         self.say("user", "\n\n".join([p for p in turn.parts if p.startswith("\u23fa")]
                                       + [reply]))
         return reply

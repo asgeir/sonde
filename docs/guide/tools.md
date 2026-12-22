@@ -1003,7 +1003,8 @@ QML context, as a binding on it would:
 
 A JavaScript array or object in a `property var` reads as what it holds,
 in `qml_eval` and `object_inspect` alike. Assignments work too, and change
-the application. An expression that runs
+the application. A name in the expression is an id, not an `objectName`: if
+you give an object's `objectName`, the error says which id it has. An expression that runs
 longer than `timeoutMs` (2 s by default) is interrupted, so a runaway loop
 can't freeze the application. For objects declared in QML, `object_inspect`
 shows where: `qml: qrc:/qt/qml/MyApp/Main.qml, id: inner`.

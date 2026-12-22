@@ -1728,6 +1728,13 @@ Unwrapper &unwrapper()
     return u;
 }
 
+/// @brief The engine check the Quick library set, if any.
+EngineCheck &engineCheck()
+{
+    static EngineCheck check;
+    return check;
+}
+
 } // namespace
 
 void setUnwrapper(Unwrapper u)
@@ -1740,6 +1747,23 @@ std::optional<QVariant> unwrap(const QVariant &value)
 {
     const Unwrapper &u = unwrapper();
     return u ? u(value) : std::nullopt;
+}
+
+void setEngineCheck(EngineCheck hasEngine)
+{
+    engineCheck() = std::move(hasEngine);
+}
+
+QVariant readProperty(const QObject *object, const QMetaProperty &property)
+{
+    // By name first, which rules out nearly every property at its first letters.
+    if (qstrcmp(property.name(), "fontInfo") == 0
+        && qstrcmp(property.typeName(), "QJSValue") == 0) {
+        const EngineCheck &hasEngine = engineCheck();
+        if (hasEngine && !hasEngine(object))
+            return { };
+    }
+    return property.read(object);
 }
 
 } // namespace Sonde::JsValues

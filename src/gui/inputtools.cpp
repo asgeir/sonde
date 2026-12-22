@@ -141,9 +141,9 @@ QJsonObject pointerSchema(const QJsonObject &extra)
         { QStringLiteral("object"),
           Schema::property(JsonType::String, QStringLiteral("Object spec to target.")) },
         { QStringLiteral("x"),
-          Schema::property(JsonType::Number, QStringLiteral("X in window coordinates.")) },
+          Schema::property(JsonType::Number, QStringLiteral("X in 'object' or window.")) },
         { QStringLiteral("y"),
-          Schema::property(JsonType::Number, QStringLiteral("Y in window coordinates.")) },
+          Schema::property(JsonType::Number, QStringLiteral("Y in 'object' or window.")) },
         { QStringLiteral("modifiers"), modifiersProperty() },
         { QStringLiteral("settleMs"), settleProperty() },
     };
@@ -301,6 +301,26 @@ bool checkTarget(const Target &t, QString *error)
     return true;
 }
 
+/// @brief The error for @p xy, counted from the corner of @p t's object, when that is
+///        outside the window: it is often a window's point given with an object.
+QString outsideObjectsWindow(const Target &t, const QPointF &xy, const TargetKeys &keys)
+{
+    return QStringLiteral("Point (%1, %2) of %3 is (%4, %5) in the window, outside %6 (size "
+                          "%7x%8). With '%9', ")
+                   .arg(xy.x())
+                   .arg(xy.y())
+                   .arg(t.description)
+                   .arg(t.pos.x())
+                   .arg(t.pos.y())
+                   .arg(Gui::describeWindow(t.window))
+                   .arg(t.window->width())
+                   .arg(t.window->height())
+                   .arg(keys.object)
+            + QStringLiteral("'%1' and '%2' count from its top-left corner: leave them out for "
+                             "its middle, or leave out '%3' to give a point of the window.")
+                      .arg(keys.x, keys.y, keys.object);
+}
+
 /// @brief Whether @p object is a Graphics View item, or a stand-in below one.
 ///
 /// The view itself, its viewport and a widget in a proxy are not: they get their events as
@@ -369,8 +389,11 @@ std::optional<Target> resolveTarget(const QJsonObject &args, QString *error,
         t.window = *window;
         t.pos = xy;
     }
-    if (!checkTarget(t, error))
+    if (!checkTarget(t, error)) {
+        if (hasX && t.object && t.window->isVisible())
+            *error = outsideObjectsWindow(t, xy, keys);
         return std::nullopt;
+    }
     if (t.object && inGraphicsView(t.object)) {
         const QObjectList under = Gui::objectsAt(t.window, t.pos);
         t.itemOnTop = !under.isEmpty() && isOrIsInside(under.first(), t.object);

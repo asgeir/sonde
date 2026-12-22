@@ -287,7 +287,8 @@ three hand-overs, and the planted bug found by the user on screen
 
 Phase 2's report is `tests/tour-run/report.py`, in "Report on a tour run (0076)"
 (2026-12-22). The first runs' findings were checked and fixed before it, in "Fix what the
-tour runs found" (2026-12-22). New runs with the report are still to be made. Changes from
+tour runs found" (2026-12-22). The first run with the report, run 5,
+is in [the field test](../field-tests/tour-runs.md#run-5-after-the-fixes). Changes from
 the design above:
 - **The transcript, more than the trace.** The guide's transcript has the same calls and
   answers as Sonde's trace, with the guide's words between them, which place a call in its
@@ -299,9 +300,11 @@ the design above:
   run so far complained of them.
 - **The report has a unit test,** `TourRun.Report`, which also checks that `TOUR.md`'s calls
   can still be read. The runs stay out of CI.
-- **The user agent writes its messages itself.** In run 4 it typed its request into the
-  terminal window with `type_text`, and the guide got "I've sent the request" instead. Its
-  part now says that its message is what reaches the agent.
+- **The user agent is told to write its messages itself.** In run 4 it typed its request
+  into the terminal window with `type_text`, and the guide got "I've sent the request"
+  instead. Its part now says that its message is what reaches the agent. Run 5 showed that
+  this isn't enough: since "Fix what tour run 5 found" (2026-12-22), `terminal.sh` keeps
+  what is typed in that window, and `run.py` passes it on.
 
 ## References
 

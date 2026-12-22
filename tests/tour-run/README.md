@@ -51,7 +51,8 @@ the calls' answers. It also does three other things:
   while their agent waits. What the user types meanwhile reaches the guide with
   its next message.
 - **After each of the user's answers:** it activates the terminal window, as typing
-  the answer would.
+  the answer would. If the user also typed into that window with `type_text`, the
+  guide gets that text first (`terminal.sh` keeps it), then the answer.
 - **At the end:** it asks each agent for feedback.
 
 A run ends at the first of these:
