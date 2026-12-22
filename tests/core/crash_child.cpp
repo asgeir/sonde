@@ -160,8 +160,8 @@ Q_NEVER_INLINE void sondeCrashChildHoldsText()
     constexpr const char *kText = "correct horse battery staple, correct horse battery staple";
     for (std::size_t i = 0; i <= std::strlen(kText); ++i)
         text.at(i) = kText[i]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    *static_cast<volatile int *>(nullptr) =
-            text.front(); // NOLINT(clang-analyzer-core.NullDereference)
+    // NOLINTNEXTLINE(clang-analyzer-core.NullDereference): the point of it
+    *static_cast<volatile char *>(nullptr) = text.front();
 }
 
 /// @brief Crashes in the way @p how names; returns if it names none of these.
