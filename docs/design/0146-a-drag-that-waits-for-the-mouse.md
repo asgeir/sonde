@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "End a drag that waits for the real mouse on Windows (0146)" (2026-12-22) |
 | **Created** | 2026-12-22 |
 | **Updated** | 2026-12-22 |
 | **Related** | [0092](0092-tools-that-do-what-they-say.md) (answering while a nested loop runs), [0134](0134-beliefs-at-the-point-of-choice.md) (what `input_drag` says of a `QDrag`), [0140](0140-why-no-drag-started.md) (why no drag started), [0144](0144-a-drag-into-a-popup.md) (a drag that is cancelled) |
@@ -202,6 +203,25 @@ calls are answered today, and scripts may rely on that.
   application.
 - **Reporting it to Qt.** A wait with no limit is hard on any test tool, `QTest`
   included, and worth a report. It wouldn't help the versions people use now.
+
+## Implementation notes
+
+"End a drag that waits for the real mouse on Windows (0146)" (2026-12-22):
+
+- **The guard** is `DragGuard` in `src/gui/dragguard.cpp`. `DragWatch` has it from the
+  press until the reply is made, so a drag that starts during the settle time is ended
+  too, and the call then fails like the others: whether the reply is an error is now
+  asked when it is made.
+- **`input_click` has a `DragWatch`** on Windows only, for its line.
+- **The first line of the reply** is "Pressed at … and released at …" when Sonde ended
+  the drag, as for one that is cancelled (0144), not "Dragged from … to …".
+- **A drag a timer starts** is noticed when Qt deletes the `QDrag`, on every platform.
+- **The test without the focus** takes the keyboard focus from the window
+  (`SetFocus(nullptr)`), so that Qt waits on all the thread's windows, as it does in the
+  background. No test has another application in front.
+- **Checked on the runner:** the six tests, three times over. With the native filter
+  switched off, the one with a slow handler failed, with two moves the application
+  shouldn't have seen.
 
 ## Open questions
 

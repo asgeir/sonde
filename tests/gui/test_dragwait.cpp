@@ -147,7 +147,6 @@ protected:
     void expectEnded(const QJsonObject &reply)
     {
         const QString t = resultText(reply);
-        qWarning().noquote() << "REPLY" << t;
         EXPECT_EQ(m_source->started, 1) << t.toStdString();
         EXPECT_EQ(m_source->ended, 1) << t.toStdString();
         EXPECT_TRUE(t.contains(QStringLiteral("The application started a drag (QDrag); Sonde "

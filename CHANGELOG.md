@@ -72,6 +72,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **On Windows, `input_drag` and `input_click` no longer freeze an application that
+  starts a `QDrag`.** Before it begins a drag there, Qt waits for the real mouse to move
+  and does nothing else, so the application hung, and Sonde with it, until someone
+  touched the mouse. Sonde now ends that wait after about 100 ms: the drag ends without a
+  drop, the reply says so, and `input_drag` fails
+  ([driving the application](docs/guide/tools.md#driving-the-application), design 0146).
+- **`input_drag` notices a drag that a timer starts between two of its moves,** instead
+  of saying "No QDrag started"
+  ([driving the application](docs/guide/tools.md#driving-the-application), design 0146).
 - **An input's walk of the window after it has a time limit too,** twice the one before
   it, so a click that builds a large page doesn't hold the application up
   ([what did that change?](docs/guide/tools.md#what-did-that-change)).
