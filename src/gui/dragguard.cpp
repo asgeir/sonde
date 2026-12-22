@@ -164,25 +164,27 @@ DragGuard::DragGuard(QWindow *window)
         d = std::make_unique<Private>(window);
 }
 
+bool DragGuard::acted() const
+{
+    return d && d->acted();
+}
+
 #else
 
 /// @brief Nothing: only Windows needs the guard.
 class DragGuard::Private
 {
-public:
-    /// @brief Never.
-    static bool acted() { return false; }
 };
 
 DragGuard::DragGuard(QWindow * /*window*/) { }
 
+bool DragGuard::acted() const
+{
+    return false;
+}
+
 #endif
 
 DragGuard::~DragGuard() = default;
-
-bool DragGuard::acted() const
-{
-    return d && d->acted();
-}
 
 } // namespace Sonde

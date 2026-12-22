@@ -100,6 +100,7 @@ public:
 class DragWait : public GuiTest
 {
 protected:
+    /// @brief Skips where a drag doesn't wait for the mouse.
     void SetUp() override
     {
         GuiTest::SetUp();
