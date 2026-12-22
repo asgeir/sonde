@@ -46,7 +46,9 @@ USERS = {
         "have set aside an hour for it and want to see the whole tour, unless it gets stuck. "
         "You don't know Sonde's tools or how the tour goes.\n\n"
         "What you can do: the messages you get are what your agent writes in the terminal; "
-        "what you answer is what you type back. As in a terminal, they include a line for "
+        "what you answer is what you type back. Write it as your message: type_text is for "
+        "typing in the application, and your agent never sees what it types in the terminal. "
+        "As in a terminal, the agent's messages include a line for "
         "each tool call the agent made (marked with \u23fa), in order with its text; the "
         "calls' answers aren't shown. You see your screen only with the screenshot tool, and act on it only "
         "with the mouse and keyboard tools, as a person would. Typing your answer happens in "
@@ -465,7 +467,8 @@ def main():
     finally:
         summary = run.finish(ended, exchanges)
     print(f"ended by {summary['ended']} after {summary['exchanges']} exchanges, "
-          f"{summary['minutes']} min; records in {run.out}")
+          f"{summary['minutes']} min; records in {run.out}\n"
+          f"report: python3 tests/tour-run/report.py {run.out}")
     return 0 if not ended.startswith(("an error", "interrupted")) else 1
 
 

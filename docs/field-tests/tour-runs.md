@@ -128,7 +128,7 @@ wording, all but the size of the stall replies and of `sonde symbolize`'s output
 | Ch. 4: the trace's Add adds nothing | **On purpose:** the chapter points out the status bar's message. A name typed first would show more |
 | Chapters depend on each other | **Still so** for chapter 3, which needs chapter 2's item, though the user may choose chapters in any order |
 | Ch. 5: size hints of -1, unexplained | **Still so.** It means that the widget has no hint, and neither the reply nor the guide says it |
-| Ch. 9: two stalls for one click | **Wrong.** They began 30 s apart, one for each Process all. The guide read the earlier one again in `app_status` |
+| Ch. 9: two stalls for one click | **Wrong.** They began 30 s apart, one for each Process all. The guide's `event_wait` started from before the first, so it got both |
 | Ch. 10: a heredoc was refused | **The harness's permissions,** not the tour |
 | The window goes inactive as the user types | **Fixed** by design [0079](../design/0079-activating-a-window-inside-qt.md), after run 4. No run has confirmed it yet |
 
@@ -141,6 +141,7 @@ wording, all but the size of the stall replies and of `sonde symbolize`'s output
   counts from the conversation.
 - In run 4 the user agent's first message was what it said after typing, not what it
   typed, so the guide got no request until the second exchange. What the user types
-  in the terminal should be what reaches the guide.
+  in the terminal should be what reaches the guide. Since "Report on a tour run (0076)"
+  (2026-12-22), the user agent's part says so; no run has tried it yet.
 - The application's platform is `xcb` and its paths are the container's, while the
   guide's shell is on the host. It puzzled one guide, but did no harm.
