@@ -11,6 +11,8 @@
 #   no-rtti the libraries, programs and tests built as an application without RTTI or
 #           exceptions builds them (-fno-rtti -fno-exceptions), then the unit and smoke tests
 #   chaos   the chaos test, in a disposable container (design 0029)
+#   fuzz    builds the fuzzers and runs each on its seeds (tests/fuzz/run.py --seeds): that they
+#           build and their checks hold, not a search for new inputs
 #   docker  Debian's packaged Qt 6.8, and the container workflows (tests/docker_test.py)
 #   tsan    ThreadSanitizer: unit, smoke and chaos tests (tests/tsan/ci.sh, design 0032)
 #
@@ -485,6 +487,22 @@ jobs:
           path: build-chaos-out/
           if-no-files-found: ignore
 
+  # Nothing else builds the fuzzers, and they once stayed broken for twelve days.
+  fuzz:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Build the fuzzers in their container, and run each on its seeds
+        run: python tests/fuzz/run.py --seeds
+
   docker:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -560,7 +578,7 @@ jobs:
   # its `if` is never expanded, so its checks (test (Linux, ...) and so on) never report.
   ci-ok:
     if: always()
-    needs: [changes, test, lint, no-rtti, chaos, docker, tsan]
+    needs: [changes, test, lint, no-rtti, chaos, fuzz, docker, tsan]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

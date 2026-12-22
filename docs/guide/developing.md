@@ -605,6 +605,7 @@ a Debian container. You need Docker:
 ```bash
 python3 tests/fuzz/run.py                 # all targets, 60 s each
 python3 tests/fuzz/run.py --seconds 600 fuzz_jsonrpc
+python3 tests/fuzz/run.py --seeds         # each seed once, as CI does
 ```
 
 The script builds the `sonde-fuzz` image from
@@ -613,6 +614,11 @@ with AddressSanitizer and UndefinedBehaviorSanitizer. The inputs a run finds
 interesting are kept in `build-fuzz/corpus/<target>/` and reused next time,
 so later runs start where earlier ones stopped. The hand-written starting
 inputs ("seeds") are in `tests/fuzz/corpus/<target>/` and are always included.
+
+CI's fuzz job builds the targets and runs each on its seeds, so a change that breaks a
+target, or a check in it that is out of date, fails there. It doesn't look for new inputs:
+run the fuzzers yourself when you change what they feed. A new target needs at least one
+seed.
 
 When a target crashes, the script prints the report and the input is saved in
 `build-fuzz/crashes/`. To reproduce it:
@@ -945,6 +951,7 @@ expand a skipped matrix job, so `test (Linux, ...)` never reports when it is ski
 | packages | the libraries in Debug, Release beside them, and shared, each with the package test | Windows with Qt 6.8 and MSVC |
 | lint | design documents, changelog and secrets, format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
+| fuzz | the [fuzzers](#fuzzing) built, and each run on its seeds (`tests/fuzz/run.py --seeds`) | Linux, in a container |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
 | tsan | the unit, smoke and chaos tests under ThreadSanitizer ([below](#threadsanitizer-on-every-pull-request)) | Linux, in a container |
 
