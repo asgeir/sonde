@@ -321,6 +321,17 @@ TEST_F(SlotsTest, ASignalConnectedOnlyToFunctorsSaysHowManyWerentSeen)
     EXPECT_FALSE(signalRow.contains(QStringLiteral("atMost"))) << dump({ signalRow });
 }
 
+namespace {
+
+/// @brief Waits until the slot running on @p object's thread, another one, has returned: its
+///        delivery is recorded then, not when it did what a test waited for.
+void waitForSlotToReturn(QObject *object)
+{
+    QMetaObject::invokeMethod(object, [] { }, Qt::BlockingQueuedConnection);
+}
+
+} // namespace
+
 TEST_F(SlotsTest, AQueuedChainAcrossTwoThreadsIsATreeByCause)
 {
     // The design's example: a click saved on an "io" thread, which reports back.
@@ -336,6 +347,7 @@ TEST_F(SlotsTest, AQueuedChainAcrossTwoThreadsIsATreeByCause)
     const QJsonObject started = start();
     emitter->poke();
     ASSERT_TRUE(waitUntil([&] { return statusBar.calls == 1; }));
+    waitForSlotToReturn(saver);
     const QJsonObject stopped = stop(started);
     const QList<QJsonObject> all = events(started);
 
@@ -457,6 +469,7 @@ TEST_F(SlotsTest, ADeliveryWaitingAsTheTraceStartsIsTheBlindSpot)
     emitter->poke();
     hold.release();
     ASSERT_TRUE(waitUntil([&] { return calls.load() == 2; }));
+    waitForSlotToReturn(receiver);
     stop(started);
     const QList<QJsonObject> runs = deliveries(events(started));
     ASSERT_EQ(runs.size(), 2) << dump(runs);
@@ -673,6 +686,7 @@ TEST_F(SlotsTest, ABlockingQueuedDeliveryIsRecorded)
     const QJsonObject started = start();
     emitter->poke();
     ASSERT_TRUE(waitUntil([&] { return statusBar.calls == 1; }));
+    waitForSlotToReturn(saver);
     stop(started);
     const QList<QJsonObject> runs = deliveries(events(started));
     ASSERT_EQ(runs.size(), 2) << dump(runs);
