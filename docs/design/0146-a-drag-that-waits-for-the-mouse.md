@@ -212,14 +212,19 @@ calls are answered today, and scripts may rely on that.
   press until the reply is made, so a drag that starts during the settle time is ended
   too, and the call then fails like the others: whether the reply is an error is now
   asked when it is made.
+- **The reply says "it ended without a drop", not "Sonde ended it".** On the runner, one
+  drag in about 20 ended before the guard posted: Windows makes a move with no button
+  itself, as when a window opens under a pointer that stands still, and a person may move
+  the mouse. The drag failed all the same, so on Windows every drag that ends without a
+  drop has the line, `"ended": "platform"` and D3's error, whoever ended it.
 - **`input_click` has a `DragWatch`** on Windows only, for its line.
 - **The first line of the reply** is "Pressed at … and released at …" when Sonde ended
-  the drag, as for one that is cancelled (0144), not "Dragged from … to …".
+  or Windows ended the drag, as for one that is cancelled (0144), not "Dragged from … to …".
 - **A drag a timer starts** is noticed when Qt deletes the `QDrag`, on every platform.
 - **The test without the focus** takes the keyboard focus from the window
   (`SetFocus(nullptr)`), so that Qt waits on all the thread's windows, as it does in the
   background. No test has another application in front.
-- **Checked on the runner:** the six tests, three times over. With the native filter
+- **Checked on the runner:** the six tests, ten times over. With the native filter
   switched off, the one with a slow handler failed, with two moves the application
   shouldn't have seen.
 

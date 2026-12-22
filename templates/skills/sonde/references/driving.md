@@ -33,8 +33,8 @@ its centre); see [Coordinates and screenshots](finding.md#coordinates-and-screen
   same in `drag` in the structured content.
 - On Windows a drag the application starts can't be dropped, and Sonde ends it, so
   that the application doesn't freeze ([Limitations](troubleshooting.md#limitations)).
-  `input_drag` then fails: "The application started a drag (QDrag); Sonde ended it
-  without a drop: on Windows Qt waits for the real mouse before it begins one", and
+  `input_drag` then fails: "The application started a drag (QDrag); it ended without
+  a drop: on Windows Qt waits for the real mouse before it begins one", and
   `drag` has `"ended": "platform"`. `input_click` on something that starts its drag on
   the press has the same line, and doesn't fail: the click was delivered.
 - When no drag started, the reply says whether Sonde's events gave the

@@ -1057,9 +1057,10 @@ public:
     /// @brief Whether the application's QDrag was found.
     bool started() const { return m_started; }
 
-    /// @brief Whether Sonde ended the application's drag, which waited for the real mouse
-    ///        (design 0146).
-    bool ended() const { return m_started && !m_dropEvent && m_guard && m_guard->acted(); }
+    /// @brief Whether the application's drag ended without a drop because it waited for the
+    ///        real mouse (design 0146). Not only when the guard ended it: Windows makes moves
+    ///        with no button too, as when a window opens under a pointer that stands still.
+    bool ended() const { return m_started && !m_dropEvent && dragWaitsForMouse(); }
 
     /// @brief The reply's line about the drag, starting with a line break.
     QString line()
@@ -1070,7 +1071,7 @@ public:
         QString text = QStringLiteral("\nThe application started a drag (QDrag); ");
         if (ended()) {
             return text
-                    + QStringLiteral("Sonde ended it without a drop: on Windows Qt waits for the "
+                    + QStringLiteral("it ended without a drop: on Windows Qt waits for the "
                                      "real mouse before it begins one.");
         }
         if (appKitRunsDragLoop() && !m_dropEvent) {

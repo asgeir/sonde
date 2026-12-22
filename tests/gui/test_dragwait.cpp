@@ -143,15 +143,15 @@ protected:
         return call(QStringLiteral("input_drag"), args);
     }
 
-    /// @brief Checks that @p reply says Sonde ended the one drag, and that the application
+    /// @brief Checks that @p reply says the one drag ended, and that the application
     ///        goes on: its button takes the next click.
     void expectEnded(const QJsonObject &reply)
     {
         const QString t = resultText(reply);
         EXPECT_EQ(m_source->started, 1) << t.toStdString();
         EXPECT_EQ(m_source->ended, 1) << t.toStdString();
-        EXPECT_TRUE(t.contains(QStringLiteral("The application started a drag (QDrag); Sonde "
-                                              "ended it without a drop")))
+        EXPECT_TRUE(t.contains(QStringLiteral("The application started a drag (QDrag); it "
+                                              "ended without a drop: on Windows")))
                 << t.toStdString();
         EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
         const QJsonObject next = call(QStringLiteral("input_click"),

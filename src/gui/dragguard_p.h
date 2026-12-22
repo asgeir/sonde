@@ -31,8 +31,8 @@ public:
     ~DragGuard();
     Q_DISABLE_COPY_MOVE(DragGuard)
 
-    /// @brief Whether it found the main thread standing still, and posted: a drag that began
-    ///        in this time was ended by it.
+    /// @brief Whether it found the main thread standing still, and posted. For the tests: a
+    ///        drag may end by a move that Windows made, before the guard posts.
     bool acted() const;
 
 private:
