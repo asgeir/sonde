@@ -4,8 +4,8 @@
 |---|---|
 | **Status** | Active |
 | **Created** | 2026-11-29 |
-| **Updated** | 2026-12-13 |
-| **Updated by** | [0104](0104-adopting-the-project-workflow.md) (decisions and prior art in design documents) |
+| **Updated** | 2026-12-22 |
+| **Updated by** | [0104](0104-adopting-the-project-workflow.md) (decisions and prior art in design documents), [0148](0148-statuses-that-stay-true.md) (statuses that stay true) |
 | **Related** | Every document in [this directory](README.md) |
 
 ## Summary
