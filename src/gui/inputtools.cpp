@@ -1013,10 +1013,8 @@ public:
 
     /// @brief Notes the press the drag starts with: where, with which button, and where the
     ///        keyboard focus was, for the checks when no drag starts (design 0140).
-    ///        From now on a drag that would freeze the application is ended (design 0146).
     void setPress(QPointF pos, Qt::MouseButton button, QWindow *window)
     {
-        m_guard.emplace(window);
         m_pressPos = pos;
         m_button = button;
         QWindow *focus = QGuiApplication::focusWindow();
@@ -1026,6 +1024,17 @@ public:
         } else if (!m_focusHere) {
             m_focus = QStringLiteral("the keyboard focus was in %1").arg(windowText(focus));
         }
+    }
+
+    /// @brief Before input of @p call to @p window: from now on a drag that would freeze the
+    ///        application is ended, until the call was answered (design 0146). Again before
+    ///        each input: some may be left after that, when a dialog closes.
+    void guard(QWindow *window, const ToolCall &call)
+    {
+        if (!dragWaitsForMouse() || (m_guard && m_guard->watching()))
+            return;
+        m_acted = guardActed();
+        m_guard.emplace(window, [call] { return call.isFinished() || call.isCancelled(); });
     }
 
     /// @brief Notes that Sonde is about to deliver an event of @p type: its first receiver is
@@ -1044,6 +1053,7 @@ public:
         for (const QPointer<QObject> &o : std::as_const(m_children)) {
             if (const auto *drag = qobject_cast<const QDrag *>(o.data())) {
                 m_started = true;
+                m_drag = drag;
                 connect(drag, &QDrag::actionChanged, this, [this](Qt::DropAction action) {
                     m_action = action;
                     m_actionKnown = true;
@@ -1060,7 +1070,11 @@ public:
     /// @brief Whether the application's drag ended without a drop because it waited for the
     ///        real mouse (design 0146). Not only when the guard ended it: Windows makes moves
     ///        with no button too, as when a window opens under a pointer that stands still.
-    bool ended() const { return m_started && !m_dropEvent && dragWaitsForMouse(); }
+    ///        Not for a QDrag that was only made: Qt deletes later one it ran.
+    bool ended() const
+    {
+        return m_started && !m_dropEvent && dragWaitsForMouse() && (m_ran || guardActed());
+    }
 
     /// @brief The reply's line about the drag, starting with a line break.
     QString line()
@@ -1130,19 +1144,7 @@ public:
                 notePointer(receiver, asMouseEvent(event));
             break;
         case QEvent::DeferredDelete:
-            // A QDrag with no source (no parent) isn't among the objects created, and Qt
-            // ignores it: QDragManager::drag() deletes it later and starts nothing.
-            if (const auto *drag = qobject_cast<const QDrag *>(receiver); drag && !m_started) {
-                if (!drag->source()) {
-                    if (m_sourceless < kMaxDragChildren)
-                        ++m_sourceless;
-                } else if (m_children.contains(receiver)) {
-                    // One that a timer started and that ended before anything looked for it
-                    // (design 0146).
-                    m_started = true;
-                    m_children.clear();
-                }
-            }
+            noteDeleted(receiver);
             break;
         case QEvent::ChildAdded:
             if (!m_started && m_children.size() < kMaxDragChildren) {
@@ -1169,6 +1171,35 @@ public:
     }
 
 private:
+    /// @brief Notes that Qt deletes @p object, which it was told to do later, if that is a
+    ///        QDrag.
+    void noteDeleted(QObject *object)
+    {
+        const auto *drag = qobject_cast<const QDrag *>(object);
+        if (!drag)
+            return;
+        if (m_started) {
+            if (m_drag == drag)
+                m_ran = true;
+            return;
+        }
+        // A QDrag with no source (no parent) isn't among the objects created, and Qt ignores
+        // it: QDragManager::drag() deletes it later and starts nothing.
+        if (!drag->source()) {
+            if (m_sourceless < kMaxDragChildren)
+                ++m_sourceless;
+        } else if (m_children.contains(object)) {
+            // One that a timer started and that ended before anything looked for it (design
+            // 0146).
+            m_started = true;
+            m_ran = true;
+            m_children.clear();
+        }
+    }
+
+    /// @brief Whether a guard found the application waiting.
+    bool guardActed() const { return m_acted || (m_guard && m_guard->acted()); }
+
     /// @brief The platform's drag distance, in pixels.
     static int dragDistance() { return QGuiApplication::styleHints()->startDragDistance(); }
 
@@ -1291,12 +1322,15 @@ private:
     qreal m_distance = 0; ///< The farthest of them from the press (Manhattan length).
     QList<QPointer<QObject>> m_children; ///< Objects created since, until the QDrag is found.
     bool m_started = false; ///< Whether the application's QDrag was found.
+    QPointer<const QDrag> m_drag; ///< It, while it exists.
+    bool m_ran = false; ///< Whether it was deleted later, as Qt does after exec().
     bool m_dropEvent = false; ///< Whether a drop was delivered.
     QString m_droppedOn; ///< The object the drop was delivered to, if not only a window.
     QString m_droppedOnId; ///< Its id.
     Qt::DropAction m_action = Qt::IgnoreAction; ///< What the target under the pointer accepts.
     bool m_actionKnown = false; ///< Whether the drag said so.
     std::optional<DragGuard> m_guard; ///< Ends a drag that waits for the mouse; from the press.
+    bool m_acted = false; ///< Whether an earlier one did.
 };
 
 /// @brief Watches a click for a drag the application starts on the press, where that would
@@ -1317,7 +1351,7 @@ QString clickedDragLine(const std::shared_ptr<DragWatch> &watch)
     if (!watch)
         return { };
     watch->findDrag();
-    return watch->started() ? watch->line() : QString();
+    return watch->ended() ? watch->line() : QString();
 }
 
 /// @brief The input_click tool.
@@ -1360,6 +1394,8 @@ void mouseClick(const ToolCall &call)
                     + recorder.report();
         });
         for (int i = 0; i < count; ++i) {
+            if (watch)
+                watch->guard(target->window, call);
             mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
             if (watch)
                 watch->findDrag();
@@ -1779,6 +1815,7 @@ void deliverPointerStep(const std::shared_ptr<DragSteps> &drag, const DragStep &
             deliverDragSteps(drag);
     });
     inLoop.start(kDragLoopMs);
+    drag->watch->guard(drag->window, drag->call);
     if (step.kind == DragStep::Move) {
         drag->at = step.pos;
         drag->watch->delivering(QEvent::MouseMove);
@@ -2050,6 +2087,7 @@ void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, con
     {
         const DeliveryRecorder recorder(from.object);
         drag->watch->setPress(from.pos, button, w);
+        drag->watch->guard(w, call);
         drag->watch->delivering(QEvent::MouseButtonPress);
         mouse(w, QEvent::MouseButtonPress, from.pos, button, mods);
         *delivery = recorder.report() + missedTargetNote(recorder, from);

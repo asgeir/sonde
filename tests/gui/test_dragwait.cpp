@@ -32,6 +32,7 @@ public:
         DragOnMove, ///< Starts one from each move with the button held.
         DragLater, ///< Starts one 100 ms after the first such move, from a timer.
         SlowOnMove, ///< Takes 400 ms over the first such move, and starts none.
+        OnlyMakes, ///< Makes a QDrag on the press, and never runs it.
     };
     /// @brief A source in @p parent that does @p what.
     Source(QWidget *parent, What what) : QWidget(parent), m_what(what) { }
@@ -45,6 +46,8 @@ protected:
     {
         if (m_what == DragOnPress)
             drag();
+        if (m_what == OnlyMakes)
+            new QDrag(this);
     }
     /// @brief Counts, and acts.
     void mouseMoveEvent(QMouseEvent *e) override
@@ -230,12 +233,39 @@ TEST_F(DragWait, ASlowHandlerSeesNothingOfTheGuard)
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("No QDrag started")))
             << resultText(r).toStdString();
     EXPECT_EQ(m_source->moves, 10);
-    {
-        // And that the guard does post in that time.
-        const Sonde::DragGuard guard(m_window.windowHandle());
-        QThread::msleep(400);
-        EXPECT_TRUE(guard.acted());
-    }
+    // The guard posts nothing to a thread that is only busy.
+    const Sonde::DragGuard guard(m_window.windowHandle(), [] { return false; });
+    QThread::msleep(400);
+    EXPECT_FALSE(guard.acted());
+#if defined(Q_OS_WIN)
+    // And one of its messages that comes too late is dropped.
+    ASSERT_TRUE(::PostMessageW(reinterpret_cast<HWND>(m_window.winId()), WM_MOUSEMOVE, 0,
+                               static_cast<LPARAM>(0x80018001)));
+#endif
     QTest::qWait(100);
     EXPECT_EQ(m_stray.seen, 0);
+}
+
+TEST_F(DragWait, AGuardEndsOnceTheCallIsAnswered)
+{
+    show(Source::SlowOnMove);
+    bool answered = false;
+    const Sonde::DragGuard guard(m_window.windowHandle(), [&answered] { return answered; });
+    QTest::qWait(300);
+    EXPECT_TRUE(guard.watching());
+    answered = true;
+    // As in a dialog that the input opened, where a person may drag.
+    EXPECT_TRUE(QTest::qWaitFor([&guard] { return !guard.watching(); }));
+}
+
+TEST_F(DragWait, ADragThatIsOnlyMadeIsNoError)
+{
+    show(Source::OnlyMakes);
+    const QJsonObject clicked =
+            call(QStringLiteral("input_click"),
+                 { { QStringLiteral("object"), QStringLiteral("dragSource") } });
+    EXPECT_FALSE(resultText(clicked).contains(QStringLiteral("QDrag")))
+            << resultText(clicked).toStdString();
+    const QJsonObject r = dragAcross();
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
 }
