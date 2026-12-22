@@ -205,18 +205,20 @@ Things to know:
   says so with the trailer `Changelog: none` on a line of its own at the end of its
   message; the trailer covers that commit only. `python3 tools/check.py changelog`
   runs the check by hand.
-- **The design documents are checked** (0104): their names and numbers, their status
+- **The design documents are checked** (0104, 0148): their names and numbers, their status
   and dates, an "Implemented in" row for an implemented one, links both ways between
-  a document and the one it updates or supersedes, and a row with its status in
-  [the roster](../design/README.md). `python3 tools/check.py design` runs the check
-  by hand. These checks, and the branch check, are in `tools/workflow_checks.py`,
+  a document and the one it updates or supersedes, and its row in
+  [the roster](../design/README.md). The rows are written from the documents (title,
+  status and date) by `python3 tools/check.py roster --fix`: change a status in its
+  document, never in the roster. At the push and in CI, each Accepted design must also
+  be linked from [the roadmap](../roadmap.md): say there what is left of it, or, if
+  nothing is, make it Implemented. `python3 tools/check.py design` runs all of it by
+  hand. These checks, and the branch check, are in `tools/workflow_checks.py`,
   copied unchanged from the project-workflow plugin; a fix to them goes into the
   plugin first. Sonde's own part, in `tools/check.py`, finds a document whose Status
   still says "unreleased" once a release has the commits its "Implemented in" row
   names: a `v*` tag has them, or a release commit (one whose changelog has no
-  "Unreleased" section) does. It also checks the roster's "Implemented" column: an
-  Implemented document's row has the date of its main commit, the first its
-  "Implemented in" row names, and no other row has a date. `python3 tools/check.py roster-dates --fix` writes them.
+  "Unreleased" section) does.
 - **The planted bugs stay** (0104). The smoke test and `TicketTriage.Example`
   reproduce acme-orders', the tour's and the ticket-triage application's; nothing
   reproduces pump-monitor's, parts-bin's low-stock rule or the repro-scripts history,

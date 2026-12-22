@@ -159,7 +159,7 @@ the change as to the decision.
 | Status | Meaning |
 |--------|---------|
 | Draft | Being written or discussed; not agreed |
-| Accepted | Agreed; not (fully) implemented. Say which parts are done. |
+| Accepted | Agreed; not (fully) implemented. Say which parts are done, and in [the roadmap](../roadmap.md) what is left. With nothing left, it is Implemented |
 | Implemented | Built as described, or with the changes listed in its implementation notes |
 | Superseded | Replaced by a later document (see "Superseded by") |
 | Withdrawn | Abandoned; kept for the record, with the reason |
@@ -203,7 +203,9 @@ update the document too.
   names, and is empty for any other. From 2026-12-09 rows were added without
   it, since nothing checked it; on 2026-12-15 the dates were filled in from
   each document, 0024's moved from its last fix's to its main commit's, and
-  `tools/check.py design` began to check the column.
+  `tools/check.py design` began to check the column. Since
+  [0148](0148-statuses-that-stay-true.md), `python3 tools/check.py roster --fix` writes
+  the rows from the documents: don't edit them by hand.
 - 0002 to 0014 were written after the fact, from the commit history and the
   review records, on the day 0015 was being implemented. Their "Created"
   dates are that day; "Implemented in" gives the real history.

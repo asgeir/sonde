@@ -109,7 +109,8 @@ Each rule below ends with how it is enforced, in italics: a check, or
 - **Say what changed:** the changelog's "Unreleased" section, the guides
   the change touches, a design document's "Implementation notes" when you
   implement one, and [docs/roadmap.md](docs/roadmap.md) when a change finishes
-  or starts an item. A new feature is explained in the guide it belongs in,
+  or starts an item. A design with nothing left to do is Implemented; until then the
+  roadmap says what is left ([0148](docs/design/0148-statuses-that-stay-true.md)). A new feature is explained in the guide it belongs in,
   gets a line in [docs/guide/features.md](docs/guide/features.md), and its
   changelog entry links to that guide
   ([0054](docs/design/0054-every-feature-in-a-guide.md)). A change users can't
@@ -117,7 +118,7 @@ Each rule below ends with how it is enforced, in italics: a check, or
   what ships. *`check.py changelog`: a branch that changes what ships changes
   the changelog; `tests/check_coverage.py`: the entry links to a guide, and
   every header, command, environment variable and CMake option is in one;
-  review for the rest.*
+  `check.py design`: each Accepted design is on the roadmap; review for the rest.*
 - **Commit and push only when asked,** on a branch, never on `master`. Every
   branch you push gets a pull request at its first push. macOS CI runners
   are scarce: push in batches, not each commit, and take turns with other

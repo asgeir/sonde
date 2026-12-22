@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Design statuses that stay true**
-  ([0148](design/0148-statuses-that-stay-true.md)): a review of the hooks, after five
-  finished designs were found still "Accepted". Accepted; the project-workflow plugin's
-  part comes first.
+- Nothing started; the next item is the maintainer's choice from "Next".
 
 ## Next
 

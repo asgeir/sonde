@@ -14,7 +14,7 @@ Needs Python 3.8 or later, and git.
 import re
 import subprocess
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 STATUSES = {"Draft", "Accepted", "Implemented", "Superseded", "Withdrawn", "Active"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
@@ -100,13 +100,78 @@ def numbers(cell):
     return {int(n) for n in re.findall(r"\((\d{4})-[^)]*\.md\)", cell or "")}
 
 
+def design_documents(root, design_dir):
+    """The files of the design documents in @p design_dir, in the order of their numbers."""
+    return sorted(f for f in (root / design_dir).glob("*.md")
+                  if re.match(r"^\d{4}-[^/]*\.md$", f.name))
+
+
+def roster_row(name, text):
+    """The row of README.md's roster for the design document @p name, whose content is
+    @p text: its number, its title without the number, its status in full, and, once
+    Implemented, the date of its main commit: the first its "Implemented in" row names."""
+    rows = design_header(text)
+    title = re.sub(r"^#\s+(\d{4}:\s*)?", "", text.split("\n", 1)[0]).strip()
+    status = rows.get("Status", "")
+    date = ""
+    if status_word(status) == "Implemented":
+        implemented = rows.get("Implemented in", "")
+        # A subject in quotes followed by its date, or else the row's first date.
+        found = re.search(r'" \((\d{4}-\d{2}-\d{2})\)', implemented) \
+            or re.search(r"(\d{4}-\d{2}-\d{2})", implemented)
+        date = found.group(1) if found else ""
+    return f"| [{name[:4]}]({name}) | {title} | {status} |" + (f" {date} |" if date else " |")
+
+
+def write_roster(root, design_dir="docs/design"):
+    """Writes README.md's roster from the documents: each one's row as roster_row() has it,
+    a missing row after the one before it in number. Text around the rows, and a row whose
+    document is gone, stay as they are. The numbers of the documents whose row changed."""
+    roster = root / design_dir / "README.md"
+    lines = roster.read_text(encoding="utf-8").splitlines()
+    changed, last = [], None
+    for f in design_documents(root, design_dir):
+        want = roster_row(f.name, f.read_text(encoding="utf-8"))
+        at = next((i for i, line in enumerate(lines)
+                   if line.startswith("|") and f"]({f.name})" in line), None)
+        if at is None:
+            if last is None:  # the table's first row goes under its header
+                last = next((i for i, line in enumerate(lines)
+                             if re.match(r"^\|[-:| ]+\|\s*$", line)), len(lines) - 1)
+            at = last + 1
+            lines.insert(at, want)
+            changed.append(f.name[:4])
+        elif lines[at] != want:
+            lines[at] = want
+            changed.append(f.name[:4])
+        last = at
+    roster.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return changed
+
+
+def check_roadmap(root, design_dir="docs/design", roadmap="docs/roadmap.md"):
+    """Each Accepted design document is linked from @p roadmap. No program can tell whether
+    a design is finished, but this makes someone say what is left of it, or notice that
+    nothing is."""
+    path = root / roadmap
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    problems = []
+    for f in design_documents(root, design_dir):
+        status = design_header(f.read_text(encoding="utf-8")).get("Status")
+        if status_word(status) == "Accepted" and f"/{f.name}" not in text:
+            problems.append(f"{f.name} is Accepted, but {roadmap} has no link to it: add what "
+                            "is left of it there, or, if nothing is left, set its status to "
+                            "Implemented")
+    return problems, ""
+
+
 def check_design(root, design_dir="docs/design"):
     """The design documents in @p design_dir are named NNNN-short-name.md with no number
     taken twice, have a known status and their dates, an "Implemented in" row when
     Implemented and a "Superseded by" row when Superseded, link each other both ways, and
-    each has a row in the directory's README.md that says its status. Gaps in the numbers
-    are allowed: a document drafted on one branch takes its number while another branch
-    holds the one before it."""
+    each has a row in the directory's README.md, as write_roster() writes it. Gaps in the
+    numbers are allowed: a document drafted on one branch takes its number while another
+    branch holds the one before it."""
     directory = root / design_dir
     if not directory.is_dir():
         return [], f"no {design_dir}/: nothing to check"
@@ -150,10 +215,13 @@ def check_design(root, design_dir="docs/design"):
         if row is None:
             problems.append(f"README.md: no row for {name}")
             continue
-        status = status_word(rows.get("Status"))
-        cells = [status_word(c) for c in row.strip("|").split("|")]
-        if status and status not in cells:
-            problems.append(f"README.md: the row for {name} doesn't say {status}")
+        want = roster_row(name, (directory / name).read_text(encoding="utf-8"))
+        if row != want:
+            problems.append(f"README.md: the row for {name} isn't what the document says: "
+                            f"{want}")
+    if any(p.startswith("README.md: ") for p in problems):
+        problems.append("write the roster's rows from the documents with: "
+                        "python3 tools/check.py roster --fix")
     return problems, ""
 
 

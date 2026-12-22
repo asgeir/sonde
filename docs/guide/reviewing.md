@@ -233,7 +233,7 @@ description, schema and results, so these are the user interface.
       classes, west const (`const auto *x`).
 - [ ] Guides in `docs/` and the README are updated when behaviour they
       describe changes: tool tables, options, environment variables,
-      commands.
+      commands. A guide that said what the change adds was missing no longer does.
 - [ ] A new feature is explained in the guide a reader would look in (not
       only in a table row), has a line in [features.md](features.md), and its
       changelog entry links to the guide. `tests/check_coverage.py` catches a
