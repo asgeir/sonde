@@ -153,8 +153,8 @@ quintptr g_stackAddress = 0; // NOLINT: where the copy starts in the thread's st
 std::size_t g_stackSize = 0; // NOLINT: how much was copied
 bool g_copyStacks = false; // NOLINT: the handler copies, rather than call backtrace()
 
-/// @brief Copies the interrupted registers from the handler's @p context into g_registers.
-SONDE_NOT_INSTRUMENTED void copyRegisters(const void *context)
+/// @brief Copies the interrupted registers from the handler's @p context into @p out.
+SONDE_NOT_INSTRUMENTED void copyRegisters(const void *context, EhUnwind::Registers &out)
 {
     const auto *uc = static_cast<const ucontext_t *>(context);
 #    if defined(Q_PROCESSOR_X86_64)
@@ -165,13 +165,13 @@ SONDE_NOT_INSTRUMENTED void copyRegisters(const void *context)
         REG_R9,  REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15, REG_RIP,
     };
     for (std::size_t i = 0; i < kOrder.size(); ++i)
-        g_registers.values[i] = static_cast<quintptr>(uc->uc_mcontext.gregs[kOrder[i]]);
-    g_registers.pc = static_cast<quintptr>(uc->uc_mcontext.gregs[REG_RIP]);
+        out.values[i] = static_cast<quintptr>(uc->uc_mcontext.gregs[kOrder[i]]);
+    out.pc = static_cast<quintptr>(uc->uc_mcontext.gregs[REG_RIP]);
 #    else
     for (std::size_t i = 0; i < 31; ++i)
-        g_registers.values[i] = uc->uc_mcontext.regs[i];
-    g_registers.values[EhUnwind::kStackPointer] = uc->uc_mcontext.sp;
-    g_registers.pc = uc->uc_mcontext.pc;
+        out.values[i] = uc->uc_mcontext.regs[i];
+    out.values[EhUnwind::kStackPointer] = uc->uc_mcontext.sp;
+    out.pc = uc->uc_mcontext.pc;
 #    endif
 }
 
@@ -252,9 +252,9 @@ SONDE_NOT_INSTRUMENTED void onSampleSignal(int /*signal*/, siginfo_t * /*info*/,
         // the stack are then of the same moment.
         ucontext_t own;
         if (contextIsACopy(context) && getcontext(&own) == 0) {
-            copyRegisters(&own);
+            copyRegisters(&own, g_registers);
         } else {
-            copyRegisters(context);
+            copyRegisters(context, g_registers);
         }
         copyStack();
         g_request.store(request(Done, tid));
@@ -554,13 +554,6 @@ void StackCapture::resumeSamplingForTest()
     g_stopped.store(false);
 }
 
-void StackCapture::prepareCrashStack()
-{
-    // backtrace() loads libgcc's unwinder on its first call, which allocates.
-    std::array<void *, 4> frames{ };
-    backtrace(frames.data(), static_cast<int>(frames.size()));
-}
-
 SONDE_NOT_INSTRUMENTED quintptr StackCapture::crashAddress(const void *context)
 {
     const auto *uc = static_cast<const ucontext_t *>(context);
@@ -571,33 +564,13 @@ SONDE_NOT_INSTRUMENTED quintptr StackCapture::crashAddress(const void *context)
 #  endif
 }
 
-SONDE_NOT_INSTRUMENTED void StackCapture::crashStack(const void *context, RawStack &out)
+#  if defined(SONDE_EH_UNWIND)
+SONDE_NOT_INSTRUMENTED void StackCapture::crashRegisters(const void *context,
+                                                         EhUnwind::Registers &out)
 {
-    out.count = 0;
-    out.linkRegisterIndex = -1;
-    const quintptr pc = crashAddress(context);
-    // backtrace() goes up through this handler and the kernel's signal frame, whose return
-    // address is where the thread stopped: the stack starts there.
-    // Static: the handler may run on a small stack, and one thread at a time writes a record.
-    static std::array<void *, RawStack::kCapacity + 8> frames{ };
-    const int n = backtrace(frames.data(), static_cast<int>(frames.size()));
-    int from = -1;
-    for (int i = 0; i < n; ++i) {
-        if (reinterpret_cast<quintptr>(frames[static_cast<std::size_t>(i)]) == pc) {
-            from = i;
-            break;
-        }
-    }
-    if (from < 0) {
-        // The unwinder didn't get through the signal frame: where it stopped, at least.
-        out.pcs[static_cast<std::size_t>(out.count++)] = pc;
-        return;
-    }
-    for (int i = from; i < n && out.count < RawStack::kCapacity; ++i) {
-        out.pcs[static_cast<std::size_t>(out.count++)] =
-                reinterpret_cast<quintptr>(frames[static_cast<std::size_t>(i)]);
-    }
+    copyRegisters(context, out);
 }
+#  endif
 
 // ---------------------------------------------------------------------------------------
 #elif defined(Q_OS_MACOS)
@@ -806,8 +779,6 @@ QString StackCapture::stopped()
 void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
-
-void StackCapture::prepareCrashStack() { }
 
 SONDE_NOT_INSTRUMENTED void StackCapture::crashStack(const void *context, RawStack &out)
 {
@@ -1071,13 +1042,6 @@ void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
 
-void StackCapture::prepareCrashStack() { }
-
-void StackCapture::crashStack(const void * /*context*/, RawStack &out)
-{
-    out.count = 0;
-}
-
 // ---------------------------------------------------------------------------------------
 #else
 
@@ -1126,13 +1090,6 @@ QString StackCapture::stopped()
 void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
-
-void StackCapture::prepareCrashStack() { }
-
-void StackCapture::crashStack(const void * /*context*/, RawStack &out)
-{
-    out.count = 0;
-}
 
 #endif
 // NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)

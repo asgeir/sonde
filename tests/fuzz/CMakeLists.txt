@@ -13,3 +13,7 @@ endfunction()
 sonde_add_fuzzer(fuzz_http_parser fuzz_http_parser.cpp)
 sonde_add_fuzzer(fuzz_jsonrpc fuzz_jsonrpc.cpp)
 sonde_add_fuzzer(fuzz_json_variant fuzz_json_variant.cpp)
+# The unwinder is for Linux on x86_64 and aarch64 only (design 0147).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    sonde_add_fuzzer(fuzz_crash_record fuzz_crash_record.cpp)
+endif()

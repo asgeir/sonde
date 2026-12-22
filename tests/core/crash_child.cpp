@@ -8,6 +8,12 @@
 ///        listens on another name first; with flagged, the default action has SA_SIGINFO; with
 ///        link, RECORD is a link to TARGET when it crashes; with once,
 ///        as chain, with a handler installed for one signal (SA_RESETHAND) that only returns.
+///        On Linux, `NAME (frames | overflow | badstack | smash | null | text) FILE` too, each
+///        with a handler of its own as with chain (design 0147): frames, whose handler
+///        writes the stack as libc's backtrace() has it; overflow, which calls itself until
+///        the stack ends; badstack, with a stack pointer to nothing; smash, which overwrites
+///        its callers' frames; null, which calls a null function; text, with a text on the
+///        stack.
 
 #include <sonde/server.h>
 
@@ -16,6 +22,7 @@
 #include <QtCore/QTimer>
 
 #include <algorithm>
+#include <array>
 #include <csignal>
 #include <cstring>
 
@@ -25,29 +32,14 @@
 #  include <unistd.h>
 #endif
 #if defined(Q_OS_LINUX)
-#  include <dlfcn.h>
 #  include <execinfo.h>
 #endif
 
-#if defined(Q_OS_LINUX)
-namespace {
-/// @brief What backtrace() does here: 'f' faults, 'h' never returns, else as libc's.
-char g_unwinder = 0; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
-} // namespace
-
-/// @brief libc's backtrace(), which Sonde's handler calls, made to go wrong as on a broken
-///        stack (SONDE_TEST_UNWINDER=fault) or a lock that is held (=hang).
-extern "C" int backtrace(void **array, int size)
-{
-    if (g_unwinder == 'f')
-        *static_cast<volatile int *>(nullptr) = 2; // NOLINT(clang-analyzer-core.NullDereference)
-    while (g_unwinder == 'h')
-        ::pause();
-    using Backtrace = int (*)(void **, int);
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): dlsym()'s way
-    static const auto real = reinterpret_cast<Backtrace>(::dlsym(RTLD_NEXT, "backtrace"));
-    return real(array, size);
-}
+// What breaks its own stack can't be instrumented by a sanitizer.
+#if defined(__clang__) || defined(__GNUC__)
+#  define SONDE_NOT_INSTRUMENTED __attribute__((no_sanitize("address", "thread", "undefined")))
+#else
+#  define SONDE_NOT_INSTRUMENTED
 #endif
 
 namespace {
@@ -102,6 +94,122 @@ void faultAndGoOn()
 }
 #endif
 
+#if defined(Q_OS_LINUX)
+/// @brief The application's own handler: writes the addresses of the stack to g_chainFile, as
+///        libc's backtrace() has them, and lets the fault end it.
+void backtraceHandler(int /*sig*/)
+{
+    (void)std::signal(SIGSEGV, SIG_DFL);
+    std::array<void *, 100> frames{ };
+    const int n = ::backtrace(frames.data(), static_cast<int>(frames.size()));
+    const int fd = ::open(g_chainFile, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd >= 0) {
+        (void)::write(fd, static_cast<const void *>(frames.data()),
+                      static_cast<std::size_t>(n) * sizeof(void *));
+        ::close(fd);
+    }
+}
+
+/// @brief How deep sondeCrashChildRecurses() goes: more than any stack has room for. Volatile,
+///        so that no compiler sees a recursion without an end.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+volatile int g_deepest = 1'000'000'000;
+
+/// @brief Calls itself until the stack ends; the results are used so that no call is a jump.
+// NOLINTNEXTLINE(misc-no-recursion): the point of it
+SONDE_NOT_INSTRUMENTED Q_NEVER_INLINE int sondeCrashChildRecurses(int depth)
+{
+    std::array<volatile char, 256> room; // NOLINT(cppcoreguidelines-pro-type-member-init)
+    room.front() = static_cast<char>(depth);
+    if (depth == g_deepest)
+        return 0;
+    return sondeCrashChildRecurses(depth + 1) + room.front();
+}
+
+/// @brief Points the stack pointer to nothing, and uses it.
+SONDE_NOT_INSTRUMENTED Q_NEVER_INLINE void sondeCrashChildLosesItsStack()
+{
+#  if defined(Q_PROCESSOR_X86_64)
+    asm volatile("movq $64, %rsp\n\tpushq %rax"); // NOLINT(portability-no-assembler)
+#  elif defined(Q_PROCESSOR_ARM_64)
+    // NOLINTNEXTLINE(portability-no-assembler)
+    asm volatile("mov x9, #64\n\tmov sp, x9\n\tstr x9, [sp]" : : : "x9");
+#  endif
+}
+
+/// @brief Overwrites its own frame and those above it, then faults.
+SONDE_NOT_INSTRUMENTED Q_NEVER_INLINE void sondeCrashChildSmashesItsStack()
+{
+    auto *at = static_cast<volatile unsigned char *>(__builtin_frame_address(0));
+    for (int i = 0; i < 2048; ++i)
+        at[i] = 0x41; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    *static_cast<volatile int *>(nullptr) = 1; // NOLINT(clang-analyzer-core.NullDereference)
+}
+
+/// @brief Calls a function that is null.
+Q_NEVER_INLINE int sondeCrashChildCallsNull()
+{
+    int (*volatile nothing)() = nullptr;
+    return nothing() + 1; // so that the call isn't a jump
+}
+
+/// @brief Faults with a text in its frame.
+Q_NEVER_INLINE void sondeCrashChildHoldsText()
+{
+    std::array<volatile char, 64> text; // NOLINT(cppcoreguidelines-pro-type-member-init)
+    constexpr const char *kText = "correct horse battery staple, correct horse battery staple";
+    for (std::size_t i = 0; i <= std::strlen(kText); ++i)
+        text.at(i) = kText[i]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    *static_cast<volatile int *>(nullptr) =
+            text.front(); // NOLINT(clang-analyzer-core.NullDereference)
+}
+
+/// @brief Crashes in the way @p how names; returns if it names none of these.
+void crashAs(const QString &how)
+{
+    if (how == QLatin1String("overflow")) {
+        (void)sondeCrashChildRecurses(0);
+    } else if (how == QLatin1String("badstack")) {
+        sondeCrashChildLosesItsStack();
+    } else if (how == QLatin1String("smash")) {
+        sondeCrashChildSmashesItsStack();
+    } else if (how == QLatin1String("null")) {
+        (void)sondeCrashChildCallsNull();
+    } else if (how == QLatin1String("text")) {
+        sondeCrashChildHoldsText();
+    }
+}
+
+/// @brief Whether @p how is a way to crash that this program has on Linux only.
+bool isLinuxWay(const QString &how)
+{
+    static const QStringList ways{ QStringLiteral("frames"),   QStringLiteral("overflow"),
+                                   QStringLiteral("badstack"), QStringLiteral("smash"),
+                                   QStringLiteral("null"),     QStringLiteral("text") };
+    return ways.contains(how);
+}
+
+/// @brief Installs the application's own handler for @p how, on a stack of its own, as the
+///        thread's may be gone; it writes to @p file.
+void installLinuxHandler(const QString &how, const QString &file)
+{
+    alignas(16) static std::array<char, 65536> stack{ };
+    stack_t other = { };
+    other.ss_sp = stack.data();
+    other.ss_size = stack.size();
+    (void)::sigaltstack(&other, nullptr);
+    std::array<void *, 4> warm{ }; // backtrace() loads libgcc on its first call
+    (void)::backtrace(warm.data(), static_cast<int>(warm.size()));
+    const QByteArray name = QFile::encodeName(file);
+    qstrncpy(static_cast<char *>(g_chainFile), name.constData(), sizeof(g_chainFile));
+    struct sigaction own = { };
+    own.sa_handler = how == QLatin1String("frames") ? backtraceHandler : ownHandler;
+    own.sa_flags = SA_ONSTACK;
+    for (const int sig : { SIGSEGV, SIGBUS })
+        (void)::sigaction(sig, &own, nullptr);
+}
+#endif
+
 /// @brief Where the crash is: its name is looked for in the record's frames.
 Q_NEVER_INLINE void sondeCrashChildFaults()
 {
@@ -133,6 +241,10 @@ int main(int argc, char **argv)
         for (const int sig : { SIGSEGV, SIGBUS })
             (void)::sigaction(sig, &own, nullptr);
     }
+#  if defined(Q_OS_LINUX)
+    if (args.size() == 4 && isLinuxWay(args.at(2)))
+        installLinuxHandler(args.at(2), args.at(3));
+#  endif
     if (args.value(2) == QLatin1String("flagged")) {
         struct sigaction defaults = { };
         defaults.sa_handler = SIG_DFL;
@@ -164,7 +276,7 @@ int main(int argc, char **argv)
         if (args.size() == 5 && args.at(2) == QLatin1String("link"))
             QFile::link(args.at(3), args.at(4));
 #if defined(Q_OS_LINUX)
-        g_unwinder = qEnvironmentVariable("SONDE_TEST_UNWINDER").toLatin1().append('\0').at(0);
+        crashAs(args.value(2));
 #endif
         sondeCrashChildFaults();
     });

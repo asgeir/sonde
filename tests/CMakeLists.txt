@@ -265,6 +265,13 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_jitstacks.cpp
     )
     target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
+    # A program that crashes in C++ called from JavaScript (design 0147).
+    qt_add_executable(sonde_jit_crash_child gui/jit_crash_child.cpp)
+    set_target_properties(sonde_jit_crash_child PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
+    target_link_libraries(sonde_jit_crash_child PRIVATE Sonde::Core Qt6::Qml)
+    add_dependencies(sonde_gui_tests sonde_jit_crash_child)
+    target_compile_definitions(sonde_gui_tests PRIVATE
+        SONDE_JIT_CRASH_CHILD="$<TARGET_FILE:sonde_jit_crash_child>")
     # A template library compiled into the tests, for addTemplateLibrary() (design 0034).
     qt_add_resources(sonde_gui_tests sonde_test_templates
         PREFIX /testlib

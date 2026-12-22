@@ -4,6 +4,8 @@
 /// @brief Private: taking a sample of another thread's call stack, and naming its frames
 ///        (design 0016).
 
+#include "ehframe_p.h"
+
 #include <sonde/sonde_core_export.h>
 
 #include <QtCore/QJsonArray>
@@ -79,19 +81,20 @@ public:
     ///        handler has finished.
     static void resumeSamplingForTest();
 
-    /// @brief Readies crashStack() before any crash (design 0139): loads what it needs, so
-    ///        that it allocates nothing later. Call it on any thread, once.
-    static void prepareCrashStack();
+#if defined(Q_OS_MACOS)
     /// @brief The stack of the calling thread where a fatal signal stopped it, taken in the
     ///        signal's handler from the handler's @p context, into @p out: [0] is where it
-    ///        stopped (design 0139). Empty on Windows. On Linux libgcc's unwinder does it,
-    ///        which isn't async-signal-safe: it may fault on a broken stack, or wait for a
-    ///        lock, so the caller has to be ready to give it up.
+    ///        stopped (design 0139). Async-signal-safe.
     static void crashStack(const void *context, RawStack &out);
-#if defined(Q_OS_LINUX)
+#elif defined(Q_OS_LINUX)
     /// @brief Where the fatal signal with the handler's @p context stopped the thread.
     ///        Async-signal-safe.
     static quintptr crashAddress(const void *context);
+#  if defined(SONDE_EH_UNWIND)
+    /// @brief The registers of the thread that the signal with the handler's @p context
+    ///        stopped, into @p out (design 0147). Async-signal-safe.
+    static void crashRegisters(const void *context, EhUnwind::Registers &out);
+#  endif
 #endif
 };
 

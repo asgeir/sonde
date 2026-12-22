@@ -590,13 +590,14 @@ A *fuzzer* calls the code with millions of generated inputs. It keeps the
 inputs that reach new code, mutates them, and stops when one makes the program
 crash or trips a sanitizer. It finds the inputs nobody thinks of writing a
 test for. Sonde uses [libFuzzer](https://llvm.org/docs/LibFuzzer.html) for
-the code that reads what clients send:
+the code that reads what clients send, and the records of crashes:
 
 | Target | What it feeds | What it checks |
 |--------|---------------|----------------|
 | `fuzz_http_parser` | Raw bytes to `Http::parseRequest` (as a stream of pipelined requests), `decodeChunked` and `bearerTokenMatches` | No crash or UB. Nothing is consumed unless a request completes, every complete request consumes input, bodies stay within the limit, and errors are 4xx |
 | `fuzz_jsonrpc` | Lines of JSON to `ServerPrivate::handleMessage`, with the introspection tools, an event source and an echo tool installed | No crash or UB. Every request gets at most one reply, and every request other than `tools/call` is answered before `handleMessage` returns |
 | `fuzz_json_variant` | JSON to `ObjectTree::jsonToVariant` for 20 property types, then back with `variantToJson`; the same text as an object spec to `ObjectTree::find` | No crash or UB |
+| `fuzz_crash_record` | Text to `CrashReport::parse`, and an ELF file with a stack to the unwinder that reads crash records | No crash or UB. Every frame has a module or none, and there are at most 64 |
 
 Apple's clang doesn't include libFuzzer, so the fuzzers are built and run in
 a Debian container. You need Docker:

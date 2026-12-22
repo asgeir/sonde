@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Unwind a crash from its record, not in its handler (0147)" (2026-12-22) |
 | **Created** | 2026-12-22 |
 | **Updated** | 2026-12-22 |
 | **Updates** | [0139](0139-saying-that-the-application-crashed.md) (on Linux, the handler unwinds) |
@@ -207,9 +208,44 @@ when a stack ends early.
   pointer help, as Breakpad does. It also finds the addresses of calls long over. It could
   be added later, marked as a guess; the record has what it needs.
 
+## Implementation notes
+
+"Unwind a crash from its record, not in its handler (0147)" (2026-12-22):
+
+- **The unwinder is in a header,** `ehframe_p.h`, since the bridge doesn't link
+  `Sonde::Core`. `ehunwind.cpp` keeps what lists the modules of its own process, and
+  `crashunwind_p.h` reads those of the crashed one from their files.
+- **A module's tables are read only from `.eh_frame_hdr` on,** or from `.eh_frame` if that
+  comes first, to the end of their segment, not the constants before them. Which file
+  offset the crashed code was at gives where the module was loaded.
+- **"Changed after the crash" goes by the file's status change time,** not its modification
+  time, which a copy may keep. Both are compared in whole seconds, so a file written in
+  place in the second of the crash isn't noticed.
+- **The stack ends at the code of a file that was replaced or isn't here,** where D1 let it
+  go on by the frame pointer. The test with a replaced file, built with optimisation,
+  gave a wrong frame that way: such code may use the register for something else, and on
+  aarch64 it doesn't give the caller's stack pointer.
+- **A record ends with `end 1`.** One without it was cut short: it is unwound as far as it
+  goes, and isn't written again.
+- **A call of something that isn't code,** such as a null function, has no tables for where
+  the thread stopped, and the frame pointer is still the caller's, so unwinding on from
+  there leaves the caller out. The return address is taken from the link register or the
+  top of the stack instead.
+- **After an overflow** the stack pointer may be below the stack. The stack is then read
+  from its first page that can be.
+- **Qt's JIT keeps its code in a memory file** (`/memfd:JITCode:QtQml`) that `/proc` lists
+  like any other. It is taken for code without tables, not for a file that is missing.
+- **A return address of 0 now ends the stack as lost,** not as its outermost frame: what the
+  record leaves out reads as 0.
+- **The handler takes about 3 ms** more than none for a stack overflow, in a debug build on
+  arm64: 1 MiB of stack, 10,349 words kept, 404 kB. For an ordinary crash, with 147 words,
+  the difference is lost in the noise.
+- **`fuzz_crash_record`** found nothing in 3.4 million runs. The fuzzers hadn't built for
+  twelve days, which is in [the rough edges](../rough-edges.md).
+
 ## Open questions
 
-- How long the handler takes on a deep stack: to be measured.
+None. How long the handler takes on a deep stack is in the implementation notes.
 
 ## References
 

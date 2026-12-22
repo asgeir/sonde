@@ -525,6 +525,9 @@ void symbolizeCommand(const Options &options, const QStringList &args)
             const auto report = CrashReport::parse(data);
             if (!report)
                 fail(QStringLiteral("%1 is a crash record that can't be read").arg(input));
+            CrashReport::keepFrames(input, data, *report);
+            if (const QString note = CrashReport::cutShortNote(*report); !note.isEmpty())
+                printError(note.trimmed());
             source =
                     crashAsSamples(*report,
                                    QStringLiteral("The crash of pid %1, %2, at %3 UTC")
