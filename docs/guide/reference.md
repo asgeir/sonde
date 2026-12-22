@@ -596,8 +596,13 @@ versions don't get it; they keep the log notifications and `event_wait`.
   ([When the window isn't active](tools.md#when-the-window-isnt-active)).
 - Native drag and drop (`QDrag::exec()`) can be driven only where Qt runs the
   drag loop itself and reads Qt's own input, as on X11 (`xcb`) and the
-  `minimal` platform. On Windows and macOS the platform's loop waits for the
-  real mouse, and the `offscreen` platform ends every drag at once.
+  `minimal` platform. On macOS the platform's loop waits for the real mouse, and
+  the `offscreen` platform ends every drag at once. On Windows Qt waits for the
+  real mouse before it begins a drag, and does nothing else meanwhile, so the
+  application would freeze: during `input_click` and `input_drag` Sonde ends that
+  wait, after about 100 ms, and the drag ends without a drop. A drag started some
+  other way, such as by `object_invoke`, freezes the application until the mouse
+  moves.
 - In Qt Quick, `object_at` returns the topmost visible item, which can be a
   decoration such as a focus frame. Target by object spec when that matters.
 - Keyboard input to a window first makes it active (Qt Quick only delivers

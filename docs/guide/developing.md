@@ -288,7 +288,8 @@ The unit tests are built into three programs:
   `test_input.cpp`, `test_widgets.cpp`, `test_quick.cpp`, and
   `test_catalogue.cpp`, which keeps the tool list within its size budget and
   checks that the tool tables in `README.md` and `tools.md` name every tool and
-  no other.
+  no other. On Windows, ctest also runs `test_dragwait.cpp` on Qt's real `windows`
+  platform, one test at a time: it opens windows that take the keyboard focus.
 - `sonde_cli_tests` (`tests/cli/test_cli.cpp`) tests the parts of the `sonde`
   command that start no processes, from `tools/cli/`.
 

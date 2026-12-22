@@ -103,6 +103,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/gui/itemviews.cpp`, `itemviews_p.h`, `sonde/itemviews.h` | Rows of a view without a model, for `model_read`: rows providers, and the view's `QAccessible` interface (design 0101) |
 | `src/gui/inputtools_p.h` | `Sonde::Input`: what the mouse and keyboard tools share, including `DeliveryRecorder`, which reports where their events went |
 | `src/gui/inputtools.cpp` | The mouse tools, the shared parts (targets, schemas, waiting for the application to settle), and `installInputTools()` |
+| `src/gui/dragguard.cpp`, `dragguard_p.h` | `DragGuard`: on Windows, ends the wait for the real mouse that Qt begins a drag with (design 0146) |
 | `src/gui/keyboardtools.cpp` | `input_keys` and `input_text` |
 | `src/gui/bugrecorder.cpp`, `sonde/bugrecorder.h` | `BugRecorder`: a tester records a bug with the hand-over panel, saved with a screenshot of the end (design 0055) |
 | `src/gui/focuseventsource.cpp`, `focuseventsource_p.h` | The `focus` event source: each change of where focus really is, with its reason (design 0053) |
