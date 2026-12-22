@@ -68,7 +68,8 @@ void dispatch(Sonde::ServerPrivate *d, const Sonde::SessionPtr &session, const Q
     auto replies = std::make_shared<int>(0);
     d->handleMessage(session, message, [replies](const QJsonObject &response) {
         require(++*replies == 1);
-        require(response.contains(QStringLiteral("result"))
+        // Empty: the call was cancelled, and the transport sends nothing (design 0074).
+        require(response.isEmpty() || response.contains(QStringLiteral("result"))
                 || response.contains(QStringLiteral("error")));
     });
     // Everything except tools/call answers before returning.
@@ -83,7 +84,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     Fixture &f = fixture();
     Sonde::ServerPrivate *d = Sonde::ServerPrivate::get(&f.server);
-    const Sonde::SessionPtr session = d->createSession(QStringLiteral("fuzz"));
+    const Sonde::SessionPtr session =
+            d->createSession(QStringLiteral("fuzz"), &f.server, Sonde::ToolProfile::Full);
     require(session != nullptr);
     // Admitted from the start, as if initialize had been answered, so that inputs without
     // an initialize line (most of the corpus) still reach dispatch (design 0033).

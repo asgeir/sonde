@@ -15,5 +15,5 @@ ENV LANG=C.UTF-8 QT_QPA_PLATFORM=offscreen ASAN_SYMBOLIZER_PATH=/usr/bin/llvm-sy
 COPY --chown=fuzz:fuzz . /home/fuzz/sonde
 RUN CC=clang CXX=clang++ cmake -S sonde -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
         -DSONDE_BUILD_FUZZERS=ON -DSONDE_BUILD_GUI=OFF -DSONDE_BUILD_BRIDGE=OFF \
-        -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF \
+        -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF -DSONDE_BUILD_CLI=OFF \
     && cmake --build build
