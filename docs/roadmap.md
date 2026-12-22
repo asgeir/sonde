@@ -15,9 +15,6 @@ is the order of work; the maintainer decides it.
 
 ## Next
 
-- **Smaller stall replies** ([0149](design/0149-smaller-stall-replies.md)): fold the frames
-  a stack sample shares with the one before, list a stall in an input's reply as one line,
-  and `sonde symbolize --last`.
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): new runs, now
   that a run has [a report](../tests/tour-run/README.md#the-report). What the first runs

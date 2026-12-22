@@ -61,6 +61,9 @@ public:
     ///        the sampler thread.
     static EventText ongoingEvent(const Detail::StackSampler::Ongoing &o,
                                   const Detail::MainThreadCallRecords &records);
+    /// @brief The message of @p event, a stall's, with its samples' stacks replaced by
+    ///        @p instead, and the other threads' by how many there are (design 0149).
+    static QString withoutStacks(const Event &event, const QString &instead);
     /// @brief The start of an ended stall's message, and its level, from what its samples
     ///        say it was (design 0080).
     static void describe(PendingStall &p, const Detail::StackSampler::Stall &stall);

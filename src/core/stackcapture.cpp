@@ -1727,6 +1727,10 @@ bool isQtOrSondeInlineFunction(const QString &name)
 /// @brief One frame as a line of text.
 QString frameLine(const QJsonObject &frame, const QJsonArray &modules)
 {
+    if (frame.contains(QStringLiteral("asBefore"))) {
+        return QStringLiteral("... %1 frames as before")
+                .arg(frame.value(QStringLiteral("folded")).toInt());
+    }
     if (frame.contains(QStringLiteral("folded"))) {
         QStringList names;
         for (const auto &m : frame.value(QStringLiteral("modules")).toArray())
@@ -1762,7 +1766,9 @@ QJsonArray frameKeys(const QJsonArray &frames)
     for (const auto &f : frames) {
         const QJsonObject o = f.toObject();
         if (o.contains(QStringLiteral("folded"))) {
-            keys.append(QStringLiteral("folded %1").arg(o.value(QStringLiteral("folded")).toInt()));
+            keys.append((o.contains(QStringLiteral("asBefore")) ? QStringLiteral("before %1")
+                                                                : QStringLiteral("folded %1"))
+                                .arg(o.value(QStringLiteral("folded")).toInt()));
             continue;
         }
         keys.append(o.contains(QStringLiteral("address"))
@@ -1775,6 +1781,30 @@ QJsonArray frameKeys(const QJsonArray &frames)
     return keys;
 }
 
+/// @brief @p run, library frames and runs of them already folded, as one folded entry.
+QJsonObject foldedRun(const QJsonArray &run, const QJsonArray &modules)
+{
+    QStringList names;
+    qint64 count = 0;
+    for (const auto &f : run) {
+        const QJsonObject frame = f.toObject();
+        if (frame.contains(QStringLiteral("folded"))) {
+            count += frame.value(QStringLiteral("folded")).toInteger();
+            for (const auto &name : frame.value(QStringLiteral("modules")).toArray())
+                names << name.toString();
+        } else {
+            ++count;
+            names << modules.at(frame.value(QStringLiteral("module")).toInt())
+                             .toObject()
+                             .value(QStringLiteral("name"))
+                             .toString();
+        }
+    }
+    names.removeDuplicates();
+    return { { QStringLiteral("folded"), count },
+             { QStringLiteral("modules"), QJsonArray::fromStringList(names) } };
+}
+
 } // namespace
 
 QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules)
@@ -1783,6 +1813,8 @@ QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules
         return modules.at(frame.value(QStringLiteral("module")).toInt()).toObject();
     };
     const auto isLibrary = [&](const QJsonObject &frame) {
+        if (frame.contains(QStringLiteral("folded")))
+            return !frame.contains(QStringLiteral("asBefore"));
         if (!frame.contains(QStringLiteral("module")))
             return false; // an address alone: unknown, so kept
         const QString name = frame.value(QStringLiteral("name")).toString();
@@ -1796,16 +1828,7 @@ QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules
             for (const auto &f : std::as_const(run))
                 out.append(f);
         } else {
-            QStringList names;
-            for (const auto &f : std::as_const(run)) {
-                const QString name =
-                        moduleOf(f.toObject()).value(QStringLiteral("name")).toString();
-                if (!names.contains(name))
-                    names << name;
-            }
-            out.append(QJsonObject{
-                    { QStringLiteral("folded"), run.size() },
-                    { QStringLiteral("modules"), QJsonArray::fromStringList(names) } });
+            out.append(foldedRun(run, modules));
         }
         run = QJsonArray();
     };
@@ -1821,6 +1844,91 @@ QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules
     }
     flush();
     return out;
+}
+
+namespace {
+
+/// @brief Where a frame is, to compare two stacks: its module (-1 if none), and its offset
+///        there or its address.
+using FramePlace = std::pair<int, qint64>;
+
+/// @brief The place of each of @p frames.
+QList<FramePlace> placesOf(const QJsonArray &frames)
+{
+    QList<FramePlace> places;
+    places.reserve(frames.size());
+    for (const auto &v : frames) {
+        const QJsonObject frame = v.toObject();
+        places.append(
+                frame.contains(QStringLiteral("module"))
+                        ? FramePlace{ frame.value(QStringLiteral("module")).toInt(),
+                                      frame.value(QStringLiteral("offset")).toInteger() }
+                        : FramePlace{ -1,
+                                      static_cast<qint64>(frame.value(QStringLiteral("address"))
+                                                                  .toString()
+                                                                  .toULongLong(nullptr, 16)) });
+    }
+    return places;
+}
+
+/// @brief A run of frames: where it starts, and how many.
+struct FrameRun
+{
+    qsizetype first = 0; ///< Index of its first frame.
+    qsizetype firstBefore = 0; ///< Index of its first frame in the stack before.
+    qsizetype count = 0; ///< How many; 0 for none.
+};
+
+/// @brief The first run of @p frames, of two or more, that is also in @p before and reaches
+///        the bottom of either.
+FrameRun sharedRun(const QList<FramePlace> &frames, const QList<FramePlace> &before)
+{
+    for (qsizetype i = 0; i + 1 < frames.size(); ++i) {
+        for (qsizetype j = 0; j + 1 < before.size(); ++j) {
+            const qsizetype count = qMin(frames.size() - i, before.size() - j);
+            if (std::equal(frames.cbegin() + i, frames.cbegin() + i + count, before.cbegin() + j))
+                return { i, j, count };
+        }
+    }
+    return { };
+}
+
+/// @brief The frames of @p frames from @p first on, @p count of them.
+QJsonArray someFrames(const QJsonArray &frames, qsizetype first, qsizetype count)
+{
+    QJsonArray some;
+    for (qsizetype i = first; i < first + count; ++i)
+        some.append(frames.at(i));
+    return some;
+}
+
+} // namespace
+
+QJsonArray foldSharedFrames(const QJsonArray &frames, const QJsonArray &before,
+                            const QJsonArray &modules)
+{
+    const FrameRun shared = sharedRun(placesOf(frames), placesOf(before));
+    if (shared.count == 0)
+        return foldLibraryFrames(frames, modules);
+    QJsonArray out = foldLibraryFrames(someFrames(frames, 0, shared.first), modules);
+    out.append(QJsonObject{ { QStringLiteral("folded"), shared.count },
+                            { QStringLiteral("asBefore"), true } });
+    // Below it only when the stack before was cut higher up than this one.
+    const qsizetype rest = shared.first + shared.count;
+    for (const auto &frame : someFrames(frames, rest, frames.size() - rest))
+        out.append(frame);
+    return out;
+}
+
+QJsonArray withFramesBelow(QJsonArray frames, const QJsonArray &before)
+{
+    const FrameRun shared = sharedRun(placesOf(frames), placesOf(before));
+    if (shared.count > 0) {
+        // Nothing to add unless the run ends at the bottom of frames.
+        for (qsizetype i = shared.firstBefore + shared.count; i < before.size(); ++i)
+            frames.append(before.at(i));
+    }
+    return frames;
 }
 
 namespace {
@@ -1974,9 +2082,16 @@ QString formatSamples(const QJsonArray &samples, const QJsonArray &modules, int 
         for (qsizetype i = 0; i < shown; ++i)
             lines << QStringLiteral("    ") + frameLine(frames.at(i).toObject(), modules);
         if (frames.size() > shown) {
-            lines << QStringLiteral("    ... %1 more frame(s), down to %2")
-                             .arg(frames.size() - shown)
-                             .arg(frameLine(frames.last().toObject(), modules));
+            const QJsonObject bottom = frames.last().toObject();
+            if (!bottom.contains(QStringLiteral("asBefore"))) {
+                lines << QStringLiteral("    ... %1 more frame(s), down to %2")
+                                 .arg(frames.size() - shown)
+                                 .arg(frameLine(bottom, modules));
+                continue;
+            }
+            if (frames.size() - shown > 1)
+                lines << QStringLiteral("    ... %1 more frame(s)").arg(frames.size() - shown - 1);
+            lines << QStringLiteral("    ") + frameLine(bottom, modules);
         }
     }
     flushSame();

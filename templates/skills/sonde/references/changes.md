@@ -103,7 +103,9 @@ steadily before the input (three times in the two seconds before), as a
 poller or a frame counter does: `(and 12 from categories that were logging
 before: log[decoder.stats])`. Warnings and errors are listed whatever their
 category. A `stalls` event for a block that was over before the input began is
-left out: it comes when the block ends, so it can arrive during the input. The
+left out: it comes when the block ends, so it can arrive during the input. One
+that the input caused is one line, without its
+[stack samples](events.md#where-the-main-thread-was-stack-samples). The
 structured content's `logged` says how many
 events there were, and `sinceSequence` where they start: the reply ends with
 `(N more: event_read {"sinceSequence": S})` when there are more than five. A

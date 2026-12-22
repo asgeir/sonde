@@ -12,12 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-22: a stall's replies are large, and say it twice.** One 1.2 s stall in the
-  tour (a debug build on macOS) is 17.6 kB of compact JSON, with its samples in both
-  `message` and `data`. `app_status` repeats every recent stall in full, and `sonde
-  symbolize` prints every stall in the buffer, with no way to ask for the last. Designed in
-  [0149](design/0149-smaller-stall-replies.md), not implemented yet.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -98,6 +92,13 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-22: a stall's replies are large, and say it twice.** One 1.2 s stall in the
+  tour (a debug build on macOS) is 17.6 kB of compact JSON, with its samples in both
+  `message` and `data`. `app_status` repeats every recent stall in full, and `sonde
+  symbolize` prints every stall in the buffer, with no way to ask for the last. Fixed in
+  "Make stall replies smaller (0149)" (2026-12-22) as
+  [0149](design/0149-smaller-stall-replies.md) decided.
 
 - **2026-12-22: Sonde makes Qt log "fontInfo: item has no JS engine".** Tour run 5: most
   inputs' replies list, under "Logged:", `QML IconLabel (parent or ancestor of

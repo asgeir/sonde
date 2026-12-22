@@ -4,6 +4,7 @@
 #include "stacksampler_p.h"
 
 #include <limits>
+#include <utility>
 #include <vector>
 
 namespace Sonde::Detail {
@@ -279,7 +280,23 @@ void StackSampler::addSample(Samples &stall, qint64 atMs, QJsonArray frames,
     if (kind == SampleKind::Waiting)
         sample.insert(QStringLiteral("idle"), idleIn(frames));
     mergeModules(stall.modules, modules, frames);
-    sample.insert(QStringLiteral("frames"), foldLibraryFrames(frames, stall.modules));
+    const QJsonObject last = stall.samples.last().toObject();
+    QJsonArray folded;
+    QJsonArray stack = frames;
+    if (!last.isEmpty() && frames == stall.lastFrames) {
+        folded = last.value(QStringLiteral("frames")).toArray(); // appendSample() counts it there
+        stack = stall.lastStack;
+    } else if (last.isEmpty() || kind == SampleKind::Waiting
+               || last.contains(QStringLiteral("idle"))) {
+        // A waiting sample's text is one line, so the next can't refer to its frames.
+        folded = foldLibraryFrames(frames, stall.modules);
+    } else {
+        folded = foldSharedFrames(frames, stall.lastStack, stall.modules);
+        stack = withFramesBelow(frames, stall.lastStack);
+    }
+    sample.insert(QStringLiteral("frames"), folded);
+    stall.lastFrames = std::move(frames);
+    stall.lastStack = std::move(stack);
     appendSample(stall.samples, stall.kinds, sample, kind);
 }
 

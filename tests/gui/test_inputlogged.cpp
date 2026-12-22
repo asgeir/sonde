@@ -163,6 +163,44 @@ TEST_F(InputLogged, AStallOverBeforeTheClickIsLeftOut)
     EXPECT_EQ(fieldOf(r, "logged"), 1) << message.toStdString();
 }
 
+TEST_F(InputLogged, AStallIsOneLineWithHowToGetItsStacks)
+{
+    // Design 0149, D4: its stacks were 7 kB of a click's reply.
+    Sonde::EventSource *stalls = nullptr;
+    for (Sonde::EventSource *source : server.eventSources()) {
+        if (source->name() == QLatin1StringView("stalls"))
+            stalls = source;
+    }
+    ASSERT_NE(stalls, nullptr);
+    onPress([stalls] {
+        const QJsonArray frames{ QJsonObject{ { QStringLiteral("module"), 0 },
+                                              { QStringLiteral("offset"), 0x40 } } };
+        stalls->emitEvent(Sonde::LogLevel::Warning,
+                          QStringLiteral("The main thread was blocked for about 900 ms; 1 stack "
+                                         "sample(s):\n  at 300 ms:\n    app+0x40\n"
+                                         "Inside Sonde's `input_click` call (ran 1.0 s)."),
+                          QString(),
+                          { { QStringLiteral("blockedMs"), 900 },
+                            { QStringLiteral("beganAt"),
+                              QDateTime::currentDateTime().toString(Qt::ISODateWithMs) },
+                            { QStringLiteral("samples"),
+                              QJsonArray{ QJsonObject{ { QStringLiteral("atMs"), 300 },
+                                                       { QStringLiteral("frames"), frames } } } },
+                            { QStringLiteral("modules"),
+                              QJsonArray{ QJsonObject{
+                                      { QStringLiteral("name"), QStringLiteral("app") } } } } });
+    });
+    const QJsonObject r = click();
+    const QStringList lines = loggedOf(r);
+    ASSERT_EQ(lines.size(), 1) << messageOf(r).toStdString();
+    EXPECT_TRUE(lines.at(0).endsWith(
+            QStringLiteral("blocked for about 900 ms; 1 stack sample(s): event_read "
+                           "{\"sources\": [\"stalls\"], \"sinceSequence\": %1}. Inside "
+                           "Sonde's `input_click` call (ran 1.0 s).")
+                    .arg(fieldOf(r, "sinceSequence"))))
+            << lines.at(0).toStdString();
+}
+
 TEST_F(InputLogged, ACategoryThatLogsSteadilyIsCounted)
 {
     // Three lines in the two seconds before, as a poller writes, and one during the click.
