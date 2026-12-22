@@ -112,11 +112,7 @@ jobs:
           QT_QPA_PLATFORM: windows
         run: |
           set +e +o pipefail
-          for t in Focus/WindowsDrag.WhatHappens/0 Focus/WindowsDrag.WhatHappens/1 \
-            GuiTest.ADragTheApplicationStartsIsDropped \
-            GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared GuiTest.AHoldOutlivesTheApplicationsDrag \
-            GuiTest.ALookupOutlivesTheApplicationsDrag GuiTest.ACancelledDragDropsNothing \
-            GuiTest.ADragDropsOnAnEntryOfAMenuItOpens GuiTest.ADragWhosePointNeverAppearsIsCancelled; do
+          for t in Focus/WindowsDrag.WhatHappens/0 Focus/WindowsDrag.WhatHappens/1 Focus/WindowsDrag.WhatHappens/2 Focus/WindowsDrag.WhatHappens/3 Focus/WindowsDrag.WhatHappens/4; do
             echo "=== $t"
             timeout -k 5 40 ./build/sonde_gui_tests.exe --gtest_filter="$t" 2>&1 | tail -60
             echo "=== exit ${PIPESTATUS[0]}"
