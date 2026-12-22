@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; implemented |
+| **Status** | Implemented |
 | **Created** | 2026-12-10 |
-| **Updated** | 2026-12-10 |
+| **Updated** | 2026-12-22 |
+| **Implemented in** | "Tools that do what they say, phase 1 (0092)" (2026-12-10), "Answer while a modal dialog is open, and scroll through Qt (0092 phase 2)" (2026-12-10), "Aim at Graphics View items as drawn, a size budget for values, trust while saving (0092 phase 3)" (2026-12-10) |
 | **Updated by** | [0094](0094-reading-past-a-cut-value.md) (reading past a cut value) |
 | **Related** | [0008](0008-input-delivery-reports.md) (delivery reports), [0023](0023-qml-template-library.md) (trust), [0048](0048-handing-control-between-user-and-agent.md) (hand-over), [0052](0052-objects-that-arent-qobjects.md) (stand-ins) |
 

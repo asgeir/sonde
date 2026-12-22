@@ -101,10 +101,10 @@ supersedes it.
 | [0086](0086-traces-in-the-order-signals-began.md) | Traces in the order signals began | Implemented | 2026-12-09 |
 | [0087](0087-roles-a-row-repeats.md) | Roles a row repeats in every cell | Implemented | 2026-12-09 |
 | [0088](0088-a-skill-for-checking-work.md) | A skill for checking work in the running application | Accepted; phase 1 implemented | |
-| [0089](0089-the-conformance-suite.md) | Running MCP's conformance suite | Accepted; phase 1 implemented | |
-| [0090](0090-a-sampler-that-cant-hang.md) | A stack sampler that can't hang the application | Accepted; implemented | |
-| [0091](0091-ids-that-outlive-their-objects.md) | Ids that outlive their objects | Accepted; implemented | |
-| [0092](0092-tools-that-do-what-they-say.md) | Tools that do what they say | Accepted; implemented | |
+| [0089](0089-the-conformance-suite.md) | Running MCP's conformance suite | Implemented | 2026-12-09 |
+| [0090](0090-a-sampler-that-cant-hang.md) | A stack sampler that can't hang the application | Implemented | 2026-12-10 |
+| [0091](0091-ids-that-outlive-their-objects.md) | Ids that outlive their objects | Implemented | 2026-12-10 |
+| [0092](0092-tools-that-do-what-they-say.md) | Tools that do what they say | Implemented | 2026-12-10 |
 | [0093](0093-unwinding-a-copy-on-linux.md) | Unwinding a copy of the stack on Linux | Implemented | 2026-12-10 |
 | [0094](0094-reading-past-a-cut-value.md) | Reading past a cut value | Implemented | 2026-12-10 |
 | [0095](0095-qml-inside-its-signal.md) | What QML does, inside the signal that caused it | Implemented | 2026-12-10 |
@@ -134,7 +134,7 @@ supersedes it.
 | [0119](0119-names-of-other-threads-objects.md) | Names of other threads' objects | Implemented | 2026-12-16 |
 | [0120](0120-registering-the-event-callback-early.md) | Registering the event callback early | Implemented | 2026-12-16 |
 | [0121](0121-requests-before-the-application.md) | Requests sent before the application is there | Implemented | 2026-12-16 |
-| [0122](0122-guidance-agents-find.md) | Guidance that agents using Sonde find, and how to tell | Accepted; the runner and its six tasks built | |
+| [0122](0122-guidance-agents-find.md) | Guidance that agents using Sonde find, and how to tell | Implemented | 2026-12-16 |
 | [0123](0123-guidance-agents-reach.md) | Guidance that reaches agents using Sonde | Implemented | 2026-12-16 |
 | [0124](0124-documentation-agents-developing-sonde-find.md) | Documentation that agents developing Sonde find, and how to tell | Implemented | 2026-12-16 |
 | [0125](0125-what-a-signal-is-connected-to.md) | What a signal is connected to | Implemented | 2026-12-17 |

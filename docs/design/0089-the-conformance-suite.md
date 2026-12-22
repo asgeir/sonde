@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted; phase 1 implemented |
+| **Status** | Implemented |
 | **Created** | 2026-12-09 |
-| **Updated** | 2026-12-09 |
+| **Updated** | 2026-12-22 |
+| **Implemented in** | "Run MCP's conformance suite in CI (0089)" (2026-12-09) |
 | **Related** | [0073](0073-mcp-without-a-handshake.md) (2026-07-28), [0074](0074-protocol-limits.md) (protocol limits), [0075](0075-the-events-extension.md) (Events), [0024](0024-continuous-integration.md) (CI) |
 
 ## Summary
@@ -225,6 +226,9 @@ Phase 1, 2026-12-09.
 - **Phase 2** has no bugs to fix. Resource templates are in
   [rough-edges.md](../rough-edges.md), for a design of their own if an application
   needs them.
+- **Resource templates since** (2026-12-22): design [0111](0111-resource-templates.md)
+  added them to the public API, so no expected failure is an API gap any more, and
+  phase 2 has nothing left to do.
 
 ## References
 

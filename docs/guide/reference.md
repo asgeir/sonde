@@ -619,8 +619,8 @@ versions don't get it; they keep the log notifications and `event_wait`.
 - For a window no integration handles, screenshots fall back to
   `QScreen::grabWindow()`, which may need screen-recording permission on
   macOS.
-- Prompts, completions, resource templates, sampling, elicitation and
-  multi round-trip requests (other parts of MCP) are not implemented.
+- Prompts, completions, sampling, elicitation and multi round-trip
+  requests (other parts of MCP) are not implemented.
 - `action_list`, `object_tree` and the other tools see only objects
   reachable from the windows and the application object. An action or model
   owned by nothing (created with no parent, held only by a pointer in your
