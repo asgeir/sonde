@@ -473,9 +473,14 @@ bool leftOutOfInputs(const QObject *o)
 }
 
 /// @brief Whether @p o says it is hidden: a widget, item or window whose `visible` is false.
-///        An input's walk compares it, but goes no further (design 0137, D1).
+///        An input's walk compares it, but goes no further (design 0137, D1). A `visible`
+///        the application's own C++ class declares isn't read, as its others aren't (0133).
 bool isHidden(const QObject *o)
 {
+    const QMetaObject *mo = o->metaObject();
+    const int i = mo->indexOfProperty("visible"); // none: a stand-in's is dynamic
+    if (i >= 0 && !readByInputs(mo->property(i).enclosingMetaObject()))
+        return false;
     const QVariant visible = o->property("visible");
     return visible.isValid() && !visible.toBool();
 }
@@ -539,11 +544,13 @@ bool isBelow(const Snapshot &s, const QString &id, const QSet<QString> &stops)
 /// @brief Walks again from @p start as @p before was walked, to compare with it. For an
 ///        input's (design 0137), the walk stops where @p before stopped too; @p compared is
 ///        then @p before without what is below an object the input hid, which the walk
-///        stopped at, so that it isn't listed as gone. Else @p compared is @p before.
-Snapshot walkAgain(const Snapshot &before, const QObjectList &start, Snapshot *compared)
+///        stopped at, so that it isn't listed as gone. Else @p compared is @p before. It
+///        stops, overBudget, when @p deadline passes.
+Snapshot walkAgain(const Snapshot &before, const QObjectList &start, Snapshot *compared,
+                   QDeadlineTimer deadline = QDeadlineTimer(QDeadlineTimer::Forever))
 {
     Snapshot now = takeSnapshot(start, before.maxObjects, before.properties, before.shownOnly,
-                                before.stoppedAt);
+                                before.stoppedAt, deadline);
     *compared = before;
     if (before.shownOnly) {
         const QSet<QString> hid = now.stoppedAt - before.stoppedAt;
@@ -857,6 +864,15 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
         to = namedSnapshot(snapshots, args, QStringLiteral("to"), &error);
         if (!to)
             return ToolResult::error(error);
+        if (from->shownOnly != to->shownOnly) {
+            // What only one of them read would all look new, gone or changed.
+            return ToolResult::error(
+                    QStringLiteral("'%1' and '%2' can't be compared: the snapshot before an input "
+                                   "leaves out actions, what is inside hidden objects and the "
+                                   "application's own properties, which state_snapshot reads. "
+                                   "Leave out 'to' to compare '%1' with now")
+                            .arg(from->name, to->name));
+        }
     } else {
         // Now, from the same place the snapshot started.
         auto start = snapshotStart(from->root, &error);
@@ -1354,8 +1370,22 @@ Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
     const QObjectList start = startObjects(*m_before);
     Snapshot now;
     Snapshot before = *m_before;
-    if (!start.isEmpty())
-        now = walkAgain(*m_before, start, &before);
+    if (!start.isEmpty()) {
+        // Twice the time of the walk before: the same objects take about as long, and an
+        // input may have made many more (the review of 1.21.0).
+        const int budget = 2 * inputBudgetMs();
+        now = walkAgain(*m_before, start, &before,
+                        QDeadlineTimer(std::chrono::milliseconds(budget), Qt::PreciseTimer));
+        if (now.overBudget) {
+            inputSnapshot() = *m_before;
+            r.text = QStringLiteral("\nNot compared: reading %1 after the input took more than "
+                                    "%2 ms; to see what changed, use state_diff "
+                                    "{\"from\": \"input\"}.")
+                             .arg(m_where)
+                             .arg(budget);
+            return r;
+        }
+    }
     QList<DiffEntry> entries;
     diffEntries(before, now, focusProperties(), &entries);
     entries.removeIf([&](const DiffEntry &e) { return skip.contains({ e.id, e.property }); });

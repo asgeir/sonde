@@ -336,6 +336,9 @@ inline QList<Listener> listeners()
             || info.st_uid != getuid()) {
             continue;
         }
+        const qint64 marked = markedPid(dir.filePath(name));
+        if (marked <= 0)
+            continue; // another program's: not connected to
         sockaddr_un address = { };
         if (static_cast<std::size_t>(path.size()) >= sizeof(address.sun_path))
             continue;
@@ -353,7 +356,7 @@ inline QList<Listener> listeners()
         if (::connect(fd, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0)
             pid = listenerOf(fd);
         ::close(fd);
-        if (pid > 0 && markedPid(dir.filePath(name)) == pid)
+        if (pid > 0 && marked == pid)
             found.append({ name, pid });
     }
     return found;

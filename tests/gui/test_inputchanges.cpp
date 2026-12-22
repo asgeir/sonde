@@ -68,6 +68,23 @@ qsizetype indexOf(const QStringList &lines, const QString &part)
     return -1;
 }
 
+/// @brief An object of the application's with a `visible` of its own, which counts its reads.
+class OwnVisible : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool visible READ isVisible CONSTANT)
+
+public:
+    using QObject::QObject;
+    /// @brief Whether it is; counts.
+    bool isVisible() const
+    {
+        ++reads;
+        return false;
+    }
+    mutable int reads = 0; ///< How often it was asked.
+};
+
 /// @brief A root that says it is visible, and notes which threads asked.
 class VisibleRoot : public QObject
 {
@@ -319,6 +336,57 @@ TEST_F(InputChanges, AWindowThatTakesLongerThanTheBudgetIsNotCompared)
     EXPECT_GE(indexOf(changesOf(again), QStringLiteral("QCheckBox#check: checked false -> true")),
               0)
             << "compared again within the budget: " << messageOf(again).toStdString();
+}
+
+// The review of 1.21.0: the walk after an input has a budget too, since the input may have
+// made many objects; the state before it is kept.
+TEST_F(InputChanges, AWalkAfterTheInputThatTakesTooLongIsGivenUp)
+{
+    // Set by the click itself, so only the walk after it has none left.
+    QObject::connect(button, &QPushButton::clicked, form.get(),
+                     [] { Sonde::Detail::InputChanges::setBudgetForTests(0); });
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    Sonde::Detail::InputChanges::setBudgetForTests(Sonde::Detail::kInputBudgetMs);
+    const QString message = messageOf(r);
+    EXPECT_TRUE(message.contains(QStringLiteral(
+            "\nNot compared: reading the window after the input took more than 0 ms; to see what "
+            "changed, use state_diff {\"from\": \"input\"}.")))
+            << message.toStdString();
+    EXPECT_EQ(countOf(r), -1);
+    const QJsonObject diff = call(QStringLiteral("state_diff"),
+                                  { { QStringLiteral("from"), QStringLiteral("input") } });
+    EXPECT_TRUE(messageOf(diff).contains(QStringLiteral("change(s) from input to now")))
+            << messageOf(diff).toStdString();
+}
+
+// The review of 1.21.0: the snapshot before an input reads less than state_snapshot does, so
+// comparing the two would list what only one of them read.
+TEST_F(InputChanges, TheInputSnapshotIsNotComparedWithAFullOne)
+{
+    call(QStringLiteral("input_click"), { { QStringLiteral("object"), QStringLiteral("button") } });
+    const QString full = call(QStringLiteral("state_snapshot"))
+                                 .value(QStringLiteral("structuredContent"))
+                                 .toObject()
+                                 .value(QStringLiteral("snapshot"))
+                                 .toString();
+    for (const auto &[from, to] : { std::pair{ QStringLiteral("input"), full },
+                                    std::pair{ full, QStringLiteral("input") } }) {
+        const QJsonObject r =
+                call(QStringLiteral("state_diff"),
+                     { { QStringLiteral("from"), from }, { QStringLiteral("to"), to } });
+        EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+        EXPECT_TRUE(messageOf(r).contains(QStringLiteral("can't be compared")))
+                << messageOf(r).toStdString();
+    }
+}
+
+// The review of 1.21.0: a `visible` the application's own class declares isn't read.
+TEST_F(InputChanges, AnInputDoesNotReadTheApplicationsOwnVisible)
+{
+    const OwnVisible own(form.get());
+    call(QStringLiteral("input_click"), { { QStringLiteral("object"), QStringLiteral("button") } });
+    EXPECT_EQ(own.reads, 0);
 }
 
 // Design 0137: what is under a hidden widget isn't compared, nor are QActions, so a

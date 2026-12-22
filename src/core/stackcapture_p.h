@@ -84,9 +84,15 @@ public:
     static void prepareCrashStack();
     /// @brief The stack of the calling thread where a fatal signal stopped it, taken in the
     ///        signal's handler from the handler's @p context, into @p out: [0] is where it
-    ///        stopped (design 0139). Async-signal-safe once prepareCrashStack() has run;
-    ///        empty on Windows.
+    ///        stopped (design 0139). Empty on Windows. On Linux libgcc's unwinder does it,
+    ///        which isn't async-signal-safe: it may fault on a broken stack, or wait for a
+    ///        lock, so the caller has to be ready to give it up.
     static void crashStack(const void *context, RawStack &out);
+#if defined(Q_OS_LINUX)
+    /// @brief Where the fatal signal with the handler's @p context stopped the thread.
+    ///        Async-signal-safe.
+    static quintptr crashAddress(const void *context);
+#endif
 };
 
 /// @brief Names frames, and collects the modules they are in, for the samples of one event.

@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Implemented in** | "Compare what can be seen of a large window after an input (0137)" (2026-12-20) |
 | **Created** | 2026-12-20 |
-| **Updated** | 2026-12-20 |
+| **Updated** | 2026-12-22 |
 | **Updates** | [0130](0130-what-an-input-changed.md) (what an input changed): D2 |
 | **Related** | [0013](0013-models-state-and-layout.md) (state snapshots) |
 
@@ -162,6 +162,9 @@ Assuming the recommendations:
 - **Hidden** is a `visible` property that is false, as `object_tree`'s `visibleOnly`
   reads it: a widget, a Qt Quick item or a window. An object with no such property,
   such as a model, is walked as before.
+- "Fix what the review of 1.21.0 found" (2026-12-22): `state_diff` refuses `input` against a full snapshot,
+  since what only one of them read showed as new, gone or changed; and a `visible` that
+  the application's own C++ class declares isn't read (0133).
 
 ## References
 

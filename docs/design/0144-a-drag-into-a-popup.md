@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Implemented in** | "Let input_drag go on into a menu it opens (0144)" (2026-12-21) |
 | **Created** | 2026-12-21 |
-| **Updated** | 2026-12-21 |
+| **Updated** | 2026-12-22 |
 | **Related** | [0134](0134-beliefs-at-the-point-of-choice.md) (`via` and its holds), [0130](0130-what-an-input-changed.md) (what an input changed, the drag loop's platforms), [0141](0141-a-drag-from-the-background.md) (a drag from the background) |
 
 ## Summary
@@ -221,6 +221,26 @@ the folder-menu example; the description of `via` gets a few words.
   Dolphin keeps the first menu's actions, and the spec picked the stale one. That is
   how object specs choose among matches, not this design; it is in
   [rough-edges.md](../rough-edges.md).
+
+"Fix what the review of 1.21.0 found" (2026-12-22), a review of the code before the release:
+
+- **Who goes on, and who ends the drag,** was decided from the event loop's level, which
+  doesn't say whether an earlier step is still on the stack. Sonde crashed the
+  application when its drag ended during a hold (Escape by the person, `QDrag::cancel()`),
+  and when a handler ran `processEvents()`; it left the call unanswered, or the button
+  down, when a menu or dialog's `exec()` started during a hold. Now a drag has one wait
+  at most, and the outermost delivery on the stack ends it.
+- **A modal dialog that opens during a hold** has the call answered, and the rest of the
+  drag waits for it to close. So does the rest after a step that opens one with `open()`:
+  Qt would drop it, the release too.
+- **Cancelling the call** ends the drag as a missing point does: Escape, and the release
+  where the pointer is. It used to go on to its drop.
+- **Other pointer tools are refused** while a drag not answered yet holds the button.
+- **The note that a spec matched several objects** was lost for a point found after a
+  hold; it is now part of the drag's reply.
+- **The description's "is dropped at the end" was a mistake:** 0134 had measured that
+  agents read "dropped" as "discarded". It is again "carried to the end and released
+  there"; the bytes come from `via` and `toObject`.
 
 ## Open questions
 

@@ -39,7 +39,7 @@ LocalTransport::LocalTransport(ServerPrivate *server, ToolProfile profile)
 LocalTransport::~LocalTransport()
 {
     if (!m_marked.isEmpty()) {
-        Detail::CrashRecord::uninstall(); // a crash from here on isn't Sonde's to record
+        Detail::CrashRecord::uninstall(m_marked); // a crash from here on isn't Sonde's to record
         LocalName::clearMarker(m_marked, QCoreApplication::applicationPid());
     }
     const auto sockets = m_server->findChildren<QLocalSocket *>();

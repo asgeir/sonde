@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Implemented in** | "Give an input's comparison a time budget, and compare values as read (0138)" (2026-12-21) |
 | **Created** | 2026-12-21 |
-| **Updated** | 2026-12-21 |
+| **Updated** | 2026-12-22 |
 | **Updates** | [0130](0130-what-an-input-changed.md) (what an input changed): D3 |
 | **Related** | [0137](0137-what-an-input-compares-in-a-large-window.md) (what an input compares), [0016](0016-main-thread-stack-samples.md) (stalls) |
 
@@ -154,6 +154,10 @@ In "Give an input's comparison a time budget, and compare values as read (0138)"
   both cases alike.
 - **The test** sets a budget of 0, which has passed before the walk starts, so it
   doesn't depend on the machine's speed (`InputChanges::setBudgetForTests()`).
+- "Fix what the review of 1.21.0 found" (2026-12-22): the walk after the input has a limit too. D2 held that it
+  reads the same objects, but an input may make many more. It has twice the budget, so
+  that a window near the limit isn't given up only because the second walk ran slower,
+  and the reply then points to `state_diff {"from": "input"}`.
 
 ## References
 

@@ -11,7 +11,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   the end, may name an object that isn't there yet, such as an entry of the menu the
   hold opens: Sonde looks for it when the drag reaches it, in the drag's window or one
   of its menus, popups or dialogs. If it never appears, the drag is cancelled with
-  Escape rather than dropped elsewhere, and the call fails
+  Escape rather than dropped elsewhere, and the call fails. Cancelling the
+  call ends the drag too, and other pointer tools are refused while it holds
   ([driving the application](docs/guide/tools.md#driving-the-application), design 0144).
 - **When the application crashed, Sonde says so.** On Linux and macOS, a fatal signal
   is written down beside the local socket, and `sonde`, `sonde status` and
@@ -32,8 +33,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   or else that they met all of these, so the application chose not to start one.
   A QDrag the application made with no source, which Qt ignores, is reported as one,
   with where the keyboard focus was: KDE's file views make one when their window
-  isn't active (design 0140). Its description now says that such a drag is dropped at the
-  end, except on Windows and macOS
+  isn't active (design 0140). Its description now says that such a drag is carried to the end
+  and released there, except on Windows and macOS
   ([driving the application](docs/guide/tools.md#driving-the-application), design 0134).
 - **`input_drag` takes `via`:** up to 10 points to pass through on the way, each with
   `holdMs` to stay there while the application reacts, inside its own drag loop too,
@@ -71,6 +72,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **An input's walk of the window after it has a time limit too,** twice the one before
+  it, so a click that builds a large page doesn't hold the application up
+  ([what did that change?](docs/guide/tools.md#what-did-that-change)).
+- **`state_diff` refuses to compare the snapshot `input` with one `state_snapshot`
+  took:** the first leaves out what the second reads, which all showed as changed
+  ([what did that change?](docs/guide/tools.md#what-did-that-change)).
 - **A spec that matches several actions finds the one on screen.** When an application
   keeps the actions of a menu it has deleted, as Dolphin's location bar does,
   `QAction[text=…]` meant the oldest, which no menu shows, so a click or a drag to the

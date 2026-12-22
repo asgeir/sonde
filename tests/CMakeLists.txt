@@ -299,6 +299,19 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
                      --gtest_filter=GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared)
     set_tests_properties(GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared.minimal PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    # The review of 1.21.0: drags whose loop ends, or whose steps run, in unusual places.
+    add_test(NAME GuiTest.AHoldOutlivesTheApplicationsDrag.minimal
+             COMMAND sonde_gui_tests --gtest_filter=GuiTest.AHoldOutlivesTheApplicationsDrag)
+    set_tests_properties(GuiTest.AHoldOutlivesTheApplicationsDrag.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    add_test(NAME GuiTest.ALookupOutlivesTheApplicationsDrag.minimal
+             COMMAND sonde_gui_tests --gtest_filter=GuiTest.ALookupOutlivesTheApplicationsDrag)
+    set_tests_properties(GuiTest.ALookupOutlivesTheApplicationsDrag.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
+    add_test(NAME GuiTest.ACancelledDragDropsNothing.minimal
+             COMMAND sonde_gui_tests --gtest_filter=GuiTest.ACancelledDragDropsNothing)
+    set_tests_properties(GuiTest.ACancelledDragDropsNothing.minimal PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=minimal" TIMEOUT ${SONDE_TEST_TIMEOUT})
     # A drag into a menu it opens, and one cancelled when its point never appears (design 0144).
     add_test(NAME GuiTest.ADragFindsTheOpenMenusEntryAmongOldOnes.minimal
              COMMAND sonde_gui_tests --gtest_filter=GuiTest.ADragFindsTheOpenMenusEntryAmongOldOnes)

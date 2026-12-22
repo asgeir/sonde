@@ -561,19 +561,25 @@ void StackCapture::prepareCrashStack()
     backtrace(frames.data(), static_cast<int>(frames.size()));
 }
 
+SONDE_NOT_INSTRUMENTED quintptr StackCapture::crashAddress(const void *context)
+{
+    const auto *uc = static_cast<const ucontext_t *>(context);
+#  if defined(Q_PROCESSOR_X86_64)
+    return static_cast<quintptr>(uc->uc_mcontext.gregs[REG_RIP]);
+#  else
+    return static_cast<quintptr>(uc->uc_mcontext.pc);
+#  endif
+}
+
 SONDE_NOT_INSTRUMENTED void StackCapture::crashStack(const void *context, RawStack &out)
 {
     out.count = 0;
     out.linkRegisterIndex = -1;
-    const auto *uc = static_cast<const ucontext_t *>(context);
-#  if defined(Q_PROCESSOR_X86_64)
-    const auto pc = static_cast<quintptr>(uc->uc_mcontext.gregs[REG_RIP]);
-#  else
-    const auto pc = static_cast<quintptr>(uc->uc_mcontext.pc);
-#  endif
+    const quintptr pc = crashAddress(context);
     // backtrace() goes up through this handler and the kernel's signal frame, whose return
     // address is where the thread stopped: the stack starts there.
-    std::array<void *, RawStack::kCapacity + 8> frames{ };
+    // Static: the handler may run on a small stack, and one thread at a time writes a record.
+    static std::array<void *, RawStack::kCapacity + 8> frames{ };
     const int n = backtrace(frames.data(), static_cast<int>(frames.size()));
     int from = -1;
     for (int i = 0; i < n; ++i) {

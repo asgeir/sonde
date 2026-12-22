@@ -1627,6 +1627,298 @@ TEST_F(GuiTest, ADragWithoutAQDragWhosePointNeverAppearsIsReleased)
     EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
 }
 
+namespace {
+
+/// @brief A widget that does something once, on its first move with the button held.
+class ActsOnDrag : public QWidget
+{
+public:
+    /// @brief A widget in @p parent that does @p act.
+    ActsOnDrag(QWidget *parent, std::function<void()> act) : QWidget(parent), m_act(std::move(act))
+    {
+    }
+    int releases = 0; ///< Releases it got.
+    int moves = 0; ///< Moves with the button held it got.
+
+protected:
+    /// @brief Takes the press, so that the moves come here.
+    void mousePressEvent(QMouseEvent *e) override { e->accept(); }
+    /// @brief Counts, and acts the first time.
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (!(e->buttons() & Qt::LeftButton))
+            return;
+        if (++moves == 1 && m_act)
+            m_act();
+    }
+    /// @brief Counts.
+    void mouseReleaseEvent(QMouseEvent * /*e*/) override { ++releases; }
+
+private:
+    std::function<void()> m_act; ///< What it does.
+};
+
+/// @brief input_drag's arguments: from @p object, over (200, 100) for @p holdMs, to (250, 150).
+QJsonObject heldDrag(const QString &object, int holdMs)
+{
+    return { { QStringLiteral("object"), object },
+             { QStringLiteral("via"),
+               QJsonArray{ QJsonObject{ { QStringLiteral("x"), 200 },
+                                        { QStringLiteral("y"), 100 },
+                                        { QStringLiteral("holdMs"), holdMs } } } },
+             { QStringLiteral("toX"), 250 },
+             { QStringLiteral("toY"), 150 } };
+}
+
+} // namespace
+
+// The review of 1.21.0: the application's drag may end while Sonde holds still in its loop,
+// as when the person presses Escape. The hold goes on to its end, and then the rest.
+TEST_F(GuiTest, AHoldOutlivesTheApplicationsDrag)
+{
+    if (QGuiApplication::platformName() == QLatin1StringView("offscreen"))
+        GTEST_SKIP() << "offscreen's drag ends at once; ctest runs this on minimal too";
+    QWidget window;
+    window.resize(400, 200);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    for (const int endsAfter : { 100, 370 }) {
+        QTimer::singleShot(endsAfter, &window, [] { QDrag::cancel(); });
+        QElapsedTimer took;
+        took.start();
+        const QJsonObject r =
+                call(QStringLiteral("input_drag"), heldDrag(QStringLiteral("dragSource"), 400));
+        EXPECT_GE(took.elapsed(), 400);
+        EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+        EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+        QTest::qWait(400); // a timer left behind would fire now
+    }
+}
+
+// The review of 1.21.0: the same while a point that isn't there is looked for.
+TEST_F(GuiTest, ALookupOutlivesTheApplicationsDrag)
+{
+    if (QGuiApplication::platformName() == QLatin1StringView("offscreen"))
+        GTEST_SKIP() << "offscreen's drag ends at once; ctest runs this on minimal too";
+    QWidget window;
+    window.resize(400, 200);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    QTimer::singleShot(350, &window, [] { QDrag::cancel(); });
+    QJsonObject args = heldDrag(QStringLiteral("dragSource"), 100);
+    args.remove(QStringLiteral("toX"));
+    args.remove(QStringLiteral("toY"));
+    args.insert(QStringLiteral("toObject"), QStringLiteral("neverThere"));
+    const QJsonObject r = call(QStringLiteral("input_drag"), args);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("\nCancelled: the end wasn't found")))
+            << resultText(r).toStdString();
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+    QTest::qWait(400);
+}
+
+// The review of 1.21.0: a handler that runs events itself, without a loop of its own, lets
+// the rest of the drag be delivered inside it; the drag still ends once.
+TEST_F(GuiTest, ADragSurvivesAHandlerThatProcessesEvents)
+{
+    QWidget window;
+    window.resize(400, 200);
+    auto *source = new ActsOnDrag(&window, [] {
+        QElapsedTimer busy;
+        busy.start();
+        while (busy.elapsed() < 70) // over the 30 ms a step waits, under the settle time
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    });
+    source->setObjectName(QStringLiteral("busySource"));
+    source->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("busySource") },
+                                 { QStringLiteral("toX"), 250 },
+                                 { QStringLiteral("toY"), 150 } });
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).startsWith(QStringLiteral("Dragged"))) << resultText(r).toStdString();
+    EXPECT_EQ(source->releases, 1);
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+}
+
+// The review of 1.21.0: a menu opened with exec() while the drag holds runs the rest of the
+// drag in its loop, and the call is answered.
+TEST_F(GuiTest, ADragIsAnsweredWhenAMenusLoopRunsTheRest)
+{
+    QWidget window;
+    window.resize(400, 200);
+    QMenu popup(&window);
+    popup.addAction(QStringLiteral("Entry"));
+    auto *source = new ActsOnDrag(&window, [&] {
+        QTimer::singleShot(50, &window, [&] { popup.exec(window.mapToGlobal(QPoint(300, 10))); });
+    });
+    source->setObjectName(QStringLiteral("menuSource"));
+    source->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    QTimer::singleShot(3000, &popup, &QWidget::close);
+    QJsonObject args = heldDrag(QStringLiteral("menuSource"), 300);
+    args.insert(QStringLiteral("modifiers"), QJsonArray{ QStringLiteral("shift") });
+    const QJsonObject r = call(QStringLiteral("input_drag"), args);
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    popup.close();
+    EXPECT_TRUE(waitUntil([] { return QGuiApplication::mouseButtons() == Qt::NoButton; }, 2000));
+    EXPECT_TRUE(
+            waitUntil([] { return QGuiApplication::keyboardModifiers() == Qt::NoModifier; }, 2000));
+}
+
+// The review of 1.21.0: a modal dialog that opens while the drag holds gets the call answered
+// at once; the rest of the drag waits for it to close, and the button isn't left down.
+TEST_F(GuiTest, ADragWaitsForADialogThatOpensDuringAHold)
+{
+    QWidget window;
+    window.resize(400, 200);
+    QDialog question(&window);
+    question.setWindowTitle(QStringLiteral("Changed on disk"));
+    auto *source = new ActsOnDrag(
+            &window, [&] { QTimer::singleShot(50, &window, [&] { question.exec(); }); });
+    source->setObjectName(QStringLiteral("dialogSource"));
+    source->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    // exec() runs on top of this test's own wait for the reply, so look from inside it.
+    bool open = false;
+    Qt::MouseButtons heldMeanwhile = Qt::NoButton;
+    QTimer::singleShot(1000, &question, [&] {
+        open = question.isVisible();
+        heldMeanwhile = QGuiApplication::mouseButtons();
+        question.reject();
+    });
+    const QJsonObject r =
+            call(QStringLiteral("input_drag"), heldDrag(QStringLiteral("dialogSource"), 200));
+    EXPECT_TRUE(open);
+    EXPECT_EQ(heldMeanwhile, Qt::LeftButton);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Changed on disk")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(waitUntil([] { return QGuiApplication::mouseButtons() == Qt::NoButton; }, 2000));
+}
+
+// The review of 1.21.0: a dialog a move opens without a loop of its own blocks the window:
+// the rest of the drag, the release too, waits for it to close instead of being lost.
+TEST_F(GuiTest, ADragWaitsForADialogAMoveOpens)
+{
+    QWidget window;
+    window.resize(400, 200);
+    QDialog question(&window);
+    question.setWindowTitle(QStringLiteral("Really?"));
+    question.setModal(true);
+    auto *source = new ActsOnDrag(&window, [&] { question.show(); });
+    source->setObjectName(QStringLiteral("askingSource"));
+    source->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("askingSource") },
+                                 { QStringLiteral("toX"), 250 },
+                                 { QStringLiteral("toY"), 150 } });
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Really?"))) << resultText(r).toStdString();
+    EXPECT_EQ(source->moves, 1);
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::LeftButton);
+    question.close();
+    EXPECT_TRUE(waitUntil([] { return QGuiApplication::mouseButtons() == Qt::NoButton; }, 2000));
+}
+
+// The review of 1.21.0: a cancelled call ends the drag where the pointer is, at once, with
+// nothing dropped at its end.
+TEST_F(GuiTest, ACancelledDragDropsNothing)
+{
+    QWidget window;
+    window.resize(400, 200);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 100, 100);
+    auto *target = new DropTarget(&window);
+    target->setGeometry(150, 0, 250, 200); // under the hold and the end
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    QElapsedTimer took;
+    took.start();
+    const int id = client->sendRequest(
+            QStringLiteral("tools/call"),
+            { { QStringLiteral("name"), QStringLiteral("input_drag") },
+              { QStringLiteral("arguments"), heldDrag(QStringLiteral("dragSource"), 8000) } });
+    // From a timer: the application's drag loop runs on top of this test's own waits.
+    QTimer::singleShot(600, &window, [&] {
+        client->notify(QStringLiteral("notifications/cancelled"),
+                       { { QStringLiteral("requestId"), id } });
+    });
+    QTest::qWait(1500);
+    EXPECT_LT(took.elapsed(), 6000); // not the whole hold
+    EXPECT_GT(source->started, 0);
+    EXPECT_TRUE(target->dropped.isEmpty()) << target->dropped.toStdString();
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::NoButton);
+}
+
+// The review of 1.21.0: another pointer tool is refused while a drag holds the button, and
+// works after it.
+TEST_F(GuiTest, AClickIsRefusedWhileADragHolds)
+{
+    const int id = client->sendRequest(
+            QStringLiteral("tools/call"),
+            { { QStringLiteral("name"), QStringLiteral("input_drag") },
+              { QStringLiteral("arguments"), heldDrag(QStringLiteral("slider"), 700) } });
+    ASSERT_TRUE(waitUntil([] { return QGuiApplication::mouseButtons() == Qt::LeftButton; }, 3000));
+    const QJsonObject click{ { QStringLiteral("object"), QStringLiteral("button") } };
+    const QJsonObject refused = call(QStringLiteral("input_click"), click);
+    EXPECT_TRUE(refused.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(refused).startsWith(QStringLiteral("An input_drag is holding")))
+            << resultText(refused).toStdString();
+    EXPECT_EQ(QGuiApplication::mouseButtons(), Qt::LeftButton);
+    EXPECT_TRUE(fails(QStringLiteral("input_scroll"),
+                      { { QStringLiteral("x"), 5 },
+                        { QStringLiteral("y"), 5 },
+                        { QStringLiteral("deltaY"), 1 } }));
+    const QJsonObject r = client->waitForResponse(id).value(QStringLiteral("result")).toObject();
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_FALSE(fails(QStringLiteral("input_click"), click));
+}
+
+// The review of 1.21.0: the note that a spec matched several objects, for a point found
+// after a hold, when the tool's handler has returned.
+TEST_F(GuiTest, ADragSaysWhichOfSeveralItFoundAfterAHold)
+{
+    QWidget window;
+    window.resize(400, 200);
+    QList<QWidget *> twins;
+    for (int i = 0; i < 2; ++i) {
+        auto *twin = new QWidget(&window);
+        twin->setObjectName(QStringLiteral("twin"));
+        twin->setGeometry(250, 20 + 80 * i, 50, 50);
+        twin->hide();
+        twins << twin;
+    }
+    auto *source = new ActsOnDrag(&window, [&] {
+        for (QWidget *twin : std::as_const(twins))
+            twin->show();
+    });
+    source->setObjectName(QStringLiteral("twinSource"));
+    source->setGeometry(10, 10, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    QJsonObject args = heldDrag(QStringLiteral("twinSource"), 100);
+    args.remove(QStringLiteral("toX"));
+    args.remove(QStringLiteral("toY"));
+    args.insert(QStringLiteral("toObject"), QStringLiteral("twin"));
+    const QJsonObject r = call(QStringLiteral("input_drag"), args);
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_EQ(resultText(r).count(QStringLiteral("Note: 'twin' matched 2 objects; used %1")
+                                          .arg(ObjectTree::idFor(twins.first()))),
+              1)
+            << resultText(r).toStdString();
+}
+
 // Design 0144: a point that isn't there with no hold before it, or that is in a window
 // that isn't the drag's, is still refused before anything is pressed.
 TEST_F(GuiTest, ADragStillRefusesPointsBeforeThePress)

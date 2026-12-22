@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Implemented in** | "Say that the application crashed, and where (0139)" (2026-12-21) |
 | **Created** | 2026-12-21 |
-| **Updated** | 2026-12-21 |
+| **Updated** | 2026-12-22 |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0105](0105-a-name-another-copy-holds.md) (why the bridge waits), [0129](0129-an-application-stopped-in-a-debugger.md) (an application stopped in a debugger), [0135](0135-stack-samples-a-debugger-lets-through.md) (SIGURG), [0136](0136-pointing-to-the-local-socket.md) (the socket's record) |
 
 ## Summary
@@ -194,6 +194,38 @@ In "Say that the application crashed, and where (0139)" (2026-12-21):
 - **Checked** by crashing acme-orders with `kill -SEGV` and `kill -ABRT` after
   `sonde start` on a Mac, and by the tests' program that faults in a function of its
   own: `sonde symbolize` named that function with its file and line.
+
+"Fix what the review of 1.21.0 found" (2026-12-22), a review of the code before the release:
+
+- **If the earlier handler returns, the application goes on.** The note above, "the
+  default action follows", was wrong: a handler may repair the fault, as a language
+  runtime's does, and Sonde then ended an application that would have lived. The record
+  is removed, unless the handler put back the default action, and Sonde's handler isn't
+  put back for that signal, so a runtime doesn't pay for a record at each fault. One that
+  leaves with `siglongjmp()` can't be seen: its record stays. The handler is called as
+  the kernel would: with its `sa_mask`, and once only with `SA_RESETHAND`.
+- **On macOS, a signal the application already handles is left to it,** without a
+  record. `sigaction()` there never reports `SA_RESETHAND`, so a crash logger installed
+  for one signal, put back without the flag, ran for ever on the same fault.
+- **With no earlier handler,** a fault is left to happen again rather than raised, so a
+  core dump has its own `siginfo`.
+- **`uninstall()` takes the socket,** and the record moves to another socket that still
+  listens. Any socket's end used to turn it off for all of them.
+- **Unwinding on Linux is guarded.** `backtrace()` isn't safe in a signal handler: on a
+  broken stack libgcc's unwinder may fault, which ended the process before the
+  application's own handler ran, and it may wait for a lock the crashed thread holds. The
+  record now has where the thread stopped and the mappings first. Then the unwinder runs
+  with the fatal signals let through and a timer of two seconds: a fault in it, or the
+  timer, jumps back out, and the record says that it gave up. Copying the raw stack and
+  unwinding it in `sonde symbolize`, which needs nothing unsafe in the handler, is left
+  for a design of its own.
+- **The record is made anew, never opened through a link,** a second thread's crash waits
+  up to three seconds for it, and the handler's buffers are static, for small signal stacks.
+- **The link register's frame is marked** (`lr`), left out of the message, and dropped by
+  `sonde symbolize` when it is in the same function as the frame before it.
+- **Also:** `sonde symbolize -` takes a record, `sonde stop` clears the record of a socket
+  outside the temporary directory, a module mapped twice has the right base, `sonde`
+  connects only to sockets Sonde marked, and macOS images are tracked as they unload.
 
 ## References
 
