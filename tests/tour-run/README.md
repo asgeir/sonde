@@ -75,6 +75,29 @@ Options:
 - `--out DIR`: where the records go.
 - `--no-build`: use the images as they are.
 
+## The report
+
+```bash
+python3 tests/tour-run/report.py build-tour-run/<time>
+```
+
+It prints a report on the run and writes it to the run's folder as `report.md`:
+- **Chapters:** which were given, and which of the calls `TOUR.md` lists each one made. It
+  reads the run's own `TOUR.md`, so an old run is held to the tour it was given.
+- **Tool errors,** and calls refused, by Sonde while the user had control or by Claude
+  Code's permissions.
+- **The application:** whether it started once and was stopped at the end.
+- **Hand-overs:** how many, where, whether the panel was closed, and whether the keyboard
+  stayed with the terminal.
+- **The planted bug:** whether the guide planted it, named the cause, took it out and
+  checked, and with which calls.
+- **Replies:** how much text the tools answered with, and the largest answers.
+- **Tokens, cost, and both agents' feedback.**
+
+It checks what the records hold, and doesn't judge the tour. Two things are worked out, and
+may be wrong: which chapter a call belongs to, and which sentence names the bug's cause,
+which it quotes. `test_report.py` tests it in the unit tests, on records made up there.
+
 ## What a run leaves
 
 Everything goes in `build-tour-run/<time>/`:
@@ -87,6 +110,7 @@ Everything goes in `build-tour-run/<time>/`:
 | `screenshots/` | Every screenshot the user took |
 | `workspace/` | The guide's tour folder afterwards, `.sonde/state/app.log` included |
 | `feedback-guide.md`, `feedback-user.md` | What each says hindered and helped |
+| `report.md` | The report, once `report.py` has run |
 | `run.json` | How it ended, exchanges, minutes, each agent's turns, tokens and cost in US dollars, and `terminalNotActive`: each time the terminal wasn't the active window after a guide turn or at a hand-over, which should never happen ([0078](../../docs/design/0078-acting-on-an-inactive-window.md)) |
 
 The transcripts may hold the maintainer's account details. Keep them in the

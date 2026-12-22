@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Accepted; phase 1 and phase 2's report implemented |
 | **Created** | 2026-12-08 |
-| **Updated** | 2026-12-08 |
+| **Updated** | 2026-12-22 |
 | **Related** | [0064](0064-a-guided-tour.md) (the tour), [0039](0039-testing-the-tool-list.md) (agents on Sonde's tools), [0048](0048-handing-control-between-user-and-agent.md) (taking turns), [0029](0029-randomised-tests.md) (tests in containers), [0056](0056-a-website-for-people-and-agents.md) (`SONDE_TRACE`) |
 
 ## Summary
@@ -284,6 +284,24 @@ three hand-overs, and the planted bug found by the user on screen
   the user answers.
 - **The terminal waits for Openbox.** A window mapped before the window manager runs isn't
   managed, so it has no frame and can't be activated.
+
+Phase 2's report is `tests/tour-run/report.py`, in "Report on a tour run (0076)"
+(2026-12-22). The first runs' findings were checked and fixed before it, in "Fix what the
+tour runs found" (2026-12-22). New runs with the report are still to be made. Changes from
+the design above:
+- **The transcript, more than the trace.** The guide's transcript has the same calls and
+  answers as Sonde's trace, with the guide's words between them, which place a call in its
+  chapter. The trace gives what only it has: how often the application started.
+- **A call's chapter is worked out,** from the calls `TOUR.md` lists and from the guide's
+  "Chapter 5 …", as nothing in a call says it. A guide that takes the chapters in another
+  order is followed; a stray call between two chapters may be counted with either.
+- **The largest replies are listed,** which the design left to the agents' feedback: every full
+  run so far complained of them.
+- **The report has a unit test,** `TourRun.Report`, which also checks that `TOUR.md`'s calls
+  can still be read. The runs stay out of CI.
+- **The user agent writes its messages itself.** In run 4 it typed its request into the
+  terminal window with `type_text`, and the guide got "I've sent the request" instead. Its
+  part now says that its message is what reaches the agent.
 
 ## References
 

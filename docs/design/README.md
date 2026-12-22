@@ -88,7 +88,7 @@ supersedes it.
 | [0073](0073-mcp-without-a-handshake.md) | MCP without a handshake (protocol version 2026-07-28) | Accepted; phases 1 and 2 implemented | |
 | [0074](0074-protocol-limits.md) | Limits in the protocol layer | Implemented | 2026-12-08 |
 | [0075](0075-the-events-extension.md) | The Events extension | Accepted; phases 1 and 2 implemented | |
-| [0076](0076-the-tour-with-an-agent-as-the-user.md) | The tour with an agent as the user | Accepted | |
+| [0076](0076-the-tour-with-an-agent-as-the-user.md) | The tour with an agent as the user | Accepted; phase 1 and phase 2's report implemented | |
 | [0077](0077-objects-that-move-to-the-main-thread.md) | Objects that move to the main thread | Implemented | 2026-12-08 |
 | [0078](0078-acting-on-an-inactive-window.md) | Acting on an inactive window | Implemented | 2026-12-08 |
 | [0079](0079-activating-a-window-inside-qt.md) | Activating a window inside Qt only | Implemented | 2026-12-08 |

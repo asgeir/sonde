@@ -372,6 +372,12 @@ if(TARGET chores AND TARGET sonde-cli)
     set_tests_properties(TicketTriage.Example PROPERTIES TIMEOUT 120)
 endif()
 
+# The report on a tour run (design 0076), on records made up in the test: the runs
+# themselves need Docker and Claude Code, and are made by hand.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME TourRun.Report
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tour-run/test_report.py)
+
 # Sonde injected into applications that don't embed it (design 0117): a widgets and a Qt
 # Quick application with no Sonde in them, driven through the injected server.
 if(TARGET SondeInject AND TARGET SondeInjectWidgets AND TARGET SondeInjectQuick
