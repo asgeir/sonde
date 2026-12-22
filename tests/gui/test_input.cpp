@@ -32,6 +32,13 @@
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QTabBar>
 #include <QtWidgets/QTableView>
+#if defined(Q_OS_WIN)
+#  include <qt_windows.h>
+#  include <atomic>
+#  include <chrono>
+#  include <cstdio>
+#  include <thread>
+#endif
 
 #if !defined(Q_OS_WIN)
 #  include <dlfcn.h>
@@ -1142,6 +1149,89 @@ protected:
 };
 
 } // namespace
+
+#if defined(Q_OS_WIN)
+// An experiment: what a QDrag that input_drag starts does on the real windows platform.
+class WindowsDrag : public GuiTest, public testing::WithParamInterface<bool>
+{
+};
+TEST_P(WindowsDrag, WhatHappens)
+{
+    if (QGuiApplication::platformName() != QLatin1StringView("windows"))
+        GTEST_SKIP() << "the windows platform only";
+    QWidget window;
+    window.resize(300, 100);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(0, 0, 100, 100);
+    auto *target = new DropTarget(&window);
+    target->setObjectName(QStringLiteral("dropTarget"));
+    target->setGeometry(200, 0, 100, 100);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    if (GetParam()) {
+        window.activateWindow();
+        (void)QTest::qWaitForWindowActive(&window, 3000);
+    } else {
+        ::SetFocus(nullptr);
+    }
+    const HWND hwnd = reinterpret_cast<HWND>(window.winId());
+    POINT cursor = { };
+    ::GetCursorPos(&cursor);
+    std::fprintf(stderr, "EXP active=%d hwnd=%p focus=%p foreground=%p capture=%p cursor=%ld,%ld\n",
+                 window.isActiveWindow(), static_cast<void *>(hwnd),
+                 static_cast<void *>(::GetFocus()), static_cast<void *>(::GetForegroundWindow()),
+                 static_cast<void *>(::GetCapture()), cursor.x, cursor.y);
+    std::atomic<int> beats{ 0 };
+    std::atomic<bool> over{ false };
+    QTimer heart;
+    QObject::connect(&heart, &QTimer::timeout, &heart, [&] { ++beats; });
+    heart.start(20);
+    std::thread watch([&] {
+        for (int i = 1; i <= 40 && !over; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            if (i % 4 == 0)
+                std::fprintf(stderr, "EXP %d ms: %d heartbeats\n", i * 250, beats.load());
+            if (i == 20 && !over) {
+                std::fprintf(stderr, "EXP 5 s: posting WM_MOUSEMOVE without a button\n");
+                ::PostMessageW(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(250, 50));
+            }
+            if (i == 32 && !over) {
+                std::fprintf(stderr, "EXP 8 s: a real mouse move, SendInput\n");
+                INPUT in = { };
+                in.type = INPUT_MOUSE;
+                in.mi.dx = 5;
+                in.mi.dy = 5;
+                in.mi.dwFlags = MOUSEEVENTF_MOVE;
+                std::fprintf(stderr, "EXP sent %u\n", ::SendInput(1, &in, sizeof(in)));
+            }
+        }
+        if (!over) {
+            std::fprintf(stderr, "EXP 10 s: still blocked, ending the process\n");
+            std::fflush(stderr);
+            ::TerminateProcess(::GetCurrentProcess(), 77);
+        }
+    });
+    QElapsedTimer took;
+    took.start();
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("dragSource") },
+                                 { QStringLiteral("toX"), 250 },
+                                 { QStringLiteral("toY"), 50 } });
+    std::fprintf(stderr, "EXP replied after %lld ms: %s\n", took.elapsed(),
+                 resultText(r).toStdString().c_str());
+    QTest::qWait(500);
+    std::fprintf(stderr, "EXP started=%d dropped='%s' buttons=%d beats=%d\n", source->started,
+                 target->dropped.toStdString().c_str(), int(QGuiApplication::mouseButtons()),
+                 beats.load());
+    const QJsonObject after = call(QStringLiteral("input_click"),
+                                   { { QStringLiteral("object"), QStringLiteral("dropTarget") } });
+    std::fprintf(stderr, "EXP click after: %s\n", resultText(after).toStdString().c_str());
+    over = true;
+    watch.join();
+}
+INSTANTIATE_TEST_SUITE_P(Focus, WindowsDrag, testing::Bool());
+#endif
 
 // The review of 1.15.0: a drag the application starts runs QDrag::exec(), whose loop waits
 // for the release; input_drag's moves and release must reach it from inside that loop.

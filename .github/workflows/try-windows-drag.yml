@@ -1,0 +1,122 @@
+name: Windows drag experiment
+on:
+  pull_request:
+permissions:
+  contents: read
+
+env:
+  # Matches mise.toml and the pre-push hook.
+  PYTHON_VERSION: "3.13"
+  NINJA_VERSION: "1.13.*"
+  CLANG_FORMAT_VERSION: "23.1.5"
+  LLVM_VERSION: "23"
+  DOXYGEN_VERSION: "1.17.0"
+  GITLEAKS_VERSION: "8.30.1"
+  # gitleaks_<version>_linux_x64.tar.gz's SHA-256, from the release's checksums.txt
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+  # The newest Qt; the test matrix also covers the minimum, 6.8.
+  QT_LATEST: "6.12.*"
+
+jobs:
+  drag:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install Ninja
+        run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
+
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
+        with:
+          # Use the Python above: by default it installs its own, newer one, first on PATH.
+          setup-python: false
+          version: 6.8.*
+          cache: true
+
+      - name: Point CMake at Qt
+        shell: bash
+        run: echo "CMAKE_PREFIX_PATH=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      # vcvars64.bat, run here rather than through an action: export what it changes.
+      - name: Set up MSVC
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64
+          if (-not $vs) { throw "no Visual Studio with the C++ tools" }
+          $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
+          $lines = cmd /c "`"$vcvars`" >nul && set"
+          if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed" }
+          foreach ($line in $lines) {
+            if ($line -match '^([^=]+)=(.*)$' -and
+                [Environment]::GetEnvironmentVariable($Matches[1]) -ne $Matches[2]) {
+              Add-Content -Path $env:GITHUB_ENV -Value "$($Matches[1])=$($Matches[2])"
+            }
+          }
+
+      # ccache keeps compiled objects between runs (not on Windows, where its MSVC support is
+      # partial). CMake takes the launcher from these variables.
+      - name: Set up ccache
+        if: runner.os != 'Windows'
+        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2
+        with:
+          key: test-windows-2025-qt6.8.*
+          max-size: 500M
+
+      - name: Build through ccache
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+
+      # On Windows, sccache, which supports MSVC (design 0097). It needs the debug information
+      # in each object (/Z7), not in a shared PDB: CMP0141 lets CMake set that, and every
+      # configure below passes SONDE_CI_CMAKE_ARGS.
+      - name: Set up sccache
+        if: runner.os == 'Windows'
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      - name: Build through sccache
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          # Its warnings and errors, for the report below. To see why a file misses its
+          # cache, set debug and pass the report --sccache-about with the file's name.
+          echo "SCCACHE_ERROR_LOG=$RUNNER_TEMP/sccache.log" >> "$GITHUB_ENV"
+          echo "SCCACHE_LOG=warn" >> "$GITHUB_ENV"
+          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "SONDE_CI_CMAKE_ARGS=-DCMAKE_POLICY_DEFAULT_CMP0141=NEW -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded" >> "$GITHUB_ENV"
+
+      - name: Configure for sccache
+        if: runner.os == 'Windows' 
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug ${{ env.SONDE_CI_CMAKE_ARGS }}
+          --profiling-format=google-trace --profiling-output=${{ runner.temp }}/configure.json
+
+
+      - name: Build the GUI tests
+        run: cmake --build build --target sonde_gui_tests
+      - name: Drags on the windows platform
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          for t in Focus/WindowsDrag.WhatHappens/0 Focus/WindowsDrag.WhatHappens/1 \
+            GuiTest.ADragTheApplicationStartsIsDropped \
+            GuiTest.ADragHoldsOverAPointAndDropsOnWhatAppeared GuiTest.AHoldOutlivesTheApplicationsDrag \
+            GuiTest.ALookupOutlivesTheApplicationsDrag GuiTest.ACancelledDragDropsNothing \
+            GuiTest.ADragDropsOnAnEntryOfAMenuItOpens GuiTest.ADragWhosePointNeverAppearsIsCancelled; do
+            echo "=== $t"
+            timeout -k 5 40 ./build/tests/sonde_gui_tests.exe --gtest_filter="$t" 2>&1 | tail -60
+            echo "=== exit ${PIPESTATUS[0]}"
+          done
