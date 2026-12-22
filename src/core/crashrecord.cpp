@@ -381,6 +381,17 @@ SONDE_NOT_INSTRUMENTED bool callsHandler(const struct sigaction &action)
     return action.sa_handler != SIG_DFL && action.sa_handler != SIG_IGN;
 }
 
+/// @brief Puts back the default action of @p sig, without flags: ThreadSanitizer's
+///        sigaction() takes a default action with SA_SIGINFO for a handler, and the fault then
+///        repeats for ever.
+SONDE_NOT_INSTRUMENTED void restoreDefault(int sig)
+{
+    struct sigaction defaults = { };
+    defaults.sa_handler = SIG_DFL;
+    sigemptyset(&defaults.sa_mask);
+    sigaction(sig, &defaults, nullptr);
+}
+
 /// @brief The index of @p sig in kSignals, or -1.
 SONDE_NOT_INSTRUMENTED int indexOf(int sig)
 {
@@ -459,26 +470,23 @@ SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *contex
     if (record == nullptr && handedOn.load() && g_writer.load() == thisThread()) {
         // The handler before called this one back, as one installed over an earlier Sonde's
         // does: only the default action is left.
-        struct sigaction fallback = { };
-        fallback.sa_handler = SIG_DFL;
-        sigemptyset(&fallback.sa_mask);
-        sigaction(sig, &fallback, nullptr);
+        restoreDefault(sig);
         (void)raise(sig);
         errno = savedErrno;
         return;
     }
     handedOn.store(true);
     const struct sigaction &previous = g_previous[static_cast<std::size_t>(i)];
-    sigaction(sig, &previous, nullptr);
+    if (previous.sa_handler == SIG_DFL) {
+        restoreDefault(sig);
+    } else {
+        sigaction(sig, &previous, nullptr);
+    }
     errno = savedErrno;
     if (callsHandler(previous)) {
         // As the kernel would call it: once only, or with the signals it asked for blocked.
-        if (hasFlag(previous, SA_RESETHAND)) {
-            struct sigaction defaults = { };
-            defaults.sa_handler = SIG_DFL;
-            sigemptyset(&defaults.sa_mask);
-            sigaction(sig, &defaults, nullptr);
-        }
+        if (hasFlag(previous, SA_RESETHAND))
+            restoreDefault(sig);
         sigset_t before = { };
         pthread_sigmask(SIG_BLOCK, &previous.sa_mask, &before);
         if (hasFlag(previous, SA_NODEFER)) {
