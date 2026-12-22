@@ -218,6 +218,14 @@ calls are answered today, and scripts may rely on that.
   itself, as when a window opens under a pointer that stands still, and a person may move
   the mouse. The drag failed all the same, so on Windows every drag that ends without a
   drop has the line, `"ended": "platform"` and D3's error, whoever ended it.
+- **What a review before the merge changed.** The guard now ends about 100 ms after the
+  call is answered, and starts again for input that is left then: a click that opened a
+  dialog kept it on until the dialog closed, where it could have ended a person's drag.
+  It posts only when the main thread takes messages (`SendMessageTimeout()`), so a busy one
+  gets none: the filter misses a message that a native loop dispatches, such as a message
+  box's. It posts only to the main thread's own windows, and to the thread itself if the
+  input's window has closed. And a `QDrag` that is made but never run is no longer
+  reported as one that ended, nor fails the call: Qt deletes later one that it ran.
 - **`input_click` has a `DragWatch`** on Windows only, for its line.
 - **The first line of the reply** is "Pressed at … and released at …" when the
   drag ended this way, as for one that is cancelled (0144), not "Dragged from … to …".
@@ -225,9 +233,9 @@ calls are answered today, and scripts may rely on that.
 - **The test without the focus** takes the keyboard focus from the window
   (`SetFocus(nullptr)`), so that Qt waits on all the thread's windows, as it does in the
   background. No test has another application in front.
-- **Checked on the runner:** the six tests, ten times over. With the native filter
-  switched off, the one with a slow handler failed, with two moves the application
-  shouldn't have seen.
+- **Checked on the runner,** before the review: the six tests there were then, ten times
+  over. With the native filter switched off, the one with a slow handler failed, with two
+  moves the application shouldn't have seen.
 
 ## Open questions
 
