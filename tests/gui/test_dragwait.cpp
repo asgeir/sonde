@@ -264,7 +264,7 @@ TEST_F(DragWait, ADragThatIsOnlyMadeIsNoError)
     const QJsonObject clicked =
             call(QStringLiteral("input_click"),
                  { { QStringLiteral("object"), QStringLiteral("dragSource") } });
-    EXPECT_FALSE(resultText(clicked).contains(QStringLiteral("QDrag")))
+    EXPECT_FALSE(resultText(clicked).contains(QStringLiteral("started a drag")))
             << resultText(clicked).toStdString();
     const QJsonObject r = dragAcross();
     EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
