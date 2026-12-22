@@ -12,13 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-22: the fuzzers hadn't built since 2026-12-10.** `python3 tests/fuzz/run.py`
-  failed twice over while adding a target for crash records: its image has no git to fetch
-  QuickJS with, and `fuzz_jsonrpc` called `createSession()` as it was before design 0081.
-  Once it built, its check refused the empty response of a cancelled call, which is right
-  since design 0074. All three are fixed, but nothing in CI builds the fuzzers, so they can
-  break unseen again. Fix: a CI job that builds them and runs each on its seeds.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -99,6 +92,14 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-22: the fuzzers hadn't built since 2026-12-10.** `python3 tests/fuzz/run.py`
+  failed twice over while adding a target for crash records: its image has no git to fetch
+  QuickJS with, and `fuzz_jsonrpc` called `createSession()` as it was before design 0081.
+  Once it built, its check refused the empty response of a cancelled call, which is right
+  since design 0074. All three are fixed, but nothing in CI builds the fuzzers, so they can
+  break unseen again. Fix: a CI job that builds them and runs each on its seeds.
+  Fixed in "Build the fuzzers in CI, and run them on their seeds" (2026-12-22).
 
 - **2026-12-22: a crash in C++ that JIT-compiled QML called shows nothing below the JIT.**
   Found while designing how a crash is unwound, with a small program outside Sonde: on

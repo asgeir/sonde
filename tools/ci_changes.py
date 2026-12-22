@@ -6,7 +6,7 @@
 Writes three outputs to $GITHUB_OUTPUT (or prints them, outside GitHub Actions):
 
     code   "true" if the build-and-test jobs run in full: test, packages, no-rtti, chaos,
-           docker, tsan
+           fuzz, docker, tsan
     build  "true" if the jobs with a compiler cache (test, packages, no-rtti) at least
            build, so that the cache on master, which pull requests start from, stays fresh
     lint   "true" if lint runs
