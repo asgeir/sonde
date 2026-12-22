@@ -12,6 +12,17 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-22: on Windows, `input_drag` freezes an application that starts a `QDrag`.** On
+  CI's Windows runner, with Qt 6.8's `windows` platform, `input_drag` from a widget that
+  calls `QDrag::exec()` didn't come back: no timer of the application fired for 5 s, and
+  the call wasn't answered. Before it starts the drag, Qt waits for a `WM_MOUSEMOVE`
+  (`startDoDragDrop()` in `qwindowsdrag.cpp`), and Sonde's input makes none, so it lasts
+  until someone moves the real mouse. The guide says only that the drag can't be driven.
+  A `WM_MOUSEMOVE` with no button, posted to the window from another thread, ended it at
+  once: `exec()` returned without a drop, and the next `input_click` worked. A fix: Sonde
+  posts that itself while a drag's step doesn't return:
+  [design 0146](design/0146-a-drag-that-waits-for-the-mouse.md).
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several

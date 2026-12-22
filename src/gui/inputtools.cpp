@@ -12,6 +12,7 @@
 #include "inputtools_p.h"
 #include "shownactions_p.h"
 #include "clickpoint_p.h"
+#include "dragguard_p.h"
 #include "objectspec_p.h"
 #include "server_p.h"
 
@@ -674,11 +675,12 @@ QStringList windowChanges(const ChangesBefore &before, const QWindow *noted)
 }
 
 /// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started,
-///        naming a modal window that wasn't @p modalBefore; as an error if @p failed.
+///        naming a modal window that wasn't @p modalBefore; as an error if @p failed says so.
 void finishWhenStill(const ToolCall &call, const std::function<QString()> &summary,
                      const QElapsedTimer &waited, int maxWaitMs, const Inactive &inactive,
                      const QPointer<QWindow> &modalBefore, const ChangesBefore &changes,
-                     const std::function<QJsonObject()> &fields, bool failed)
+                     const std::function<QJsonObject()> &fields,
+                     const std::function<bool()> &failed)
 {
     const QObjectList moving = movingViews();
     if (!moving.isEmpty() && waited.elapsed() < maxWaitMs) {
@@ -694,6 +696,7 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     // background), which moves the focus the fields report, and the text must agree.
     const QJsonObject more = fields ? fields() : QJsonObject();
     QString text = summary();
+    const bool isError = failed && failed();
     if (!moving.isEmpty()) {
         text += QStringLiteral("\nStill scrolling: %1. A press on a moving view stops it "
                                "instead of reaching what is under it; wait, or press twice.")
@@ -739,11 +742,11 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     text += logged.text;
     Detail::addLogged(&structured, logged);
     if (structured.isEmpty()) {
-        call.finish(ToolResult::text(text).setError(failed));
+        call.finish(ToolResult::text(text).setError(isError));
         return;
     }
     call.finish(
-            ToolResult::structured(structured).setMessage(text + inactive.text).setError(failed));
+            ToolResult::structured(structured).setMessage(text + inactive.text).setError(isError));
 }
 
 /// @brief Whether Qt's modal window @p modal keeps input from @p w, as
@@ -897,63 +900,6 @@ void approach(QWindow *w, const QPointF &pos, Qt::KeyboardModifiers mods, int de
 
 bool refusedDuringDrag(const ToolCall &call); // with the drag, below
 
-/// @brief The input_click tool.
-void mouseClick(const ToolCall &call)
-{
-    if (refusedDuringDrag(call))
-        return;
-    const QJsonObject args = call.arguments();
-    QString error;
-    const auto target = resolveTarget(args, &error);
-    if (!target) {
-        call.fail(error);
-        return;
-    }
-    const auto button = parseButton(args.value(QStringLiteral("button")));
-    if (!button) {
-        call.fail(QStringLiteral("Unknown button"));
-        return;
-    }
-    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-    const ChangesBefore changes = changesBefore(call, target->window);
-    const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
-    const int count = qBound(1, args.value(QStringLiteral("count")).toInt(1), 3);
-    const QString hit = hitDescription(target->window, target->pos);
-
-    const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
-    const QList<QPointer<QObject>> hoverBefore = hoverNow();
-    approach(target->window, target->pos, mods, dblInterval + 1);
-    const QString scrolling = movingViewNote(*target) + blockedNote(target->window);
-    static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
-                                               QStringLiteral("Double-clicked"),
-                                               QStringLiteral("Triple-clicked") };
-    const QString &verb = verbs.at(static_cast<std::size_t>(count - 1));
-    QString delivery;
-    {
-        const DeliveryRecorder recorder(target->object);
-        const NestedLoopAnswer early(call, [&] {
-            return QStringLiteral("%1 at %2 on %3").arg(verb, pointText(*target), hit)
-                    + recorder.report();
-        });
-        for (int i = 0; i < count; ++i) {
-            mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
-            mouse(target->window, QEvent::MouseButtonRelease, target->pos, *button, mods);
-        }
-        delivery = recorder.report() + missedTargetNote(recorder, *target) + scrolling;
-    }
-    dropModifiers(target->window, mods);
-    nextTimestamp(dblInterval + 1); // never merge with the next click
-    const Inactive inactive = pointerInactive(target->window);
-
-    finishAfterSettle(
-            call,
-            [what = verb, t = *target, hit, delivery, hoverBefore] {
-                return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery
-                        + hoverLine(hoverBefore, t.window, t.pos);
-            },
-            inactive, modalBefore, changes);
-}
-
 /// @brief The input_move tool.
 void mouseMove(const ToolCall &call)
 {
@@ -1011,12 +957,18 @@ constexpr int kMaxHoldMs = 10000;
 /// @brief Most objects created during a drag that are kept to look for its QDrag among.
 constexpr qsizetype kMaxDragChildren = 1000;
 
-/// @brief Whether this platform runs a drag's loop on the platform's own mouse, which Sonde's
-///        input doesn't reach: Windows and macOS (design 0130).
-bool platformRunsDragLoop()
+/// @brief Whether AppKit runs a drag's loop, on the real mouse, which Sonde's input doesn't
+///        reach (design 0130).
+bool appKitRunsDragLoop()
 {
-    const QString name = QGuiApplication::platformName();
-    return name == QLatin1StringView("windows") || name == QLatin1StringView("cocoa");
+    return QGuiApplication::platformName() == QLatin1StringView("cocoa");
+}
+
+/// @brief Whether a drag begins by waiting for the real mouse, so that Sonde has to end it
+///        (design 0146).
+bool dragWaitsForMouse()
+{
+    return QGuiApplication::platformName() == QLatin1StringView("windows");
 }
 
 /// @brief The name of a drop action, for a reply.
@@ -1061,8 +1013,10 @@ public:
 
     /// @brief Notes the press the drag starts with: where, with which button, and where the
     ///        keyboard focus was, for the checks when no drag starts (design 0140).
-    void setPress(QPointF pos, Qt::MouseButton button, const QWindow *window)
+    ///        From now on a drag that would freeze the application is ended (design 0146).
+    void setPress(QPointF pos, Qt::MouseButton button, QWindow *window)
     {
+        m_guard.emplace(window);
         m_pressPos = pos;
         m_button = button;
         QWindow *focus = QGuiApplication::focusWindow();
@@ -1103,6 +1057,10 @@ public:
     /// @brief Whether the application's QDrag was found.
     bool started() const { return m_started; }
 
+    /// @brief Whether Sonde ended the application's drag, which waited for the real mouse
+    ///        (design 0146).
+    bool ended() const { return m_started && !m_dropEvent && m_guard && m_guard->acted(); }
+
     /// @brief The reply's line about the drag, starting with a line break.
     QString line()
     {
@@ -1110,7 +1068,12 @@ public:
         if (!m_started)
             return m_sourceless > 0 ? sourcelessLine() : noDragLine();
         QString text = QStringLiteral("\nThe application started a drag (QDrag); ");
-        if (platformRunsDragLoop() && !m_dropEvent) {
+        if (ended()) {
+            return text
+                    + QStringLiteral("Sonde ended it without a drop: on Windows Qt waits for the "
+                                     "real mouse before it begins one.");
+        }
+        if (appKitRunsDragLoop() && !m_dropEvent) {
             return text
                     + QStringLiteral("on this platform its loop waits for the real mouse, so "
                                      "Sonde's input can't drop it.");
@@ -1144,6 +1107,8 @@ public:
             if (m_sourceless > 0)
                 o.insert(QStringLiteral("sourceless"), m_sourceless);
         }
+        if (ended())
+            o.insert(QStringLiteral("ended"), QStringLiteral("platform"));
         if (!m_droppedOnId.isEmpty())
             o.insert(QStringLiteral("droppedOn"), m_droppedOnId);
         if (m_started && m_dropEvent && m_actionKnown) {
@@ -1166,9 +1131,17 @@ public:
         case QEvent::DeferredDelete:
             // A QDrag with no source (no parent) isn't among the objects created, and Qt
             // ignores it: QDragManager::drag() deletes it later and starts nothing.
-            if (const auto *drag = qobject_cast<const QDrag *>(receiver);
-                drag && !drag->source() && !m_started && m_sourceless < kMaxDragChildren)
-                ++m_sourceless;
+            if (const auto *drag = qobject_cast<const QDrag *>(receiver); drag && !m_started) {
+                if (!drag->source()) {
+                    if (m_sourceless < kMaxDragChildren)
+                        ++m_sourceless;
+                } else if (m_children.contains(receiver)) {
+                    // One that a timer started and that ended before anything looked for it
+                    // (design 0146).
+                    m_started = true;
+                    m_children.clear();
+                }
+            }
             break;
         case QEvent::ChildAdded:
             if (!m_started && m_children.size() < kMaxDragChildren) {
@@ -1322,7 +1295,89 @@ private:
     QString m_droppedOnId; ///< Its id.
     Qt::DropAction m_action = Qt::IgnoreAction; ///< What the target under the pointer accepts.
     bool m_actionKnown = false; ///< Whether the drag said so.
+    std::optional<DragGuard> m_guard; ///< Ends a drag that waits for the mouse; from the press.
 };
+
+/// @brief Watches a click for a drag the application starts on the press, where that would
+///        freeze it (design 0146). It lasts until the reply is made.
+/// @return The watch; null where a drag doesn't wait for the mouse.
+std::shared_ptr<DragWatch> watchClick(const Target &target, Qt::MouseButton button)
+{
+    if (!dragWaitsForMouse())
+        return nullptr;
+    const auto watch = std::make_shared<DragWatch>();
+    watch->setPress(target.pos, button, target.window);
+    return watch;
+}
+
+/// @brief The line a click's reply has about a drag the application started, if it did.
+QString clickedDragLine(const std::shared_ptr<DragWatch> &watch)
+{
+    if (!watch)
+        return { };
+    watch->findDrag();
+    return watch->started() ? watch->line() : QString();
+}
+
+/// @brief The input_click tool.
+void mouseClick(const ToolCall &call)
+{
+    if (refusedDuringDrag(call))
+        return;
+    const QJsonObject args = call.arguments();
+    QString error;
+    const auto target = resolveTarget(args, &error);
+    if (!target) {
+        call.fail(error);
+        return;
+    }
+    const auto button = parseButton(args.value(QStringLiteral("button")));
+    if (!button) {
+        call.fail(QStringLiteral("Unknown button"));
+        return;
+    }
+    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const ChangesBefore changes = changesBefore(call, target->window);
+    const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
+    const int count = qBound(1, args.value(QStringLiteral("count")).toInt(1), 3);
+    const QString hit = hitDescription(target->window, target->pos);
+
+    const int dblInterval = QGuiApplication::styleHints()->mouseDoubleClickInterval();
+    const QList<QPointer<QObject>> hoverBefore = hoverNow();
+    approach(target->window, target->pos, mods, dblInterval + 1);
+    const QString scrolling = movingViewNote(*target) + blockedNote(target->window);
+    static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
+                                               QStringLiteral("Double-clicked"),
+                                               QStringLiteral("Triple-clicked") };
+    const QString &verb = verbs.at(static_cast<std::size_t>(count - 1));
+    QString delivery;
+    const std::shared_ptr<DragWatch> watch = watchClick(*target, *button);
+    {
+        const DeliveryRecorder recorder(target->object);
+        const NestedLoopAnswer early(call, [&] {
+            return QStringLiteral("%1 at %2 on %3").arg(verb, pointText(*target), hit)
+                    + recorder.report();
+        });
+        for (int i = 0; i < count; ++i) {
+            mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
+            if (watch)
+                watch->findDrag();
+            mouse(target->window, QEvent::MouseButtonRelease, target->pos, *button, mods);
+        }
+        delivery = recorder.report() + missedTargetNote(recorder, *target) + scrolling;
+    }
+    dropModifiers(target->window, mods);
+    nextTimestamp(dblInterval + 1); // never merge with the next click
+    const Inactive inactive = pointerInactive(target->window);
+
+    finishAfterSettle(
+            call,
+            [what = verb, t = *target, hit, delivery, hoverBefore, watch] {
+                return QStringLiteral("%1 at %2 on %3").arg(what, pointText(t), hit) + delivery
+                        + clickedDragLine(watch) + hoverLine(hoverBefore, t.window, t.pos);
+            },
+            inactive, modalBefore, changes);
+}
 
 /// @brief One step of a drag after its press.
 struct DragStep
@@ -1822,12 +1877,12 @@ DragEnd dragEnd(const DragSteps &drag)
 }
 
 /// @brief The first line of a drag's reply: from @p from to @p end, and what is under the
-///        pointer now.
-QString dragHead(const Target &from, const DragEnd &end)
+///        pointer now. @p carried: whether the drag was carried to the end.
+QString dragHead(const Target &from, const DragEnd &end, bool carried)
 {
     const Target &b = end.where;
     const Target &now = b.window ? b : end.over;
-    const QString head = end.missing.isEmpty()
+    const QString head = carried
             ? QStringLiteral("Dragged from (%1, %2) to (%3, %4) in %5; now over %6")
             : QStringLiteral("Pressed at (%1, %2) and released at (%3, %4) in %5, over %6");
     return head.arg(from.pos.x())
@@ -1972,7 +2027,9 @@ void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, con
                 call,
                 [a = from, end, delivery, watch, held, notes, hoverBefore, activation] {
                     const Target &now = end.where.window ? end.where : end.over;
-                    const QString reply = dragHead(a, end) + *delivery + held + end.missing
+                    watch->findDrag();
+                    const bool carried = end.missing.isEmpty() && !watch->ended();
+                    const QString reply = dragHead(a, end, carried) + *delivery + held + end.missing
                             + watch->line() + hoverLine(hoverBefore, now.window, now.pos) + notes;
                     if (activation)
                         activation->release();
@@ -1985,7 +2042,9 @@ void startDrag(const ToolCall &call, const std::shared_ptr<DragSteps> &drag, con
                         fields.insert(QStringLiteral("missing"), missingPoint);
                     return QJsonObject{ { QStringLiteral("drag"), fields } };
                 },
-                !end.missing.isEmpty());
+                [watch, cancelled = !end.missing.isEmpty()] {
+                    return cancelled || watch->ended();
+                });
     };
     {
         const DeliveryRecorder recorder(from.object);
@@ -2182,7 +2241,7 @@ QString Input::windowText(QWindow *w)
 void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> summary,
                               const Inactive &inactive, const QPointer<QWindow> &modalBefore,
                               const ChangesBefore &changes, std::function<QJsonObject()> fields,
-                              bool failed)
+                              std::function<bool()> failed)
 {
     if (call.isFinished())
         return; // answered while a nested event loop ran (NestedLoopAnswer), or cancelled
@@ -2198,7 +2257,7 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
     }
     QTimer::singleShot(settle, call.context(),
                        [call, summary = std::move(summary), maxWait, inactive, modalBefore, changes,
-                        fields = std::move(fields), failed] {
+                        fields = std::move(fields), failed = std::move(failed)] {
                            QElapsedTimer waited;
                            waited.start();
                            finishWhenStill(call, summary, waited, maxWait, inactive, modalBefore,
