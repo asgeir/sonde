@@ -2,7 +2,7 @@
 
 # The log and other events
 
-Read this for reading the application's log and Sonde's other events, filtering them, and stalls. Sections of Sonde's guides, as of Sonde 1.20.1.
+Read this for reading the application's log and Sonde's other events, filtering them, and stalls. Sections of Sonde's guides, as of Sonde 1.21.0.
 
 ## The application log and other events
 
@@ -39,12 +39,12 @@ with `setEventBufferCapacity()`) and made available in four ways:
   events; after acting, `event_wait` with that as `sinceSequence` waits for what the
   action caused. What a call logged on the main thread before it returned is in the
   buffer by the time its reply arrives, with a server thread too, so an `event_read`
-  straight after finds it ([0110](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0110-a-calls-log-before-its-reply.md)).
+  straight after finds it ([0110](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0110-a-calls-log-before-its-reply.md)).
 - MCP log notifications (`notifications/message`), which clients may show.
   Clients that never set a level receive `info` and above. MCP 2026-07-28
   deprecates them, so its clients get none.
 - MCP's Events extension (`events/list`, `events/poll`, `events/stream`), for
-  MCP 2026-07-28 clients ([the Events extension](https://github.com/asgeir/sonde/blob/v1.20.1/docs/guide/reference.md#the-events-extension)).
+  MCP 2026-07-28 clients ([the Events extension](https://github.com/asgeir/sonde/blob/v1.21.0/docs/guide/reference.md#the-events-extension)).
 - a resource per source, e.g. `events://log`, which clients can subscribe to
 
 `installStandardTools()` also adds a `stalls` source. It reports each time
@@ -58,7 +58,7 @@ went to sleep, shows up as a stall too.
 an application that is waiting for events, on purpose: App Nap on macOS,
 timer coalescing elsewhere, mostly while it is in the background. Then
 nothing blocked the main thread. The stack samples (below) tell the two
-apart (design [0080](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0080-what-a-stall-was.md)):
+apart (design [0080](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0080-what-a-stall-was.md)):
 - A sample in the application's code, or Qt's, means a block: `warning`,
   "The main thread was blocked for about 1840 ms", in the background too.
 - If every sample shows the thread waiting in its event loop, it was a
@@ -80,12 +80,12 @@ A stall's event comes once it is over, so it can come after actions that
 started later. Its data says when it began, `beganAt`, in the same clock and
 format as the event's `timestamp`: to count only the stalls during your own
 actions, compare that with when they started, as
-[stress.js](https://github.com/asgeir/sonde/blob/v1.20.1/examples/repro-scripts/stress.js) does.
+[stress.js](https://github.com/asgeir/sonde/blob/v1.21.0/examples/repro-scripts/stress.js) does.
 
 ### A stall inside Sonde's own call
 
 When the main thread was blocked inside one of Sonde's own calls, the
-event names it (design [0116](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0116-the-call-a-stall-was-in.md)).
+event names it (design [0116](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0116-the-call-a-stall-was-in.md)).
 Its data has `insideCalls`, and its message a line for each:
 
 ```
@@ -104,12 +104,12 @@ Inside Sonde's `state_snapshot` call (started 20 ms into it, ran 13.7 s).
   application's slots: the stack samples say where the time went.
 - **`calls`** is something else: calls Sonde answered early, after 30 s,
   that finished afterwards (design
-  [0058](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0058-a-call-that-blocks-the-main-thread.md)).
+  [0058](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0058-a-call-that-blocks-the-main-thread.md)).
 
 ### Where the main thread was: stack samples
 
 A stall event also says *where* the main thread was, not only that it was
-blocked (design [0016](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0016-main-thread-stack-samples.md)). While
+blocked (design [0016](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0016-main-thread-stack-samples.md)). While
 the server listens, a small thread of Sonde's watches the `stalls` source's
 tick. Once the main thread has been blocked past the threshold, it takes a
 sample of the main thread's call stack, then one a second while the block
@@ -126,7 +126,7 @@ warning stalls: The main thread was blocked for about 1840 ms; 3 stack sample(s)
 
 Samples in a row with the same frames are one entry: the thread was stuck
 there. In the JSON that entry has `"repeats": 3` and `"lastAtMs"`, the time of
-the last of them (design [0085](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0085-folding-qt-and-sonde-frames.md)).
+the last of them (design [0085](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0085-folding-qt-and-sonde-frames.md)).
 A sample of the thread waiting in its event loop is one line, `at 310 ms:
 waiting in the event loop`, and has `"idle": "event loop"` in the JSON.
 Samples that differ mean it was busy, and show where the time went. The text
@@ -136,7 +136,7 @@ the event's JSON (`toJson()`, the `events://` resources, `app_status`'s
 address and build ID.
 
 **Library frames are folded** (design
-[0047](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)).
+[0047](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)).
 Below the top 5 frames, which say what the thread was doing and are always
 kept, each run of two or more frames in Qt, in the system's libraries or in
 the C++ standard library (such as the `std::_Bind` wrappers that a
@@ -144,7 +144,7 @@ the C++ standard library (such as the `std::_Bind` wrappers that a
 libc.so.6`. So does Qt's own code compiled into the application, such as
 `QtPrivate::` functions and members of Qt's class templates (`QList<QString>::`),
 and Sonde's own frames, from the tool call that caused the stall, for example
-(design [0085](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0085-folding-qt-and-sonde-frames.md)). In the JSON it is
+(design [0085](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0085-folding-qt-and-sonde-frames.md)). In the JSON it is
 one entry, `{"folded": 8, "modules": [...]}`, in place of the frames. The
 application's own frames, and the bottom frame, are all kept.
 
@@ -192,7 +192,7 @@ A stall's event comes when it ends, so one that never ends would give none.
 Once a stall has lasted 2 s, the `stalls` source also reports it while it
 lasts, with the main thread's samples so far and one stack of **every
 other thread** (design
-[0061](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0061-stalls-while-they-last-and-every-thread.md)): what the
+[0061](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0061-stalls-while-they-last-and-every-thread.md)): what the
 other half of a deadlock is waiting on.
 
 ```text
@@ -242,7 +242,7 @@ thread responds, nor while the server isn't listening. On macOS and Windows
 the main thread is suspended for a few microseconds, and can't tell. On
 Linux a sample is taken by a signal, `SIGURG`, which a debugger such as gdb
 passes through without stopping (design
-[0135](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0135-stack-samples-a-debugger-lets-through.md)): a blocking
+[0135](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0135-stack-samples-a-debugger-lets-through.md)): a blocking
 call that the kernel doesn't restart, such as `poll()` or `nanosleep()`,
 returns early with `EINTR`. Qt's own waits retry; code that doesn't would see
 an error. If the application handles `SIGURG` itself, Sonde leaves it alone
@@ -292,7 +292,7 @@ weren't stalled at all. To keep sampling to the main thread, set
 
 To see what the application does while its window hangs, `app_freeze` blocks
 the main thread for a given time (design
-[0063](https://github.com/asgeir/sonde/blob/v1.20.1/docs/design/0063-a-stall-on-purpose.md)). It answers first, then blocks,
+[0063](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0063-a-stall-on-purpose.md)). It answers first, then blocks,
 so the agent can act during the freeze: click, type, or watch what piles up.
 From stream-player, in the default threading mode:
 
@@ -321,7 +321,7 @@ app_freeze: The main thread was blocked for about 2416 ms (reported while it las
   The stack samples show Sonde's own frames, which the cause explains.
 - **With `object`,** it freezes that object's thread instead: a thread with
   an event loop, from when the loop takes the request, or a thread that pumps
-  a [port](https://github.com/asgeir/sonde/blob/v1.20.1/docs/guide/extending.md#threads-without-an-event-loop), from its next
+  a [port](https://github.com/asgeir/sonde/blob/v1.21.0/docs/guide/extending.md#threads-without-an-event-loop), from its next
   `pump()`. Sonde watches only the main thread for stalls, so look for the
   effect instead: a queue that fills, a count that stops. From stream-player,
   freezing one decoder:
