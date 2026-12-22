@@ -341,13 +341,11 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
     # Qt's real platform on Windows, where a drag waits for the mouse (design 0146). One at a
     # time, by themselves: they need the keyboard focus, which another window would take.
     if(WIN32)
-        foreach(test IN ITEMS
-                ADragFromThePressIsEnded
-                ADragFromAMoveIsEnded
-                ADragFromATimerIsEnded
-                ADragWithoutTheFocusIsEnded
-                AClickThatStartsADragIsAnswered
-                ASlowHandlerSeesNothingOfTheGuard)
+        # Read from the file, so that a new test can't be left out.
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS gui/test_dragwait.cpp)
+        file(STRINGS gui/test_dragwait.cpp sonde_drag_tests REGEX "^TEST_F\\(DragWait, ")
+        list(TRANSFORM sonde_drag_tests REPLACE "^TEST_F\\(DragWait, ([A-Za-z0-9]+)\\).*" "\\1")
+        foreach(test IN LISTS sonde_drag_tests)
             add_test(NAME DragWait.${test}.windows
                      COMMAND sonde_gui_tests --gtest_filter=DragWait.${test})
             set_tests_properties(DragWait.${test}.windows PROPERTIES
