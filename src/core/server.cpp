@@ -204,8 +204,12 @@ ToolResult ServerPrivate::appStatus() const
     stallFilter.sources << QStringLiteral("stalls");
     const QList<Event> stalls = queryEvents(stallFilter, kRecentStalls, true);
     QJsonArray recentStalls;
-    for (const Event &e : stalls)
-        recentStalls.append(e.toJson());
+    for (const Event &e : stalls) {
+        // The stacks once, in the data, where `sonde symbolize` reads them (design 0149).
+        Event brief = e;
+        brief.message = StallEventSourcePrivate::withoutStacks(e, QStringLiteral(", in data"));
+        recentStalls.append(brief.toJson());
+    }
     QJsonObject fields{ { QStringLiteral("threading"),
                           worker ? QStringLiteral("WorkerThread")
                                  : QStringLiteral("ServerThread") },

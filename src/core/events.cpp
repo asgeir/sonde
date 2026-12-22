@@ -599,9 +599,22 @@ int Server::eventBufferCapacity() const
 namespace {
 
 /// @brief @p e as an input's reply lists it: Event::toLine(), but a log line's place in the
-///        code as "(main.cpp:122)" rather than its data, whose file is a full path.
+///        code as "(main.cpp:122)" rather than its data, whose file is a full path, and a
+///        stall without its stacks.
 QString shortLine(const Event &e)
 {
+    if (e.source == QLatin1StringView("stalls") && e.data.contains(QStringLiteral("samples"))) {
+        // One line, and how to get the stacks (design 0149).
+        Event stall = e;
+        stall.message = StallEventSourcePrivate::withoutStacks(
+                                e,
+                                QStringLiteral(": event_read {\"sources\": [\"stalls\"], "
+                                               "\"sinceSequence\": %1}.")
+                                        .arg(e.sequence - 1))
+                                .replace(QStringLiteral("\nInside"), QStringLiteral(" Inside"));
+        stall.data = { };
+        return stall.toLine().replace(u'\n', QStringLiteral("\n    "));
+    }
     Event shown = e;
     QString where;
     const QString file = e.data.value(QStringLiteral("file")).toString();

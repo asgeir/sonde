@@ -275,6 +275,8 @@ void addOtherCommands(QList<CommandDoc> &list)
     const QString qml = QStringLiteral("QML templates (design 0023)");
     const QString shell = QStringLiteral("Your shell (design 0036)");
     ArgumentSpec symbolize = bare(QStringLiteral("symbolize"));
+    symbolize.flags.append({ QStringLiteral("--last"),
+                             QStringLiteral("only the stall in progress, or else the newest") });
     symbolize.flags.append(
             { QStringLiteral("--json"), QStringLiteral("print the named samples as JSON") });
     symbolize.positional = QStringLiteral("file");
@@ -330,7 +332,7 @@ void addOtherCommands(QList<CommandDoc> &list)
                          "keep now (8192 per thread by default).") });
     add({ QStringLiteral("symbolize"),
           samples,
-          { { QStringLiteral("symbolize [FILE] [--json]"),
+          { { QStringLiteral("symbolize [FILE] [--last] [--json]"),
               QStringLiteral("name the frames the application couldn't, with addr2line or atos: "
                              "in the current and recent stalls (app_status), or in the JSON in "
                              "FILE ('-': standard input)") } },

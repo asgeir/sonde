@@ -2,10 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-22 |
 | **Updated** | 2026-12-22 |
 | **Updates** | [0085](0085-folding-qt-and-sonde-frames.md) (folding samples), [0131](0131-what-an-input-logged.md) (what an input logged) |
+| **Implemented in** | "Make stall replies smaller (0149)" (2026-12-22) |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0040](0040-what-the-model-sees.md) (what the model sees), [0061](0061-stalls-while-they-last-and-every-thread.md) (stalls while they last), [the tour runs](../field-tests/tour-runs.md#run-5-after-the-fixes), [rough edges](../rough-edges.md#open) (2026-12-22) |
 
 ## Summary
@@ -210,6 +211,31 @@ have names, and its samples differ more.
   `insideCalls`, the frames below the call's handler say nothing. On Linux it would need
   the stack's depth at the call, noted at each call. D1 leaves them in the first sample
   only, some 20 lines, so it can wait.
+
+## Implementation notes
+
+All in "Make stall replies smaller (0149)" (2026-12-22). What the design doesn't say, or what differs:
+
+- **A stack that was cut is compared as far as it is known.** D1 compares a sample with
+  the frames of the one before, as taken. On macOS, where the tour's stacks are deeper than
+  the 64 frames a sample takes, how many are cut changes from sample to sample, so the
+  frames below the cut came back each time the next stack was less deep. The sampler now
+  keeps, below a cut stack, the frames known from the samples before, and compares with
+  that. So "as before" can mean an earlier sample than the one just before.
+- **Not after a waiting sample.** One that shows the thread waiting in its event loop is one
+  line in the text, without its frames, so the sample after it is whole.
+- **The message's stacks are found, not kept apart.** The design's sketch has the source
+  keep the message's two parts. Instead, `withoutStacks()` makes the stacks' text from the
+  event's data again and takes that out of the message, so that nothing is added to the
+  event; a message that doesn't have it is left as it is. The other threads' stacks, in a
+  stall that was reported while it lasted, go the same way.
+- **A crash's stack isn't folded after naming** (D6): it is one stack, read once.
+- **Measured** in the tour's chapter 9 with `--json`, against the design's figures. On
+  Linux, in two runs, since the samples differ each time: the click 9.9 kB, now 0.7;
+  `event_wait` 21.4, now 6.7 and 8.3; `app_status` 23.8, now 6.9 and 8.1 (with a stall in
+  progress too); `sonde symbolize --last` prints 3.2 and 3.3 kB. On macOS, in one run: the
+  click 7.3, now 0.7; `event_wait` 16.9, now 8.9; `app_status` 17.2, now 6.4; `symbolize`
+  6.1, now 2.9.
 
 ## Open questions
 

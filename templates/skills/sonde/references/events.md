@@ -129,11 +129,20 @@ there. In the JSON that entry has `"repeats": 3` and `"lastAtMs"`, the time of
 the last of them (design [0085](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0085-folding-qt-and-sonde-frames.md)).
 A sample of the thread waiting in its event loop is one line, `at 310 ms:
 waiting in the event loop`, and has `"idle": "event loop"` in the JSON.
-Samples that differ mean it was busy, and show where the time went. The text
+Samples that differ mean it was busy, and show where the time went. They often
+differ only at the top, so the frames that a sample has in common with the one
+before are one entry, `... 56 frames as before` in the text and `{"folded": 56,
+"asBefore": true}` in the JSON; an earlier sample has them (design
+[0149](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0149-smaller-stall-replies.md)). The text
 shows the top 20 frames of each sample with their parameter lists elided;
 the event's JSON (`toJson()`, the `events://` resources, `app_status`'s
 `recentStalls`) has the full names, and for each module its path, load
 address and build ID.
+
+**Short, where you didn't ask for the stacks.** An input that caused a stall
+lists it as one line, with the `event_read` call that gives its stacks.
+`app_status` has the stacks of the recent stalls in their data only, not again
+in their `message`.
 
 **Library frames are folded** (design
 [0047](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)).
@@ -162,7 +171,8 @@ shows as module and offset, such as `myapp+0x3d40`:
 
 `sonde symbolize` names the rest, with `addr2line` (or `llvm-symbolizer`) on
 Linux and `atos` on macOS, with file and line. With no argument it takes the
-stall in progress and the recent stalls from `app_status`; given a file (or
+stall in progress and the recent stalls from `app_status`, or with `--last` only
+the stall in progress, or else the newest; given a file (or
 `-` for standard input), it reads stall events as JSON, or the record a crash
 left beside the local socket
 ([the application crashed](connecting.md#the-application-crashed)). It first checks each
@@ -171,7 +181,8 @@ it says so and leaves those frames unnamed rather than guess. It also leaves
 unnamed the frames of a stripped library (one without a full symbol table,
 such as most Linux distributions' Qt) that it can't name with a source line:
 the only name it could give is the nearest exported function, often the
-wrong one. Install the library's debug symbols to name them.
+wrong one. Install the library's debug symbols to name them. The library frames
+that it could name are then folded like the others; `--json` has every one.
 
 **A closer look at an expected freeze.** Before an action you expect to
 freeze the application, call `app_stall_arm`. For the next 10 seconds

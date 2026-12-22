@@ -128,9 +128,25 @@ inline constexpr qsizetype kTopFramesKept = 5;
 /// @details A library frame is one in a Qt or system module, or a function in the C++
 ///          standard library's namespaces (templates instantiated in the application's own
 ///          binary, such as `std::_Bind`).
+///          A run already folded counts with the library frames around it, so frames that
+///          got their names later can be folded again (design 0149).
 /// @param frames A sample's frames, top first, as FrameNamer::frames() gives them.
 /// @param modules The modules their `module` fields index.
 SONDE_CORE_EXPORT QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules);
+
+/// @brief @p frames folded as foldLibraryFrames() does, and with the run they share with
+///        @p before, the sample taken before them, as one entry,
+///        `{"folded": n, "asBefore": true}` (design 0149).
+/// @details Both are whole stacks, not folded yet, with the same modules. A run of two frames
+///          or more is shared if it reaches the bottom of either: a stack that was cut at the
+///          most frames a sample takes ends higher up than another of the same place.
+SONDE_CORE_EXPORT QJsonArray foldSharedFrames(const QJsonArray &frames, const QJsonArray &before,
+                                              const QJsonArray &modules);
+
+/// @brief @p frames, and below them the frames that @p before has under the run they share, if
+///        @p frames was cut higher up: the stack to compare the next sample with, so that the
+///        frames below the cut are given once (design 0149).
+SONDE_CORE_EXPORT QJsonArray withFramesBelow(QJsonArray frames, const QJsonArray &before);
 
 /// @brief The samples of one stall as text, one frame per line: identical samples folded,
 ///        the top @p topFrames frames of each, and the rest summarised (design 0016); a

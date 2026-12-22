@@ -8,6 +8,7 @@
 #include "server_p.h"
 #include "stackcapture_p.h"
 #include "stacksampler_p.h"
+#include "stalleventsource_p.h"
 #include "testsupport.h"
 
 #include <QtCore/QCoreApplication>
@@ -210,6 +211,24 @@ TEST_F(StackSamplesTest, AStallCarriesSamplesWhileTheServerListens)
     EXPECT_TRUE(e.toLine().contains(QStringLiteral("\"samples\":\"("))) << e.toLine().toStdString();
     EXPECT_EQ(e.toJson().value(QStringLiteral("data")).toObject().value(QStringLiteral("samples")),
               QJsonValue(samples));
+}
+
+TEST_F(StackSamplesTest, AStallsMessageWithoutItsStacks)
+{
+    // Design 0149: app_status's recent stalls, and an input's reply, leave the stacks out,
+    // and only them.
+    ASSERT_TRUE(server.listenLocal(name));
+    Event e = blockUntilSampled(700);
+    ASSERT_FALSE(e.data.value(QStringLiteral("samples")).toArray().isEmpty())
+            << e.message.toStdString();
+    e.message += QStringLiteral("\nInside Sonde's `x` call.");
+    const QString brief = StallEventSourcePrivate::withoutStacks(e, QStringLiteral(", in data"));
+    EXPECT_TRUE(brief.startsWith(QStringLiteral("The main thread was blocked for about")))
+            << brief.toStdString();
+    EXPECT_TRUE(
+            brief.endsWith(QStringLiteral("stack sample(s), in data\nInside Sonde's `x` call.")))
+            << brief.toStdString();
+    EXPECT_EQ(brief.count(u'\n'), 1) << brief.toStdString();
 }
 
 TEST_F(StackSamplesTest, ABlockInTheBackgroundIsAWarning)
@@ -700,6 +719,107 @@ TEST(StackSamplesFormat, IdenticalSamplesAreOneEntry)
             samples,
             QJsonArray{ QJsonObject{ { QStringLiteral("name"), QStringLiteral("app") } } });
     EXPECT_TRUE(text.contains(QStringLiteral("at 100-300 ms (3 samples):"))) << text.toStdString();
+}
+
+namespace {
+
+/// @brief A stack whose frames are at @p offsets in module 0, top first, with no names.
+QJsonArray stackAt(const QList<int> &offsets)
+{
+    QJsonArray frames;
+    for (const int offset : offsets) {
+        frames.append(QJsonObject{ { QStringLiteral("module"), 0 },
+                                   { QStringLiteral("offset"), offset } });
+    }
+    return frames;
+}
+
+/// @brief @p frames as text: each offset, and a run shared with the sample before as "<n>".
+QString shapeOf(const QJsonArray &frames)
+{
+    QStringList shape;
+    for (const auto &v : frames) {
+        const QJsonObject frame = v.toObject();
+        shape << (frame.value(QStringLiteral("asBefore")).toBool()
+                          ? QStringLiteral("<%1>").arg(
+                                    frame.value(QStringLiteral("folded")).toInt())
+                          : QString::number(frame.value(QStringLiteral("offset")).toInt()));
+    }
+    return shape.join(u' ');
+}
+
+} // namespace
+
+TEST(StackSamplesFormat, FramesSharedWithTheSampleBeforeAreFolded)
+{
+    // Design 0149, D1.
+    const QJsonArray modules{ QJsonObject{ { QStringLiteral("name"), QStringLiteral("app") } } };
+    const QJsonArray before = stackAt({ 1, 2, 3, 4, 5, 6 });
+    const auto shape = [&](const QList<int> &offsets, const QJsonArray &previous) {
+        return shapeOf(Detail::foldSharedFrames(stackAt(offsets), previous, modules));
+    };
+    EXPECT_EQ(shape({ 9, 8, 3, 4, 5, 6 }, before), QStringLiteral("9 8 <4>"));
+    // One frame isn't worth an entry, and none shared leaves it whole.
+    EXPECT_EQ(shape({ 9, 8, 7, 6 }, before), QStringLiteral("9 8 7 6"));
+    EXPECT_EQ(shape({ 9, 8, 7 }, before), QStringLiteral("9 8 7"));
+    // Alike in the middle only: not the same way down.
+    EXPECT_EQ(shape({ 9, 3, 4, 8, 7 }, before), QStringLiteral("9 3 4 8 7"));
+    // This one was cut higher up than the one before.
+    EXPECT_EQ(shape({ 9, 8, 7, 3, 4, 5 }, before), QStringLiteral("9 8 7 <3>"));
+    // The one before was: the frames below are new, and kept.
+    EXPECT_EQ(shape({ 3, 4, 5, 6, 7, 8 }, before), QStringLiteral("<4> 7 8"));
+
+    // The next sample is compared with a cut one's stack as far as it is known.
+    const QJsonArray cut = Detail::withFramesBelow(stackAt({ 9, 8, 7, 3, 4 }), before);
+    EXPECT_EQ(cut, stackAt({ 9, 8, 7, 3, 4, 5, 6 }));
+    EXPECT_EQ(shape({ 3, 4, 5, 6 }, cut), QStringLiteral("<4>"));
+    EXPECT_EQ(Detail::withFramesBelow(stackAt({ 9, 5, 6 }), before), stackAt({ 9, 5, 6 }));
+    EXPECT_EQ(Detail::withFramesBelow(stackAt({ 9, 8 }), before), stackAt({ 9, 8 }));
+
+    const QJsonArray samples{
+        QJsonObject{ { QStringLiteral("atMs"), 100 }, { QStringLiteral("frames"), before } },
+        QJsonObject{ { QStringLiteral("atMs"), 200 },
+                     { QStringLiteral("frames"),
+                       Detail::foldSharedFrames(stackAt({ 9, 8, 3, 4, 5, 6 }), before, modules) } },
+    };
+    EXPECT_TRUE(Detail::formatSamples(samples, modules)
+                        .endsWith(QStringLiteral("  at 200 ms:\n    app+0x9\n    app+0x8\n"
+                                                 "    ... 4 frames as before")))
+            << Detail::formatSamples(samples, modules).toStdString();
+    // Cut at the most frames shown, the last line is still what they share.
+    EXPECT_TRUE(Detail::formatSamples(samples, modules, 1)
+                        .endsWith(QStringLiteral("    app+0x9\n    ... 1 more frame(s)\n"
+                                                 "    ... 4 frames as before")))
+            << Detail::formatSamples(samples, modules, 1).toStdString();
+}
+
+TEST(StackSamplesFormat, FramesNamedLaterAreFoldedWithTheFoldedOnes)
+{
+    // Design 0149, D6: what `sonde symbolize` does once it has named a stripped frame.
+    const QJsonArray modules{
+        QJsonObject{ { QStringLiteral("name"), QStringLiteral("app") },
+                     { QStringLiteral("path"), QStringLiteral("/home/me/app") } },
+    };
+    QJsonArray frames = framesNamed({ QStringLiteral("a()"), QStringLiteral("b()"),
+                                      QStringLiteral("c()"), QStringLiteral("d()"),
+                                      QStringLiteral("e()"), QStringLiteral("QtPrivate::call()") });
+    frames.append(QJsonObject{
+            { QStringLiteral("folded"), 17 },
+            { QStringLiteral("modules"), QJsonArray{ QStringLiteral("libQt6Core.so.6") } } });
+    frames.append(framesNamed({ QStringLiteral("std::invoke()") }).first());
+    frames.append(framesNamed({ QStringLiteral("main") }).first());
+    frames.append(
+            QJsonObject{ { QStringLiteral("folded"), 40 }, { QStringLiteral("asBefore"), true } });
+    const QJsonArray folded = Detail::foldLibraryFrames(frames, modules);
+    ASSERT_EQ(folded.size(), 8);
+    EXPECT_EQ(folded.at(5).toObject(),
+              (QJsonObject{ { QStringLiteral("folded"), 19 },
+                            { QStringLiteral("modules"),
+                              QJsonArray{ QStringLiteral("app"),
+                                          QStringLiteral("libQt6Core.so.6") } } }));
+    EXPECT_EQ(folded.at(6).toObject().value(QStringLiteral("name")).toString(),
+              QStringLiteral("main"));
+    EXPECT_TRUE(folded.at(7).toObject().value(QStringLiteral("asBefore")).toBool());
 }
 
 TEST(StackSampleKind, MergedWaitingSamplesAreStillADelay)

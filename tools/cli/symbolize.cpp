@@ -266,6 +266,13 @@ BinaryFacts binaryFacts(const QString &path)
     return facts;
 }
 
+namespace {
+
+/// @brief The title findStalls() gives `currentStall`.
+constexpr QLatin1StringView kInProgress("The stall in progress");
+
+} // namespace
+
 QList<std::pair<QString, QJsonObject>> findStalls(const QJsonValue &json)
 {
     QList<std::pair<QString, QJsonObject>> out;
@@ -288,7 +295,7 @@ QList<std::pair<QString, QJsonObject>> findStalls(const QJsonValue &json)
                 for (auto it = o.begin(); it != o.end(); ++it) {
                     QString inner = title;
                     if (it.key() == QLatin1String("currentStall")) {
-                        inner = QStringLiteral("The stall in progress");
+                        inner = kInProgress;
                     } else if (it.key() == QLatin1String("data")
                                && o.contains(QStringLiteral("sequence"))) {
                         const QJsonObject data = it.value().toObject();
@@ -306,6 +313,28 @@ QList<std::pair<QString, QJsonObject>> findStalls(const QJsonValue &json)
             };
     walk(json, QStringLiteral("Stall"));
     return out;
+}
+
+QList<std::pair<QString, QJsonObject>>
+lastStall(const QList<std::pair<QString, QJsonObject>> &stalls)
+{
+    for (const auto &stall : stalls) {
+        if (stall.first == kInProgress)
+            return { stall };
+    }
+    return stalls.isEmpty() ? stalls : stalls.last(1); // events are oldest first
+}
+
+QJsonArray foldedAgain(QJsonArray samples, const QJsonArray &modules)
+{
+    for (qsizetype i = 0; i < samples.size(); ++i) {
+        QJsonObject sample = samples.at(i).toObject();
+        sample.insert(QStringLiteral("frames"),
+                      Detail::foldLibraryFrames(sample.value(QStringLiteral("frames")).toArray(),
+                                                modules));
+        samples.replace(i, sample);
+    }
+    return samples;
 }
 
 namespace {
@@ -499,12 +528,45 @@ QJsonObject crashAsSamples(const CrashReport::Report &report, const QString &tit
     return stall;
 }
 
+/// @brief The stalls, or the crash, in the file @p input, or standard input for "-".
+/// @param crash Set when it is a crash's record.
+QJsonValue samplesIn(const QString &input, bool &crash)
+{
+    QFile file(input);
+    const bool open = input == QLatin1String("-") ? file.open(stdin, QIODevice::ReadOnly)
+                                                  : file.open(QIODevice::ReadOnly);
+    if (!open)
+        fail(QStringLiteral("can't read %1").arg(input));
+    const QByteArray data = file.readAll();
+    crash = data.startsWith(CrashReport::kHeader);
+    if (!crash) {
+        QString error;
+        const auto parsed = parseJson(data, &error);
+        if (!parsed)
+            fail(QStringLiteral("%1 is not JSON: %2").arg(input, error));
+        return *parsed;
+    }
+    // A crash's record beside the socket (design 0139).
+    const auto report = CrashReport::parse(data);
+    if (!report)
+        fail(QStringLiteral("%1 is a crash record that can't be read").arg(input));
+    CrashReport::keepFrames(input, data, *report);
+    if (const QString note = CrashReport::cutShortNote(*report); !note.isEmpty())
+        printError(note.trimmed());
+    return crashAsSamples(*report,
+                          QStringLiteral("The crash of pid %1, %2, at %3 UTC")
+                                  .arg(report->pid)
+                                  .arg(CrashReport::signalName(report->signal),
+                                       report->time.toString(QStringLiteral("HH:mm:ss"))));
+}
+
 } // namespace
 
 void symbolizeCommand(const Options &options, const QStringList &args)
 {
     const Arguments arguments = parseArguments(command(QStringLiteral("symbolize"))->spec, args);
     const bool json = arguments.flags.contains(QStringLiteral("--json"));
+    bool crash = false;
     const QString input = arguments.positionals.value(0);
     QJsonValue source;
     if (input.isEmpty()) {
@@ -514,35 +576,11 @@ void symbolizeCommand(const Options &options, const QStringList &args)
                                   { QStringLiteral("arguments"), QJsonObject() } })
                          .value(QStringLiteral("structuredContent"));
     } else {
-        QFile file(input);
-        const bool open = input == QLatin1String("-") ? file.open(stdin, QIODevice::ReadOnly)
-                                                      : file.open(QIODevice::ReadOnly);
-        if (!open)
-            fail(QStringLiteral("can't read %1").arg(input));
-        const QByteArray data = file.readAll();
-        if (data.startsWith(CrashReport::kHeader)) {
-            // A crash's record beside the socket (design 0139).
-            const auto report = CrashReport::parse(data);
-            if (!report)
-                fail(QStringLiteral("%1 is a crash record that can't be read").arg(input));
-            CrashReport::keepFrames(input, data, *report);
-            if (const QString note = CrashReport::cutShortNote(*report); !note.isEmpty())
-                printError(note.trimmed());
-            source =
-                    crashAsSamples(*report,
-                                   QStringLiteral("The crash of pid %1, %2, at %3 UTC")
-                                           .arg(report->pid)
-                                           .arg(CrashReport::signalName(report->signal),
-                                                report->time.toString(QStringLiteral("HH:mm:ss"))));
-        } else {
-            QString error;
-            const auto parsed = parseJson(data, &error);
-            if (!parsed)
-                fail(QStringLiteral("%1 is not JSON: %2").arg(input, error));
-            source = *parsed;
-        }
+        source = samplesIn(input, crash);
     }
-    const auto stalls = findStalls(source);
+    auto stalls = findStalls(source);
+    if (arguments.flags.contains(QStringLiteral("--last")))
+        stalls = lastStall(stalls);
     if (stalls.isEmpty()) {
         print(QStringLiteral("No stack samples: no stall was sampled (app_status says whether "
                              "samples are on)."));
@@ -560,8 +598,10 @@ void symbolizeCommand(const Options &options, const QStringList &args)
             continue;
         }
         print(title + QLatin1Char(':'));
-        print(Detail::formatSamples(done.value(QStringLiteral("samples")).toArray(),
-                                    done.value(QStringLiteral("modules")).toArray()));
+        const QJsonArray samples = done.value(QStringLiteral("samples")).toArray();
+        const QJsonArray modules = done.value(QStringLiteral("modules")).toArray();
+        // A crash's one stack is shown whole.
+        print(Detail::formatSamples(crash ? samples : foldedAgain(samples, modules), modules));
     }
     if (json)
         print(QString::fromUtf8(QJsonDocument(named).toJson(QJsonDocument::Indented)));

@@ -267,7 +267,8 @@ another thread.
   "processButton"}`
 - `event_wait {"sources": ["stalls"], "sinceSequence": N, "timeoutMs": 5000}`
 - If the application's own frames in it are addresses (`sonde-tour+0x433f8`), as on
-  Linux: `../../build/sonde symbolize` in this folder, a command, not a tool
+  Linux: `../../build/sonde symbolize --last` in this folder, a command, not a
+  tool
 - `object_inspect {"object": "processor"}`
 - `app_freeze {"ms": 4000}`, then `app_status {}` a second or two later, while it lasts
 

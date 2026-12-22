@@ -147,6 +147,7 @@ for [the tour](using.md#the-tour).
   ([a stall inside Sonde's own call](tools.md#a-stall-inside-sondes-own-call))
 - **Where the main thread was** during a stall: stack samples, library
   frames and Qt's and Sonde's own code folded, identical samples merged,
+  the frames a sample shares with the one before given once,
   `sonde symbolize` for the rest
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples))
 - **That the application crashed,** with the signal and where, from a record

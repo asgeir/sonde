@@ -876,6 +876,19 @@ TEST(Symbolize, FindsTheStallsInAppStatus)
             << titles.join(u'|').toStdString();
 }
 
+TEST(Symbolize, LastIsTheStallInProgressOrTheNewest)
+{
+    using Stalls = QList<std::pair<QString, QJsonObject>>;
+    const auto stall = [](const char *title) {
+        return std::pair<QString, QJsonObject>(QLatin1StringView(title), QJsonObject());
+    };
+    const Stalls ended{ stall("Stall #7"), stall("Stall #9") };
+    EXPECT_EQ(Sonde::Cli::lastStall(ended), Stalls{ stall("Stall #9") });
+    const Stalls inProgress{ stall("The stall in progress"), stall("Stall #7") };
+    EXPECT_EQ(Sonde::Cli::lastStall(inProgress), Stalls{ stall("The stall in progress") });
+    EXPECT_TRUE(Sonde::Cli::lastStall({ }).isEmpty());
+}
+
 // --- The command catalogue, the man pages and the completions (design 0036) ----------------
 
 TEST(Catalogue, EverythingMadeFromItHasEveryCommandAndOption)

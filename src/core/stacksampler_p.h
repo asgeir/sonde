@@ -74,7 +74,8 @@ public:
     {
         /// @brief Each: "atMs" (into the stall) and "frames", and "idle" when the thread was
         ///        waiting in its event loop (design 0080). Consecutive samples with the same
-        ///        frames are one, with "repeats" (how many) and "lastAtMs" (design 0085).
+        ///        frames are one, with "repeats" (how many) and "lastAtMs" (design 0085);
+        ///        the frames one shares with the sample before are folded (design 0149).
         QJsonArray samples;
         QList<SampleKind> kinds; ///< What each entry of samples shows, in the same order.
         QJsonArray modules; ///< The modules the frames are in.
@@ -178,6 +179,8 @@ private:
         QJsonArray samples; ///< As in Stall.
         QList<SampleKind> kinds; ///< As in Stall.
         QJsonArray modules; ///< As in Stall.
+        QJsonArray lastFrames; ///< The last sample's frames, not folded.
+        QJsonArray lastStack; ///< The same, with what is known below a cut (design 0149).
         qint64 lastSampleMs = 0; ///< When the last was taken.
         int attempts = 0; ///< Samples tried, including any that failed.
         QJsonArray threads; ///< As in Stall.

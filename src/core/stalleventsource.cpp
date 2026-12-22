@@ -38,12 +38,17 @@ QJsonObject framesSchema()
                                QStringLiteral("Address in hex, for a frame in no known module.")) },
                     { QStringLiteral("folded"),
                       property(JsonType::Integer,
-                               QStringLiteral("A run of this many library frames, folded.")) },
+                               QStringLiteral("A run of this many frames, folded.")) },
+                    { QStringLiteral("asBefore"),
+                      property(JsonType::Boolean,
+                               QStringLiteral("True when the folded frames are the ones the "
+                                              "sample before has there; absent when they are "
+                                              "library frames.")) },
                     { QStringLiteral("modules"),
                       Schema::arrayProperty(property(JsonType::String, { }),
                                             QStringLiteral("The folded frames' modules.")) },
             },
-            { }, QStringLiteral("A frame: in a module, at an address, or folded library frames."));
+            { }, QStringLiteral("A frame: in a module, at an address, or folded frames."));
     return Schema::arrayProperty(frame, QStringLiteral("Frames, innermost first."));
 }
 
@@ -238,6 +243,27 @@ StallEventSourcePrivate::ongoingEvent(const Detail::StackSampler::Ongoing &o,
         data.insert(QStringLiteral("threads"), stall.threads);
     }
     return { delayed ? LogLevel::Info : LogLevel::Warning, message, data };
+}
+
+QString StallEventSourcePrivate::withoutStacks(const Event &event, const QString &instead)
+{
+    // The message's own words around the stacks stay; the stacks are made from the data again
+    // to find them, so a message that isn't as this source writes it is left whole.
+    QString message = event.message;
+    const QJsonArray modules = event.data.value(QStringLiteral("modules")).toArray();
+    const QJsonArray samples = event.data.value(QStringLiteral("samples")).toArray();
+    if (!samples.isEmpty()) {
+        const QString stacks = QStringLiteral(":\n") + Detail::formatSamples(samples, modules);
+        if (const qsizetype at = message.indexOf(stacks); at >= 0)
+            message.replace(at, stacks.size(), instead);
+    }
+    const QJsonArray threads = event.data.value(QStringLiteral("threads")).toArray();
+    if (!threads.isEmpty()) {
+        const QString stacks = QStringLiteral(":\n") + Detail::formatThreads(threads, modules);
+        if (const qsizetype at = message.indexOf(stacks); at >= 0)
+            message.replace(at, stacks.size(), QStringLiteral(": %1").arg(threads.size()));
+    }
+    return message;
 }
 
 void StallEventSourcePrivate::stopSampling()

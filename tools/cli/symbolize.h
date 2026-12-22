@@ -34,12 +34,21 @@ BinaryFacts binaryFacts(const QString &path);
 ///        deep, with a title for each (from the event around it, if any).
 QList<std::pair<QString, QJsonObject>> findStalls(const QJsonValue &json);
 
+/// @brief Of @p stalls, as findStalls() gives them, the one in progress, or else the newest;
+///        empty if there is none (design 0149).
+QList<std::pair<QString, QJsonObject>>
+lastStall(const QList<std::pair<QString, QJsonObject>> &stalls);
+
+/// @brief @p samples with the library frames that have got their names since folded too, as
+///        the application folds those it can name (designs 0085 and 0149).
+QJsonArray foldedAgain(QJsonArray samples, const QJsonArray &modules);
+
 /// @brief Names the unnamed frames of @p stall ("samples" and "modules") with the platform's
 ///        tools, after checking each module's build ID against its file. Adds a line to
 ///        @p notes for each module it couldn't check or name.
 QJsonObject nameFrames(QJsonObject stall, QStringList &notes);
 
-/// @brief `sonde symbolize [FILE] [--json]`: the stalls in FILE ('-' for standard input),
+/// @brief `sonde symbolize [FILE] [--last] [--json]`: the stalls in FILE ('-' for standard input),
 ///        or the application's current and recent stalls, with their frames named.
 void symbolizeCommand(const Options &options, const QStringList &args);
 

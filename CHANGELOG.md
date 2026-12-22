@@ -15,6 +15,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   says so if a file it needs was replaced
   ([the application crashed](docs/guide/agent-loop.md#the-application-crashed),
   design 0147).
+- **A stall's replies are much smaller.** The frames that a stack sample shares with the
+  one before are one entry, `... 56 frames as before`. An input that caused a stall lists
+  it as one line, with how to get its stacks, and `app_status` gives the recent stalls'
+  stacks once, not twice
+  ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples),
+  design 0149).
+- **`sonde symbolize --last`** names the frames of the newest stall only, and the text
+  folds the library frames that it could name
+  ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
 - **The guided tour** works better as a conversation: chapter 3 stands on its own,
   the user gets the slider before its binding is broken, and the last chapter checks on
   screen that the bug is gone ([the tour](examples/tour/README.md)).
