@@ -5,8 +5,8 @@
 | **Status** | Implemented |
 | **Implemented in** | "Follow focus to where it is, and say what hover entered" (2026-12-05) |
 | **Created** | 2026-12-05 |
-| **Updated** | 2026-12-13 |
-| **Updated by** | [0070](0070-hover-that-was-delivered.md) (hover that was delivered), [0099](0099-what-input-did.md) (focus) |
+| **Updated** | 2026-12-23 |
+| **Updated by** | [0070](0070-hover-that-was-delivered.md) (hover that was delivered), [0099](0099-what-input-did.md) (focus), [0150](0150-the-code-behind-an-event.md) (the code behind a focus event) |
 | **Related** | [0052](0052-objects-that-arent-qobjects.md) (stand-ins), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (inactive windows) |
 
 ## Summary
