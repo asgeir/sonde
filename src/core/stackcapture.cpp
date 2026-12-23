@@ -1748,7 +1748,7 @@ QString landmarkName([[maybe_unused]] quintptr pc)
         const char *exported;
         const char *name;
     };
-    static constexpr std::array<Landmark, 4> kLandmarks{ {
+    static constexpr std::array<Landmark, 5> kLandmarks{ {
             { "?notifyInternal2@QCoreApplication@@CA_NPEAVQObject@@PEAVQEvent@@@Z",
               "QCoreApplication::notifyInternal2(QObject*, QEvent*)" },
             { "?exec@QEventLoop@@QEAAHV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@@Z",
@@ -1757,6 +1757,10 @@ QString landmarkName([[maybe_unused]] quintptr pc)
               "QEventLoop::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
             { "?processEvents@QCoreApplication@@SAXV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@@Z",
               "QCoreApplication::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
+            // Under its overloads with a time limit too.
+            { "?processEvents@QEventDispatcherWin32@@UEAA_NV?$QFlags@W4ProcessEventsFlag@"
+              "QEventLoop@@@@@Z",
+              "QEventDispatcherWin32::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
     } };
     static const std::array<quintptr, kLandmarks.size()> starts = [] {
         std::array<quintptr, kLandmarks.size()> found{ };
@@ -1954,12 +1958,18 @@ bool isLibraryModule(const QJsonObject &module)
 QStringView qualifiedName(const QString &name)
 {
     // The qualified name is the last word before the parameter list, outside template
-    // arguments: a template's demangled name starts with its return type.
+    // arguments: a template's demangled name starts with its return type. DbgHelp's has a
+    // space in quotes: "Sonde::`anonymous namespace'::click".
     int angles = 0;
+    bool quoted = false;
     qsizetype wordStart = 0;
     for (qsizetype i = 0; i < name.size(); ++i) {
         const QChar c = name.at(i);
-        if (c == QLatin1Char('<')) {
+        if (c == QLatin1Char('`') || (quoted && c == QLatin1Char('\''))) {
+            quoted = c == QLatin1Char('`');
+        } else if (quoted) {
+            continue;
+        } else if (c == QLatin1Char('<')) {
             ++angles;
         } else if (c == QLatin1Char('>') && angles > 0) {
             --angles;
@@ -2120,6 +2130,14 @@ QString ownName(const QString &name)
     return path.mid(path.lastIndexOf(QLatin1Char(':')) + 1);
 }
 
+/// @brief Whether @p name (demangled) is @p function, whatever its parameters: DbgHelp's names
+///        have none.
+bool isFunction(const QString &name, QLatin1StringView function)
+{
+    return name.startsWith(function)
+            && (name.size() == function.size() || name.at(function.size()) == QLatin1Char('('));
+}
+
 /// @brief Whether the function @p name runs an event loop.
 bool runsEventLoop(const QString &name)
 {
@@ -2127,11 +2145,12 @@ bool runsEventLoop(const QString &name)
         return name == QLatin1StringView("CFRunLoopRunSpecific")
                 || name.startsWith(QLatin1StringView("g_main_context_"));
     }
-    return name.startsWith(QLatin1StringView("QEventLoop::exec("))
-            || name.startsWith(QLatin1StringView("QEventLoop::processEvents("))
-            || name.startsWith(QLatin1StringView("QCoreApplication::processEvents("))
-            || (name.contains(QLatin1StringView("EventDispatcher"))
-                && name.contains(QLatin1StringView("::processEvents(")));
+    static const QRegularExpression dispatcher(
+            QStringLiteral("EventDispatcher\\w*::processEvents(\\(|$)"));
+    return isFunction(name, QLatin1StringView("QEventLoop::exec"))
+            || isFunction(name, QLatin1StringView("QEventLoop::processEvents"))
+            || isFunction(name, QLatin1StringView("QCoreApplication::processEvents"))
+            || dispatcher.match(name).hasMatch();
 }
 
 /// @brief Whether @p function (as qualifiedName() gives it), in @p module, is Sonde's: by its
@@ -2183,10 +2202,14 @@ namespace {
 /// @brief Whether @p function (as qualifiedName() gives it) is under events without causing
 ///        any: a template of QMetaObject's, which only Qt has and is in the application's
 ///        module; or an application's QApplication::notify(), which is under every event.
-bool neverCauses(QStringView function)
+///        @p caller is the name of the function that called it: DbgHelp's names have no
+///        parameters to tell that notify() from another by.
+bool neverCauses(QStringView function, const QString &caller)
 {
     return function.startsWith(QLatin1StringView("QMetaObject::"))
-            || function.endsWith(QLatin1StringView("::notify(QObject*, QEvent*)"));
+            || function.endsWith(QLatin1StringView("::notify(QObject*, QEvent*)"))
+            || (function.endsWith(QLatin1StringView("::notify"))
+                && isFunction(caller, QLatin1StringView("QCoreApplication::notifyInternal2")));
 }
 
 } // namespace
@@ -2209,7 +2232,8 @@ int causeIn(const QJsonArray &frames, const QJsonArray &modules, const QString &
         // Below Sonde's own code is what let it in: the event is a tool's doing.
         if (isSondes(function, module))
             return installed;
-        if (!frame.contains(QStringLiteral("module")) || neverCauses(function))
+        const QString caller = frames.at(i + 1).toObject().value(QStringLiteral("name")).toString();
+        if (!frame.contains(QStringLiteral("module")) || neverCauses(function, caller))
             continue;
         if (!emitter && ownName(name) == signal) {
             emitter = true;

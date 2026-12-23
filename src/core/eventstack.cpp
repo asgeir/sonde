@@ -9,6 +9,7 @@
 
 #include <QtCore/QByteArray>
 #include <QtCore/QHash>
+#include <QtCore/QRegularExpression>
 
 #include <algorithm>
 #include <atomic>
@@ -74,19 +75,22 @@ int deliveryFrames(const QJsonArray &frames, const QJsonArray &modules, bool emi
     if (emission) {
         const auto activates = [&](int i) {
             const QString name = nameOf(i);
+            // DbgHelp's names have no return types and no parameters.
+            static const QRegularExpression activate(
+                    QStringLiteral("^(void )?(doActivate<|QMetaObject::activate([(<]|$))"));
             // A stripped QtCore has no name for doActivate(), which it doesn't export.
             return name.isEmpty() ? moduleName(frames.at(i).toObject(), modules)
                                             .contains(QLatin1StringView("Core"))
-                                  : name.startsWith(QLatin1StringView("void doActivate<"))
-                            || name.startsWith(QLatin1StringView("QMetaObject::activate("))
-                            || name.startsWith(QLatin1StringView("void QMetaObject::activate<"));
+                                  : activate.match(name).hasMatch();
         };
         while (skip < most && activates(skip))
             ++skip;
         return skip;
     }
+    static const QRegularExpression notify(
+            QStringLiteral("^QCoreApplication::notifyInternal2(\\(|$)"));
     for (int i = 0; i < most; ++i) {
-        if (nameOf(i).startsWith(QLatin1StringView("QCoreApplication::notifyInternal2(")))
+        if (notify.match(nameOf(i)).hasMatch())
             return i + 1;
     }
     return 0;
