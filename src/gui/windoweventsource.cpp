@@ -264,9 +264,7 @@ std::optional<Detail::EventStack> WindowEventSource::stack(const void *below, co
         return std::nullopt;
     std::optional<Detail::EventStack> taken = Detail::EventStack::take(below, object, { }, classes);
     if (taken && m_input) {
-        taken->setHandler(*m_input,
-                          QLatin1StringView(m_inputReceiver->className()) + QStringLiteral("::")
-                                  + handlerName(m_inputType));
+        taken->setHandler(*m_input, m_inputHandler);
     }
     return taken;
 }
@@ -277,8 +275,9 @@ void WindowEventSource::inputDelivered(const QObject *receiver, QEvent::Type typ
     m_input.reset();
     if (!Detail::stacksWanted(this)->load())
         return;
-    m_inputReceiver = qtClassOf(receiver);
-    m_inputType = type;
+    // Not the class itself, which a plugin may take with it.
+    m_inputHandler = QLatin1StringView(qtClassOf(receiver)->className()) + QStringLiteral("::")
+            + handlerName(type);
     m_input = Detail::EventStack::take(below, receiver);
 }
 
@@ -403,16 +402,21 @@ void WindowEventSource::widgetDestroyed(QObject *widget, const void *below)
         settleDeletions(widget);
     if (m_deletedLater == widget)
         m_deletedLater = nullptr;
+    // Its address may be another object's before the watch is ended.
+    for (auto &[id, watch] : m_watches) {
+        if (watch.root == widget)
+            watch.root = nullptr;
+    }
 }
 
 void WindowEventSource::addDeletion(QObject *object, Deletion deletion)
 {
+    deletion.change.later = m_deletedLater == object;
     if (const auto it = m_deletions.constFind(object); it != m_deletions.constEnd()) {
         if (!it->gone)
             return; // its destructor hid it first, and that is reported
         reportDeletions(); // another object had its address
     }
-    deletion.change.later = m_deletedLater == object;
     if (deletion.parent)
         m_inside.insert(deletion.parent, object);
     m_order << object;

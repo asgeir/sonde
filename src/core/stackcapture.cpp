@@ -2492,6 +2492,17 @@ Part partOf(QStringView function)
     return Part::Decides;
 }
 
+/// @brief Whether the function @p name of @p module, one of Qt's, is what emits signals. A
+///        stripped QtCore has no name for doActivate(), so there any without one may be.
+bool emitsSignals(const QString &name, const QJsonObject &module)
+{
+    if (name.isEmpty()) {
+        return module.value(QStringLiteral("name")).toString().contains(QLatin1StringView("Core"));
+    }
+    return qualifiedName(name).startsWith(QLatin1StringView("doActivate<"))
+            || isFunction(name, QLatin1StringView("QMetaObject::activate"));
+}
+
 } // namespace
 
 int causeIn(const QJsonArray &frames, const QJsonArray &modules, const QString &signal,
@@ -2551,10 +2562,9 @@ Decision decidedIn(const QJsonArray &frames, const QJsonArray &modules)
             break;
         decision.end = i + 1;
         if (name.isEmpty()) {
-            // A stripped QtCore has no name for doActivate(), which emits signals.
-            emitted = module.value(QStringLiteral("name"))
-                              .toString()
-                              .contains(QLatin1StringView("Core"));
+            // At the top it is what sent the event.
+            emitted = emitsSignals(name, module);
+            carriedOut = carriedOut && (!emitted || i == 0);
             continue;
         }
         if (!isLibraryFrame(frame, module)) {
@@ -2568,10 +2578,9 @@ Decision decidedIn(const QJsonArray &frames, const QJsonArray &modules)
                 || isFunction(name, QLatin1StringView("QWidget::close"))))
             hint = i;
         // A signal's own function, or its emitter where the call to that was a jump.
-        const bool signal = std::exchange(
-                emitted,
-                function.startsWith(QLatin1StringView("doActivate<"))
-                        || isFunction(name, QLatin1StringView("QMetaObject::activate")));
+        const bool signal = std::exchange(emitted, emitsSignals(name, module));
+        // What a signal of a destructor's sets off, `destroyed` above all, is another's.
+        carriedOut = carriedOut && !emitted;
         if (part == Part::Destroys) {
             decision.destroying = decision.destroying || carriedOut;
         } else if (part == Part::Hints || (part == Part::Decides && signal)) {

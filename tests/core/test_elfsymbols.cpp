@@ -372,4 +372,8 @@ TEST(EventDecision, ADestructor)
     EXPECT_TRUE(Detail::decidedIn({ frame(1, { }), exported, msvc }, someModules()).destroying);
     // Something hidden by a destructor of the application's isn't being destroyed.
     EXPECT_FALSE(Detail::decidedIn({ visible, owner, qts }, someModules()).destroying);
+    // Nor is one that is hidden by the signal of another that is.
+    const QJsonObject activate =
+            frame(1, QStringLiteral("void doActivate<false>(QObject*, int, void**)"));
+    EXPECT_FALSE(Detail::decidedIn({ visible, activate, qts }, someModules()).destroying);
 }

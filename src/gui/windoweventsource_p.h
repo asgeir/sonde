@@ -76,7 +76,7 @@ private:
     /// @brief One watch of signal_watch's.
     struct Watch
     {
-        const QObject *root = nullptr; ///< What it watches, and below.
+        QPointer<const QObject> root; ///< What it watches, and below; null once it is gone.
         Report report; ///< Who is told.
     };
     /// @brief A deletion that is reported unless what it was in is being deleted as well.
@@ -127,9 +127,8 @@ private:
     QList<const QObject *> m_order; ///< Their keys, in order.
     QMultiHash<const QObject *, const QObject *> m_inside; ///< Their keys, by parent.
     std::optional<Detail::EventStack> m_input; ///< Where the last input event was delivered.
-    const QMetaObject *m_inputReceiver = nullptr; ///< Its receiver's class, one of Qt's.
-    QEvent::Type m_inputType = QEvent::None; ///< Its type.
-    const QObject *m_deletedLater = nullptr; ///< What deleteLater()'s event is for; a key only.
+    QString m_inputHandler; ///< The function of Qt's that handles it.
+    QPointer<const QObject> m_deletedLater; ///< What deleteLater()'s event is for, until it's gone.
     bool m_scheduled = false; ///< Whether reportDeletions() is due.
 };
 
