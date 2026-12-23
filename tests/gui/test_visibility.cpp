@@ -10,6 +10,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
+#include <QtGui/QWindow>
 #include <QtWidgets/QDialog>
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QGroupBox>
@@ -18,6 +19,8 @@
 #include <QtWidgets/QToolTip>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <memory>
 
 using namespace Sonde;
@@ -64,6 +67,23 @@ public:
     using QDialog::QDialog;
     Q_DISABLE_COPY_MOVE(ReportDialog)
     ~ReportDialog() override { g_after = g_after + 1; }
+};
+
+/// @brief A @p Base whose objects, one at a time, all have the same address, as an allocator
+///        often gives a new object that of the last one deleted.
+template <typename Base>
+class InTheSamePlace : public Base
+{
+public:
+    using Base::Base;
+    /// @brief The place.
+    static void *operator new(std::size_t size)
+    {
+        alignas(std::max_align_t) static std::array<std::byte, 256> place;
+        return size <= place.size() ? place.data() : nullptr;
+    }
+    /// @brief Nothing to free.
+    static void operator delete(void * /*object*/) { }
 };
 
 /// @brief The fixture, with the events of windows and watches at hand.
@@ -318,6 +338,50 @@ TEST_F(VisibilityWidgetsTest, ADeletedDialogSaysWhoDeletedIt)
             << messages(events);
     EXPECT_NE(function(events, "by").find("deleteForTheUser"), std::string::npos)
             << messages(events);
+}
+
+// Hidden by a signal of an object that is being destroyed, a window isn't deleted itself.
+TEST_F(VisibilityWidgetsTest, AWindowHiddenByAnothersDestructionIsntDeleted)
+{
+    QDialog tool(form.get());
+    tool.setObjectName(QStringLiteral("tool"));
+    tool.show();
+    const auto *owner = new QDialog(form.get());
+    QObject::connect(owner, &QObject::destroyed, &tool, &QWidget::hide);
+    const qint64 since = now();
+    deleteForTheUser(owner);
+    const QJsonArray events = eventsAfter(since);
+    EXPECT_EQ(what(events), "QDialog#tool hidden") << stacksAfter(since);
+}
+
+// A watch ends with its object, not with the next one at its address.
+TEST_F(VisibilityWidgetsTest, AWatchLeavesTheNextObjectAtItsAddressAlone)
+{
+    auto *first = new InTheSamePlace<QDialog>(form.get());
+    first->setObjectName(QStringLiteral("first"));
+    watch(QStringLiteral("first"));
+    const qint64 since = now();
+    delete first; // NOLINT(cppcoreguidelines-owning-memory): what is tested
+    const std::unique_ptr<QDialog> second(new InTheSamePlace<QDialog>(form.get()));
+    ASSERT_EQ(static_cast<const void *>(second.get()), static_cast<const void *>(first));
+    second->show();
+    const QJsonArray events = eventsAfter(since, QStringLiteral("signals"));
+    EXPECT_EQ(messages(events).find("shown"), std::string::npos) << messages(events);
+}
+
+// Nor is it said of the next window that deleteLater() deleted it.
+TEST_F(VisibilityWidgetsTest, DeletedLaterIsntSaidOfTheNextWindowAtItsAddress)
+{
+    auto *first = new InTheSamePlace<QWindow>;
+    first->deleteLater();
+    QCoreApplication::sendPostedEvents(first, QEvent::DeferredDelete);
+    auto second = std::make_unique<InTheSamePlace<QWindow>>();
+    ASSERT_EQ(static_cast<const void *>(second.get()), static_cast<const void *>(first));
+    second->show();
+    const qint64 since = now();
+    second.reset();
+    const QJsonArray events = eventsAfter(since);
+    EXPECT_EQ(what(events), "QWindow deleted") << messages(events);
 }
 
 TEST_F(VisibilityWidgetsTest, WithoutStacksTheEventsStay)

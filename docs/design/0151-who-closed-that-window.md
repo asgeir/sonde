@@ -300,6 +300,16 @@ the Linux image; CI adds Windows:
   tables, starts just where the export does. Whatever the platform, an object that is no longer
   of its own class is being deleted, too.
 
+"Fix what the 1.24.0 review found in window events (0151)" (2026-12-23):
+
+- **A window hidden by another's destruction isn't deleted.** With `destroyed` connected to
+  `QWidget::hide()`, the nearest function that did more than carry it out is a destructor, the
+  other object's. So a signal's emission above a destructor means that it isn't this window's.
+- **An address isn't an object.** An allocator often gives a new dialog the address of the one
+  just deleted. A watch whose object had gone, but which hadn't ended yet, reported the new one,
+  and a window could be said to be deleted by the last one's `deleteLater()`. Both are now
+  forgotten with their object.
+
 ## Open questions
 
 - Whether Linux and Windows send the same events. They come from Qt's shared code, so they
