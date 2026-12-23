@@ -9,9 +9,11 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QPointer>
 #include <QtCore/QScopeGuard>
 #include <QtCore/QThread>
 #include <QtGui/QFocusEvent>
+#include <QtQml/QQmlContext>
 
 #include <algorithm>
 #include <functional>
@@ -95,6 +97,16 @@ Q_SIGNALS:
     /// @brief Something changed.
     void
     changed(int value); // NOLINT(readability-inconsistent-declaration-parameter-name): moc names it
+};
+
+/// @brief Emits changed() as it is destroyed.
+class LastWords : public Emitter
+{
+public:
+    using Emitter::Emitter;
+    Q_DISABLE_COPY_MOVE(LastWords)
+    /// @brief Emits it.
+    ~LastWords() override { change(); }
 };
 
 /// @brief The fixture, with event_read's events at hand.
@@ -499,6 +511,28 @@ TEST_F(EventStacksTest, APendingExceptionStillReachesItsCatch)
                            " catch (e) { return 'caught ' + e.message } })()"));
     EXPECT_EQ(result.toString().toStdString(), "caught on purpose");
     EXPECT_FALSE(eventsAfter(since, QStringLiteral("signals")).isEmpty());
+}
+
+// An object that JavaScript owns goes with its engine, which can't run anything any more.
+TEST_F(EventStacksTest, AnEnginesLastObjectEmitsSafely)
+{
+    quick.reset(); // so that no other engine is found
+    auto own = std::make_unique<QQmlEngine>();
+    own->setParent(QCoreApplication::instance());
+    auto *owned = new LastWords; // NOLINT(cppcoreguidelines-owning-memory): the engine's
+    owned->setObjectName(QStringLiteral("owned"));
+    own->rootContext()->setContextProperty(QStringLiteral("found"), owned);
+    QQmlEngine::setContextForObject(owned, own->rootContext());
+    owned->setParent(QCoreApplication::instance());
+    watch(QStringLiteral("owned"), QStringLiteral("changed"));
+    owned->setParent(nullptr);
+    QQmlEngine::setObjectOwnership(owned, QQmlEngine::JavaScriptOwnership);
+    own->globalObject().setProperty(QStringLiteral("owned"), own->newQObject(owned));
+    const QPointer<QObject> gone(owned);
+    const qint64 since = now();
+    own.reset();
+    EXPECT_TRUE(gone.isNull());
+    EXPECT_FALSE(eventsAfter(since, QStringLiteral("signals"), true).isEmpty());
 }
 
 #include "test_eventstacks.moc"

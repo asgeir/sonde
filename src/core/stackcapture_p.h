@@ -14,6 +14,7 @@
 
 #include <array>
 #include <chrono>
+#include <functional>
 
 namespace Sonde::Detail {
 
@@ -142,8 +143,8 @@ SONDE_CORE_EXPORT QString formatFrames(const QJsonArray &frames, const QJsonArra
 
 /// @brief Reads the symbols that naming an event's stack may need, those of the application's
 ///        own modules (Linux, Windows): on another thread, so that the application's
-///        first event doesn't wait for it.
-void readApplicationsTables();
+///        first event doesn't wait for it. @p stop is asked before each module: true ends it.
+void readApplicationsTables(const std::function<bool()> &stop);
 
 /// @brief Names frames, and collects the modules they are in, for the samples of one event.
 ///        Runs on the sampler thread, after the target runs again: it allocates and may

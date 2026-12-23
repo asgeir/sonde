@@ -321,7 +321,10 @@ void StackSampler::appendSample(QJsonArray &samples, QList<SampleKind> &kinds,
 
 void StackSampler::run()
 {
-    readApplicationsTables(); // while nothing waits for them
+    readApplicationsTables([this] { // while nothing waits for them
+        const std::scoped_lock lock(m_mutex);
+        return m_stopping;
+    });
     std::unique_lock<std::mutex> lock(m_mutex);
     while (!m_stopping) {
         const qint64 now = nowMs();
