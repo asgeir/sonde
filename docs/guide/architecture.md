@@ -87,7 +87,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/crashreport_p.h` | Reading that record, for `sonde` and the bridge; header-only and QtCore only |
 | `src/core/crashunwind_p.h` | The same with the tables read from the files that a crashed process had mapped, for a crash's record (design 0147). Header-only and QtCore only |
 | `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal on Linux, whose handler copies the registers and stack, or calls `backtrace()` where it can't; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |
-| `src/core/eventstack_p.h`, `eventstack.cpp` | The code behind an event (design 0150): takes the calling thread's stack for a focus change or a watched signal's emission, names it once for each place, finds the application's function in it, and keeps it beside the event for `event_read` |
+| `src/core/eventstack_p.h`, `eventstack.cpp` | The code behind an event (design 0150): takes the calling thread's stack for a focus change, a window's coming and going or a watched signal's emission, names it once for each place, finds the application's function in it, or Qt's that decided to, and keeps it beside the event for `event_read` |
+| `src/core/visibility_p.h`, `visibility.cpp` | Between `signal_watch` and the `windows` source: the watches of what is shown, hidden and deleted below an object, and what both say of it (design 0151) |
 | `src/core/elfsymbols_p.h`, `elfsymbols.cpp` | Linux: function names from a module file's own symbol table, once its build ID is checked |
 | `src/core/sessions.cpp` | Letting clients in (design 0033): `initialize`, the application's approval, and ending sessions |
 | `src/core/modern.cpp` | MCP 2026-07-28 (design 0073): telling the eras apart, `server/discover`, the fields of its results, approval per connection, `subscriptions/listen` |
@@ -113,6 +114,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/gui/keyboardtools.cpp` | `input_keys` and `input_text` |
 | `src/gui/bugrecorder.cpp`, `sonde/bugrecorder.h` | `BugRecorder`: a tester records a bug with the hand-over panel, saved with a screenshot of the end (design 0055) |
 | `src/gui/focuseventsource.cpp`, `focuseventsource_p.h` | The `focus` event source: each change of where focus really is, with its reason (design 0053) |
+| `src/gui/windoweventsource.cpp`, `windoweventsource_p.h` | The `windows` event source: each window shown, hidden or deleted, and `signal_watch`'s `visibility` for the widgets inside one (design 0151). An application event filter; Sonde::Widgets answers its questions about widgets |
 | `src/widgets/widgetsintegration.cpp`, `src/quick/quickintegration.cpp` (and their public headers) | The Qt Widgets and Qt Quick integrations |
 | `src/quick/sonde/qmltools.h`, `qmltools.cpp` | `qml_eval`, with the watchdog thread that interrupts runaway JavaScript |
 | `src/quick/qmlbindingtools.cpp` | `qml_binding` (design 0022) |

@@ -96,7 +96,9 @@ no window, such as a model, they compare every visible window. On an object
 of another thread they say nothing of what changed.
 
 The `Logged:` block lists the events, from every source but `focus`, between
-the start of the input and the end of the settle time: up to five, warnings
+the start of the input and the end of the settle time. A
+[window's](https://github.com/asgeir/sonde/blob/v1.23.0/docs/guide/tools.md#who-closed-that-window) is left out if Qt's own code showed or
+closed it: that a menu closed when its entry was clicked is no news. It lists up to five, warnings
 and errors first, a log line with the file and line it was written at. It
 counts, rather than lists, the events of a category that was already logging
 steadily before the input (three times in the two seconds before), as a

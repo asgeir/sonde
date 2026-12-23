@@ -22,6 +22,8 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     handover.cpp
     focuseventsource_p.h
     focuseventsource.cpp
+    windoweventsource_p.h
+    windoweventsource.cpp
     keyboardtools.cpp
     actiontools.cpp
     modeltools.cpp

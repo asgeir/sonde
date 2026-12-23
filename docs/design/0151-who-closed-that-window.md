@@ -2,11 +2,12 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-23 |
 | **Updated** | 2026-12-23 |
 | **Updates** | [0009](0009-signal-watches.md) (signal watches), [0131](0131-what-an-input-logged.md) (what an input's reply lists), [0150](0150-the-code-behind-an-event.md) (which events have a stack) |
-| **Related** | [0053](0053-focus-and-hover.md) (the `focus` source), [0130](0130-what-an-input-changed.md) (what an input changed), [rough edges](../rough-edges.md#open) (2026-12-19) |
+| **Implemented in** | "Say which code shows, hides and deletes a window (0151)" (2026-12-23) |
+| **Related** | [0053](0053-focus-and-hover.md) (the `focus` source), [0130](0130-what-an-input-changed.md) (what an input changed), [rough edges](../rough-edges.md#fixed) (2026-12-19) |
 
 ## Summary
 
@@ -254,6 +255,41 @@ closes.
   when the code that made it has long returned.
 - **A breakpoint of Sonde's own** on `QWidget::hideEvent()`: 0150 turned down patching code at run
   time.
+
+## Implementation notes
+
+"Say which code shows, hides and deletes a window (0151)" (2026-12-23), on Homebrew's Qt and in
+the Linux image; CI adds Windows:
+
+- **Deleting a visible window hides it first.** The spike counted `Destroy` events only. A
+  window's destructor, or `QDialog`'s, sends `HideToParent` before `Destroy`, when the object may
+  still say that it is a `QDialog`. The stack tells: a hide whose nearest function that did more
+  than carry it out is a destructor of Qt's is a deletion. With the stacks off, a changed class
+  tells, so a plain `QDialog` or `QWidget` is then "hidden".
+- **Deletions are reported once the event loop runs again.** Qt deletes children before their
+  parent, so only then is the outermost known. Showing and hiding are reported at once.
+- **An object's own destructor isn't who deleted it.** `ReportDialog::~ReportDialog()` is the
+  application's function nearest the event, so its classes' destructors are passed over.
+- **`deleteLater()` is told from its event,** `DeferredDelete`, not from the stack: "deleted from
+  the event loop (deleteLater())".
+- **Some of Qt's functions only hint.** Where the compiler turned a call into a jump, the one that
+  decided is missing: Escape in a dialog leaves `QDialog::done()`. Such functions,
+  `QMenu::popup()` and `closeEvent()` among them, are named if nothing better follows.
+- **On Linux the stack often lacks the handler too.** Debian's Qt is stripped and built with
+  more such jumps: a menu closed by a click had `QWindow::close()` as its only name. So the
+  source notes the stack each time Qt is about to give a widget a mouse or keyboard event. If a
+  window then goes while that delivery is still on the stack, with no event loop between, the
+  widget's handler is named, such as `QMenu::mouseReleaseEvent()`. Such a `through` has no
+  `module`. It costs one capture of a stack for each input event to a widget.
+- **An input's reply leaves out what has a `through`** (D5), with two exceptions, which it lists:
+  a timer of Qt's, which runs what the application connected to it, and a bare
+  `QWidget::close()`, which the application may have queued. An event with neither `by` nor
+  `through` is listed too, so with the stacks off, all are.
+- **A watch covers tooltips,** which D1 leaves out: it was asked for.
+- **What a watch says of a widget in something hidden** is new: "hidden (what it is in is
+  hidden)", since nothing changed on the screen.
+- **A window that is never on the screen** (`Qt::WA_DontShowOnScreen`), and the picture that
+  follows a drag, are left out as well.
 
 ## Open questions
 

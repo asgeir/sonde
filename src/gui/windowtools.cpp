@@ -3,6 +3,7 @@
 ///        tools, and installStandardTools().
 
 #include "focuseventsource_p.h"
+#include "windoweventsource_p.h"
 #include "guiintegration_p.h"
 #include "handover_p.h"
 #include "inputtools_p.h"
@@ -855,6 +856,12 @@ void installStandardTools(Server &server)
             return qobject_cast<const FocusEventSource *>(s) != nullptr;
         })) {
         server.addEventSource(new FocusEventSource(&server));
+    }
+    // Which windows come and go, and by which code (design 0151).
+    if (std::none_of(sources.cbegin(), sources.cend(), [](const EventSource *s) {
+            return qobject_cast<const WindowEventSource *>(s) != nullptr;
+        })) {
+        server.addEventSource(new WindowEventSource(&server));
     }
     if (!hasLogSource(server)) {
         auto *log = new LogEventSource(&server);

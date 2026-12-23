@@ -286,3 +286,75 @@ TEST(ElfSymbols, AStrippedOrDamagedFileNamesNothing)
 }
 
 #endif
+
+// What of Qt's decided to close a menu, below what only closes it (design 0151).
+TEST(EventDecision, QtsFunctionBelowTheClosing)
+{
+    const QJsonArray frames{
+        frame(1, QStringLiteral("QWidgetPrivate::setVisible(bool)")),
+        frame(1, QStringLiteral("QWidget::setVisible(bool)")),
+        frame(1, QStringLiteral("QWidgetWindow::closeEvent(QCloseEvent*)")),
+        frame(1, QStringLiteral("QWindow::event(QEvent*)")),
+        frame(1, QStringLiteral("QApplication::notify(QObject*, QEvent*)")),
+        frame(1, QStringLiteral("QCoreApplication::notifyInternal2(QObject*, QEvent*)")),
+        frame(1, QStringLiteral("QWindow::close()")),
+        frame(1, QStringLiteral("QMenuPrivate::hideMenu(QMenu*)")),
+        frame(1, QStringLiteral("QMenu::keyPressEvent(QKeyEvent*)")),
+        frame(1, QStringLiteral("QWidget::event(QEvent*)")),
+        frame(1, QStringLiteral("QMenu::mousePressEvent(QMouseEvent*)")),
+    };
+    EXPECT_EQ(Detail::decidedIn(frames, someModules()).frame, 8);
+    EXPECT_FALSE(Detail::decidedIn(frames, someModules()).destroying);
+    EXPECT_EQ(Detail::plainFunctionName(QStringLiteral("QMenu::keyPressEvent(QKeyEvent*)")),
+              QStringLiteral("QMenu::keyPressEvent()"));
+    EXPECT_EQ(Detail::plainFunctionName(QStringLiteral("QMenu::keyPressEvent")),
+              QStringLiteral("QMenu::keyPressEvent()"));
+}
+
+// A signal's own function didn't decide to emit it; a tail call may leave only a hint.
+TEST(EventDecision, NotTheSignalAndAHintAtLast)
+{
+    const QJsonObject hide = frame(1, QStringLiteral("QWidget::hide"));
+    const QJsonObject activate =
+            frame(1, QStringLiteral("void doActivate<false>(QObject*, int, void**)"));
+    const QJsonObject clicked = frame(1, QStringLiteral("QAbstractButton::clicked(bool)"));
+    const QJsonObject release =
+            frame(1, QStringLiteral("QAbstractButton::mouseReleaseEvent(QMouseEvent*)"));
+    const QJsonObject done = frame(1, QStringLiteral("QDialog::done(int)"));
+    const QJsonObject event = frame(1, QStringLiteral("QWidget::event(QEvent*)"));
+    EXPECT_EQ(Detail::decidedIn({ hide, activate, clicked, release }, someModules()).frame, 3);
+    EXPECT_EQ(Detail::decidedIn({ hide, done, event }, someModules()).frame, 1);
+    EXPECT_EQ(Detail::decidedIn({ hide, event }, someModules()).frame, -1);
+    // A queued call: who queued it isn't known, and Qt only makes it.
+    const QJsonObject queued = frame(1, QStringLiteral("QMetaCallEvent::placeMetaCall(QObject*)"));
+    EXPECT_EQ(Detail::decidedIn({ hide, queued, event }, someModules()).frame, -1);
+    // Closed by the window system, or by a close() that nobody is named for.
+    const QJsonObject closeEvent =
+            frame(1, QStringLiteral("QWidgetWindow::closeEvent(QCloseEvent*)"));
+    const QJsonObject close = frame(1, QStringLiteral("QWindow::close()"));
+    EXPECT_EQ(Detail::decidedIn({ hide, closeEvent, event }, someModules()).frame, 1);
+    EXPECT_EQ(Detail::decidedIn({ hide, closeEvent, event, close }, someModules()).frame, 3);
+    // How it was opened, and better, what by.
+    const QJsonObject popup = frame(1, QStringLiteral("QMenu::popup(QPoint const&, QAction*)"));
+    const QJsonObject bar = frame(1, QStringLiteral("QMenuBar::mousePressEvent(QMouseEvent*)"));
+    EXPECT_EQ(Detail::decidedIn({ hide, popup, event }, someModules()).frame, 1);
+    EXPECT_EQ(Detail::decidedIn({ hide, popup, bar }, someModules()).frame, 2);
+    // Sonde's own code is a tool's: what is below it decided nothing.
+    const QJsonObject tool = frame(0, QStringLiteral("Sonde::Gui::click(QWindow*)"));
+    EXPECT_EQ(Detail::decidedIn({ hide, tool, release }, someModules()).frame, -1);
+}
+
+// The object's own destructor isn't what deleted it; another object's may be.
+TEST(EventDecision, ADestructor)
+{
+    const QJsonObject visible = frame(1, QStringLiteral("QWidget::setVisible(bool)"));
+    const QJsonObject qts = frame(1, QStringLiteral("QDialog::~QDialog()"));
+    const QJsonObject own = frame(0, QStringLiteral("(anonymous namespace)::Report::~Report()"));
+    const QJsonObject owner = frame(0, QStringLiteral("Session::~Session()"));
+    const QStringList classes{ QStringLiteral("(anonymous namespace)::Report"),
+                               QStringLiteral("QDialog") };
+    EXPECT_TRUE(Detail::decidedIn({ visible, qts, own, owner }, someModules()).destroying);
+    EXPECT_EQ(Detail::causeIn({ visible, qts, own, owner }, someModules(), { }, classes), 3);
+    // Something hidden by a destructor of the application's isn't being destroyed.
+    EXPECT_FALSE(Detail::decidedIn({ visible, owner, qts }, someModules()).destroying);
+}

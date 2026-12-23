@@ -9,6 +9,7 @@
 #include "signalcapture_p.h"
 #include "threadport_p.h"
 #include "valuebudget_p.h"
+#include "visibility_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/introspectiontools.h>
@@ -263,16 +264,19 @@ QJsonObject signalsDataSchema() // NOLINT(readability-function-size)
                                 QStringLiteral("\"trace_end\": by receiver and "
                                                "slot; at most 200.")) },
     };
+    properties.insert(QStringLiteral("through"), Detail::throughProperty());
     // The code behind a watch's emission (design 0150).
     const QJsonObject stack = Detail::eventStackProperties();
     for (auto it = stack.begin(); it != stack.end(); ++it)
         properties.insert(it.key(), it.value());
     return Detail::closedObject(
             properties, { },
-            QStringLiteral("By category: a watched signal's name (watch, object, signal, "
-                           "arguments, by), \"destroyed\" (watch), \"trace\" (trace, emission, "
-                           "object, signal, arguments; or a delivery), \"delivery\" (a "
-                           "watch's), \"trace_end\" (the trace's summary)."));
+            QStringLiteral(
+                    "By category: a watched signal's name (watch, object, signal, "
+                    "arguments, by), \"visibility\" (the same, of a widget; arguments: "
+                    "shown, hidden or deleted), \"destroyed\" (watch), \"trace\" (trace, emission, "
+                    "object, signal, arguments; or a delivery), \"delivery\" (a "
+                    "watch's), \"trace_end\" (the trace's summary)."));
 }
 
 /// @brief The "signals" source: lets go of its sink before anything of it goes.
@@ -482,6 +486,9 @@ private:
     bool m_otherThread = false; ///< The sender lives on another thread (design 0059).
 };
 
+/// @brief What signal_watch takes for the widgets at or below an object (design 0151).
+constexpr QLatin1StringView kVisibility("visibility");
+
 /// @brief The active watches: an id each, and one watcher per watched overload.
 struct Watches
 {
@@ -497,6 +504,10 @@ struct Watches
     /// @brief The slot records of pending watches, by id: stopped too if the source goes
     ///        before they are answered.
     QMap<int, std::shared_ptr<SlotRecording::WatchSlots>> pendingSlots;
+    /// @brief What the `visibility` watches (design 0151) watch, by id.
+    QMap<int, QString> visibility;
+    /// @brief Who tells them: the `windows` source, while it lives.
+    QPointer<EventSource> windows;
     /// @brief The signals source has gone: a pending watch answered later records nothing.
     bool letGoOf = false;
     int nextId = 1; ///< Id of the next watch.
@@ -512,6 +523,8 @@ struct Watches
         // Slots stop being recorded with the server: otherwise Qt's hooks stay installed,
         // and every emission in the process goes through them (the 1.17.0 review).
         letGoOf = true;
+        for (const int id : visibility.keys())
+            endVisibility(id);
         for (const auto *map : { &slotRecords, &pendingSlots }) {
             for (const std::shared_ptr<SlotRecording::WatchSlots> &s : *map)
                 SlotRecording::stopWatch(*s);
@@ -531,6 +544,21 @@ struct Watches
             }
         }
     }
+
+    /// @brief Ends the `visibility` watch @p id. @return What it watched; empty if there is
+    ///        none such.
+    QString endVisibility(int id)
+    {
+        // What has happened is reported first.
+        if (auto *watching = dynamic_cast<Detail::VisibilityWatching *>(windows.data());
+            watching && visibility.contains(id))
+            watching->unwatch(id);
+        const QString brief = visibility.take(id);
+        return brief.isEmpty() ? brief : brief + QLatin1Char(' ') + kVisibility;
+    }
+
+    /// @brief The ids of every watch.
+    QList<int> ids() const { return active.keys() + visibility.keys(); }
 
     /// @brief Ends watch @p id; @p senderGone if its object was destroyed.
     /// @return What it watched, or an empty string if there is no such watch.
@@ -728,6 +756,115 @@ void startSlots(NewWatch &watch, QObject *o, const QList<QMetaMethod> &matches,
         w->setSlots(watch.slotRecords);
 }
 
+/// @brief Makes an event of @p change, for the `visibility` watch @p id.
+void recordVisibility(EventSource *events, int id, const Detail::VisibilityChange &change)
+{
+    const SignalCapture::Guard guard; // a trace doesn't record the event machinery's signals
+    const QJsonObject data{ { QStringLiteral("watch"), id },
+                            { QStringLiteral("object"), change.object },
+                            { QStringLiteral("signal"), QString(kVisibility) },
+                            { QStringLiteral("arguments"),
+                              QJsonArray{ Detail::visibilityWord(change.what) } } };
+    Detail::emitWithStack(events, LogLevel::Info, Detail::visibilityText(change), kVisibility, data,
+                          change.stack, Detail::QtsFunction::Named);
+}
+
+/// @brief signal_watch of `visibility`: what at or below @p o, a widget or a window, is shown,
+///        hidden or deleted (design 0151).
+void watchVisibility(const ToolCall &call, Server &server, const std::shared_ptr<Watches> &watches,
+                     EventSource *windows, QObject *o)
+{
+    const int id = watches->nextId++;
+    const QString brief = describeBrief(o);
+    watches->windows = windows;
+    watches->visibility.insert(id, brief);
+    dynamic_cast<Detail::VisibilityWatching *>(windows)->watch(
+            id, o, [events = watches->events, id](const Detail::VisibilityChange &change) {
+                if (events)
+                    recordVisibility(events, id, change);
+            });
+    // Queued: a widget says that it is destroyed before Qt says so of it to event filters.
+    QObject::connect(
+            o, &QObject::destroyed, watches->events,
+            [weak = std::weak_ptr<Watches>(watches), id, brief] {
+                const auto ws = weak.lock();
+                if (!ws || ws->endVisibility(id).isEmpty() || !ws->events)
+                    return;
+                ws->events->emitEvent(
+                        LogLevel::Info,
+                        QStringLiteral("%1 was destroyed; watch %2 ended").arg(brief).arg(id),
+                        QStringLiteral("destroyed"), { { QStringLiteral("watch"), id } });
+            },
+            Qt::QueuedConnection);
+    const quint64 last = ServerPrivate::get(&server)->lastSequence();
+    QJsonObject result{ { QStringLiteral("watch"), id },
+                        { QStringLiteral("object"), idFor(o) },
+                        { QStringLiteral("signals"), QJsonArray{ QString(kVisibility) } },
+                        { QStringLiteral("lastSequence"), static_cast<qint64>(last) } };
+    QString slotsText;
+    if (call.arguments().value(QStringLiteral("slots")).toBool()) {
+        const QString why = QStringLiteral("visibility isn't a signal, so it has none");
+        result.insert(QStringLiteral("slots"),
+                      QJsonObject{ { QStringLiteral("recorded"), false },
+                                   { QStringLiteral("why"), why } });
+        slotsText = QStringLiteral(" Slots: not recorded (%1).").arg(why);
+    }
+    call.finish(ToolResult::structured(result).setMessage(
+            QStringLiteral("Watch %1: what is shown, hidden or deleted at or below %2, also what "
+                           "is created later. Each becomes an event from source '%3', with the "
+                           "code behind it. After acting, call event_wait with sources=['%3'] and "
+                           "sinceSequence=%4 (or event_read) to see them.%5")
+                    .arg(id)
+                    .arg(brief, kSourceName)
+                    .arg(last)
+                    .arg(slotsText)));
+}
+
+/// @brief The source of @p server that can watch @p o's visibility, or nullptr.
+EventSource *visibilitySource(const Server &server, const QObject *o)
+{
+    if (!threadOf(o).isEmpty())
+        return nullptr;
+    for (EventSource *source : server.eventSources()) {
+        const auto *watching = dynamic_cast<const Detail::VisibilityWatching *>(source);
+        if (watching && watching->canWatch(o))
+            return source;
+    }
+    return nullptr;
+}
+
+/// @brief Fails @p call if @p thread, the watched object's, doesn't connect @p watch within the
+///        server's limit.
+void giveUpInTime(const ToolCall &call, const Server &server,
+                  const std::shared_ptr<Watches> &watches, const NewWatch &watch,
+                  const std::shared_ptr<ConnectRace> &race, const QString &thread)
+{
+    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
+    if (limit <= std::chrono::milliseconds::zero())
+        return;
+    QTimer::singleShot(limit, call.context(), [race, watches, watch, call, thread, limit] {
+        {
+            const std::scoped_lock lock(race->mutex);
+            if (race->connected)
+                return; // its thread answers
+            race->gaveUp = true;
+        }
+        if (watch.slotRecords)
+            SlotRecording::stopWatch(*watch.slotRecords);
+        watches->pending.remove(watch.id);
+        watches->pendingSlots.remove(watch.id);
+        qDeleteAll(watch.watchers); // never connected
+        const QString where = thread == QLatin1String("an unnamed thread")
+                ? thread
+                : QStringLiteral("thread ") + thread;
+        call.fail(QStringLiteral("%1 lives on %2, which didn't run the request within %3 s: it "
+                                 "may have no event loop (a QThread whose run() doesn't call "
+                                 "exec()), or be busy.")
+                          .arg(watch.brief, where)
+                          .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1));
+    });
+}
+
 /// @brief The signal_watch tool. An object of another thread is connected on its thread.
 void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Watches> &watches)
 {
@@ -745,14 +882,21 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
     NewWatch watch;
     watch.name = args.value(QStringLiteral("signal")).toString();
     const QList<QMetaMethod> matches = matchingSignals(o->metaObject(), watch.name);
-    if (matches.isEmpty()) {
+    // A signal of that name is watched as any other.
+    EventSource *const windows =
+            matches.isEmpty() && watch.name == kVisibility ? visibilitySource(server, o) : nullptr;
+    if (matches.isEmpty() && !windows) {
         call.fail(QStringLiteral("%1 has no signal '%2'. Its signals: %3")
                           .arg(describe(o), watch.name, signalNames(o->metaObject())));
         return;
     }
-    if (watches->active.size() >= kMaxWatches) {
+    if (watches->ids().size() >= kMaxWatches) {
         call.fail(QStringLiteral("Too many watches (limit %1); end some with signal_unwatch")
                           .arg(kMaxWatches));
+        return;
+    }
+    if (windows) {
+        watchVisibility(call, server, watches, windows, o);
         return;
     }
     watch.id = watches->nextId++;
@@ -804,30 +948,7 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
     } else {
         QMetaObject::invokeMethod(o, std::move(connectThere), Qt::QueuedConnection);
     }
-    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
-    if (limit <= std::chrono::milliseconds::zero())
-        return;
-    QTimer::singleShot(limit, call.context(), [race, watches, watch, call, thread, limit] {
-        {
-            const std::scoped_lock lock(race->mutex);
-            if (race->connected)
-                return; // its thread answers
-            race->gaveUp = true;
-        }
-        if (watch.slotRecords)
-            SlotRecording::stopWatch(*watch.slotRecords);
-        watches->pending.remove(watch.id);
-        watches->pendingSlots.remove(watch.id);
-        qDeleteAll(watch.watchers); // never connected
-        const QString where = thread == QLatin1String("an unnamed thread")
-                ? thread
-                : QStringLiteral("thread ") + thread;
-        call.fail(QStringLiteral("%1 lives on %2, which didn't run the request within %3 s: it "
-                                 "may have no event loop (a QThread whose run() doesn't call "
-                                 "exec()), or be busy.")
-                          .arg(watch.brief, where)
-                          .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1));
-    });
+    giveUpInTime(call, server, watches, watch, race, thread);
 }
 
 /// @brief The signal_unwatch tool.
@@ -846,6 +967,10 @@ struct EndedWatch
 EndedWatch endWatch(Watches &watches, int id)
 {
     EndedWatch ended{ id, { }, watches.slotRecords.value(id), { }, { } };
+    if (watches.visibility.contains(id)) {
+        ended.what = watches.endVisibility(id);
+        return ended;
+    }
     if (const QList<SignalWatcher *> watchers = watches.active.value(id); !watchers.isEmpty()) {
         ended.sender = watchers.constFirst()->watched();
         ended.thread = watchers.constFirst()->watchedThread();
@@ -896,7 +1021,7 @@ void signalUnwatch(const ToolCall &call, const std::shared_ptr<Watches> &watches
 {
     const QJsonObject args = call.arguments();
     if (args.value(QStringLiteral("all")).toBool()) {
-        const QList<int> ids = watches->active.keys();
+        const QList<int> ids = watches->ids();
         QList<EndedWatch> ended;
         for (const int id : ids)
             ended << endWatch(*watches, id);
@@ -932,7 +1057,7 @@ void signalUnwatch(const ToolCall &call, const std::shared_ptr<Watches> &watches
     const EndedWatch ended = endWatch(*watches, id);
     if (ended.what.isEmpty()) {
         QStringList ids;
-        for (const int active : watches->active.keys())
+        for (const int active : watches->ids())
             ids << QString::number(active);
         call.finish(
                 ToolResult::error(QStringLiteral("No watch %1. Active watches: %2")
@@ -973,14 +1098,15 @@ void installSignalTools(Server &server)
     watch.profile = ToolProfile::Observe;
     watch.title = QStringLiteral("Watch a signal");
     watch.description = QStringLiteral(
-            "Record each emission of one signal, with its arguments, as an event from "
-            "'signals'.");
+            "Record a signal's emissions, with arguments, as events from 'signals'.");
     watch.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("signal"),
-                      Schema::property(JsonType::String, QStringLiteral("Signal name.")) },
+                      Schema::property(JsonType::String,
+                                       QStringLiteral("Signal; or visibility: widgets in it shown, "
+                                                      "hidden, deleted.")) },
                     { QStringLiteral("slots"), slotsProperty() },
             },
             { QStringLiteral("object"), QStringLiteral("signal") });
@@ -992,7 +1118,7 @@ void installSignalTools(Server &server)
     unwatch.name = QStringLiteral("signal_unwatch");
     unwatch.profile = ToolProfile::Observe;
     unwatch.title = QStringLiteral("Stop watching a signal");
-    unwatch.description = QStringLiteral("End a watch, or all of them.");
+    unwatch.description = QStringLiteral("End a watch, or all.");
     unwatch.inputSchema = Schema::object({
             { QStringLiteral("watch"),
               Schema::property(JsonType::Integer, QStringLiteral("From signal_watch.")) },

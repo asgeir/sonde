@@ -94,6 +94,8 @@ one you need, when you need it:
      the menu commands;
    - `signal_watch` before acting, to confirm a signal fired; `signal_trace_start`
      before acting (and `signal_trace_stop` after) to see everything that fired;
+   - `event_read {"sources": ["windows"]}` afterwards, to see which code closed a menu,
+     dialog or window, before reaching for a debugger;
    - `qml_binding` when a QML property stopped following its binding;
    - `state_snapshot` before and `state_diff` after, to see everything an action
      changed; `state_record` for a value that changes over time (a position, a level, a

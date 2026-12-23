@@ -265,6 +265,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_catalogue.cpp
         gui/test_jitstacks.cpp
         gui/test_eventstacks.cpp
+        gui/test_visibility.cpp
     )
     target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
     # A program that crashes in C++ called from JavaScript (design 0147).

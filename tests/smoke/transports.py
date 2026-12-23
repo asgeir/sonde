@@ -115,6 +115,17 @@ def run_http():
     r, text = c.call("object_inspect", object="greetingLabel", methods=False)
     check("Hello, Ada!" in text, "click triggered the slot")
 
+    # A drop-down opened and closed by the user: Qt's code, by name (design 0151).
+    r, text = c.call("event_read", limit=0)
+    before = r["structuredContent"]["lastSequence"]
+    r, text = c.call("input_click", object="colorCombo")
+    check("windows[" not in text, f"a drop-down that Qt opened isn't listed as logged: {text}")
+    r, text = c.call("input_keys", keys="Escape")
+    r, text = c.call("event_read", sinceSequence=before, sources=["windows"])
+    check("shown; through QComboBox::mousePressEvent()" in text
+          and "hidden; through QComboBoxPrivateContainer::keyPressEvent()" in text,
+          f"the windows source names what of Qt's opened and closed a drop-down: {text}")
+
     r, text = c.call("event_wait", sinceSequence=last, contains="Greeted", timeoutMs=2000)
     check(r["structuredContent"]["matched"] and "Greeted" in text, f"event_wait sees log line: {text}")
     greeted = r["structuredContent"]["lastSequence"]

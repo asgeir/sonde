@@ -3,6 +3,20 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **Who closed that window.** Each menu, dialog, popup and main window that is shown, hidden
+  or deleted is an event from the new source `windows`, always on, that names the
+  application's function behind it. If only Qt's code was involved, it names what of Qt's
+  decided to, such as `; through QMenu::keyPressEvent()` for Escape. An input's reply lists
+  those that the application's code caused
+  ([who closed that window](docs/guide/tools.md#who-closed-that-window), design 0151).
+- **`signal_watch` takes `visibility`** for a widget or a window: each widget in it that is
+  shown, hidden or deleted is an event, with the code behind it, including widgets created
+  later ([who closed that window](docs/guide/tools.md#who-closed-that-window), design 0151).
+
 ## 1.23.0 (2026-12-23)
 
 ### Added

@@ -12,6 +12,7 @@
 #include "graphicsitems_p.h"
 #include "handoverpanel_p.h"
 #include "showntext_p.h"
+#include "windoweventsource_p.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaEnum>
@@ -929,10 +930,34 @@ QStringList statusLines(const QObject *object)
     return lines;
 }
 
+/// @brief What the `windows` source asks about @p object, a widget (design 0151).
+WidgetFacts widgetFacts(const QObject *object)
+{
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): asked only of widgets, and qobject_cast fails at the end of a destructor
+    const auto *widget = static_cast<const QWidget *>(object);
+    const QWidget *parent = widget->isWindow() ? nullptr : widget->parentWidget();
+    return { widget->isWindow(),
+             widget->isVisible(),
+             !parent || parent->isVisible(),
+             widget->testAttribute(Qt::WA_WState_ExplicitShowHide),
+             widget->testAttribute(Qt::WA_DontShowOnScreen),
+             widget->windowType() };
+}
+
+/// @brief The windows that are widgets.
+QObjectList widgetWindows()
+{
+    QObjectList windows;
+    for (QWidget *window : QApplication::topLevelWidgets())
+        windows << window;
+    return windows;
+}
+
 } // namespace
 
 void installWidgetsIntegration()
 {
+    Gui::setWidgetHooks({ widgetFacts, widgetWindows });
     Gui::registerIntegration(std::make_unique<WidgetsIntegration>());
     ObjectTree::addInspectProvider(QStringLiteral("widgets"), [](const QObject *object) {
         return tabLines(object) + sectionLines(object) + statusLines(object);

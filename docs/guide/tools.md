@@ -211,6 +211,8 @@ property, and take the screenshot again.
 | Where is keyboard focus, and did it ever leave? | `app_info` (`focus`), `event_read {"sources": ["focus"]}` |
 | Did the signal fire, and with what? | `signal_watch` before acting, then `event_wait` |
 | Which code moved the focus, or emitted the signal? | The event's `by`; `event_read` with `"stacks": true` for the whole call stack ([which code did it](#which-code-did-it)) |
+| What closed that window, menu or dialog? | `event_read {"sources": ["windows"]}`, afterwards ([who closed that window](#who-closed-that-window)) |
+| What hides or deletes this widget? | `signal_watch` with `"signal": "visibility"` on it, or on what it is in |
 | What fired when I did that? | `signal_trace_start` before acting, `signal_trace_stop` after |
 | Is the application frozen, or did it freeze, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `event_read {"sources": ["stalls"]}` afterwards |
 | Has the application finished doing it? | `state_wait` (state), `event_wait` (log lines, signals) |
@@ -253,7 +255,7 @@ Every tool, in one line each:
 | `state_record` | How properties changed over a while, with hitches and jumps flagged: stutter, animations |
 | `qml_eval` | Evaluate a JavaScript expression in a QML object's context (Sonde::Quick) |
 | `qml_binding` | Which properties of an object are bound now, and where it is declared (Sonde::Quick) |
-| `signal_watch` | Record every emission of an object's signal, with its arguments, as an event |
+| `signal_watch` | Record every emission of an object's signal, with its arguments, as an event; or, with `visibility`, each widget in it that is shown, hidden or deleted |
 | `signal_unwatch` | Stop a watch, or all of them |
 | `signal_trace_start` | Record every signal an object and the objects below it emit, for a few seconds, without naming them |
 | `signal_trace_stop` | End a trace, and get a summary of what fired, by object and signal, in order |
@@ -268,7 +270,7 @@ Every tool, in one line each:
 | `ui_template_list` | List the saved QML windows and components, or read one (see [templates](qml-windows.md#saved-windows-templates)) |
 | `ui_template_save` | Save a QML window as a named template, or a component templates share |
 | `ui_template_delete` | Delete a saved template or component |
-| `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events); with `stacks`, the call stack of each focus change and watched signal |
+| `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events); with `stacks`, the call stack of each focus change, window and watched signal |
 | `event_wait` | Wait until a matching event happens |
 | `mark_read` | Timing marks (`Sonde::mark`) after a cursor; listed once the application has taken a mark ([timing marks](without-qt.md#timing-marks)) |
 
@@ -831,7 +833,9 @@ no window, such as a model, they compare every visible window. On an object
 of another thread they say nothing of what changed.
 
 The `Logged:` block lists the events, from every source but `focus`, between
-the start of the input and the end of the settle time: up to five, warnings
+the start of the input and the end of the settle time. A
+[window's](#who-closed-that-window) is left out if Qt's own code showed or
+closed it: that a menu closed when its entry was clicked is no news. It lists up to five, warnings
 and errors first, a log line with the file and line it was written at. It
 counts, rather than lists, the events of a category that was already logging
 steadily before the input (three times in the two seconds before), as a
@@ -1721,6 +1725,61 @@ What to know:
   `server.setStackSampling(Sonde::StackSampling::Off)`, turns it off, with the
   stalls' samples.
 - Platforms: Linux, macOS, and Windows on x64.
+
+## Who closed that window?
+
+Each window that is shown, hidden or deleted is an event from the `windows`
+source, with the code that did it (design
+[0151](../design/0151-who-closed-that-window.md)). It is always on, so you can
+ask after the menu has gone:
+
+```bash
+sonde event_read '{"sources": ["windows"]}'
+```
+
+The messages of its events in the widgets example, once its File menu was opened with
+a click and closed with Escape:
+
+```
+@0x... QMainWindow#mainWindow "Sonde Widgets Demo" shown; by main (sonde-widgets-demo)
+@0x... QMenu shown; through QMenuBar::mousePressEvent()
+@0x... QMenu hidden; through QMenu::keyPressEvent()
+```
+
+- **`; by`** names the application's function, as for
+  [other events](#which-code-did-it).
+- **`; through`** names a function of Qt's, when none of the application's was
+  involved. For a menu it tells Escape (`QMenu::keyPressEvent()`) from a click on
+  an entry (`mouseReleaseEvent()`) and a press outside (`mousePressEvent()`).
+- Neither means that nothing on the stack says why: a queued call from the event
+  loop, say.
+
+`"stacks": true` gives the whole call stack here too. Menus, dialogs, popups and
+main windows are covered, of Qt Widgets and Qt Quick. Tooltips aren't, nor is a
+window that is minimised.
+
+**For the widgets inside a window,** watch `visibility`. It isn't a signal,
+but `signal_watch` takes it for a widget or a window, and records each widget at
+or below it that is itself shown, hidden or deleted, until `signal_unwatch`.
+Widgets that are created later are covered too:
+
+```bash
+sonde signal_watch '{"object": "mainWindow", "signal": "visibility"}'
+```
+
+What to know:
+- Hiding a panel is one event, for the panel, not one for each widget in it.
+- A deletion is reported if the widget was visible until then, and only for the
+  outermost one: a window goes with everything in it. One that was hidden first
+  has its event already. For any other deletion, watch the signal `destroyed`.
+- After `deleteLater()`, the event says "deleted from the event loop". The code
+  that called `deleteLater()` isn't on the stack any more.
+- A widget in something hidden says so: "hidden (what it is in is hidden)".
+- An object with a real signal called `visibility` has that one watched.
+- Qt Quick's own menus, dialogs and popups are usually items inside their window,
+  not windows, so they have no such events. Watch their signals instead:
+  `signal_watch` on a popup's `aboutToHide` or `visibleChanged` names the code,
+  QML's too.
 
 ## What fired? `signal_trace_start`
 
