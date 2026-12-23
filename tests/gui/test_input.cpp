@@ -1129,7 +1129,8 @@ protected:
         auto *mime = new QMimeData;
         mime->setText(QStringLiteral("dragged"));
         drag->setMimeData(mime);
-        QTest::qSleep(busyMs);
+        if (busyMs > 0) // qSleep(0) is an error in a debug Qt
+            QTest::qSleep(busyMs);
         drag->exec(Qt::CopyAction);
     }
 
