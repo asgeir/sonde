@@ -121,7 +121,7 @@ SONDE_CORE_EXPORT ModuleRange moduleRange(quintptr address);
 quint64 loadedModulesMark(quintptr address);
 
 /// @brief The name of the function that contains @p pc, a return address, if it is one of the
-///        few of QtCore's that an event's stack is read by (design 0150): Windows only, where
+///        few of Qt's that an event's stack is read by (designs 0150, 0151): Windows only, where
 ///        Qt's frames have no name without its PDBs. Elsewhere an empty string.
 SONDE_CORE_EXPORT QString landmarkName(quintptr pc);
 

@@ -1751,8 +1751,8 @@ a click and closed with Escape:
 - **`; through`** names a function of Qt's, when none of the application's was
   involved. For a menu it tells Escape (`QMenu::keyPressEvent()`) from a click on
   an entry (`mouseReleaseEvent()`) and a press outside (`mousePressEvent()`).
-  On Windows, Qt's functions have names only with its PDBs beside it. Without them you
-  still get the handler of a click or a key press, but nothing for, say, a timer of Qt's.
+  On Windows, Qt's functions have no names here. You still get the handler of a click or a
+  key press, but nothing for, say, a timer of Qt's.
 - Neither means that nothing on the stack says why: a queued call from the event
   loop, say.
 

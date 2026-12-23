@@ -353,7 +353,8 @@ void EventStack::setHandler(const EventStack &delivery, const QString &handler)
     // if the delivery isn't over: another event's would have had its own stack taken.
     constexpr int kFiltersCallers = 4;
     // A deep stack is cut at its bottom, so this one may end first; then this many must match.
-    constexpr int kEnough = 8;
+    // The first few are the delivery's own: which event, to whom it was sent, and from where.
+    constexpr int kEnough = 4;
     const auto *const mine = m_raw.pcs.data();
     const auto *const theirs = delivery.m_raw.pcs.data();
     for (int skip = 1; skip <= kFiltersCallers && skip < delivery.m_raw.count; ++skip) {
