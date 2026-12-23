@@ -7,7 +7,7 @@
 | **Updated** | 2026-12-23 |
 | **Implemented in** | "Add input-delivery reports, signal_watch, qtmcp-run and bridge --reconnect" (2026-11-29); fixes in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0005](0005-events.md) |
-| **Updated by** | [0021](0021-signal-traces.md) (traces, without naming the signals), [0103](0103-slots-in-signal-traces.md) (the slots each signal ran), [0150](0150-the-code-behind-an-event.md) (the code behind an emission) |
+| **Updated by** | [0021](0021-signal-traces.md) (traces, without naming the signals), [0103](0103-slots-in-signal-traces.md) (the slots each signal ran), [0150](0150-the-code-behind-an-event.md) (the code behind an emission), [0151](0151-who-closed-that-window.md) (what shows and hides a widget) |
 | **Related** | [0011](0011-qml-windows.md) |
 
 ## Summary
