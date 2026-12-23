@@ -550,7 +550,7 @@ struct Watches
     QString endVisibility(int id)
     {
         // What has happened is reported first.
-        if (auto *watching = dynamic_cast<Detail::VisibilityWatching *>(windows.data());
+        if (auto *watching = qobject_cast<Detail::VisibilityWatching *>(windows.data());
             watching && visibility.contains(id))
             watching->unwatch(id);
         const QString brief = visibility.take(id);
@@ -778,7 +778,7 @@ void watchVisibility(const ToolCall &call, Server &server, const std::shared_ptr
     const QString brief = describeBrief(o);
     watches->windows = windows;
     watches->visibility.insert(id, brief);
-    dynamic_cast<Detail::VisibilityWatching *>(windows)->watch(
+    qobject_cast<Detail::VisibilityWatching *>(windows)->watch(
             id, o, [events = watches->events, id](const Detail::VisibilityChange &change) {
                 if (events)
                     recordVisibility(events, id, change);
@@ -826,7 +826,7 @@ EventSource *visibilitySource(const Server &server, const QObject *o)
     if (!threadOf(o).isEmpty())
         return nullptr;
     for (EventSource *source : server.eventSources()) {
-        const auto *watching = dynamic_cast<const Detail::VisibilityWatching *>(source);
+        const auto *watching = qobject_cast<Detail::VisibilityWatching *>(source);
         if (watching && watching->canWatch(o))
             return source;
     }

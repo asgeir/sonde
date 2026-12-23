@@ -48,6 +48,7 @@ struct WidgetHooks
 class WindowEventSource : public EventSource, public Detail::VisibilityWatching
 {
     Q_OBJECT
+    Q_INTERFACES(Sonde::Detail::VisibilityWatching)
 
 public:
     /// @brief A source that listens from now on.

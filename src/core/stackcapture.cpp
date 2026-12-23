@@ -1725,12 +1725,37 @@ ModuleFacts moduleFacts(quintptr pc)
     return m;
 }
 
+/// @brief Where the function that contains @p pc starts, or 0: its first part, if the compiler
+///        split it.
+quintptr functionEntry(quintptr pc)
+{
+#  if defined(_M_X64)
+    DWORD64 base = 0;
+    const RUNTIME_FUNCTION *fn = RtlLookupFunctionEntry(pc, &base, nullptr);
+    for (int i = 0; fn != nullptr && i < 32; ++i) {
+        // UNWIND_INFO: the flags are the high five bits of its first byte; the third byte
+        // counts the two-byte codes that follow its four bytes, and then the entry of the
+        // part before this one, if there is one.
+        const auto *info = reinterpret_cast<const quint8 *>(base + fn->UnwindData);
+        if (((info[0] >> 3) & UNW_FLAG_CHAININFO) == 0)
+            return base + fn->BeginAddress;
+        const int codes = (info[2] + 1) & ~1;
+        fn = reinterpret_cast<const RUNTIME_FUNCTION *>(info + 4 + 2 * codes);
+    }
+#  else
+    Q_UNUSED(pc)
+#  endif
+    return 0;
+}
+
 FrameFacts frameFacts(quintptr address, bool readTable)
 {
     if (!readTable)
         return { };
     // Without a PDB, DbgHelp gives the nearest exported name, however far away: names
-    // are taken only from modules whose PDB is loaded, and only within the symbol.
+    // are taken only from modules whose PDB is loaded, and only within the symbol. The one
+    // exception is an exported destructor that starts just where the frame's function does,
+    // which tells a window that is deleted from one that is hidden (design 0151).
     const HANDLE process = dbgHelpSession();
     if (process == nullptr)
         return { };
@@ -1758,10 +1783,15 @@ FrameFacts frameFacts(quintptr address, bool readTable)
     }
     IMAGEHLP_MODULEW64 module = { };
     module.SizeOfStruct = sizeof(module);
-    if (!SymGetModuleInfoW64(process, address, &module) || module.SymType != SymPdb)
+    if (!SymGetModuleInfoW64(process, address, &module))
         return { };
     FrameFacts f;
     f.name = QString::fromWCharArray(symbol->Name, static_cast<int>(symbol->NameLen));
+    if (module.SymType != SymPdb) {
+        const bool exact = f.name.contains(QLatin1StringView("::~"))
+                && functionEntry(address) == static_cast<quintptr>(symbol->Address);
+        return exact ? f : FrameFacts{ };
+    }
     IMAGEHLP_LINEW64 line = { };
     line.SizeOfStruct = sizeof(line);
     DWORD column = 0;
@@ -1799,25 +1829,6 @@ quint64 loadedModulesMark(quintptr address)
 
 #  if defined(_M_X64)
 namespace {
-
-/// @brief Where the function that contains @p pc starts, or 0: its first part, if the compiler
-///        split it.
-quintptr functionEntry(quintptr pc)
-{
-    DWORD64 base = 0;
-    const RUNTIME_FUNCTION *fn = RtlLookupFunctionEntry(pc, &base, nullptr);
-    for (int i = 0; fn != nullptr && i < 32; ++i) {
-        // UNWIND_INFO: the flags are the high five bits of its first byte; the third byte
-        // counts the two-byte codes that follow its four bytes, and then the entry of the
-        // part before this one, if there is one.
-        const auto *info = reinterpret_cast<const quint8 *>(base + fn->UnwindData);
-        if (((info[0] >> 3) & UNW_FLAG_CHAININFO) == 0)
-            return base + fn->BeginAddress;
-        const int codes = (info[2] + 1) & ~1;
-        fn = reinterpret_cast<const RUNTIME_FUNCTION *>(info + 4 + 2 * codes);
-    }
-    return 0;
-}
 
 /// @brief Where the function that @p core exports as @p name starts, or 0: past the jump that
 ///        a debug build's linker puts in front of it.
@@ -2161,10 +2172,18 @@ QStringView qualifiedName(const QString &name)
     return QStringView(name).mid(wordStart);
 }
 
+/// @brief The qualified name of the function @p name (demangled); for a lambda, as MSVC names it,
+///        that of the function it is in: "`QtPrivate::FunctorCall<...>::call'::`2'::<lambda_1>".
+QStringView enclosingName(const QString &name)
+{
+    const QStringView qualified = qualifiedName(name);
+    return qualified.startsWith(QLatin1Char('`')) ? qualified.mid(1) : qualified;
+}
+
 /// @brief Whether @p name (demangled) is a function in the C++ standard library's namespaces.
 bool isStandardLibraryFunction(const QString &name)
 {
-    const QStringView qualified = qualifiedName(name);
+    const QStringView qualified = enclosingName(name);
     static const std::array<QLatin1StringView, 4> prefixes{
         QLatin1StringView("std::"),
         QLatin1StringView("__gnu_cxx::"),
@@ -2193,7 +2212,7 @@ bool isSanitizerFunction(const QString &name)
 ///        that isn't a template is left alone: an application may name its own like that.
 bool isQtOrSondeInlineFunction(const QString &name)
 {
-    const QStringView qualified = qualifiedName(name);
+    const QStringView qualified = enclosingName(name);
     static const std::array<QLatin1StringView, 6> prefixes{
         QLatin1StringView("QtPrivate::"),       QLatin1StringView("QtMetaContainerPrivate::"),
         QLatin1StringView("QHashPrivate::"),    QLatin1StringView("QtGlobalStatic::"),
@@ -2407,12 +2426,19 @@ bool isDestructorOf(const QString &name, const QStringList &classes)
 {
     if (classes.isEmpty())
         return false;
-    const QString own = ownName(name);
-    return own.startsWith(QLatin1Char('~'))
-            && std::any_of(classes.cbegin(), classes.cend(), [&own](const QString &c) {
-                   return QStringView(own).mid(1)
-                           == QStringView(c).mid(c.lastIndexOf(QLatin1Char(':')) + 1);
-               });
+    // MSVC's delete calls "Report::`scalar deleting destructor'", which calls the other.
+    static const QRegularExpression deleting(
+            QStringLiteral("(\\w+)::`(scalar|vector) deleting destructor'(\\(|$)"));
+    QString destroyed = deleting.match(name).captured(1);
+    if (destroyed.isEmpty()) {
+        const QString own = ownName(name);
+        if (!own.startsWith(QLatin1Char('~')))
+            return false;
+        destroyed = own.mid(1);
+    }
+    return std::any_of(classes.cbegin(), classes.cend(), [&destroyed](const QString &c) {
+        return destroyed == QStringView(c).mid(c.lastIndexOf(QLatin1Char(':')) + 1);
+    });
 }
 
 /// @brief Whether the function @p name of @p module, in a stack, isn't what an application would

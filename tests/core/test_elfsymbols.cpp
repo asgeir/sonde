@@ -80,6 +80,14 @@ TEST(EventCause, NotTheApplicationsNotifyNorAPlatformPlugin)
 // DbgHelp's names, on Windows: no parameters, and a space in "`anonymous namespace'".
 TEST(EventCause, NamesAsDbgHelpWritesThem)
 {
+    // A lambda is named after the function it is in: Qt's here, then the application's.
+    const QJsonObject connecting = frame(
+            0,
+            QStringLiteral("`QtPrivate::FunctorCall<QtPrivate::IndexesList<>,void,void (__cdecl "
+                           "QDialog::*)(void)>::call'::`2'::<lambda_1>::operator()"));
+    const QJsonObject lambda =
+            frame(0, QStringLiteral("`Form::Form'::`2'::<lambda_1>::operator()"));
+    EXPECT_EQ(Detail::causeIn({ connecting, lambda }, someModules()), 1);
     const QJsonObject tool = frame(0, QStringLiteral("Sonde::`anonymous namespace'::clickAt"));
     const QJsonObject own = frame(0, QStringLiteral("`anonymous namespace'::Form::save"));
     const QJsonObject emission = frame(0, QStringLiteral("`anonymous namespace'::Form::changed"));
@@ -355,6 +363,13 @@ TEST(EventDecision, ADestructor)
                                QStringLiteral("QDialog") };
     EXPECT_TRUE(Detail::decidedIn({ visible, qts, own, owner }, someModules()).destroying);
     EXPECT_EQ(Detail::causeIn({ visible, qts, own, owner }, someModules(), { }, classes), 3);
+    // MSVC's names for the one that delete calls.
+    const QJsonObject msvc = frame(0,
+                                   QStringLiteral("`anonymous namespace'::Report::"
+                                                  "`scalar deleting destructor'"));
+    EXPECT_EQ(Detail::causeIn({ visible, qts, msvc, owner }, someModules(), { }, classes), 3);
+    const QJsonObject exported = frame(1, QStringLiteral("QDialog::~QDialog"));
+    EXPECT_TRUE(Detail::decidedIn({ frame(1, { }), exported, msvc }, someModules()).destroying);
     // Something hidden by a destructor of the application's isn't being destroyed.
     EXPECT_FALSE(Detail::decidedIn({ visible, owner, qts }, someModules()).destroying);
 }

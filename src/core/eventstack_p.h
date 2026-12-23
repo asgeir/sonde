@@ -51,7 +51,7 @@ public:
     /// @brief The same in a few words: "QMenu::keyPressEvent()".
     QString throughText() const;
     /// @brief Whether the object was being destroyed.
-    bool destroying() const;
+    SONDE_CORE_EXPORT bool destroying() const;
     /// @brief @p event with the whole stack: in its data as `samples` and `modules`, as a
     ///        stall has them, and in its message as text.
     Event addedTo(Event event) const;
