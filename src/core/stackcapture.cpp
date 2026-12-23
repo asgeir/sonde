@@ -1128,13 +1128,42 @@ QString StackCapture::stopped()
 
 bool StackCapture::here(const void *below, RawStack &out)
 {
+    out.count = 0;
+    out.linkRegisterIndex = -1;
+#  if defined(_M_X64)
+    // Not CaptureStackBackTrace(): it stops at code made at run time, such as QML's.
+    ULONG_PTR low = 0;
+    ULONG_PTR high = 0;
+    GetCurrentThreadStackLimits(&low, &high);
+    CONTEXT ctx = { };
+    RtlCaptureContext(&ctx);
+    while (out.count < RawStack::kCapacity && ctx.Rip != 0 && ctx.Rsp >= low && ctx.Rsp < high) {
+        out.pcs[static_cast<std::size_t>(out.count++)] = ctx.Rip;
+        low = ctx.Rsp + 1; // a caller's frame is always higher up
+        DWORD64 imageBase = 0;
+        if (PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(ctx.Rip, &imageBase, nullptr)) {
+            void *handlerData = nullptr;
+            DWORD64 establisher = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, ctx.Rip, fn, &ctx, &handlerData,
+                             &establisher, nullptr);
+            continue;
+        }
+        // A function that made a call and has no tables: Qt's JIT keeps frame pointers.
+        const DWORD64 frame = ctx.Rbp;
+        if (frame < ctx.Rsp || frame % sizeof(DWORD64) != 0 || frame + 2 * sizeof(DWORD64) > high)
+            break;
+        const auto *record = reinterpret_cast<const DWORD64 *>(frame);
+        ctx.Rbp = record[0];
+        ctx.Rip = record[1];
+        ctx.Rsp = frame + 2 * sizeof(DWORD64);
+    }
+#  else
     std::array<void *, RawStack::kCapacity> frames{ };
     const USHORT n =
             CaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
-    out.count = 0;
-    out.linkRegisterIndex = -1;
     for (USHORT i = 0; i < n; ++i)
         out.pcs[static_cast<std::size_t>(out.count++)] = reinterpret_cast<quintptr>(frames[i]);
+#  endif
     startAt(reinterpret_cast<quintptr>(below), out);
     return out.count > 0;
 }
@@ -1287,7 +1316,7 @@ ModuleFacts moduleFacts(quintptr pc)
     return m;
 }
 
-FrameFacts frameFacts(quintptr address)
+FrameFacts frameFacts(quintptr address, bool readTable)
 {
     // glibc's dladdr() names a symbol only if the address is within its recorded size,
     // so a name it gives is the right one; it names only exported symbols.
@@ -1296,6 +1325,8 @@ FrameFacts frameFacts(quintptr address)
         return { };
     if (info.dli_sname != nullptr)
         return { demangled(info.dli_sname), { }, 0 };
+    if (!readTable)
+        return { };
     // The others are in the file's own symbol table, unless it is stripped (design 0150).
     const auto base = reinterpret_cast<quintptr>(info.dli_fbase);
     const QString path =
@@ -1512,7 +1543,7 @@ quintptr functionStart(quintptr address)
     return functionStartIn(machImage(reinterpret_cast<quintptr>(image.info().dli_fbase)), address);
 }
 
-FrameFacts frameFacts(quintptr address)
+FrameFacts frameFacts(quintptr address, bool /*readTable*/)
 {
     // Mach-O symbols have no size: dladdr() gives the nearest symbol below, which in a
     // stripped image can be another function. The name is certain only if that symbol
@@ -1669,8 +1700,10 @@ ModuleFacts moduleFacts(quintptr pc)
     return m;
 }
 
-FrameFacts frameFacts(quintptr address)
+FrameFacts frameFacts(quintptr address, bool readTable)
 {
+    if (!readTable)
+        return { };
     // Without a PDB, DbgHelp gives the nearest exported name, however far away: names
     // are taken only from modules whose PDB is loaded, and only within the symbol.
     const HANDLE process = dbgHelpSession();
@@ -1739,6 +1772,44 @@ quint64 loadedModulesMark(quintptr address)
     return static_cast<quint64>(range.low) * 31 + range.high; // where it is, and how large
 }
 
+#  if defined(_M_X64)
+namespace {
+
+/// @brief Where the function that contains @p pc starts, or 0: its first part, if the compiler
+///        split it.
+quintptr functionEntry(quintptr pc)
+{
+    DWORD64 base = 0;
+    const RUNTIME_FUNCTION *fn = RtlLookupFunctionEntry(pc, &base, nullptr);
+    for (int i = 0; fn != nullptr && i < 32; ++i) {
+        // UNWIND_INFO: the flags are the high five bits of its first byte; the third byte
+        // counts the two-byte codes that follow its four bytes, and then the entry of the
+        // part before this one, if there is one.
+        const auto *info = reinterpret_cast<const quint8 *>(base + fn->UnwindData);
+        if (((info[0] >> 3) & UNW_FLAG_CHAININFO) == 0)
+            return base + fn->BeginAddress;
+        const int codes = (info[2] + 1) & ~1;
+        fn = reinterpret_cast<const RUNTIME_FUNCTION *>(info + 4 + 2 * codes);
+    }
+    return 0;
+}
+
+/// @brief Where the function that @p core exports as @p name starts, or 0: past the jump that
+///        a debug build's linker puts in front of it.
+quintptr exportedFunction(HMODULE core, const char *name)
+{
+    const auto *at = reinterpret_cast<const quint8 *>(GetProcAddress(core, name));
+    if (at != nullptr && *at == 0xe9) {
+        qint32 distance = 0;
+        std::memcpy(&distance, at + 1, sizeof distance);
+        at += 5 + distance;
+    }
+    return reinterpret_cast<quintptr>(at);
+}
+
+} // namespace
+#  endif
+
 QString landmarkName([[maybe_unused]] quintptr pc)
 {
 #  if defined(_M_X64)
@@ -1748,7 +1819,7 @@ QString landmarkName([[maybe_unused]] quintptr pc)
         const char *exported;
         const char *name;
     };
-    static constexpr std::array<Landmark, 5> kLandmarks{ {
+    static constexpr std::array<Landmark, 6> kLandmarks{ {
             { "?notifyInternal2@QCoreApplication@@CA_NPEAVQObject@@PEAVQEvent@@@Z",
               "QCoreApplication::notifyInternal2(QObject*, QEvent*)" },
             { "?exec@QEventLoop@@QEAAHV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@@Z",
@@ -1757,7 +1828,8 @@ QString landmarkName([[maybe_unused]] quintptr pc)
               "QEventLoop::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
             { "?processEvents@QCoreApplication@@SAXV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@@Z",
               "QCoreApplication::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
-            // Under its overloads with a time limit too.
+            { "?processEvents@QCoreApplication@@SAXV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@H@Z",
+              "QCoreApplication::processEvents(QFlags<QEventLoop::ProcessEventsFlag>, int)" },
             { "?processEvents@QEventDispatcherWin32@@UEAA_NV?$QFlags@W4ProcessEventsFlag@"
               "QEventLoop@@@@@Z",
               "QEventDispatcherWin32::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
@@ -1771,16 +1843,12 @@ QString landmarkName([[maybe_unused]] quintptr pc)
             return found;
         }
         for (std::size_t i = 0; i < found.size(); ++i)
-            found[i] = reinterpret_cast<quintptr>(GetProcAddress(core, kLandmarks[i].exported));
+            found[i] = exportedFunction(core, kLandmarks[i].exported);
         return found;
     }();
-    DWORD64 imageBase = 0;
-    const RUNTIME_FUNCTION *fn = RtlLookupFunctionEntry(pc - 1, &imageBase, nullptr);
-    if (fn == nullptr)
-        return { };
-    const quintptr start = imageBase + fn->BeginAddress;
+    const quintptr start = functionEntry(pc - 1);
     for (std::size_t i = 0; i < starts.size(); ++i) {
-        if (starts[i] == start)
+        if (start != 0 && starts[i] == start)
             return QString::fromLatin1(kLandmarks[i].name);
     }
 #  endif
@@ -1798,7 +1866,7 @@ ModuleFacts moduleFacts(quintptr)
 }
 
 /// @brief A frame's certain name: none on this platform.
-FrameFacts frameFacts(quintptr)
+FrameFacts frameFacts(quintptr, bool)
 {
     return { };
 }
@@ -1833,6 +1901,56 @@ namespace {
 
 } // namespace
 
+namespace {
+
+bool isLibraryModule(const QJsonObject &module);
+bool isQtPlugin(const QJsonObject &module);
+
+/// @brief An address in the code of each module loaded.
+QList<quintptr> loadedCode()
+{
+    QList<quintptr> out;
+#if defined(Q_OS_LINUX)
+    dl_iterate_phdr(
+            [](dl_phdr_info *info, size_t, void *data) -> int {
+                for (int i = 0; i < info->dlpi_phnum; ++i) {
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the loader's array
+                    const ElfW(Phdr) &ph = info->dlpi_phdr[i];
+                    if (ph.p_type == PT_LOAD && (ph.p_flags & PF_X) != 0) {
+                        static_cast<QList<quintptr> *>(data)->append(info->dlpi_addr + ph.p_vaddr);
+                        break;
+                    }
+                }
+                return 0;
+            },
+            &out);
+#elif defined(Q_OS_WIN)
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return out;
+    MODULEENTRY32W entry = { };
+    entry.dwSize = sizeof entry;
+    for (BOOL more = Module32FirstW(snapshot, &entry); more; more = Module32NextW(snapshot, &entry))
+        out.append(reinterpret_cast<quintptr>(entry.modBaseAddr) + 0x1000); // past the headers
+    CloseHandle(snapshot);
+#endif
+    return out;
+}
+
+} // namespace
+
+void readApplicationsTables()
+{
+    FrameNamer namer(FrameNamer::Tables::Applications);
+    const QList<quintptr> code = loadedCode();
+    for (const quintptr address : code) {
+        RawStack stack;
+        stack.pcs.front() = address;
+        stack.count = 1;
+        namer.frames(stack);
+    }
+}
+
 int FrameNamer::moduleIndex(quintptr pc, quintptr &base)
 {
     // Most frames are in a module already seen: check those first, by the facts below.
@@ -1848,6 +1966,8 @@ int FrameNamer::moduleIndex(quintptr pc, quintptr &base)
                                   { QStringLiteral("path"), facts.path },
                                   { QStringLiteral("base"), hex(facts.base) },
                                   { QStringLiteral("buildId"), facts.buildId } });
+    const QJsonObject module = m_modules.last().toObject();
+    m_readable.append(m_tables == Tables::All || (!isLibraryModule(module) && !isQtPlugin(module)));
     return static_cast<int>(m_modules.size() - 1);
 }
 
@@ -1874,7 +1994,7 @@ QJsonArray FrameNamer::frames(const RawStack &stack)
         frame.insert(QStringLiteral("module"), module);
         frame.insert(QStringLiteral("offset"),
                      static_cast<qint64>(stack.pcs.at(static_cast<std::size_t>(i)) - base));
-        const FrameFacts facts = frameFacts(address);
+        const FrameFacts facts = frameFacts(address, m_readable.at(module));
         if (!facts.name.isEmpty())
             frame.insert(QStringLiteral("name"), facts.name);
         if (!facts.file.isEmpty()) {
@@ -1996,6 +2116,15 @@ bool isStandardLibraryFunction(const QString &name)
                        [&qualified](QLatin1StringView p) { return qualified.startsWith(p); });
 }
 
+/// @brief Whether @p name is a function of a sanitizer's runtime, which is linked into the
+///        application's own module: "__tsan::ProcessPendingSignals()", "__interceptor_poll".
+bool isSanitizerFunction(const QString &name)
+{
+    static const QRegularExpression runtime(
+            QStringLiteral("^_*(interceptor_|sanitizer|[atml]san|hwasan|ubsan)"));
+    return runtime.matchView(qualifiedName(name)).hasMatch();
+}
+
 /// @brief Whether @p name (demangled) is Qt's inline code or Sonde's, which a frame in the
 ///        application's own module can be (design 0085): a function in Qt's private
 ///        namespaces, a member of a Qt class template (a scope `Q`, a capital letter and
@@ -2115,7 +2244,7 @@ bool isLibraryFrame(const QJsonObject &frame, const QJsonObject &module)
 {
     const QString name = frame.value(QStringLiteral("name")).toString();
     return isLibraryModule(module) || isStandardLibraryFunction(name)
-            || isQtOrSondeInlineFunction(name);
+            || isQtOrSondeInlineFunction(name) || isSanitizerFunction(name);
 }
 
 /// @brief The function's own name in @p name (demangled), without its scopes, template
@@ -2385,11 +2514,12 @@ QJsonArray withFramesBelow(QJsonArray frames, const QJsonArray &before)
 
 namespace {
 
-/// @brief Whether frame @p name may sit above a thread's idle wait: C (no "::"), or Qt's own
-///        waiting.
+/// @brief Whether frame @p name may sit above a thread's idle wait: C (no "::"), a sanitizer's
+///        runtime, or Qt's own waiting.
 bool waitingFrame(const QString &name)
 {
-    return !name.contains(QLatin1String("::")) || name.startsWith(QLatin1String("QEventDispatcher"))
+    return !name.contains(QLatin1String("::")) || isSanitizerFunction(name)
+            || name.startsWith(QLatin1String("QEventDispatcher"))
             || name.startsWith(QLatin1String("QWaitCondition"))
             || name.startsWith(QLatin1String("QtLinuxFutex"))
             || name.startsWith(QLatin1String("QDeadlineTimer"));

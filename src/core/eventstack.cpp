@@ -99,7 +99,8 @@ int deliveryFrames(const QJsonArray &frames, const QJsonArray &modules, bool emi
 /// @brief Names @p raw, the stack of an emission of @p signal or (empty) of an event.
 std::shared_ptr<const NamedStack> nameStack(const RawStack &raw, const QString &signal)
 {
-    FrameNamer namer;
+    // Not Qt's own symbols: this may be the application's main thread.
+    FrameNamer namer(FrameNamer::Tables::Applications);
     QJsonArray frames = namer.frames(raw);
     // No link-register frames in a thread's own stack, so the two go frame by frame.
     for (int i = 0; i < raw.count && i < frames.size(); ++i) {

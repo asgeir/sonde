@@ -91,6 +91,22 @@ TEST(EventCause, NamesAsDbgHelpWritesThem)
     EXPECT_EQ(Detail::causeIn({ notify, own }, someModules()), 0);
 }
 
+// A sanitizer's runtime is in the application's module.
+TEST(EventCause, NotASanitizersRuntime)
+{
+    const QJsonArray frames{
+        frame(0, QStringLiteral("___interceptor_free")),
+        frame(0, QStringLiteral("__tsan::ScopedInterceptor::~ScopedInterceptor()")),
+        frame(0, QStringLiteral("Window::save()"))
+    };
+    EXPECT_EQ(Detail::causeIn(frames, someModules()), 2);
+    const QJsonArray waiting{ frame(0, QStringLiteral("__tsan::CallUserSignalHandler(int)")),
+                              frame(0, QStringLiteral("___interceptor_ppoll")),
+                              frame(1,
+                                    QStringLiteral("QEventDispatcherUNIX::processEvents(int)")) };
+    EXPECT_EQ(Detail::idleIn(waiting), QStringLiteral("event loop"));
+}
+
 TEST(EventCause, NotTheSignalsOwnFunction)
 {
     const QJsonArray frames{ frame(0, QStringLiteral("Document::changed(int)")),
