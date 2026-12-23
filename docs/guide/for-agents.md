@@ -26,7 +26,7 @@ if(MYAPP_ENABLE_MCP)
     include(FetchContent)
     FetchContent_Declare(sonde
         GIT_REPOSITORY https://github.com/asgeir/sonde.git
-        GIT_TAG        v1.21.0)      # pin a tag; never master
+        GIT_TAG        v1.22.0)      # pin a tag; never master
     FetchContent_MakeAvailable(sonde)
 endif()
 
