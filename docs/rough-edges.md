@@ -36,6 +36,7 @@ the entry links to it.
   Design 0134's measurement (2026-12-20) again: two of three runs on a drag bug used gdb
   on `QMenu::hideEvent` to learn what closed a menu, and one asked for a watch for what
   hides or destroys a widget, covering widgets created after it starts.
+  Being designed in [0150](design/0150-the-code-behind-an-event.md), all but that watch.
 
 - **2026-12-19: `signal_trace`'s summary is mostly QAction noise in a large application.**
   In the same test, a trace on a text editor's view during one Ctrl+F gave about 190

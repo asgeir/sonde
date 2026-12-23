@@ -11,7 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- Nothing started; the next item is the maintainer's choice from "Next".
+- **The code behind an event** ([0150](design/0150-the-code-behind-an-event.md)): the call
+  stack of a focus change or a watched signal. The design is accepted; the
+  code is to do.
 
 ## Next
 
