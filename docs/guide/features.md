@@ -129,6 +129,9 @@ for [the tour](using.md#the-tour).
   [does it change smoothly?](tools.md#does-it-change-smoothly-state_record))
 - **Whether a signal fired,** and with what (`signal_watch`;
   [did the signal fire?](tools.md#did-the-signal-fire))
+- **Which code did it:** a focus change and a watched signal name the application's
+  function that caused them, in C++ or QML, and `event_read` with `stacks` has the
+  whole call stack ([which code did it](tools.md#which-code-did-it))
 - **Every signal a subtree emits** while you act, in the order they began, each under
   the one it happened inside (`signal_trace_start`;
   [what fired?](tools.md#what-fired-signal_trace_start))

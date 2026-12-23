@@ -4,7 +4,10 @@
 #include <sonde/eventsource.h>
 
 #include "eventsource_p.h"
+#include "eventstack_p.h"
 
+#include <atomic>
+#include <memory>
 #include <utility>
 
 namespace Sonde {
@@ -16,11 +19,15 @@ public:
     QString name; ///< Source name; fixed, so emitEvent() may read it from any thread.
     QString description; ///< Description for tools; fixed.
     QJsonObject dataSchema; ///< Schema of the events' data (design 0075); empty: an object.
+    /// @brief Whether its events get stacks (design 0150); read on any thread.
+    std::shared_ptr<std::atomic<bool>> stacks = std::make_shared<std::atomic<bool>>(false);
 };
 
 EventSource::EventSource(QString name, QString description, QObject *parent)
-    : QObject(parent), d(new EventSourcePrivate{ std::move(name), std::move(description), { } })
+    : QObject(parent), d(new EventSourcePrivate)
 {
+    d->name = std::move(name);
+    d->description = std::move(description);
     static const int id = qRegisterMetaType<Sonde::Event>();
     Q_UNUSED(id);
 }
@@ -65,6 +72,16 @@ struct Detail::EventSourceAccess
 void Detail::setEventDataSchema(EventSource *source, const QJsonObject &schema)
 {
     EventSourceAccess::get(source)->dataSchema = schema;
+}
+
+std::shared_ptr<const std::atomic<bool>> Detail::stacksWanted(const EventSource *source)
+{
+    return EventSourceAccess::get(source)->stacks;
+}
+
+void Detail::setStacksWanted(EventSource *source, bool on)
+{
+    EventSourceAccess::get(source)->stacks->store(on);
 }
 
 QJsonObject Detail::eventDataSchema(const EventSource *source)

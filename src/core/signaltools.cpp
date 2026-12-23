@@ -3,6 +3,7 @@
 ///        Also the argument capture they share with signal_trace_start (signaltrace.cpp).
 
 #include "eventsource_p.h"
+#include "eventstack_p.h"
 #include "objectspec_p.h"
 #include "server_p.h"
 #include "signalcapture_p.h"
@@ -179,102 +180,97 @@ QJsonObject signalsDataSchema() // NOLINT(readability-function-size)
             { QStringLiteral("object"), QStringLiteral("description"), QStringLiteral("slot"),
               QStringLiteral("connection"), QStringLiteral("count"), QStringLiteral("first"),
               QStringLiteral("last"), QStringLiteral("thread"), QStringLiteral("ms") });
+    QJsonObject properties{
+        { QStringLiteral("watch"),
+          property(JsonType::Integer,
+                   QStringLiteral("signal_watch's id: its emissions, and "
+                                  "\"destroyed\" when its object goes.")) },
+        { QStringLiteral("trace"),
+          property(JsonType::Integer,
+                   QStringLiteral("signal_trace_start's id: \"trace\" and "
+                                  "\"trace_end\".")) },
+        { QStringLiteral("emission"),
+          property(JsonType::Integer,
+                   QStringLiteral("\"trace\": the emission's number in the "
+                                  "trace.")) },
+        { QStringLiteral("in"),
+          property(JsonType::Integer,
+                   QStringLiteral("\"trace\": the emission it happened inside, "
+                                  "on the same thread (design 0086).")) },
+        { QStringLiteral("order"),
+          property(JsonType::String,
+                   QStringLiteral("\"trace_end\": \"began\" or \"heard\" "
+                                  "(design 0086).")) },
+        { QStringLiteral("object"),
+          property(JsonType::String, QStringLiteral("Id of the object that emitted.")) },
+        { QStringLiteral("signal"),
+          property(JsonType::String, QStringLiteral("The signal's signature.")) },
+        { QStringLiteral("arguments"),
+          Schema::arrayProperty({ }, QStringLiteral("Its arguments, as JSON.")) },
+        { QStringLiteral("reason"),
+          property(JsonType::String, QStringLiteral("\"trace_end\": why the trace ended.")) },
+        { QStringLiteral("emissions"),
+          property(JsonType::Integer, QStringLiteral("\"trace_end\": emissions counted.")) },
+        { QStringLiteral("recorded"),
+          property(JsonType::Integer,
+                   QStringLiteral("\"trace_end\": emissions recorded as events.")) },
+        { QStringLiteral("notRecorded"),
+          property(JsonType::Integer,
+                   QStringLiteral("\"trace_end\": emissions over the limits.")) },
+        { QStringLiteral("signals"),
+          Schema::arrayProperty(row,
+                                QStringLiteral("\"trace_end\": counts by object "
+                                               "and signal; at most 200.")) },
+        { QStringLiteral("destroyed"),
+          Schema::arrayProperty(property(JsonType::String, { }),
+                                QStringLiteral("\"trace_end\": objects destroyed during it.")) },
+        // The slots each signal ran (design 0103).
+        { QStringLiteral("delivery"),
+          property(JsonType::Integer,
+                   QStringLiteral("A slot run: its number, from the emissions' "
+                                  "counter.")) },
+        { QStringLiteral("from"),
+          Schema::anyProperty(QStringLiteral("A delivery's emission, or null when "
+                                             "not tied (see note).")) },
+        { QStringLiteral("slot"),
+          Schema::anyProperty(QStringLiteral("The slot's signature, or null for a "
+                                             "function.")) },
+        { QStringLiteral("function"),
+          Schema::anyProperty(QStringLiteral("A function's name, or its module and "
+                                             "offset.")) },
+        { QStringLiteral("connection"),
+          property(JsonType::String, QStringLiteral("direct, queued, blocking or qml.")) },
+        { QStringLiteral("thread"),
+          property(JsonType::String, QStringLiteral("The thread it ran on.")) },
+        { QStringLiteral("at"),
+          property(JsonType::Number,
+                   QStringLiteral("When it began: ms since the trace started.")) },
+        { QStringLiteral("ms"),
+          property(JsonType::Number, QStringLiteral("How long a delivery took.")) },
+        { QStringLiteral("uncertain"),
+          property(JsonType::String, QStringLiteral("Why a delivery's tie may be wrong.")) },
+        { QStringLiteral("note"),
+          property(JsonType::String, QStringLiteral("Why from is null; or a limit reached.")) },
+        { QStringLiteral("followed"),
+          property(JsonType::Boolean, QStringLiteral("An emission reached across a queued hop.")) },
+        { QStringLiteral("deliveries"),
+          property(JsonType::Integer, QStringLiteral("\"trace_end\": deliveries counted.")) },
+        { QStringLiteral("deliveriesRecorded"),
+          property(JsonType::Integer,
+                   QStringLiteral("\"trace_end\": deliveries recorded as events.")) },
+        { QStringLiteral("slots"),
+          Schema::arrayProperty(slotRow,
+                                QStringLiteral("\"trace_end\": by receiver and "
+                                               "slot; at most 200.")) },
+    };
+    // The code behind a watch's emission (design 0150).
+    const QJsonObject stack = Detail::eventStackProperties();
+    for (auto it = stack.begin(); it != stack.end(); ++it)
+        properties.insert(it.key(), it.value());
     return Detail::closedObject(
-            {
-                    { QStringLiteral("watch"),
-                      property(JsonType::Integer,
-                               QStringLiteral("signal_watch's id: its emissions, and "
-                                              "\"destroyed\" when its object goes.")) },
-                    { QStringLiteral("trace"),
-                      property(JsonType::Integer,
-                               QStringLiteral("signal_trace_start's id: \"trace\" and "
-                                              "\"trace_end\".")) },
-                    { QStringLiteral("emission"),
-                      property(JsonType::Integer,
-                               QStringLiteral("\"trace\": the emission's number in the "
-                                              "trace.")) },
-                    { QStringLiteral("in"),
-                      property(JsonType::Integer,
-                               QStringLiteral("\"trace\": the emission it happened inside, "
-                                              "on the same thread (design 0086).")) },
-                    { QStringLiteral("order"),
-                      property(JsonType::String,
-                               QStringLiteral("\"trace_end\": \"began\" or \"heard\" "
-                                              "(design 0086).")) },
-                    { QStringLiteral("object"),
-                      property(JsonType::String,
-                               QStringLiteral("Id of the object that emitted.")) },
-                    { QStringLiteral("signal"),
-                      property(JsonType::String, QStringLiteral("The signal's signature.")) },
-                    { QStringLiteral("arguments"),
-                      Schema::arrayProperty({ }, QStringLiteral("Its arguments, as JSON.")) },
-                    { QStringLiteral("reason"),
-                      property(JsonType::String,
-                               QStringLiteral("\"trace_end\": why the trace ended.")) },
-                    { QStringLiteral("emissions"),
-                      property(JsonType::Integer,
-                               QStringLiteral("\"trace_end\": emissions counted.")) },
-                    { QStringLiteral("recorded"),
-                      property(JsonType::Integer,
-                               QStringLiteral("\"trace_end\": emissions recorded as events.")) },
-                    { QStringLiteral("notRecorded"),
-                      property(JsonType::Integer,
-                               QStringLiteral("\"trace_end\": emissions over the limits.")) },
-                    { QStringLiteral("signals"),
-                      Schema::arrayProperty(row,
-                                            QStringLiteral("\"trace_end\": counts by object "
-                                                           "and signal; at most 200.")) },
-                    { QStringLiteral("destroyed"),
-                      Schema::arrayProperty(
-                              property(JsonType::String, { }),
-                              QStringLiteral("\"trace_end\": objects destroyed during it.")) },
-                    // The slots each signal ran (design 0103).
-                    { QStringLiteral("delivery"),
-                      property(JsonType::Integer,
-                               QStringLiteral("A slot run: its number, from the emissions' "
-                                              "counter.")) },
-                    { QStringLiteral("from"),
-                      Schema::anyProperty(QStringLiteral("A delivery's emission, or null when "
-                                                         "not tied (see note).")) },
-                    { QStringLiteral("slot"),
-                      Schema::anyProperty(QStringLiteral("The slot's signature, or null for a "
-                                                         "function.")) },
-                    { QStringLiteral("function"),
-                      Schema::anyProperty(QStringLiteral("A function's name, or its module and "
-                                                         "offset.")) },
-                    { QStringLiteral("connection"),
-                      property(JsonType::String,
-                               QStringLiteral("direct, queued, blocking or qml.")) },
-                    { QStringLiteral("thread"),
-                      property(JsonType::String, QStringLiteral("The thread it ran on.")) },
-                    { QStringLiteral("at"),
-                      property(JsonType::Number,
-                               QStringLiteral("When it began: ms since the trace started.")) },
-                    { QStringLiteral("ms"),
-                      property(JsonType::Number, QStringLiteral("How long a delivery took.")) },
-                    { QStringLiteral("uncertain"),
-                      property(JsonType::String,
-                               QStringLiteral("Why a delivery's tie may be wrong.")) },
-                    { QStringLiteral("note"),
-                      property(JsonType::String,
-                               QStringLiteral("Why from is null; or a limit reached.")) },
-                    { QStringLiteral("followed"),
-                      property(JsonType::Boolean,
-                               QStringLiteral("An emission reached across a queued hop.")) },
-                    { QStringLiteral("deliveries"),
-                      property(JsonType::Integer,
-                               QStringLiteral("\"trace_end\": deliveries counted.")) },
-                    { QStringLiteral("deliveriesRecorded"),
-                      property(JsonType::Integer,
-                               QStringLiteral("\"trace_end\": deliveries recorded as events.")) },
-                    { QStringLiteral("slots"),
-                      Schema::arrayProperty(slotRow,
-                                            QStringLiteral("\"trace_end\": by receiver and "
-                                                           "slot; at most 200.")) },
-            },
-            { },
+            properties, { },
             QStringLiteral("By category: a watched signal's name (watch, object, signal, "
-                           "arguments), \"destroyed\" (watch), \"trace\" (trace, emission, "
+                           "arguments, by), \"destroyed\" (watch), \"trace\" (trace, emission, "
                            "object, signal, arguments; or a delivery), \"delivery\" (a "
                            "watch's), \"trace_end\" (the trace's summary)."));
 }
@@ -331,6 +327,7 @@ public:
           m_senderGuard(sender),
           m_senderThread(sender->thread()),
           m_sink(std::move(sink)),
+          m_stacksWanted(Detail::stacksWanted(events)),
           m_sender(describeBrief(sender)),
           m_senderId(idFor(sender)),
           m_otherThread(sender->thread() != events->thread())
@@ -386,12 +383,13 @@ public:
     /// @brief Handles the slot this watcher was connected to; everything else goes to QObject.
     int qt_metacall(QMetaObject::Call call, int id, void **argv) override
     {
+        const void *const caller = SONDE_RETURN_ADDRESS();
         id = QObject::qt_metacall(call, id, argv);
         if (id < 0)
             return id;
         if (call == QMetaObject::InvokeMetaMethod) {
             if (id == 0)
-                record(argv);
+                record(argv, caller);
             --id;
         }
         return id;
@@ -407,8 +405,9 @@ private:
         }
     }
 
-    /// @brief Emits one event for an emission whose arguments are argv[1..n].
-    void record(void **argv)
+    /// @brief Emits one event for an emission whose arguments are argv[1..n]; @p caller is
+    ///        where Qt called this watcher from.
+    void record(void **argv, const void *caller)
     {
         // With slots, the emission's number in the watch, and what it happened inside.
         const auto numbers = m_slots
@@ -419,20 +418,28 @@ private:
         if (!guard.active())
             return;
         const QVariantList args = SignalCapture::arguments(m_signal, argv);
+        // On the emitting thread, inside the emission: the code that caused it is below.
+        std::optional<Detail::EventStack> stack;
+        if (m_stacksWanted->load()) {
+            stack = Detail::EventStack::take(caller, m_senderKey,
+                                             QString::fromLatin1(m_signal.name()));
+        }
         if (m_otherThread || QThread::currentThread() == thread()) {
-            emitRecorded(args, numbers);
+            emitRecorded(args, numbers, stack);
         } else {
             // Emitted from another thread (the object lives here, but a worker emitted the signal):
             // describe it and emit the event on this thread, where the tree may be touched.
             QMetaObject::invokeMethod(
-                    this, [this, args, numbers] { emitRecorded(args, numbers); },
+                    this, [this, args, numbers, stack] { emitRecorded(args, numbers, stack); },
                     Qt::QueuedConnection);
         }
     }
 
     /// @brief Emits the event for one emission whose arguments record() captured; with
-    ///        slots, @p numbers are its number and the one it happened inside.
-    void emitRecorded(const QVariantList &args, std::pair<qint64, qint64> numbers)
+    ///        slots, @p numbers are its number and the one it happened inside. @p stack is
+    ///        the emission's.
+    void emitRecorded(const QVariantList &args, std::pair<qint64, qint64> numbers,
+                      const std::optional<Detail::EventStack> &stack)
     {
         const SignalCapture::Guard guard;
         QStringList texts;
@@ -449,13 +456,13 @@ private:
             data.insert(QStringLiteral("emission"), numbers.first);
         if (numbers.second > 0)
             data.insert(QStringLiteral("in"), numbers.second);
-        m_sink->events->emitEvent(LogLevel::Info,
-                                  QStringLiteral("%1%2 %3(%4)")
-                                          .arg(numbers.first > 0
-                                                       ? QStringLiteral("#%1 ").arg(numbers.first)
-                                                       : QString(),
-                                               m_sender, name, texts.join(QStringLiteral(", "))),
-                                  name, data);
+        Detail::emitWithStack(m_sink->events, LogLevel::Info,
+                              QStringLiteral("%1%2 %3(%4)")
+                                      .arg(numbers.first > 0
+                                                   ? QStringLiteral("#%1 ").arg(numbers.first)
+                                                   : QString(),
+                                           m_sender, name, texts.join(QStringLiteral(", "))),
+                              name, data, stack);
     }
 
     int m_watch; ///< Watch id.
@@ -468,6 +475,7 @@ private:
     std::atomic<bool> m_counted{ false }; ///< Counted as one of Sonde's own connections.
     std::shared_ptr<SlotRecording::WatchSlots> m_slots; ///< With `slots` (design 0103).
     std::shared_ptr<Sink> m_sink; ///< Where emissions go: the source, while it lives.
+    std::shared_ptr<const std::atomic<bool>> m_stacksWanted; ///< Emissions get stacks (0150).
     QString m_sender; ///< describeBrief() of the sender, taken when the watch started.
     QString m_senderId; ///< idFor() of the sender.
     QMetaObject::Connection m_connection; ///< To the watched signal; false if it failed.

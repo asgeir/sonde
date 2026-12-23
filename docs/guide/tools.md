@@ -210,6 +210,7 @@ property, and take the screenshot again.
 | Where did my click or key press go? | The reply of `input_click`, `input_keys`, ... (its "Delivered to" lines) |
 | Where is keyboard focus, and did it ever leave? | `app_info` (`focus`), `event_read {"sources": ["focus"]}` |
 | Did the signal fire, and with what? | `signal_watch` before acting, then `event_wait` |
+| Which code moved the focus, or emitted the signal? | The event's `by`; `event_read` with `"stacks": true` for the whole call stack ([which code did it](#which-code-did-it)) |
 | What fired when I did that? | `signal_trace_start` before acting, `signal_trace_stop` after |
 | Is the application frozen, or did it freeze, and for how long? | `app_status` (in WorkerThread mode it answers during the freeze), `event_read {"sources": ["stalls"]}` afterwards |
 | Has the application finished doing it? | `state_wait` (state), `event_wait` (log lines, signals) |
@@ -267,7 +268,7 @@ Every tool, in one line each:
 | `ui_template_list` | List the saved QML windows and components, or read one (see [templates](qml-windows.md#saved-windows-templates)) |
 | `ui_template_save` | Save a QML window as a named template, or a component templates share |
 | `ui_template_delete` | Delete a saved template or component |
-| `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events) |
+| `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events); with `stacks`, the call stack of each focus change and watched signal |
 | `event_wait` | Wait until a matching event happens |
 | `mark_read` | Timing marks (`Sonde::mark`) after a cursor; listed once the application has taken a mark ([timing marks](without-qt.md#timing-marks)) |
 
@@ -1484,6 +1485,10 @@ to where it really is (design [0053](../design/0053-focus-and-hover.md)):
   source with `event_read {"sources": ["focus"]}`: it says whether focus moved,
   and where.
 
+  When a function of the application's moved the focus, the message ends with
+  it, `; by MainWindow::showResults(…) (myapp)`
+  ([which code did it](#which-code-did-it)).
+
 `input_keys` enters Qt where a key from the platform does, so its keys go
 through Qt's shortcut handling as a real key's do: a `QAction`'s or a
 `QShortcut`'s shortcut fires (with the window active).
@@ -1666,6 +1671,56 @@ sonde event_wait '{"sources": ["signals"], "sinceSequence": 2, "timeoutMs": 1000
 - A signal that fires very often (a timer, a mouse-move handler) fills the
   event buffer quickly and pushes older events out. Unwatch it when you are
   done.
+
+## Which code did it?
+
+A change of focus and a watched signal's emission say which function of the
+application's caused them (design
+[0150](../design/0150-the-code-behind-an-event.md)), so you needn't attach a
+debugger and set a breakpoint to learn it:
+
+```
+@0x... Inventory#inventory totalsChanged(); by Inventory::addPart(…) (parts-bin)
+```
+
+It is the application's function nearest the event, in C++ or in QML. A QML
+function comes with its file and line: `; by steal() (Main.qml:6)`. The event's
+`data` has it as `by`, with the full name.
+
+For the calls that led there, ask for the whole stack. It was taken when the
+event happened, so there is nothing to repeat:
+
+```bash
+sonde event_read '{"sources": ["focus", "signals"], "stacks": true}'
+```
+
+Each event then has its stack in the message, and in its `data` as
+`samples` and `modules`, as a stall has them. QML's functions are where QML
+called into C++. The names follow the same rules as
+[a stall's](#where-the-main-thread-was-stack-samples), and `sonde symbolize`
+names the rest: save the reply with `--json`, and give it the file.
+
+**No `by`** means that no function of the application's was involved: the
+user clicked or pressed Tab, or one of Sonde's tools did it. It also happens
+when the code asked for it to be done later. A queued call, a timer or
+`QMetaObject::invokeMethod()` with a queued connection runs from the event
+loop, and the stack ends there: the function that queued it is gone. To follow
+such a call, trace the signals with their slots
+([which slots ran](#which-slots-ran-slots)).
+
+What to know:
+- A signal emitted on a worker thread has that thread's stack.
+- When focus moves twice in one go, because a handler passes it on, there is
+  one event, and its stack is of the last move.
+- An emission recorded by `signal_trace_start` has no stack; watch the signal
+  to get one.
+- QML's stack is left out while a JavaScript exception is on its way to its
+  `catch`, since asking for it then would swallow the exception.
+- It costs a few microseconds for each event, and some hundred the first time an
+  event comes from a new place. `SONDE_STACK_SAMPLES=off`, or
+  `server.setStackSampling(Sonde::StackSampling::Off)`, turns it off, with the
+  stalls' samples.
+- Platforms: Linux, macOS, and Windows on x64.
 
 ## What fired? `signal_trace_start`
 
@@ -2057,8 +2112,11 @@ shows as module and offset, such as `myapp+0x3d40`:
 - **macOS** names every function, the application's own static ones
   included. Where the linker merged identical functions into one, the name
   is one of them.
-- **Linux** names only exported functions, so mostly Qt's: the
-  application's own frames are module and offset.
+- **Linux** names exported functions, and those in the symbol table of the
+  module's own file, which any build that isn't stripped has, with or without
+  debug information. The file must be the one that was loaded: after a rebuild,
+  or in a stripped binary, the application's frames that aren't exported are
+  module and offset.
 - **Windows** names frames from the PDBs it finds beside the modules, with
   file and line; a module without one is module and offset. Samples are
   taken on x64 only, not on arm64. Qt's PDBs come

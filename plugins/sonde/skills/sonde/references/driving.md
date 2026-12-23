@@ -264,6 +264,10 @@ to where it really is (design [0053](https://github.com/asgeir/sonde/blob/v1.22.
   source with `event_read {"sources": ["focus"]}`: it says whether focus moved,
   and where.
 
+  When a function of the application's moved the focus, the message ends with
+  it, `; by MainWindow::showResults(…) (myapp)`
+  ([which code did it](https://github.com/asgeir/sonde/blob/v1.22.0/docs/guide/tools.md#which-code-did-it)).
+
 `input_keys` enters Qt where a key from the platform does, so its keys go
 through Qt's shortcut handling as a real key's do: a `QAction`'s or a
 `QShortcut`'s shortcut fires (with the window active).

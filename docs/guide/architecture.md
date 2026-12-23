@@ -87,6 +87,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/crashreport_p.h` | Reading that record, for `sonde` and the bridge; header-only and QtCore only |
 | `src/core/crashunwind_p.h` | The same with the tables read from the files that a crashed process had mapped, for a crash's record (design 0147). Header-only and QtCore only |
 | `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal on Linux, whose handler copies the registers and stack, or calls `backtrace()` where it can't; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |
+| `src/core/eventstack_p.h`, `eventstack.cpp` | The code behind an event (design 0150): takes the calling thread's stack for a focus change or a watched signal's emission, names it once for each place, finds the application's function in it, and keeps it beside the event for `event_read` |
+| `src/core/elfsymbols_p.h`, `elfsymbols.cpp` | Linux: function names from a module file's own symbol table, once its build ID is checked |
 | `src/core/sessions.cpp` | Letting clients in (design 0033): `initialize`, the application's approval, and ending sessions |
 | `src/core/modern.cpp` | MCP 2026-07-28 (design 0073): telling the eras apart, `server/discover`, the fields of its results, approval per connection, `subscriptions/listen` |
 | `src/core/peer_p.h`, `peer.cpp` | Which process is at the other end of a local socket, for each platform |

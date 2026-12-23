@@ -98,6 +98,12 @@ def run_http():
     check("press, release: " in text and "Note:" not in text, "input_click reports the press and release reached the button")
     r, text = c.call("event_wait", sinceSequence=last, sources=["signals"], timeoutMs=2000)
     check(r["structuredContent"]["matched"] and "clicked(false)" in text, f"signal_watch saw clicked(): {text}")
+    # A click is Sonde's doing, not a function of the application's (design 0150).
+    check("; by " not in text, f"a click Sonde sent names no function: {text}")
+    r, text = c.call("event_read", sinceSequence=last, sources=["signals"], stacks=True)
+    samples = r["structuredContent"]["events"][0]["data"].get("samples", [])
+    check(samples and samples[0]["frames"] and "; the stack:" in text,
+          f"event_read with stacks gives the call stack: {text}")
     r, text = c.call("signal_unwatch", watch=watch)
     check(not r.get("isError"), f"signal_unwatch: {text}")
     # The lambda's delivery isn't seen: the end names it (design 0126).

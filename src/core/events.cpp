@@ -77,6 +77,7 @@ std::optional<EventFilter> EventFilter::fromArguments(const QJsonObject &args, Q
     // Clamp before converting: a double outside quint64's range would make the cast undefined.
     // 2^63 is far beyond any real sequence number and exactly representable as a double.
     constexpr double kMaxSince = 9223372036854775808.0;
+    f.stacks = args.value(QStringLiteral("stacks")).toBool();
     const double since = args.value(QStringLiteral("sinceSequence")).toDouble(0);
     f.since = since > 0 ? static_cast<quint64>(qMin(since, kMaxSince)) : 0;
     return f;
@@ -100,14 +101,18 @@ QList<Event> EventBuffer::queryLocked(const EventFilter &filter, int limit, bool
 {
     QList<Event> out;
     if (newest) {
-        for (auto it = m_events.crbegin(); it != m_events.crend() && out.size() < limit; ++it) {
+        auto stack = m_stacks.crbegin();
+        for (auto it = m_events.crbegin(); it != m_events.crend() && out.size() < limit;
+             ++it, ++stack) {
             if (filter.matches(*it))
-                out.prepend(*it);
+                out.prepend(filter.stacks && *stack ? (*stack)->addedTo(*it) : *it);
         }
     } else {
-        for (auto it = m_events.cbegin(); it != m_events.cend() && out.size() < limit; ++it) {
+        auto stack = m_stacks.cbegin();
+        for (auto it = m_events.cbegin(); it != m_events.cend() && out.size() < limit;
+             ++it, ++stack) {
             if (filter.matches(*it))
-                out.append(*it);
+                out.append(filter.stacks && *stack ? (*stack)->addedTo(*it) : *it);
         }
     }
     return out;
@@ -153,6 +158,7 @@ void EventBuffer::trimLocked()
 {
     while (m_events.size() > static_cast<size_t>(m_capacity)) {
         m_events.pop_front();
+        m_stacks.pop_front();
         ++m_dropped;
     }
     // Notifications not sent yet are bounded the same way, should the
@@ -173,6 +179,7 @@ void EventBuffer::record(const Event &incoming)
         Event e = incoming;
         e.sequence = m_nextSequence++;
         m_events.push_back(e);
+        m_stacks.push_back(Detail::stackBeingEmitted(e));
         m_pending.events.append(e);
         // While the flush can't run (its thread is blocked), the notifications waiting for
         // it are kept to the buffer's size too: the oldest go, as from the buffer.
@@ -323,10 +330,9 @@ QJsonObject filterProperties(const QStringList &sourceNames)
         { QStringLiteral("contains"),
           Schema::property(JsonType::String, QStringLiteral("Text in the message or category.")) },
         { QStringLiteral("regex"),
-          Schema::property(JsonType::String,
-                           QStringLiteral("Regular expression on the message or category.")) },
+          Schema::property(JsonType::String, QStringLiteral("Regex on the message or category.")) },
         { QStringLiteral("limit"),
-          Schema::property(JsonType::Integer, QStringLiteral("Most events to return.")) },
+          Schema::property(JsonType::Integer, QStringLiteral("Most events.")) },
     };
 }
 
@@ -483,12 +489,15 @@ void ServerPrivate::registerEventTools()
     readProps.insert(QStringLiteral("sinceSequence"),
                      Schema::property(JsonType::Integer,
                                       QStringLiteral("Only events after this one, oldest first.")));
+    readProps.insert(
+            QStringLiteral("stacks"),
+            Schema::property(JsonType::Boolean,
+                             QStringLiteral("With the call stacks of focus and signals.")));
     ToolDefinition read;
     read.name = QStringLiteral("event_read");
     read.profile = ToolProfile::Monitor;
     read.title = QStringLiteral("Read events");
-    read.description = QStringLiteral("Read buffered events, newest last: sequence, time, "
-                                      "level, source, category and message.");
+    read.description = QStringLiteral("Read buffered events, newest last.");
     read.inputSchema = Schema::object(readProps);
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     // Both read only the buffer, so they answer while the server's thread is blocked.
@@ -532,6 +541,7 @@ void Server::addEventSource(EventSource *source)
     if (!source->parent())
         source->setParent(this);
     d->sources.append(source);
+    d->updateEventStacks();
 
     // Direct: recorded on the emitting thread, so events from other threads reach
     // the buffer while this one is blocked. The lambda holds only the buffer, which

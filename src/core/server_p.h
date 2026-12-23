@@ -4,6 +4,7 @@
 /// @brief Internal declarations shared by the core implementation files.
 ///        Not part of the public API.
 
+#include "eventstack_p.h"
 #include "httpparser_p.h"
 #include "latecalls_p.h"
 #include "maincalls_p.h"
@@ -159,6 +160,7 @@ struct EventFilter
     QRegularExpression regex; ///< Pattern matched against message or category.
     QString category; ///< The exact category; empty accepts all (the Events extension).
     quint64 since = 0; ///< Only events with a greater sequence number.
+    bool stacks = false; ///< Give each event its call stack, if it has one (design 0150).
 
     /// @brief Whether @p event passes the filter.
     bool matches(const Event &event) const;
@@ -495,6 +497,8 @@ private:
 
     mutable std::mutex m_mutex; ///< Guards everything below.
     std::deque<Event> m_events; ///< Ring buffer, oldest first.
+    /// @brief The stack of each of m_events, or null (design 0150).
+    std::deque<std::shared_ptr<const Detail::EventCallStack>> m_stacks;
     int m_capacity = 5000; ///< Maximum buffered events.
     quint64 m_nextSequence = 1; ///< Sequence number of the next event.
     quint64 m_dropped = 0; ///< Events evicted from the buffer.
@@ -955,6 +959,8 @@ public:
     /// @brief Starts or stops the stack samples of the stalls sources, as the setting, the
     ///        environment and listening say. Server's thread.
     void updateStackSampling();
+    /// @brief Tells the event sources whether their events get stacks (design 0150).
+    void updateEventStacks();
     /// @brief The samplers that are running, and why there are none if so; any thread.
     std::pair<std::vector<std::shared_ptr<Detail::StackSampler>>, QString> stackSamplers() const;
     /// @brief The app_status lines and fields about stack samples; any thread.

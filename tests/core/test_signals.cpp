@@ -12,6 +12,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QPointer>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QThread>
 
 #include <atomic>
@@ -151,7 +152,7 @@ TEST_F(SignalTest, NameWatchesEveryOverloadAndSignatureOnlyOne)
     Q_EMIT object->pinged();
     const QString t = eventsSince(all);
     EXPECT_EQ(t.count(QStringLiteral("pinged(3, \"x\")")), 2) << t.toStdString(); // both watches
-    EXPECT_EQ(t.count(QStringLiteral("pinged() {")), 1)
+    EXPECT_EQ(t.count(QRegularExpression(QStringLiteral(R"(pinged\(\); by [^\n]* \{)"))), 1)
             << t.toStdString(); // the message, not the data
 }
 
@@ -259,7 +260,8 @@ TEST_F(SignalTest, DefaultArgumentClonesAreLeftOutByName)
               QJsonArray{ QStringLiteral("nudged()") });
     Q_EMIT object->nudged(5);
     const QString t = eventsSince(byName);
-    EXPECT_EQ(t.count(QStringLiteral("nudged(5) {")), 1) << t.toStdString();
+    EXPECT_EQ(t.count(QRegularExpression(QStringLiteral(R"(nudged\(5\); by [^\n]* \{)"))), 1)
+            << t.toStdString();
 }
 
 TEST_F(SignalTest, EmissionsFromAnotherThreadAreRecordedOnTheMainThread)

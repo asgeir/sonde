@@ -7,6 +7,7 @@
 #include <sonde/logeventsource.h>
 #include <sonde/objecttree.h>
 
+#include "eventstack_p.h"
 #include "jsvalues_p.h"
 #include "qmldebugclient_p.h"
 #include "handoverpanel_p.h"
@@ -22,6 +23,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QSet>
+#include <QtCore/QThread>
 #include <QtQml/QJSValue>
 #include <QtQml/qqml.h>
 #include <QtQml/QQmlContext>
@@ -867,6 +869,83 @@ std::optional<QVariant> unwrapJsValue(const QVariant &v)
     return plain;
 }
 
+/// @brief The QML engines Sonde can find that live on this thread, @p object's first.
+QList<QQmlEngine *> enginesFor(const QObject *object)
+{
+    QList<QQmlEngine *> engines;
+    const auto add = [&engines](QQmlEngine *engine) {
+        if (engine && engine->thread() == QThread::currentThread() && !engines.contains(engine))
+            engines.append(engine);
+    };
+    if (object && object->thread() == QThread::currentThread())
+        add(qmlEngine(object));
+    const QCoreApplication *app = QCoreApplication::instance();
+    if (!app || app->thread() != QThread::currentThread())
+        return engines;
+    const auto windows = QGuiApplication::allWindows();
+    for (QWindow *w : windows) {
+        const auto *window = qobject_cast<QQuickWindow *>(w);
+        if (!window)
+            continue;
+        add(qmlEngine(window));
+        const auto items = window->contentItem()->childItems();
+        for (const QQuickItem *item : items)
+            add(qmlEngine(item));
+    }
+    // Looks at every object below the application: only when nothing else gave an engine.
+    if (engines.isEmpty()) {
+        const auto owned = app->findChildren<QQmlEngine *>();
+        for (QQmlEngine *engine : owned)
+            add(engine);
+    }
+    return engines;
+}
+
+/// @brief The QML functions running on this thread, top first (design 0150): from the `stack`
+///        of an Error made there, whose lines are "function@file:line".
+QJsonArray runningQml(const QObject *object)
+{
+    const auto engines = enginesFor(object);
+    for (QQmlEngine *engine : engines) {
+        // With an exception on its way, evaluating anything would swallow it: the
+        // application's catch would never run.
+        if (engine->hasError())
+            continue;
+        QJsonArray frames;
+        const QStringList lines = engine->evaluate(QStringLiteral("new Error().stack"))
+                                          .toString()
+                                          .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString &line : lines) {
+            const qsizetype at = line.indexOf(QLatin1Char('@'));
+            const qsizetype colon = line.lastIndexOf(QLatin1Char(':'));
+            if (at < 0 || colon < at || line.startsWith(QLatin1Char('%')))
+                continue; // "%entry" is the evaluation itself
+            QString name = line.left(at);
+            if (name.isEmpty()) {
+                name = QStringLiteral("an anonymous function");
+            } else if (!name.contains(QLatin1Char(' '))) {
+                name += QStringLiteral("()"); // not "expression for onClicked"
+            }
+            frames.append(QJsonObject{ { QStringLiteral("name"), name },
+                                       { QStringLiteral("file"), line.mid(at + 1, colon - at - 1) },
+                                       { QStringLiteral("line"), line.mid(colon + 1).toInt() },
+                                       { QStringLiteral("qml"), true } });
+        }
+        if (!frames.isEmpty())
+            return frames;
+    }
+    return { };
+}
+
+/// @brief Where QtQml is loaded: by a function of its own, as its data may be copied into the
+///        program's.
+Detail::ModuleRange qtQml()
+{
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): a function's address
+    return Detail::moduleRange(
+            reinterpret_cast<quintptr>(QQmlEngine::staticMetaObject.d.static_metacall));
+}
+
 } // namespace
 
 void installQuickGuiIntegration()
@@ -876,6 +955,7 @@ void installQuickGuiIntegration()
     ObjectTree::addHiddenProvider(QStringLiteral("quick"), releasedByView);
     static const bool once = [] {
         ShownText::addResolver(quickText);
+        Detail::setScriptStacks({ runningQml, qtQml() });
         return true;
     }();
     Q_UNUSED(once);

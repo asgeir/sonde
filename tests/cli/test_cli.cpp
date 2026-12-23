@@ -876,6 +876,26 @@ TEST(Symbolize, FindsTheStallsInAppStatus)
             << titles.join(u'|').toStdString();
 }
 
+// Design 0150: event_read's reply with an event's stack.
+TEST(Symbolize, FindsTheStackOfAnyEvent)
+{
+    const QJsonObject sample{ { QStringLiteral("frames"), QJsonArray() } };
+    const QJsonObject reply{
+        { QStringLiteral("events"),
+          QJsonArray{
+                  QJsonObject{ { QStringLiteral("sequence"), 12 },
+                               { QStringLiteral("timestamp"), QStringLiteral("12:00") },
+                               { QStringLiteral("message"),
+                                 QStringLiteral("edit; by save(); the stack:\n  save()") },
+                               { QStringLiteral("data"),
+                                 QJsonObject{ { QStringLiteral("samples"), QJsonArray{ sample } },
+                                              { QStringLiteral("modules"), QJsonArray() } } } } } }
+    };
+    const auto found = Sonde::Cli::findStalls(reply);
+    ASSERT_EQ(found.size(), 1);
+    EXPECT_EQ(found.first().first.toStdString(), "Event #12, 12:00, edit; by save()");
+}
+
 TEST(Symbolize, LastIsTheStallInProgressOrTheNewest)
 {
     using Stalls = QList<std::pair<QString, QJsonObject>>;

@@ -444,7 +444,21 @@ TEST(EventSchemas, Signals)
         client.callTool(QStringLiteral("signal_unwatch"), { { QStringLiteral("all"), true } });
     }
 
-    const QList<Event> all = snapshot(events, mutex);
+    QList<Event> all = snapshot(events, mutex);
+    // An event as event_read gives it with its call stack (design 0150).
+    const QJsonArray read =
+            client.callTool(QStringLiteral("event_read"),
+                            { { QStringLiteral("stacks"), true },
+                              { QStringLiteral("contains"), QStringLiteral("pinged") } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject()
+                    .value(QStringLiteral("events"))
+                    .toArray();
+    for (const auto &value : read) {
+        Event event;
+        event.data = value.toObject().value(QStringLiteral("data")).toObject();
+        all << event;
+    }
     expectMatch(source, all);
     const QSet<QString> fields = fieldsOf(all);
     const QJsonObject properties =
