@@ -101,6 +101,9 @@ TEST(EventCause, NotASanitizersRuntime)
     };
     EXPECT_EQ(Detail::causeIn(frames, someModules()), 2);
     const QJsonArray waiting{ frame(0, QStringLiteral("__tsan::CallUserSignalHandler(int)")),
+                              frame(0,
+                                    QStringLiteral("sighandler(int, __sanitizer::"
+                                                   "__sanitizer_siginfo*, void*)")),
                               frame(0, QStringLiteral("___interceptor_ppoll")),
                               frame(1,
                                     QStringLiteral("QEventDispatcherUNIX::processEvents(int)")) };

@@ -65,7 +65,7 @@ public:
         // NOLINTNEXTLINE(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast): the stack's address
         iovec remote = { reinterpret_cast<void *>(sp), copy.size() };
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): syscall() is
-        copied = syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+        copied = syscall(SYS_process_vm_readv, getpid(), &local, 1UL, &remote, 1UL, 0UL);
         if (copied > 0) {
             Detail::EhUnwind::unwind(
                     registers, { sp, copy.data(), static_cast<std::size_t>(copied) }, unwound);

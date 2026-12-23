@@ -22,6 +22,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **`SONDE_STACK_SAMPLES=off` and `StackSampling::Off`** also turn off the stacks of events
   ([which code did it](docs/guide/tools.md#which-code-did-it)).
 
+### Fixed
+
+- **On x86-64 Linux, an application built with Clang can give whole stacks again.** Sonde's
+  copy of a stack could fail there: a stall's samples then ended at code that QML's JIT had
+  compiled, and a crash's record could lack its stack
+  ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
+
 ## 1.22.0 (2026-12-23)
 
 ### Changed
