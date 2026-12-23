@@ -307,6 +307,16 @@ QList<std::pair<QString, QJsonObject>> findStalls(const QJsonValue &json)
                                         .arg(o.value(QStringLiteral("sequence")).toInteger())
                                         .arg(o.value(QStringLiteral("timestamp")).toString(), how)
                                         .arg(data.value(QStringLiteral("blockedMs")).toInteger());
+                        // Another event's stack (design 0150).
+                        if (!data.contains(QStringLiteral("blockedMs"))) {
+                            inner = QStringLiteral("Event #%1, %2, %3")
+                                            .arg(o.value(QStringLiteral("sequence")).toInteger())
+                                            .arg(o.value(QStringLiteral("timestamp")).toString(),
+                                                 o.value(QStringLiteral("message"))
+                                                         .toString()
+                                                         .section(QStringLiteral("; the stack:"), 0,
+                                                                  0));
+                        }
                     }
                     walk(it.value(), inner);
                 }

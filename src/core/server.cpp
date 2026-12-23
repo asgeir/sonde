@@ -5,6 +5,7 @@
 #include "freeze_p.h"
 #include "instance_p.h"
 #include "server_p.h"
+#include "eventstack_p.h"
 #include "stackcapture_p.h"
 #include "stalleventsource_p.h"
 #include "threadcheck_p.h"
@@ -249,6 +250,16 @@ bool mainThreadOnlyByEnvironment()
 }
 
 } // namespace
+
+void ServerPrivate::updateEventStacks()
+{
+    // They need no sampler, so whether the server listens doesn't matter.
+    const bool on = stackSampling != StackSampling::Off && !samplesOffByEnvironment();
+    for (const auto &source : std::as_const(sources)) {
+        if (source)
+            Detail::setStacksWanted(source, on);
+    }
+}
 
 void ServerPrivate::updateStackSampling()
 {
@@ -772,6 +783,7 @@ void Server::setStackSampling(StackSampling sampling)
 {
     SONDE_CHECK_THREAD(this);
     d->stackSampling = sampling;
+    d->updateEventStacks();
     d->updateStackSampling();
 }
 

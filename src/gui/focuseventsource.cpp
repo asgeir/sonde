@@ -16,6 +16,8 @@
 #include <QtGui/QFocusEvent>
 #include <QtGui/QGuiApplication>
 
+#include <utility>
+
 namespace Sonde {
 
 namespace {
@@ -51,16 +53,21 @@ QJsonObject dataSchema()
     for (int i = 0; i < e.keyCount(); ++i)
         reasons << QString::fromLatin1(e.key(i));
     const QJsonObject chain = Schema::property(JsonType::String, { });
+    QJsonObject properties{
+        { QStringLiteral("to"),
+          Schema::arrayProperty(chain,
+                                QStringLiteral("Where focus is now, deepest first, each "
+                                               "with how it holds focus; empty: nowhere.")) },
+        { QStringLiteral("from"),
+          Schema::arrayProperty(chain, QStringLiteral("Where it was, as 'to'.")) },
+        { QStringLiteral("reason"),
+          Schema::enumProperty(reasons, QStringLiteral("Why it moved, as Qt says.")) }
+    };
+    const QJsonObject stack = Detail::eventStackProperties();
+    for (auto it = stack.begin(); it != stack.end(); ++it)
+        properties.insert(it.key(), it.value());
     return Detail::closedObject(
-            { { QStringLiteral("to"),
-                Schema::arrayProperty(chain,
-                                      QStringLiteral("Where focus is now, deepest first, each "
-                                                     "with how it holds focus; empty: nowhere.")) },
-              { QStringLiteral("from"),
-                Schema::arrayProperty(chain, QStringLiteral("Where it was, as 'to'.")) },
-              { QStringLiteral("reason"),
-                Schema::enumProperty(reasons, QStringLiteral("Why it moved, as Qt says.")) } },
-            { QStringLiteral("to"), QStringLiteral("from"), QStringLiteral("reason") });
+            properties, { QStringLiteral("to"), QStringLiteral("from"), QStringLiteral("reason") });
 }
 
 } // namespace
@@ -86,17 +93,30 @@ FocusEventSource::FocusEventSource(QObject *parent)
 
 bool FocusEventSource::eventFilter(QObject *watched, QEvent *event)
 {
-    Q_UNUSED(watched);
     if (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut) {
+        // The last event says where focus ended up, so its stack is the one that counts: a
+        // handler that moves focus on does so inside the event that brought it.
+        // Qt also tells the style, once a handler has returned; nothing moved then.
+        if (watched->isWidgetType() || watched->isWindowType() || watched->isQuickItemType())
+            takeStack(SONDE_RETURN_ADDRESS(), watched);
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast): type() was checked
         mayHaveChanged(static_cast<const QFocusEvent *>(event)->reason());
     }
     return false;
 }
 
+void FocusEventSource::takeStack(const void *below, const QObject *object)
+{
+    if (Detail::stacksWanted(this)->load())
+        m_stack = Detail::EventStack::take(below, object);
+}
+
 void FocusEventSource::mayHaveChanged(Qt::FocusReason reason)
 {
     m_reason = reason;
+    // Heard of without a focus event: from Qt's signals, or a scene's focus item.
+    if (!m_stack)
+        takeStack(SONDE_RETURN_ADDRESS(), nullptr);
     if (m_scheduled)
         return;
     m_scheduled = true;
@@ -107,6 +127,7 @@ void FocusEventSource::mayHaveChanged(Qt::FocusReason reason)
 void FocusEventSource::check()
 {
     m_scheduled = false;
+    const auto stack = std::exchange(m_stack, std::nullopt);
     const QList<FocusStep> chain = Gui::focusChain();
     QObject *now = chain.isEmpty() ? nullptr : chain.last().object;
     if (now == m_last.data() && (now || m_lastChain.isEmpty()))
@@ -114,11 +135,13 @@ void FocusEventSource::check()
     const QStringList described = describedChain();
     const QString to = now ? ObjectTree::describe(now) : QStringLiteral("none");
     const QString from = m_lastChain.isEmpty() ? QStringLiteral("none") : m_lastChain.first();
-    emitEvent(LogLevel::Info,
-              QStringLiteral("%1 (%2), from %3").arg(to, reasonName(m_reason), from), { },
-              QJsonObject{ { QStringLiteral("to"), QJsonArray::fromStringList(described) },
-                           { QStringLiteral("from"), QJsonArray::fromStringList(m_lastChain) },
-                           { QStringLiteral("reason"), reasonName(m_reason) } });
+    Detail::emitWithStack(
+            this, LogLevel::Info,
+            QStringLiteral("%1 (%2), from %3").arg(to, reasonName(m_reason), from), { },
+            QJsonObject{ { QStringLiteral("to"), QJsonArray::fromStringList(described) },
+                         { QStringLiteral("from"), QJsonArray::fromStringList(m_lastChain) },
+                         { QStringLiteral("reason"), reasonName(m_reason) } },
+            stack);
     m_last = now;
     m_lastChain = described;
     m_reason = Qt::OtherFocusReason;

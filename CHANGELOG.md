@@ -3,6 +3,25 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **Which code did it.** A change of focus, and the emission of a watched signal, name the
+  application's function that caused them, in C++ or in QML with its file and line: `; by
+  Inventory::addPart(…) (parts-bin)`. `event_read` with `"stacks": true` gives the whole
+  call stack, taken when the event happened, and `sonde symbolize` reads it too
+  ([which code did it](docs/guide/tools.md#which-code-did-it), design 0150).
+
+### Changed
+
+- **On Linux, stack samples name the application's own functions** where its binary isn't
+  stripped, from the file's symbol table, once its build ID is checked
+  ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples),
+  design 0150).
+- **`SONDE_STACK_SAMPLES=off` and `StackSampling::Off`** also turn off the stacks of events
+  ([which code did it](docs/guide/tools.md#which-code-did-it)).
+
 ## 1.22.0 (2026-12-23)
 
 ### Changed

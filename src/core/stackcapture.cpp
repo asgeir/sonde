@@ -3,6 +3,7 @@
 
 #include "stackcapture_p.h"
 #include "ehunwind_p.h"
+#include "elfsymbols_p.h"
 
 #include <QtCore/QHash>
 #include <QtCore/QScopeGuard>
@@ -18,6 +19,7 @@
 #include <array>
 #include <atomic>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -48,6 +50,7 @@
 #  include <sys/ucontext.h>
 #elif defined(Q_OS_WIN)
 #  include <qt_windows.h>
+#  include <intrin.h>
 // After windows.h.
 #  include <dbghelp.h>
 #  include <tlhelp32.h>
@@ -90,6 +93,22 @@ quintptr lookupAddress(const RawStack &stack, int index)
 {
     const quintptr pc = stack.pcs.at(static_cast<std::size_t>(index));
     return index == 0 ? pc : pc - 1;
+}
+
+/// @brief @p out without the frames above the one at @p below, if that is among the first few;
+///        what is then on top is a return address, and is made to point into its call, as the
+///        first frame of a stack is looked up as it is.
+void startAt([[maybe_unused]] quintptr below, RawStack &out)
+{
+    constexpr int kMostOfSonde = 16;
+    quintptr *const stack = out.pcs.data();
+    quintptr *const last = std::next(stack, qMin(out.count, kMostOfSonde));
+    if (quintptr *const caller = std::find(stack, last, below); caller != last) {
+        std::rotate(stack, caller, std::next(stack, out.count));
+        out.count -= static_cast<int>(std::distance(stack, caller));
+    }
+    if (out.count > 0)
+        --out.pcs.front();
 }
 
 } // namespace
@@ -554,6 +573,63 @@ void StackCapture::resumeSamplingForTest()
     g_stopped.store(false);
 }
 
+namespace {
+
+#  if defined(SONDE_EH_UNWIND)
+/// @brief The calling thread's stack into @p out with Sonde's own unwinder, which goes on by
+///        the frame pointers through code that has no unwind tables, such as QML's compiled
+///        code: from a copy, as reading other functions' frames in place is what
+///        AddressSanitizer looks for.
+void unwindOwnStack(RawStack &out)
+{
+    constexpr std::size_t kMostCopied = std::size_t{ 256 } * 1024;
+    thread_local std::vector<unsigned char> copy;
+    copy.resize(kMostCopied);
+    ucontext_t context;
+    if (getcontext(&context) != 0)
+        return;
+    EhUnwind::Registers registers;
+    copyRegisters(&context, registers);
+    const quintptr sp = registers.values[EhUnwind::kStackPointer];
+    iovec local = { copy.data(), copy.size() };
+    iovec remote = { reinterpret_cast<void *>(sp), copy.size() };
+    const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+    if (copied <= 0)
+        return;
+    RawStack whole;
+    EhUnwind::unwind(registers, { sp, copy.data(), static_cast<std::size_t>(copied) }, whole);
+    if (whole.count > out.count)
+        out = whole;
+}
+#  endif
+
+} // namespace
+
+bool StackCapture::here(const void *below, RawStack &out)
+{
+    std::array<void *, RawStack::kCapacity> frames{ };
+    const int n = backtrace(frames.data(), static_cast<int>(frames.size()));
+    out.count = 0;
+    out.linkRegisterIndex = -1;
+    for (int i = 0; i < n; ++i) {
+        out.pcs[static_cast<std::size_t>(out.count++)] =
+                reinterpret_cast<quintptr>(frames[static_cast<std::size_t>(i)]);
+    }
+    auto from = reinterpret_cast<quintptr>(below);
+#  if defined(SONDE_EH_UNWIND)
+    // backtrace() stops at code without unwind tables, which is in no module.
+    Dl_info info = { };
+    if (out.count > 0 && out.count < RawStack::kCapacity
+        && dladdr(reinterpret_cast<void *>(out.pcs[static_cast<std::size_t>(out.count - 1)]), &info)
+                == 0) {
+        unwindOwnStack(out);
+    }
+    from = EhUnwind::stripSignature(from);
+#  endif
+    startAt(from, out);
+    return out.count > 0;
+}
+
 SONDE_NOT_INSTRUMENTED quintptr StackCapture::crashAddress(const void *context)
 {
     const auto *uc = static_cast<const ucontext_t *>(context);
@@ -779,6 +855,18 @@ QString StackCapture::stopped()
 void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
+
+SONDE_NOT_INSTRUMENTED bool StackCapture::here(const void *below, RawStack &out)
+{
+    out.count = 0;
+    out.linkRegisterIndex = -1;
+    pthread_t self = pthread_self();
+    const auto high = reinterpret_cast<quintptr>(pthread_get_stackaddr_np(self));
+    walkFrames(reinterpret_cast<quintptr>(__builtin_frame_address(0)),
+               { high - pthread_get_stacksize_np(self), high }, out);
+    startAt(stripPac(reinterpret_cast<quintptr>(below)), out);
+    return out.count > 0;
+}
 
 SONDE_NOT_INSTRUMENTED void StackCapture::crashStack(const void *context, RawStack &out)
 {
@@ -1038,12 +1126,31 @@ QString StackCapture::stopped()
     return { };
 }
 
+bool StackCapture::here(const void *below, RawStack &out)
+{
+    std::array<void *, RawStack::kCapacity> frames{ };
+    const USHORT n =
+            CaptureStackBackTrace(0, static_cast<DWORD>(frames.size()), frames.data(), nullptr);
+    out.count = 0;
+    out.linkRegisterIndex = -1;
+    for (USHORT i = 0; i < n; ++i)
+        out.pcs[static_cast<std::size_t>(out.count++)] = reinterpret_cast<quintptr>(frames[i]);
+    startAt(reinterpret_cast<quintptr>(below), out);
+    return out.count > 0;
+}
+
 void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
 
 // ---------------------------------------------------------------------------------------
 #else
+
+bool StackCapture::here(const void * /*below*/, RawStack &out)
+{
+    out.count = 0;
+    return false;
+}
 
 QString StackCapture::prepare()
 {
@@ -1185,10 +1292,67 @@ FrameFacts frameFacts(quintptr address)
     // glibc's dladdr() names a symbol only if the address is within its recorded size,
     // so a name it gives is the right one; it names only exported symbols.
     Dl_info info = { };
-    if (dladdr(reinterpret_cast<void *>(address), &info) == 0 || info.dli_sname == nullptr)
+    if (dladdr(reinterpret_cast<void *>(address), &info) == 0)
         return { };
-    return { demangled(info.dli_sname), { }, 0 };
+    if (info.dli_sname != nullptr)
+        return { demangled(info.dli_sname), { }, 0 };
+    // The others are in the file's own symbol table, unless it is stripped (design 0150).
+    const auto base = reinterpret_cast<quintptr>(info.dli_fbase);
+    const QString path =
+            info.dli_fname && *info.dli_fname ? QString::fromLocal8Bit(info.dli_fname) : QString();
+    const QByteArray name =
+            ElfSymbols::nameAt(base, path, address, [base] { return elfBuildId(base); });
+    return { name.isEmpty() ? QString() : demangled(name.constData()), { }, 0 };
 }
+
+} // namespace
+
+ModuleRange moduleRange(quintptr address)
+{
+    struct Search
+    {
+        quintptr address = 0;
+        ModuleRange range;
+    } search{ address, { } };
+    dl_iterate_phdr(
+            [](dl_phdr_info *info, size_t, void *data) -> int {
+                auto *found = static_cast<Search *>(data);
+                ModuleRange range{ ~static_cast<quintptr>(0), 0 };
+                for (int i = 0; i < info->dlpi_phnum; ++i) {
+                    const ElfW(Phdr) &ph = info->dlpi_phdr[i];
+                    if (ph.p_type != PT_LOAD)
+                        continue;
+                    const quintptr low = info->dlpi_addr + ph.p_vaddr;
+                    range.low = qMin(range.low, low);
+                    range.high = qMax(range.high, low + ph.p_memsz);
+                }
+                if (!range.contains(found->address))
+                    return 0;
+                found->range = range;
+                return 1;
+            },
+            &search);
+    return search.range;
+}
+
+quint64 loadedModulesMark(quintptr /*address*/)
+{
+    quint64 unloaded = 0;
+    dl_iterate_phdr(
+            [](dl_phdr_info *info, size_t, void *data) -> int {
+                *static_cast<quint64 *>(data) = info->dlpi_subs;
+                return 1; // the count is the same in each
+            },
+            &unloaded);
+    return unloaded;
+}
+
+QString landmarkName(quintptr /*pc*/)
+{
+    return { };
+}
+
+namespace {
 
 /// @brief The start of the function that contains @p address, or 0 if unknown.
 quintptr functionStart(quintptr address)
@@ -1206,6 +1370,7 @@ struct MachImage
 {
     quintptr header = 0; ///< Where the image is loaded.
     quintptr textVmaddr = 0; ///< __TEXT's address in the file.
+    quint64 textSize = 0; ///< __TEXT's size: the image's code, from its header on.
     const quint8 *functionStarts = nullptr; ///< LC_FUNCTION_STARTS data, if readable.
     quint32 functionStartsSize = 0; ///< Its size.
     QString uuid; ///< LC_UUID, as hex.
@@ -1226,6 +1391,7 @@ MachImage machImage(quintptr header)
             const auto *seg = reinterpret_cast<const segment_command_64 *>(cmd);
             if (std::strncmp(seg->segname, SEG_TEXT, sizeof(seg->segname)) == 0) {
                 image.textVmaddr = seg->vmaddr;
+                image.textSize = seg->vmsize;
             } else if (std::strncmp(seg->segname, SEG_LINKEDIT, sizeof(seg->segname)) == 0) {
                 linkedit = seg;
             }
@@ -1359,6 +1525,38 @@ FrameFacts frameFacts(quintptr address)
         return { };
     return { demangled(image.info().dli_sname), { }, 0 };
 }
+
+} // namespace
+
+ModuleRange moduleRange(quintptr address)
+{
+    const HeldImage image(address);
+    if (!image.held())
+        return { };
+    const auto base = reinterpret_cast<quintptr>(image.info().dli_fbase);
+    const quint64 size = machImage(base).textSize;
+    return size > 0 ? ModuleRange{ base, base + size } : ModuleRange{ };
+}
+
+quint64 loadedModulesMark(quintptr /*address*/)
+{
+    // Asking dyld about an address searches the image's symbols, which takes some hundred
+    // microseconds in a debug build. This counts the images that go instead.
+    static std::atomic<quint64> unloaded{ 0 };
+    static const bool registered = [] {
+        _dyld_register_func_for_remove_image(
+                [](const mach_header *, intptr_t) { unloaded.fetch_add(1); });
+        return true;
+    }();
+    return registered ? unloaded.load() : 0;
+}
+
+QString landmarkName(quintptr /*pc*/)
+{
+    return { };
+}
+
+namespace {
 
 #elif defined(Q_OS_WIN)
 
@@ -1521,6 +1719,72 @@ quintptr functionStart(quintptr)
     return 0;
 }
 
+} // namespace
+
+ModuleRange moduleRange(quintptr address)
+{
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(address), &module)) {
+        return { };
+    }
+    const auto release = qScopeGuard([module] { FreeLibrary(module); });
+    const auto base = reinterpret_cast<quintptr>(module);
+    return { base, base + imageSize(base) };
+}
+
+quint64 loadedModulesMark(quintptr address)
+{
+    const ModuleRange range = moduleRange(address);
+    return static_cast<quint64>(range.low) * 31 + range.high; // where it is, and how large
+}
+
+QString landmarkName([[maybe_unused]] quintptr pc)
+{
+#  if defined(_M_X64)
+    // By their exported names; a function not found (another Qt, a static one) names nothing.
+    struct Landmark
+    {
+        const char *exported;
+        const char *name;
+    };
+    static constexpr std::array<Landmark, 4> kLandmarks{ {
+            { "?notifyInternal2@QCoreApplication@@CA_NPEAVQObject@@PEAVQEvent@@@Z",
+              "QCoreApplication::notifyInternal2(QObject*, QEvent*)" },
+            { "?exec@QEventLoop@@QEAAHV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@@Z",
+              "QEventLoop::exec(QFlags<QEventLoop::ProcessEventsFlag>)" },
+            { "?processEvents@QEventLoop@@QEAA_NV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@@Z",
+              "QEventLoop::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
+            { "?processEvents@QCoreApplication@@SAXV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@@Z",
+              "QCoreApplication::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
+    } };
+    static const std::array<quintptr, kLandmarks.size()> starts = [] {
+        std::array<quintptr, kLandmarks.size()> found{ };
+        HMODULE core = nullptr;
+        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                        | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                reinterpret_cast<LPCWSTR>(&QObject::staticMetaObject), &core)) {
+            return found;
+        }
+        for (std::size_t i = 0; i < found.size(); ++i)
+            found[i] = reinterpret_cast<quintptr>(GetProcAddress(core, kLandmarks[i].exported));
+        return found;
+    }();
+    DWORD64 imageBase = 0;
+    const RUNTIME_FUNCTION *fn = RtlLookupFunctionEntry(pc - 1, &imageBase, nullptr);
+    if (fn == nullptr)
+        return { };
+    const quintptr start = imageBase + fn->BeginAddress;
+    for (std::size_t i = 0; i < starts.size(); ++i) {
+        if (starts[i] == start)
+            return QString::fromLatin1(kLandmarks[i].name);
+    }
+#  endif
+    return { };
+}
+
+namespace {
+
 #else
 
 /// @brief The module that contains an address: unknown on this platform.
@@ -1540,6 +1804,25 @@ quintptr functionStart(quintptr)
 {
     return 0;
 }
+
+} // namespace
+
+ModuleRange moduleRange(quintptr)
+{
+    return { };
+}
+
+quint64 loadedModulesMark(quintptr)
+{
+    return 0;
+}
+
+QString landmarkName(quintptr)
+{
+    return { };
+}
+
+namespace {
 
 #endif
 // NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)
@@ -1739,6 +2022,13 @@ QString frameLine(const QJsonObject &frame, const QJsonArray &modules)
                 .arg(frame.value(QStringLiteral("folded")).toInt())
                 .arg(names.join(QStringLiteral(", ")));
     }
+    if (frame.contains(QStringLiteral("qml"))) {
+        const QString file = frame.value(QStringLiteral("file")).toString();
+        return QStringLiteral("%1  (%2:%3)")
+                .arg(frame.value(QStringLiteral("name")).toString(),
+                     file.mid(file.lastIndexOf(QLatin1Char('/')) + 1))
+                .arg(frame.value(QStringLiteral("line")).toInt());
+    }
     if (!frame.contains(QStringLiteral("module")))
         return frame.value(QStringLiteral("address")).toString();
     const QString module = modules.at(frame.value(QStringLiteral("module")).toInt())
@@ -1807,6 +2097,146 @@ QJsonObject foldedRun(const QJsonArray &run, const QJsonArray &modules)
 
 } // namespace
 
+namespace {
+
+/// @brief Whether @p frame's code is the libraries': Qt's, the system's, Sonde's, or a template
+///        of the C++ library's or Qt's in the application's own module.
+bool isLibraryFrame(const QJsonObject &frame, const QJsonObject &module)
+{
+    const QString name = frame.value(QStringLiteral("name")).toString();
+    return isLibraryModule(module) || isStandardLibraryFunction(name)
+            || isQtOrSondeInlineFunction(name);
+}
+
+/// @brief The function's own name in @p name (demangled), without its scopes, template
+///        arguments and parameters: "changed" of "(anonymous namespace)::Document::changed(int)".
+QString ownName(const QString &name)
+{
+    QString plain = name;
+    // Its parentheses aren't a parameter list's.
+    plain.remove(QLatin1StringView("(anonymous namespace)::"));
+    QString path = qualifiedName(plain).toString();
+    path.truncate(path.indexOf(QRegularExpression(QStringLiteral("[(<]|$"))));
+    return path.mid(path.lastIndexOf(QLatin1Char(':')) + 1);
+}
+
+/// @brief Whether the function @p name runs an event loop.
+bool runsEventLoop(const QString &name)
+{
+    if (!name.contains(QLatin1StringView("::"))) {
+        return name == QLatin1StringView("CFRunLoopRunSpecific")
+                || name.startsWith(QLatin1StringView("g_main_context_"));
+    }
+    return name.startsWith(QLatin1StringView("QEventLoop::exec("))
+            || name.startsWith(QLatin1StringView("QEventLoop::processEvents("))
+            || name.startsWith(QLatin1StringView("QCoreApplication::processEvents("))
+            || (name.contains(QLatin1StringView("EventDispatcher"))
+                && name.contains(QLatin1StringView("::processEvents(")));
+}
+
+/// @brief Whether @p function (as qualifiedName() gives it), in @p module, is Sonde's: by its
+///        namespace, as a static Sonde is in the application's module, or by its library.
+bool isSondes(QStringView function, const QJsonObject &module)
+{
+    static const QRegularExpression library(
+            QStringLiteral("^(lib)?sonde(core|gui|widgets|quick|embedded)([._-]|$)"),
+            QRegularExpression::CaseInsensitiveOption);
+    return function.startsWith(QLatin1StringView("Sonde::"))
+            || library.match(module.value(QStringLiteral("name")).toString()).hasMatch();
+}
+
+/// @brief Whether @p module is a plugin of Qt's own kinds, such as a platform's or a style's:
+///        not the application's code, wherever Qt is installed.
+bool isQtPlugin(const QJsonObject &module)
+{
+    static const QRegularExpression plugin(
+            QStringLiteral("/(platforms|platformthemes|platforminputcontexts|styles|iconengines|"
+                           "generic|xcbglintegrations|egldeviceintegrations|wayland-[a-z-]+)/"
+                           "[^/]+$"));
+    return plugin.match(QDir::fromNativeSeparators(module.value(QStringLiteral("path")).toString()))
+            .hasMatch();
+}
+
+/// @brief Whether the frame's function, in a library the system has installed, may still be
+///        the application's: a C++ function that is neither Qt's, Sonde's nor the C++
+///        library's. A packaged application's own libraries are there.
+bool maybeApplications(const QJsonObject &frame, const QJsonObject &module)
+{
+    const QString name = frame.value(QStringLiteral("name")).toString();
+    const QString path = module.value(QStringLiteral("path")).toString();
+    static const QRegularExpression qtOrSonde(QStringLiteral("^(lib)?(qt\\d*[a-z]|sonde)"),
+                                              QRegularExpression::CaseInsensitiveOption);
+    return name.contains(QLatin1StringView("::")) && path.startsWith(QLatin1StringView("/usr/lib"))
+            && !qtOrSonde.match(module.value(QStringLiteral("name")).toString()).hasMatch()
+            && !isStandardLibraryFunction(name) && !isQtOrSondeInlineFunction(name);
+}
+
+} // namespace
+
+QString shortFunctionName(const QString &name)
+{
+    return shortName(name);
+}
+
+namespace {
+
+/// @brief Whether @p function (as qualifiedName() gives it) is under events without causing
+///        any: a template of QMetaObject's, which only Qt has and is in the application's
+///        module; or an application's QApplication::notify(), which is under every event.
+bool neverCauses(QStringView function)
+{
+    return function.startsWith(QLatin1StringView("QMetaObject::"))
+            || function.endsWith(QLatin1StringView("::notify(QObject*, QEvent*)"));
+}
+
+} // namespace
+
+int causeIn(const QJsonArray &frames, const QJsonArray &modules, const QString &signal)
+{
+    int installed = -1; // nearest in a library of the system's that may be the application's
+    int inlined = -1; // nearest in the application's module, and maybe a Qt class's
+    // Such as QWidget::setFocus(), which a debug build doesn't inline.
+    static const QRegularExpression qtClass(QStringLiteral("^Q[A-Z]\\w*::"));
+    bool emitter = signal.isEmpty(); // past the signal's own function, or no signal
+    for (int i = 0; i < frames.size(); ++i) {
+        const QJsonObject frame = frames.at(i).toObject();
+        const QString name = frame.value(QStringLiteral("name")).toString();
+        if (runsEventLoop(name))
+            break;
+        const QStringView function = qualifiedName(name);
+        const QJsonObject module =
+                modules.at(frame.value(QStringLiteral("module")).toInt(-1)).toObject();
+        // Below Sonde's own code is what let it in: the event is a tool's doing.
+        if (isSondes(function, module))
+            return installed;
+        if (!frame.contains(QStringLiteral("module")) || neverCauses(function))
+            continue;
+        if (!emitter && ownName(name) == signal) {
+            emitter = true;
+            continue;
+        }
+        if (isQtPlugin(module))
+            continue;
+        if (!isLibraryFrame(frame, module)) {
+            if (!qtClass.matchView(function).hasMatch())
+                return i;
+            if (inlined < 0)
+                inlined = i;
+        }
+        if (installed < 0 && maybeApplications(frame, module))
+            installed = i;
+    }
+    return inlined >= 0 ? inlined : installed;
+}
+
+QString formatFrames(const QJsonArray &frames, const QJsonArray &modules, const QString &indent)
+{
+    QStringList lines;
+    for (const auto &frame : frames)
+        lines << indent + frameLine(frame.toObject(), modules);
+    return lines.join(QLatin1Char('\n'));
+}
+
 QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules)
 {
     const auto moduleOf = [&modules](const QJsonObject &frame) {
@@ -1817,9 +2247,7 @@ QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules
             return !frame.contains(QStringLiteral("asBefore"));
         if (!frame.contains(QStringLiteral("module")))
             return false; // an address alone: unknown, so kept
-        const QString name = frame.value(QStringLiteral("name")).toString();
-        return isLibraryModule(moduleOf(frame)) || isStandardLibraryFunction(name)
-                || isQtOrSondeInlineFunction(name);
+        return isLibraryFrame(frame, moduleOf(frame));
     };
     QJsonArray out;
     QJsonArray run; // library frames not yet added
@@ -2077,7 +2505,9 @@ QString formatSamples(const QJsonArray &samples, const QJsonArray &modules, int 
                              .arg(at, sample.value(QStringLiteral("idle")).toString());
             continue;
         }
-        lines << QStringLiteral("  at %1:").arg(at);
+        // An event's stack has no time of its own: it is the event's (design 0150).
+        if (sample.contains(QStringLiteral("atMs")))
+            lines << QStringLiteral("  at %1:").arg(at);
         const qsizetype shown = qMin<qsizetype>(frames.size(), topFrames);
         for (qsizetype i = 0; i < shown; ++i)
             lines << QStringLiteral("    ") + frameLine(frames.at(i).toObject(), modules);

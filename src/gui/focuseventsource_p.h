@@ -3,11 +3,15 @@
 /// @file focuseventsource_p.h
 /// @brief Private: the `focus` event source, where keyboard focus goes and why (design 0053).
 
+#include "eventstack_p.h"
+
 #include <sonde/eventsource.h>
 #include <sonde/sonde_gui_export.h>
 
 #include <QtCore/QPointer>
 #include <QtCore/QStringList>
+
+#include <optional>
 
 namespace Sonde {
 
@@ -28,12 +32,17 @@ public:
     void mayHaveChanged(Qt::FocusReason reason);
 
 private:
+    /// @brief Takes the stack of a change of focus of @p object, from the caller at return
+    ///        address @p below on (design 0150).
+    void takeStack(const void *below, const QObject *object);
     /// @brief Emits an event if the deepest focus object changed.
     void check();
 
     QPointer<QObject> m_last; ///< The deepest focus object last reported.
     QStringList m_lastChain; ///< Its chain, described, deepest first.
     Qt::FocusReason m_reason = Qt::OtherFocusReason; ///< The latest reason heard.
+    /// @brief The code that moved focus last, since the last check().
+    std::optional<Detail::EventStack> m_stack;
     bool m_scheduled = false; ///< Whether check() is due.
 };
 

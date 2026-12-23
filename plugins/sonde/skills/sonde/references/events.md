@@ -162,8 +162,11 @@ shows as module and offset, such as `myapp+0x3d40`:
 - **macOS** names every function, the application's own static ones
   included. Where the linker merged identical functions into one, the name
   is one of them.
-- **Linux** names only exported functions, so mostly Qt's: the
-  application's own frames are module and offset.
+- **Linux** names exported functions, and those in the symbol table of the
+  module's own file, which any build that isn't stripped has, with or without
+  debug information. The file must be the one that was loaded: after a rebuild,
+  or in a stripped binary, the application's frames that aren't exported are
+  module and offset.
 - **Windows** names frames from the PDBs it finds beside the modules, with
   file and line; a module without one is module and offset. Samples are
   taken on x64 only, not on arm64. Qt's PDBs come

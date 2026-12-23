@@ -70,6 +70,7 @@ sonde_add_test(sonde_core_tests
     core/test_state.cpp
     core/test_stalls.cpp
     core/test_stacksamples.cpp
+    core/test_elfsymbols.cpp
     core/test_threading.cpp
     core/test_trust.cpp
     core/test_workerobjects.cpp
@@ -263,6 +264,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_instruments.cpp
         gui/test_catalogue.cpp
         gui/test_jitstacks.cpp
+        gui/test_eventstacks.cpp
     )
     target_link_libraries(sonde_gui_tests PRIVATE Sonde::Widgets Sonde::Quick Qt6::Qml)
     # A program that crashes in C++ called from JavaScript (design 0147).

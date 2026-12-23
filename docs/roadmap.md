@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **The code behind an event** ([0150](design/0150-the-code-behind-an-event.md)): the call
-  stack of a focus change or a watched signal. The design is accepted; the
-  code is to do.
+Nothing: the next item is below.
 
 ## Next
 
@@ -32,9 +30,10 @@ is the order of work; the maintainer decides it.
   [0073](design/0073-mcp-without-a-handshake.md)) goes with it: they gain nothing by it
   until Sonde drops the handshake.
 - **Symbol files for stack samples** (phase 2 of
-  [0016](design/0016-main-thread-stack-samples.md)), so that a sample names the
-  application's own functions by itself. `sonde symbolize` names them afterwards, so this
-  waits until someone misses it.
+  [0016](design/0016-main-thread-stack-samples.md)), so that a sample names a stripped
+  application's own functions by itself (one that isn't stripped does since
+  [0150](design/0150-the-code-behind-an-event.md)). `sonde symbolize` names them
+  afterwards, so this waits until someone misses it.
 - **1.16.0's known issues** ([changelog](../CHANGELOG.md#known-issues)): ids on a 32-bit
   build, and a failed bridge answering a JSON-RPC batch one request at a time.
 - **Smoke sections in parallel** within each run: most have ports and socket names of their

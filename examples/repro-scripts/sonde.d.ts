@@ -256,24 +256,26 @@ interface EventReadArgs {
     limit?: number;
     /** Lowest level. */
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
-    /** Regular expression on the message or category. */
+    /** Regex on the message or category. */
     regex?: string;
     /** Only events after this one, oldest first. */
     sinceSequence?: number;
     /** Only these sources. */
     sources?: ("stalls" | "focus" | "log" | "signals" | "handover")[];
+    /** With the call stacks of focus and signals. */
+    stacks?: boolean;
 }
-/** Read buffered events, newest last: sequence, time, level, source, category and message. */
+/** Read buffered events, newest last. */
 declare function event_read(args?: EventReadArgs): SondeResult;
 
 interface EventWaitArgs {
     /** Text in the message or category. */
     contains?: string;
-    /** Most events to return. */
+    /** Most events. */
     limit?: number;
     /** Lowest level. */
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
-    /** Regular expression on the message or category. */
+    /** Regex on the message or category. */
     regex?: string;
     /** Only events after this one. */
     sinceSequence?: number;

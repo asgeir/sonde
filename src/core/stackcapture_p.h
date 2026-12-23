@@ -49,6 +49,11 @@ public:
     ///        (Linux: for the signal handler to run). Returns why there is no sample, or an
     ///        empty string. Never call it on the target thread.
     static QString capture(RawStack &out, std::chrono::milliseconds timeout);
+    /// @brief The calling thread's own stack into @p out, from the caller at the return address
+    ///        @p below on: the frames above it, Sonde's, are left out (design 0150). Needs no
+    ///        prepare(), sends no signal and stops no thread, so any thread may call it; not in
+    ///        a signal handler. Returns whether it has any frames.
+    static bool here(const void *below, RawStack &out);
     /// @brief The signal used on Linux, or 0.
     static int signalNumber();
     /// @brief Linux: why the signal isn't SIGURG, which a debugger passes through, when the
@@ -97,6 +102,43 @@ public:
 #  endif
 #endif
 };
+
+/// @brief The memory a loaded module takes: [low, high); both 0 if unknown.
+struct ModuleRange
+{
+    quintptr low = 0; ///< Its first address: what a frame's offset counts from.
+    quintptr high = 0; ///< One past its last.
+    /// @brief Whether @p address is in it.
+    bool contains(quintptr address) const { return address >= low && address < high; }
+};
+
+/// @brief Where the module that contains @p address is.
+SONDE_CORE_EXPORT ModuleRange moduleRange(quintptr address);
+
+/// @brief A number that changes when the module at @p address may have been unloaded, and
+///        perhaps another loaded there. Cheap: it is asked for with each event.
+quint64 loadedModulesMark(quintptr address);
+
+/// @brief The name of the function that contains @p pc, a return address, if it is one of the
+///        few of QtCore's that an event's stack is read by (design 0150): Windows only, where
+///        Qt's frames have no name without its PDBs. Elsewhere an empty string.
+SONDE_CORE_EXPORT QString landmarkName(quintptr pc);
+
+/// @brief The index of the frame of @p frames (named, top first, not folded) nearest the top
+///        that is the application's own code, or -1 (design 0150). It looks no further down
+///        than the innermost event loop: what is below that didn't cause what happens now.
+/// @param signal The name of the signal whose emission the stack is of, if any: the signal's
+///        own function, in the application's module, isn't what emitted it.
+SONDE_CORE_EXPORT int causeIn(const QJsonArray &frames, const QJsonArray &modules,
+                              const QString &signal = { });
+
+/// @brief @p name, a function's demangled name, with its parameters elided:
+///        "Ns::Class::method(…) const".
+SONDE_CORE_EXPORT QString shortFunctionName(const QString &name);
+
+/// @brief @p frames as text, one line each, after @p indent.
+SONDE_CORE_EXPORT QString formatFrames(const QJsonArray &frames, const QJsonArray &modules,
+                                       const QString &indent);
 
 /// @brief Names frames, and collects the modules they are in, for the samples of one event.
 ///        Runs on the sampler thread, after the target runs again: it allocates and may
