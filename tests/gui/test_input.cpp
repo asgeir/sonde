@@ -1111,6 +1111,7 @@ class DragSource : public QWidget
 public:
     using QWidget::QWidget;
     int started = 0; ///< Drags started.
+    int busyMs = 0; ///< How long it takes to start one.
 
 protected:
     /// @brief Remembers where the drag may start.
@@ -1128,6 +1129,7 @@ protected:
         auto *mime = new QMimeData;
         mime->setText(QStringLiteral("dragged"));
         drag->setMimeData(mime);
+        QTest::qSleep(busyMs);
         drag->exec(Qt::CopyAction);
     }
 
@@ -1157,6 +1159,36 @@ protected:
 };
 
 } // namespace
+
+// The settle time counts from the last step: a drag slow to start isn't one that hangs.
+TEST_F(GuiTest, ADragSlowToStartIsStillADrag)
+{
+    if (QGuiApplication::platformName() == QLatin1StringView("offscreen"))
+        GTEST_SKIP() << "offscreen's drag ends at once; ctest runs this on minimal too";
+    QWidget window;
+    window.resize(400, 200);
+    auto *source = new DragSource(&window);
+    source->setObjectName(QStringLiteral("dragSource"));
+    source->setGeometry(10, 10, 150, 150);
+    source->busyMs = 300;
+    auto *target = new DropTarget(&window);
+    target->setObjectName(QStringLiteral("dropTarget"));
+    target->setGeometry(230, 10, 150, 150);
+    window.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&window));
+    QTimer giveUp;
+    giveUp.setSingleShot(true);
+    QObject::connect(&giveUp, &QTimer::timeout, [] { QDrag::cancel(); });
+    giveUp.start(5000);
+    const QJsonObject r = call(QStringLiteral("input_drag"),
+                               { { QStringLiteral("object"), QStringLiteral("dragSource") },
+                                 { QStringLiteral("toObject"), QStringLiteral("dropTarget") } });
+    giveUp.stop();
+    EXPECT_EQ(target->dropped, QStringLiteral("dragged"));
+    EXPECT_TRUE(resultText(r).startsWith(QStringLiteral("Dragged"))) << resultText(r).toStdString();
+    EXPECT_FALSE(resultText(r).contains(QStringLiteral("nested event loop")))
+            << resultText(r).toStdString();
+}
 
 // The review of 1.15.0: a drag the application starts runs QDrag::exec(), whose loop waits
 // for the release; input_drag's moves and release must reach it from inside that loop.

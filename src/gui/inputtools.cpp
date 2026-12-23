@@ -1838,6 +1838,8 @@ void deliverPointerStep(const std::shared_ptr<DragSteps> &drag, const DragStep &
             deliverDragSteps(drag);
     });
     inLoop.start(kDragLoopMs);
+    // The answer from a nested loop is for a drag that gets no further: count from this step.
+    drag->early->resume();
     drag->watch->guard(drag->window, drag->call);
     if (step.kind == DragStep::Move) {
         drag->at = step.pos;
