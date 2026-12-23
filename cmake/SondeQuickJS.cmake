@@ -62,9 +62,8 @@ function(sonde_add_quickjs_target dir)
     # Not Sonde's code: its warnings are off. char is unsigned, as QuickJS expects.
     if(MSVC)
         # The dash, not a slash: sccache takes a slash option it doesn't know for a second
-        # input file, and won't cache the compile (it knows /w and /J). Reported as
-        # https://github.com/mozilla/sccache/issues/3126; the slash can come back once an
-        # sccache that knows it is the one CI uses.
+        # input file, and won't cache the compile. sccache 0.22.0 knows it
+        # (https://github.com/mozilla/sccache/issues/3126); older ones still take the dash.
         target_compile_options(qjs PRIVATE /w /J -experimental:c11atomics)
     else()
         target_compile_options(qjs PRIVATE -w -funsigned-char)
