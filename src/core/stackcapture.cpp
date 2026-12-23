@@ -1305,6 +1305,30 @@ QString elfBuildId(quintptr base)
     return search.id;
 }
 
+/// @brief A module's file, as ElfSymbols::nameAt() takes it: empty for the program, which the
+///        loader knows only by the name it was started by, such as one found through PATH.
+QString symbolFile(quintptr base, const char *name)
+{
+    static const quintptr program = [] {
+        quintptr low = ~static_cast<quintptr>(0);
+        dl_iterate_phdr(
+                [](dl_phdr_info *info, size_t, void *data) -> int {
+                    auto *lowest = static_cast<quintptr *>(data);
+                    for (int i = 0; i < info->dlpi_phnum; ++i) {
+                        const ElfW(Phdr) &ph = info->dlpi_phdr[i];
+                        if (ph.p_type == PT_LOAD) {
+                            *lowest = qMin(*lowest,
+                                           static_cast<quintptr>(info->dlpi_addr + ph.p_vaddr));
+                        }
+                    }
+                    return 1; // the program comes first
+                },
+                &low);
+        return low;
+    }();
+    return base == program || name == nullptr ? QString() : QString::fromLocal8Bit(name);
+}
+
 ModuleFacts moduleFacts(quintptr pc)
 {
     Dl_info info = { };
@@ -1331,10 +1355,8 @@ FrameFacts frameFacts(quintptr address, bool readTable)
         return { };
     // The others are in the file's own symbol table, unless it is stripped (design 0150).
     const auto base = reinterpret_cast<quintptr>(info.dli_fbase);
-    const QString path =
-            info.dli_fname && *info.dli_fname ? QString::fromLocal8Bit(info.dli_fname) : QString();
-    const QByteArray name =
-            ElfSymbols::nameAt(base, path, address, [base] { return elfBuildId(base); });
+    const QByteArray name = ElfSymbols::nameAt(base, symbolFile(base, info.dli_fname), address,
+                                               [base] { return elfBuildId(base); });
     return { name.isEmpty() ? QString() : demangled(name.constData()), { }, 0 };
 }
 
@@ -1908,25 +1930,42 @@ namespace {
 bool isLibraryModule(const QJsonObject &module);
 bool isQtPlugin(const QJsonObject &module);
 
+#if defined(Q_OS_LINUX)
+/// @brief A module as it was when the loader was asked.
+struct LoadedModule
+{
+    quintptr base = 0; ///< Its lowest address.
+    QString path; ///< Its file; empty for the program.
+};
+
+/// @brief The modules loaded. Copied while the loader holds its lock: one may be unloaded, and
+///        its name freed, right after.
+QList<LoadedModule> loadedModules()
+{
+    QList<LoadedModule> out;
+    dl_iterate_phdr(
+            [](dl_phdr_info *info, size_t, void *data) -> int {
+                LoadedModule module{ ~static_cast<quintptr>(0),
+                                     QString::fromLocal8Bit(info->dlpi_name) };
+                for (int i = 0; i < info->dlpi_phnum; ++i) {
+                    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the loader's array
+                    const ElfW(Phdr) &ph = info->dlpi_phdr[i];
+                    if (ph.p_type == PT_LOAD) {
+                        module.base = qMin(module.base,
+                                           static_cast<quintptr>(info->dlpi_addr + ph.p_vaddr));
+                    }
+                }
+                static_cast<QList<LoadedModule> *>(data)->append(module);
+                return 0;
+            },
+            &out);
+    return out;
+}
+#elif defined(Q_OS_WIN)
 /// @brief An address in the code of each module loaded.
 QList<quintptr> loadedCode()
 {
     QList<quintptr> out;
-#if defined(Q_OS_LINUX)
-    dl_iterate_phdr(
-            [](dl_phdr_info *info, size_t, void *data) -> int {
-                for (int i = 0; i < info->dlpi_phnum; ++i) {
-                    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the loader's array
-                    const ElfW(Phdr) &ph = info->dlpi_phdr[i];
-                    if (ph.p_type == PT_LOAD && (ph.p_flags & PF_X) != 0) {
-                        static_cast<QList<quintptr> *>(data)->append(info->dlpi_addr + ph.p_vaddr);
-                        break;
-                    }
-                }
-                return 0;
-            },
-            &out);
-#elif defined(Q_OS_WIN)
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
     if (snapshot == INVALID_HANDLE_VALUE)
         return out;
@@ -1935,22 +1974,39 @@ QList<quintptr> loadedCode()
     for (BOOL more = Module32FirstW(snapshot, &entry); more; more = Module32NextW(snapshot, &entry))
         out.append(reinterpret_cast<quintptr>(entry.modBaseAddr) + 0x1000); // past the headers
     CloseHandle(snapshot);
-#endif
     return out;
 }
+#endif
 
 } // namespace
 
-void readApplicationsTables()
+void readApplicationsTables([[maybe_unused]] const std::function<bool()> &stop)
 {
+#if defined(Q_OS_LINUX)
+    const QList<LoadedModule> modules = loadedModules();
+    for (const LoadedModule &module : modules) {
+        if (stop())
+            return;
+        const QJsonObject facts{ { QStringLiteral("name"), QFileInfo(module.path).fileName() },
+                                 { QStringLiteral("path"), module.path } };
+        // Nothing of the module's own memory is read here: it may be gone by now.
+        if (!isLibraryModule(facts) && !isQtPlugin(facts)) {
+            ElfSymbols::nameAt(module.base, module.path, module.base,
+                               [&module] { return elfBuildId(module.base); });
+        }
+    }
+#elif defined(Q_OS_WIN)
     FrameNamer namer(FrameNamer::Tables::Applications);
     const QList<quintptr> code = loadedCode();
     for (const quintptr address : code) {
+        if (stop())
+            return;
         RawStack stack;
         stack.pcs.front() = address;
         stack.count = 1;
         namer.frames(stack);
     }
+#endif
 }
 
 int FrameNamer::moduleIndex(quintptr pc, quintptr &base)
@@ -2124,7 +2180,7 @@ bool isStandardLibraryFunction(const QString &name)
 bool isSanitizerFunction(const QString &name)
 {
     static const QRegularExpression runtime(
-            QStringLiteral("^_*(interceptor_|sanitizer|[atml]san|hwasan|ubsan)"));
+            QStringLiteral("^_+(interceptor_|sanitizer|[atml]san|hwasan|ubsan)"));
     return runtime.matchView(qualifiedName(name)).hasMatch()
             || name.startsWith(QLatin1StringView("sighandler(int, __sanitizer::"));
 }

@@ -332,6 +332,18 @@ new fields. An event sent as a notification or a subscription has `by` only.
   record of design 0147 had it too, and fell back without a word. The test of an event's stack
   under ThreadSanitizer, the one build with Clang on x86-64 that runs the tests, found it.
 
+"Fix what the 1.23.0 review found in an event's stack" (2026-12-23):
+
+- **The modules read ahead are listed under the loader's lock,** with their files' names
+  copied: a plugin or a driver unloaded while an application starts took its name with it.
+  Stopping the server no longer waits for all of them.
+- **The program's own symbol table is read from `/proc/self/exe`.** The loader knows the
+  program by the name it was started by, which for one found through `PATH` is no file.
+- **A sanitizer's functions start with an underscore.** An application's `asanaSync()` was
+  taken for one.
+- **A dying engine isn't asked for QML's stack:** a test has an object that JavaScript owns
+  emit a watched signal as its engine goes.
+
 ## Open questions
 
 1. The cost of Sonde's own unwinder on a live stack, and of the capture on Windows: to be

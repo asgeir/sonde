@@ -5,9 +5,11 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QProcess>
+#include <QtCore/QProcessEnvironment>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTemporaryDir>
 
@@ -100,6 +102,8 @@ TEST(EventCause, NotASanitizersRuntime)
         frame(0, QStringLiteral("Window::save()"))
     };
     EXPECT_EQ(Detail::causeIn(frames, someModules()), 2);
+    // A name that only looks like one.
+    EXPECT_EQ(Detail::causeIn({ frame(0, QStringLiteral("asanaSync()")) }, someModules()), 0);
     const QJsonArray waiting{ frame(0, QStringLiteral("__tsan::CallUserSignalHandler(int)")),
                               frame(0,
                                     QStringLiteral("sighandler(int, __sanitizer::"
@@ -197,8 +201,41 @@ TEST(ElfSymbols, NamesAFunctionThatIsNotExported)
     const QByteArray name =
             Detail::ElfSymbols::nameAt(base, { }, ownAddress(), [] { return ownBuildId(); });
     EXPECT_TRUE(name.contains("ownFunction")) << name.toStdString();
+    // The same from a stack.
+    Detail::RawStack stack;
+    stack.pcs.front() = ownAddress();
+    stack.count = 1;
+    const QJsonArray frames = Detail::FrameNamer().frames(stack);
+    EXPECT_TRUE(frames.first()
+                        .toObject()
+                        .value(QStringLiteral("name"))
+                        .toString()
+                        .contains(QStringLiteral("ownFunction")));
     // The ELF header is in no function.
     EXPECT_TRUE(Detail::ElfSymbols::nameAt(base, { }, base, [] { return ownBuildId(); }).isEmpty());
+}
+
+// The loader knows it by its name alone then, which is no file here.
+TEST(ElfSymbols, AProgramFoundThroughPathNamesItsFunctions)
+{
+    const QFileInfo own(QCoreApplication::applicationFilePath());
+    QProcess child;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("PATH"),
+               own.path() + QLatin1Char(':') + env.value(QStringLiteral("PATH")));
+    child.setProcessEnvironment(env);
+    child.setWorkingDirectory(QStringLiteral("/"));
+    child.setProcessChannelMode(QProcess::MergedChannels);
+    // By a shell: QProcess would give it its whole path.
+    child.start(QStringLiteral("sh"),
+                { QStringLiteral("-c"),
+                  own.fileName()
+                          + QStringLiteral(" --gtest_filter="
+                                           "ElfSymbols.NamesAFunctionThatIsNotExported") });
+    ASSERT_TRUE(child.waitForFinished());
+    const std::string output = child.readAll().toStdString();
+    EXPECT_EQ(child.exitCode(), 0) << output;
+    EXPECT_NE(output.find("[  PASSED  ] 1 test"), std::string::npos) << output;
 }
 
 // Design 0016: no wrong names. A file rebuilt since it was loaded has others at its addresses.
