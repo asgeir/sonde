@@ -163,6 +163,7 @@ supersedes it.
 | [0148](0148-statuses-that-stay-true.md) | Design statuses that stay true | Implemented | 2026-12-22 |
 | [0149](0149-smaller-stall-replies.md) | Smaller stall replies | Implemented | 2026-12-22 |
 | [0150](0150-the-code-behind-an-event.md) | The code behind an event | Implemented | 2026-12-23 |
+| [0151](0151-who-closed-that-window.md) | Who closed that window | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

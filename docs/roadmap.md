@@ -15,6 +15,9 @@ Nothing: the next item is below.
 
 ## Next
 
+- **Who closed that window** ([0151](design/0151-who-closed-that-window.md)): an event for
+  each window shown, hidden or deleted, naming the code that did it, and a watch for the
+  widgets inside one.
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): new runs, now
   that a run has [a report](../tests/tour-run/README.md#the-report). What the first runs

@@ -6,7 +6,7 @@
 | **Created** | 2026-12-18 |
 | **Updated** | 2026-12-18 |
 | **Implemented in** | "Say what an input logged in its reply (0131)" (2026-12-18) |
-| **Updated by** | [0149](0149-smaller-stall-replies.md) (a stall in one line) |
+| **Updated by** | [0149](0149-smaller-stall-replies.md) (a stall in one line), [0151](0151-who-closed-that-window.md) (window events in the reply) |
 | **Updates** | [0130](0130-what-an-input-changed.md) (what an input's reply says), [0005](0005-events.md) (events) |
 | **Related** | [0099](0099-what-input-did.md) (what input did), [0110](0110-a-calls-log-before-its-reply.md) (a call's log before its reply), [rough edges](../rough-edges.md#open) (2026-12-18) |
 

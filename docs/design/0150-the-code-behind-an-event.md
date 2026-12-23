@@ -6,6 +6,7 @@
 | **Created** | 2026-12-23 |
 | **Updated** | 2026-12-23 |
 | **Updates** | [0009](0009-signal-watches.md) (signal watches), [0016](0016-main-thread-stack-samples.md) (names on Linux), [0053](0053-focus-and-hover.md) (the `focus` source) |
+| **Updated by** | [0151](0151-who-closed-that-window.md) (windows and widgets shown, hidden or deleted) |
 | **Implemented in** | "Name the code behind an event (0150)" (2026-12-23) |
 | **Related** | [0040](0040-what-the-model-sees.md) (what the model sees), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (folding frames), [0093](0093-unwinding-a-copy-on-linux.md) (Sonde's own unwinder), [0103](0103-slots-in-signal-traces.md) (the slots each signal ran), [0149](0149-smaller-stall-replies.md) (smaller stall replies), [rough edges](../rough-edges.md#open) (2026-12-19) |
 
