@@ -28,6 +28,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   copy of a stack could fail there: a stall's samples then ended at code that QML's JIT had
   compiled, and a crash's record could lack its stack
   ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
+- **`input_drag` waits for an application that is slow to start its drag.** It answered that
+  a nested event loop was running, although the drop had just been made
+  ([where did the input go](docs/guide/tools.md#where-did-the-input-go)).
 
 ## 1.22.0 (2026-12-23)
 

@@ -483,7 +483,7 @@ public:
     /// @brief Disarms it while the tool itself lets the event loop run on purpose, as a drag
     ///        does while it holds still over a point (design 0134).
     void pause();
-    /// @brief Arms it again, for the settle time, after pause().
+    /// @brief Arms it again, for the settle time: after pause(), and as a drag gets further.
     void resume();
     /// @brief Notes that the tool's last event is being delivered: an answer from a loop it
     ///        starts doesn't say the rest wait.

@@ -355,6 +355,13 @@ From "Report the application's drag, and let a drag hold on its way (0134)" (202
   new test holds over a spot until a hidden target appears, and drops on it), and
   `offscreen` for a drag with no QDrag.
 
+"Count a drag's settle time from its last step" (2026-12-23):
+
+- **A drag that is slow to start isn't one that hangs.** The time until an answer from a
+  nested loop counted from the press. When the application took longer than that to begin its
+  drag, the drop and the answer came in the same turn of the drag's loop, and the reply said
+  that the loop was still running. It counts from the last step delivered now.
+
 ## References
 
 - `src/gui/inputtools.cpp` (`mouseDrag()`, `deliverDragSteps()`, the tool's
