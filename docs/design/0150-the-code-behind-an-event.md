@@ -309,6 +309,21 @@ new fields. An event sent as a notification or a subscription has `by` only.
   as the overloads of `QCoreApplication::processEvents()` with a time limit don't go through
   the others.
 
+"Read no symbols of Qt's where an event happens (0150)" (2026-12-23):
+
+- **Qt's and the system's own symbol tables aren't read for an event's stack.** Each takes
+  milliseconds to tens of them, on the thread that emitted the event. With an unstripped
+  Qt of one's own that added up to a pause long enough for `input_drag` to answer before the
+  drag it had started was over: ThreadSanitizer's run in CI found it. Their internal
+  functions stay unnamed there, as with a stripped Qt, and `sonde symbolize` names them.
+  A stall's samples are named on another thread, and read them all.
+- **The application's own tables, and on Windows its PDBs, are read ahead,** on the thread that
+  takes stall samples, when the server starts to listen.
+- **A sanitizer's runtime counts as library code.** It is in the application's module, and now
+  has names: it hid that a thread was idle, and could have been named as an event's cause.
+- **On Windows the stack isn't `CaptureStackBackTrace()`'s,** which stops at code that QML's
+  JIT compiled, but unwound with the modules' tables, and by the frame pointers there.
+
 ## Open questions
 
 1. The cost of Sonde's own unwinder on a live stack, and of the capture on Windows: to be

@@ -298,7 +298,7 @@ def failed_test_output(ctest_output, lines=300):
             if current:
                 blocks.append(current)
             current = [line] if result_line.match(line) and "Passed" not in line \
-                and "Not Run" not in line else None
+                and "Not Run" not in line and "Skipped" not in line else None
         elif current is not None:
             current.append(line)
     if current:

@@ -10,15 +10,19 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QScopeGuard>
 #include <QtQml/QJSEngine>
+#include <QtQml/QJSValue>
 
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #if defined(SONDE_EH_UNWIND)
 #  include <sys/syscall.h>
+#  include <sys/uio.h>
+#  include <ucontext.h>
 #  include <unistd.h>
 #endif
 
@@ -41,8 +45,82 @@ namespace {
         false;
 #endif
 
+/// @brief Takes the stack it is called in, from JavaScript.
+class Caller : public QObject
+{
+    Q_OBJECT
+public:
+    /// @brief Takes it, and where Sonde unwinds stacks itself, takes it that way alone too.
+    Q_INVOKABLE void take()
+    {
+        Detail::StackCapture::here(nullptr, stack);
+#if defined(SONDE_EH_UNWIND)
+        std::vector<unsigned char> copy(std::size_t{ 256 } * 1024);
+        ucontext_t context;
+        ASSERT_EQ(getcontext(&context), 0);
+        Detail::EhUnwind::Registers registers;
+        Detail::StackCapture::crashRegisters(&context, registers);
+        const quintptr sp = registers.values.at(Detail::EhUnwind::kStackPointer);
+        iovec local = { copy.data(), copy.size() };
+        // NOLINTNEXTLINE(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast): the stack's address
+        iovec remote = { reinterpret_cast<void *>(sp), copy.size() };
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): syscall() is
+        copied = syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+        if (copied > 0) {
+            Detail::EhUnwind::unwind(
+                    registers, { sp, copy.data(), static_cast<std::size_t>(copied) }, unwound);
+        }
+#endif
+    }
+
+    Detail::RawStack stack; ///< The stack, as an event's is taken.
+    Detail::RawStack unwound; ///< Linux: by Sonde's own unwinder alone.
+    long copied = 0; ///< Linux: how much of the stack that read, or negative.
+};
+
+/// @brief @p stack as text, a line for each frame.
+std::string shown(const Detail::RawStack &stack)
+{
+    Detail::FrameNamer namer;
+    const QJsonArray frames = namer.frames(stack);
+    return Detail::formatFrames(frames, namer.modules(), QStringLiteral("  ")).toStdString();
+}
+
 } // namespace
 using namespace std::chrono_literals;
+
+// Design 0150: an event's stack goes on past the code the JIT compiled, to what ran it.
+TEST(JitStacks, AnEventsStackReachesPastCodeTheJitCompiled)
+{
+    // Compile every function on its first call (read when the engine is made).
+    qputenv("QV4_JIT_CALL_THRESHOLD", "0");
+    QJSEngine engine;
+    qunsetenv("QV4_JIT_CALL_THRESHOLD");
+    Caller caller;
+    QJSEngine::setObjectOwnership(&caller, QJSEngine::CppOwnership);
+    engine.globalObject().setProperty(QStringLiteral("caller"), engine.newQObject(&caller));
+    const Detail::ModuleRange program = Detail::moduleRange(
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): a function's address
+            reinterpret_cast<quintptr>(Caller::staticMetaObject.d.static_metacall));
+    engine.evaluate(
+            QStringLiteral("(function outer() { (function inner() { caller.take() })() })()"));
+    // From the top: this program (take), QML's engine, and this program again (the test).
+    int engineAt = -1;
+    bool reached = false;
+    bool jit = false;
+    for (int i = 0; i < caller.stack.count && !reached; ++i) {
+        const quintptr pc = caller.stack.pcs.at(static_cast<std::size_t>(i));
+        const bool own = program.contains(pc);
+        if (!own && engineAt < 0)
+            engineAt = i;
+        reached = own && engineAt >= 0;
+        jit = jit || Detail::moduleRange(pc).high == 0;
+    }
+    EXPECT_TRUE(reached) << shown(caller.stack) << "\nunwound (" << caller.copied << " bytes):\n"
+                         << shown(caller.unwound);
+    if (reached && !jit)
+        GTEST_SKIP() << "Qt compiled nothing here, as on macOS on ARM: the stack is whole";
+}
 
 #if defined(SONDE_EH_UNWIND)
 
@@ -153,3 +231,5 @@ TEST(JitStacks, ACrashsStackReachesPastCodeTheJitCompiled)
 }
 
 #endif
+
+#include "test_jitstacks.moc"

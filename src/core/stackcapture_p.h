@@ -140,12 +140,28 @@ SONDE_CORE_EXPORT QString shortFunctionName(const QString &name);
 SONDE_CORE_EXPORT QString formatFrames(const QJsonArray &frames, const QJsonArray &modules,
                                        const QString &indent);
 
+/// @brief Reads the symbols that naming an event's stack may need, those of the application's
+///        own modules (Linux, Windows): on another thread, so that the application's
+///        first event doesn't wait for it.
+void readApplicationsTables();
+
 /// @brief Names frames, and collects the modules they are in, for the samples of one event.
 ///        Runs on the sampler thread, after the target runs again: it allocates and may
 ///        take the loader's locks.
 class SONDE_CORE_EXPORT FrameNamer
 {
 public:
+    /// @brief Which modules' own symbols, an ELF file's table or a PDB, may be read for a name.
+    enum class Tables : quint8 {
+        All, ///< Every module's.
+        /// @brief Not Qt's and the system's: a self-built Qt has several, and reading them
+        ///        would hold up the thread that asks by tens of milliseconds or more.
+        Applications,
+    };
+    FrameNamer() = default;
+    /// @brief Reads only the symbol tables that @p tables says.
+    explicit FrameNamer(Tables tables) : m_tables(tables) { }
+
     /// @brief The frames of @p stack, as JSON objects: "module" (an index into modules()),
     ///        "offset", and "name", "file" and "line" when they are certain (design 0016).
     QJsonArray frames(const RawStack &stack);
@@ -159,6 +175,8 @@ private:
 
     QJsonArray m_modules; ///< As modules() returns.
     QList<quintptr> m_bases; ///< Load address of each entry of m_modules.
+    QList<bool> m_readable; ///< Whether m_tables allows each entry's table.
+    Tables m_tables = Tables::All; ///< As the constructor takes it.
 };
 
 /// @brief The frames at the top of a sample that foldLibraryFrames() always keeps.

@@ -154,11 +154,18 @@ Table readTable(const QString &path, const QString &buildId)
     return out;
 }
 
-/// @brief The tables read so far, by the file and build they are of.
+/// @brief A file's table, read by the first thread that asks for it.
+struct Entry
+{
+    std::once_flag once; ///< Set once it is read.
+    Table table; ///< The table, after that.
+};
+
+/// @brief The tables asked for so far, by the file and build they are of.
 struct Tables
 {
-    std::mutex mutex; ///< Held while a table is looked up, and while one is read.
-    QHash<std::pair<QString, QString>, std::shared_ptr<const Table>> read; ///< By path and ID.
+    std::mutex mutex; ///< Held while an entry is looked up, not while its table is read.
+    QHash<std::pair<QString, QString>, std::shared_ptr<Entry>> entries; ///< By path and ID.
 };
 
 /// @brief The process's tables.
@@ -176,16 +183,18 @@ QByteArray nameAt(quintptr base, const QString &path, quintptr address,
     // The program's own file by the link the system keeps, which holds if it was moved.
     const QString file = path.isEmpty() ? QStringLiteral("/proc/self/exe") : path;
     const auto key = std::pair(file, loadedBuildId());
-    std::shared_ptr<const Table> table;
+    std::shared_ptr<Entry> entry;
     {
         Tables &all = tables();
         const std::scoped_lock lock(all.mutex);
-        table = all.read.value(key);
-        if (!table) {
-            table = std::make_shared<const Table>(readTable(key.first, key.second));
-            all.read.insert(key, table);
+        entry = all.entries.value(key);
+        if (!entry) {
+            entry = std::make_shared<Entry>();
+            all.entries.insert(key, entry);
         }
     }
+    std::call_once(entry->once, [&] { entry->table = readTable(key.first, key.second); });
+    const Table *const table = &entry->table;
     const quint64 at = address - base;
     auto it = std::upper_bound(table->functions.cbegin(), table->functions.cend(), at,
                                [](quint64 value, const Function &f) { return value < f.start; });
