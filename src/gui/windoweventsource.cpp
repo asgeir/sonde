@@ -101,6 +101,17 @@ QString describedAs(const QObject *object, const QString &className)
     return text;
 }
 
+/// @brief Whether @p object is no longer of the class @p name, as in its destructor. One that QML
+///        gave a class of its own meanwhile still is.
+bool lost(const QObject *object, const QString &name)
+{
+    for (const QMetaObject *mo = object->metaObject(); mo; mo = mo->superClass()) {
+        if (QLatin1StringView(mo->className()) == name)
+            return false;
+    }
+    return true;
+}
+
 /// @brief The name of @p type: "Dialog".
 QString typeName(Qt::WindowType type)
 {
@@ -352,9 +363,8 @@ void WindowEventSource::hidden(QObject *object, const void *below)
     change.object = ObjectTree::idFor(object);
     change.description = describedAs(object, classes.constFirst());
     change.stack = stack(below, object, classes);
-    const bool deleted = change.stack
-            ? change.stack->named()->destroying()
-            : QLatin1StringView(object->metaObject()->className()) != classes.constFirst();
+    const bool deleted = lost(object, classes.constFirst())
+            || (change.stack && change.stack->named()->destroying());
     if (deleted) {
         change.what = What::Deleted;
         addDeletion(object, { std::move(change), object->parent(), window, watches, false });

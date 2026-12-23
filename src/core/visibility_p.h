@@ -9,14 +9,11 @@
 
 #include <sonde/sonde_core_export.h>
 
+#include <QtCore/QObject>
 #include <QtCore/QString>
 
 #include <functional>
 #include <optional>
-
-QT_BEGIN_NAMESPACE
-class QObject;
-QT_END_NAMESPACE
 
 namespace Sonde::Detail {
 
@@ -66,3 +63,6 @@ public:
 };
 
 } // namespace Sonde::Detail
+
+// For qobject_cast(), as an application may be built without RTTI.
+Q_DECLARE_INTERFACE(Sonde::Detail::VisibilityWatching, "sonde.VisibilityWatching")

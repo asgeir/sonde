@@ -291,6 +291,14 @@ the Linux image; CI adds Windows:
 - **A window that is never on the screen** (`Qt::WA_DontShowOnScreen`), and the picture that
   follows a drag, are left out as well.
 
+"Tell a deleted window from a hidden one on Windows (0151)" (2026-12-23), after CI's first run:
+
+- **On Windows, Qt's destructors are told by their exports.** Qt comes without its PDBs, so its
+  frames had no names there, and every deletion was reported as "hidden". A frame of a module
+  without a PDB is now named if it is an exported destructor's: if its function, by the unwind
+  tables, starts just where the export does. Whatever the platform, an object that is no longer
+  of its own class is being deleted, too.
+
 ## Open questions
 
 - Whether Linux and Windows send the same events. They come from Qt's shared code, so they

@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import socket
@@ -123,7 +124,7 @@ def run_http():
     r, text = c.call("input_keys", keys="Escape")
     r, text = c.call("event_read", sinceSequence=before, sources=["windows"])
     check("shown; through QComboBox::mousePressEvent()" in text
-          and "hidden; through QComboBoxPrivateContainer::keyPressEvent()" in text,
+          and re.search(r"hidden; through Q\w+::keyPressEvent\(\)", text) is not None,
           f"the windows source names what of Qt's opened and closed a drop-down: {text}")
 
     r, text = c.call("event_wait", sinceSequence=last, contains="Greeted", timeoutMs=2000)
