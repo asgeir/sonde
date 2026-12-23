@@ -103,7 +103,7 @@ Q_SIGNALS:
 class LastWords : public Emitter
 {
 public:
-    using Emitter::Emitter;
+    LastWords() = default;
     Q_DISABLE_COPY_MOVE(LastWords)
     /// @brief Emits it.
     ~LastWords() override { change(); }
