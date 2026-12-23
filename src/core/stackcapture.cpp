@@ -211,12 +211,14 @@ SONDE_NOT_INSTRUMENTED bool contextIsACopy(const void *context)
 
 /// @brief Copies the stack from the interrupted stack pointer up, at most kStackCopyBytes,
 ///        stopping at the first page that can't be read. A system call: it can't fault.
+///        Its constants are of the arguments' own type: syscall() is variadic, and clang
+///        leaves half of an int passed on the stack, as x86-64's sixth is, unset.
 SONDE_NOT_INSTRUMENTED void copyStack()
 {
     const quintptr sp = g_registers.values[EhUnwind::kStackPointer];
     iovec local = { g_stackCopy.data(), g_stackCopy.size() };
     iovec remote = { reinterpret_cast<void *>(sp), g_stackCopy.size() };
-    const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+    const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1UL, &remote, 1UL, 0UL);
     g_stackAddress = sp;
     g_stackSize = copied > 0 ? static_cast<std::size_t>(copied) : 0;
 }
@@ -229,7 +231,7 @@ bool canCopyStacks()
     std::array<unsigned char, 64> target{ };
     iovec local = { target.data(), target.size() };
     iovec remote = { source.data(), source.size() };
-    return syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0)
+    return syscall(SYS_process_vm_readv, getpid(), &local, 1UL, &remote, 1UL, 0UL)
             == static_cast<long>(target.size())
             && target[0] == 1;
 }
@@ -593,7 +595,7 @@ void unwindOwnStack(RawStack &out)
     const quintptr sp = registers.values[EhUnwind::kStackPointer];
     iovec local = { copy.data(), copy.size() };
     iovec remote = { reinterpret_cast<void *>(sp), copy.size() };
-    const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+    const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1UL, &remote, 1UL, 0UL);
     if (copied <= 0)
         return;
     RawStack whole;
@@ -2117,12 +2119,14 @@ bool isStandardLibraryFunction(const QString &name)
 }
 
 /// @brief Whether @p name is a function of a sanitizer's runtime, which is linked into the
-///        application's own module: "__tsan::ProcessPendingSignals()", "__interceptor_poll".
+///        application's own module: "__tsan::ProcessPendingSignals()", "__interceptor_poll",
+///        "sighandler(int, __sanitizer::__sanitizer_siginfo*, void*)".
 bool isSanitizerFunction(const QString &name)
 {
     static const QRegularExpression runtime(
             QStringLiteral("^_*(interceptor_|sanitizer|[atml]san|hwasan|ubsan)"));
-    return runtime.matchView(qualifiedName(name)).hasMatch();
+    return runtime.matchView(qualifiedName(name)).hasMatch()
+            || name.startsWith(QLatin1StringView("sighandler(int, __sanitizer::"));
 }
 
 /// @brief Whether @p name (demangled) is Qt's inline code or Sonde's, which a frame in the

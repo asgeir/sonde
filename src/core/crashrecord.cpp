@@ -372,7 +372,7 @@ SONDE_NOT_INSTRUMENTED void writeStack(Writer &out, const MapsScanner &maps)
         iovec local = { g_piece.data(), size };
         iovec remote = { reinterpret_cast<void *>(at), size };
         // A system call: it fails where the memory can't be read, and can't fault.
-        const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1, &remote, 1, 0);
+        const long copied = syscall(SYS_process_vm_readv, getpid(), &local, 1UL, &remote, 1UL, 0UL);
         if (copied <= 0)
             return;
         const std::size_t words = static_cast<std::size_t>(copied) / kWord;

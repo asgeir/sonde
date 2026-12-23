@@ -324,6 +324,14 @@ new fields. An event sent as a notification or a subscription has `by` only.
 - **On Windows the stack isn't `CaptureStackBackTrace()`'s,** which stops at code that QML's
   JIT compiled, but unwound with the modules' tables, and by the frame pointers there.
 
+"Copy a stack with Clang on x86-64 too" (2026-12-23):
+
+- **`syscall()` is variadic, and the copy of a stack passed it `int` constants.** The sixth goes
+  on the stack on x86-64, where Clang writes four of its eight bytes; what was left in the
+  others made the kernel refuse the call. The stall samples of design 0093 and the crash
+  record of design 0147 had it too, and fell back without a word. The test of an event's stack
+  under ThreadSanitizer, the one build with Clang on x86-64 that runs the tests, found it.
+
 ## Open questions
 
 1. The cost of Sonde's own unwinder on a live stack, and of the capture on Windows: to be
