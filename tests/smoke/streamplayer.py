@@ -202,7 +202,13 @@ def run_stream_player(env):
               "stream-player: a deadlock of 3 s is reported while it lasts")
         ongoing = ongoing_stall(client, since) or {}
         pooled = [t for t in ongoing.get("data", {}).get("threads", [])
-                  if t.get("name") == "Thread (pooled)" and "frames" in t and not t.get("idle")]
+                  if t.get("name") == "Thread (pooled)" and not t.get("idle")]
+        # ThreadSanitizer holds the signal back until the thread wakes, so there the thread is
+        # listed as not sampled, and why (as in ADeadlockShowsTheOtherThreadWaiting).
+        if "TSAN_OPTIONS" in os.environ:
+            pooled = [t for t in pooled if "didn't take the signal" in t.get("notSampled", "")]
+        else:
+            pooled = [t for t in pooled if "frames" in t]
         check(pooled, "stream-player: the event shows the pool thread waiting: "
               + ongoing.get("message", "")[-600:])
 
