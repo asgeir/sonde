@@ -127,6 +127,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     elfsymbols.cpp
     eventstack_p.h
     eventstack.cpp
+    visibility_p.h
+    visibility.cpp
     crashrecord_p.h
     crashrecord.cpp
     crashreport_p.h

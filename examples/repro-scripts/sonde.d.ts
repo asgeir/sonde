@@ -261,7 +261,7 @@ interface EventReadArgs {
     /** Only events after this one, oldest first. */
     sinceSequence?: number;
     /** Only these sources. */
-    sources?: ("stalls" | "focus" | "log" | "signals" | "handover")[];
+    sources?: ("stalls" | "focus" | "windows" | "log" | "signals" | "handover")[];
     /** With the call stacks of focus and signals. */
     stacks?: boolean;
 }
@@ -280,7 +280,7 @@ interface EventWaitArgs {
     /** Only events after this one. */
     sinceSequence?: number;
     /** Only these sources. */
-    sources?: ("stalls" | "focus" | "log" | "signals" | "handover")[];
+    sources?: ("stalls" | "focus" | "windows" | "log" | "signals" | "handover")[];
     /** Longest wait. */
     timeoutMs?: number;
 }
@@ -418,12 +418,12 @@ declare function layout_overflow(args: LayoutOverflowArgs): SondeResult;
 interface SignalWatchArgs {
     /** Object spec. */
     object: string;
-    /** Signal name. */
+    /** Signal; or visibility: widgets in it shown, hidden, deleted. */
     signal: string;
     /** Also record the slots each signal ran. */
     slots?: boolean;
 }
-/** Record each emission of one signal, with its arguments, as an event from 'signals'. */
+/** Record a signal's emissions, with arguments, as events from 'signals'. */
 declare function signal_watch(args: SignalWatchArgs): SondeResult;
 
 interface SignalUnwatchArgs {
@@ -432,7 +432,7 @@ interface SignalUnwatchArgs {
     /** From signal_watch. */
     watch?: number;
 }
-/** End a watch, or all of them. */
+/** End a watch, or all. */
 declare function signal_unwatch(args?: SignalUnwatchArgs): SondeResult;
 
 interface SignalTraceStartArgs {
@@ -449,14 +449,14 @@ interface SignalTraceStartArgs {
     /** Also record the slots each signal ran. */
     slots?: boolean;
 }
-/** Record every signal an object and those below it emit, without naming them: to see what fires when you act. */
+/** Record every signal an object and those below it emit: to see what fires when you act. */
 declare function signal_trace_start(args: SignalTraceStartArgs): SondeResult;
 
 interface SignalTraceStopArgs {
     /** From signal_trace_start. */
     trace: number;
 }
-/** End a trace and return its summary: each signal that fired, by object, with its count and first and last emission, in order. */
+/** End a trace; return each signal that fired, by object, with its count, first and last emission. */
 declare function signal_trace_stop(args: SignalTraceStopArgs): SondeResult;
 
 interface AppInfoArgs {

@@ -13,6 +13,7 @@
 #include <QtCore/QPointer>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
+#include <QtWidgets/QMenu>
 
 #include <algorithm>
 
@@ -72,6 +73,22 @@ protected:
         return form->findChild<QPushButton *>(QStringLiteral("sondeHandoverTakeBackButton"));
     }
 
+    /// @brief A menu opened by the test, closed by Escape, opened again and deleted later.
+    void menuComesAndGoes()
+    {
+        auto *menu = new QMenu(form.get());
+        menu->setObjectName(QStringLiteral("menu"));
+        menu->setWindowTitle(QStringLiteral("Menu"));
+        menu->addAction(QStringLiteral("Entry"));
+        menu->popup(form->mapToGlobal(QPoint(20, 20)));
+        ASSERT_TRUE(QTest::qWaitForWindowExposed(menu));
+        ASSERT_FALSE(fails(QStringLiteral("input_keys"),
+                           { { QStringLiteral("keys"), QStringLiteral("Escape") } }));
+        menu->popup(form->mapToGlobal(QPoint(20, 20)));
+        menu->deleteLater();
+        ASSERT_TRUE(waitUntil([this] { return events.size() >= 4; }));
+    }
+
     QList<Event> events; ///< The events collected.
     Person person; ///< At the keyboard.
 };
@@ -92,6 +109,30 @@ TEST_F(EventSchemaTest, Focus)
     edit->setFocus(Qt::MouseFocusReason);
     ASSERT_TRUE(waitUntil([this] { return events.size() >= 4; }));
     expectMatch(source);
+}
+
+// The windows source's, and a visibility watch's (design 0151).
+TEST_F(EventSchemaTest, Windows)
+{
+    const EventSource *source = watch(QStringLiteral("windows"));
+    ASSERT_TRUE(source);
+    menuComesAndGoes();
+    expectMatch(source);
+    for (const char *field : { "by", "through", "title", "deleteLater" })
+        EXPECT_TRUE(seen(QLatin1StringView(field))) << field;
+}
+
+TEST_F(EventSchemaTest, Visibility)
+{
+    const EventSource *source = watch(QStringLiteral("signals"));
+    ASSERT_TRUE(source);
+    ASSERT_FALSE(fails(QStringLiteral("signal_watch"),
+                       { { QStringLiteral("object"), QStringLiteral("form") },
+                         { QStringLiteral("signal"), QStringLiteral("visibility") } }));
+    menuComesAndGoes();
+    expectMatch(source);
+    for (const char *field : { "watch", "by", "through" })
+        EXPECT_TRUE(seen(QLatin1StringView(field))) << field;
 }
 
 TEST_F(EventSchemaTest, Handover)

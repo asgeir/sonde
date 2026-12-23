@@ -657,6 +657,21 @@ bool stallBefore(const Event &e, const QDateTime &input)
     return began.addMSecs(tick) < input && began.addMSecs(blocked) < input;
 }
 
+/// @brief Whether @p e is a window that Qt's own code showed, hid or deleted (design 0151, D5).
+///        A timer of Qt's runs what the application connected to it, and a close() that is all
+///        there is to name may be one the application queued: those aren't surely Qt's doing.
+bool closedByQt(const Event &e)
+{
+    if (e.source != QLatin1StringView("windows"))
+        return false;
+    const QString function = e.data.value(QStringLiteral("through"))
+                                     .toObject()
+                                     .value(QStringLiteral("function"))
+                                     .toString();
+    return !function.isEmpty() && !function.contains(QLatin1StringView("Timer::"))
+            && !function.contains(QLatin1StringView("::close"));
+}
+
 } // namespace
 
 Detail::InputEvents Detail::InputEvents::record(const ToolCall &call)
@@ -700,6 +715,8 @@ Detail::InputEvents::Report Detail::InputEvents::report() const
             continue; // the reply's focus line gives it
         if (stallBefore(e, m_began))
             continue; // over before the input began
+        if (closedByQt(e))
+            continue; // a menu that closed when its entry was clicked is no news
         ++r.logged;
         // A warning or an error is listed whatever its category: a steady one is how an
         // application says what went wrong, uncategorized qWarning()s among others.

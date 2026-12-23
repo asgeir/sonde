@@ -130,8 +130,29 @@ SONDE_CORE_EXPORT QString landmarkName(quintptr pc);
 ///        than the innermost event loop: what is below that didn't cause what happens now.
 /// @param signal The name of the signal whose emission the stack is of, if any: the signal's
 ///        own function, in the application's module, isn't what emitted it.
+/// @param classes The classes of the object that the event is about, if it may be going: their
+///        destructors aren't what deleted it (design 0151).
 SONDE_CORE_EXPORT int causeIn(const QJsonArray &frames, const QJsonArray &modules,
-                              const QString &signal = { });
+                              const QString &signal = { }, const QStringList &classes = { });
+
+/// @brief What decidedIn() found.
+struct Decision
+{
+    int frame = -1; ///< Index of the function of Qt's that decided to, or -1.
+    bool certain = false; ///< It did decide; else it only says how.
+    int end = 0; ///< Index of the first frame not looked at: an event loop's or Sonde's.
+    bool destroying = false; ///< The widget or window was hidden or deleted by its destructor.
+};
+
+/// @brief The function of Qt's in @p frames (named, top first, not folded) that decided to show,
+///        hide or delete something, such as QMenu::keyPressEvent() for Escape (design 0151): the
+///        nearest one that doesn't only carry it out or deliver an event. If there is none, the
+///        outermost of those that at least say how, such as QDialog::done(). It looks no
+///        further down than causeIn() does.
+SONDE_CORE_EXPORT Decision decidedIn(const QJsonArray &frames, const QJsonArray &modules);
+
+/// @brief @p name, a function's demangled name, without its parameters: "QMenu::keyPressEvent()".
+SONDE_CORE_EXPORT QString plainFunctionName(const QString &name);
 
 /// @brief @p name, a function's demangled name, with its parameters elided:
 ///        "Ns::Class::method(…) const".

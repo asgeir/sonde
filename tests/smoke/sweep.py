@@ -63,6 +63,7 @@ CALLS = {
     "layout_explain": [{"object": "<worker>"}, {"object": "<main>"}],
     "layout_overflow": [{"object": "<worker>"}, {"object": "<main>"}],
     "signal_watch": [{"object": "<worker>", "signal": "output"}, {"object": "<main>", "signal": "clicked"},
+                     {"object": "<main>", "signal": "visibility"},
                      {"object": "<worker>", "signal": "output", "slots": True}],
     "signal_unwatch": [{"all": True}],
     "signal_trace_start": [{"object": "<main>"}, {"object": "<worker>"},
@@ -188,7 +189,7 @@ def run_sweep(client, log_path, label="sweep", events=False, profile=None):
 
     if events:
         types = [t["name"] for t in client.request("events/list")["result"]["events"]]
-        check({"log", "stalls", "focus", "signals"} <= set(types),
+        check({"log", "stalls", "focus", "windows", "signals"} <= set(types),
               f"{label}: events/list has Sonde's sources ({', '.join(types)})")
         for name in types:
             # A cursor from another run: the whole buffer, marked truncated.

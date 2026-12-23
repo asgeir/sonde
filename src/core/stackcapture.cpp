@@ -22,6 +22,7 @@
 #include <iterator>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
@@ -2401,9 +2402,61 @@ bool neverCauses(QStringView function, const QString &caller)
                 && isFunction(caller, QLatin1StringView("QCoreApplication::notifyInternal2")));
 }
 
+/// @brief Whether the function @p name (demangled) is the destructor of one of @p classes.
+bool isDestructorOf(const QString &name, const QStringList &classes)
+{
+    if (classes.isEmpty())
+        return false;
+    const QString own = ownName(name);
+    return own.startsWith(QLatin1Char('~'))
+            && std::any_of(classes.cbegin(), classes.cend(), [&own](const QString &c) {
+                   return QStringView(own).mid(1)
+                           == QStringView(c).mid(c.lastIndexOf(QLatin1Char(':')) + 1);
+               });
+}
+
+/// @brief Whether the function @p name of @p module, in a stack, isn't what an application would
+///        call the cause: one of a plugin of Qt's, or the object's own destructor.
+bool isPassedOver(const QString &name, const QJsonObject &module, const QStringList &classes)
+{
+    return isQtPlugin(module) || isDestructorOf(name, classes);
+}
+
+/// @brief What a function of Qt's has to do with a widget being shown, hidden or deleted.
+enum class Part {
+    Carries, ///< Carries it out, or delivers an event: says nothing.
+    Hints, ///< Carries it out, but says how: closed, or a dialog that was done.
+    Destroys, ///< Is a widget's or window's destructor.
+    Decides, ///< Anything else: it decided to.
+};
+
+/// @brief The part of Qt's function @p function (as qualifiedName() gives it).
+Part partOf(QStringView function)
+{
+    static const QRegularExpression destroys(QStringLiteral("^(Q\\w+)::~\\1(\\(|$)"));
+    static const QRegularExpression hints(
+            QStringLiteral("^(Q\\w+::closeEvent|QDialog::(done|accept|reject)|QMenu::(popup|exec)|"
+                           "QComboBox::(showPopup|hidePopup))(\\(|$)"));
+    // Private classes have names only where Qt isn't stripped, so they never decide.
+    static const QRegularExpression carries(QStringLiteral(
+            "^(Q\\w*Private::|QWindowSystem\\w*|QWidgetWindow::|QCoreApplication::|QTest::|"
+            "QtPrivate::|QMetaObject::|QMetaMethod::|Q\\w*MetaCallEvent::|QObject::|doActivate<|"
+            "operator |"
+            "Q\\w+::(setVisible|setHidden|show|show(Normal|Maximized|Minimized|FullScreen)|hide|"
+            "close|event|notify|destroy)(\\(|$))"));
+    if (destroys.matchView(function).hasMatch())
+        return Part::Destroys;
+    if (hints.matchView(function).hasMatch())
+        return Part::Hints;
+    if (carries.matchView(function).hasMatch() || !function.startsWith(u'Q'))
+        return Part::Carries;
+    return Part::Decides;
+}
+
 } // namespace
 
-int causeIn(const QJsonArray &frames, const QJsonArray &modules, const QString &signal)
+int causeIn(const QJsonArray &frames, const QJsonArray &modules, const QString &signal,
+            const QStringList &classes)
 {
     int installed = -1; // nearest in a library of the system's that may be the application's
     int inlined = -1; // nearest in the application's module, and maybe a Qt class's
@@ -2428,7 +2481,7 @@ int causeIn(const QJsonArray &frames, const QJsonArray &modules, const QString &
             emitter = true;
             continue;
         }
-        if (isQtPlugin(module))
+        if (isPassedOver(name, module, classes))
             continue;
         if (!isLibraryFrame(frame, module)) {
             if (!qtClass.matchView(function).hasMatch())
@@ -2440,6 +2493,67 @@ int causeIn(const QJsonArray &frames, const QJsonArray &modules, const QString &
             installed = i;
     }
     return inlined >= 0 ? inlined : installed;
+}
+
+Decision decidedIn(const QJsonArray &frames, const QJsonArray &modules)
+{
+    Decision decision;
+    int hint = -1;
+    int closeEvent = -1; // the last close event's handler
+    bool carriedOut = true; // nothing but the carrying out so far
+    bool emitted = false; // the frame above is Qt's emitting a signal
+    for (int i = 0; i < frames.size(); ++i) {
+        const QJsonObject frame = frames.at(i).toObject();
+        const QString name = frame.value(QStringLiteral("name")).toString();
+        const QStringView function = qualifiedName(name);
+        const QJsonObject module =
+                modules.at(frame.value(QStringLiteral("module")).toInt(-1)).toObject();
+        if (runsEventLoop(name) || isSondes(function, module))
+            break;
+        decision.end = i + 1;
+        if (name.isEmpty()) {
+            // A stripped QtCore has no name for doActivate(), which emits signals.
+            emitted = module.value(QStringLiteral("name"))
+                              .toString()
+                              .contains(QLatin1StringView("Core"));
+            continue;
+        }
+        if (!isLibraryFrame(frame, module)) {
+            carriedOut = false; // the application's: causeIn() has it
+            continue;
+        }
+        const Part part = partOf(function);
+        // Below a close(), the close event was only its way of closing.
+        if (hint == closeEvent
+            && (isFunction(name, QLatin1StringView("QWindow::close"))
+                || isFunction(name, QLatin1StringView("QWidget::close"))))
+            hint = i;
+        // A signal's own function, or its emitter where the call to that was a jump.
+        const bool signal = std::exchange(
+                emitted,
+                function.startsWith(QLatin1StringView("doActivate<"))
+                        || isFunction(name, QLatin1StringView("QMetaObject::activate")));
+        if (part == Part::Destroys) {
+            decision.destroying = decision.destroying || carriedOut;
+        } else if (part == Part::Hints || (part == Part::Decides && signal)) {
+            hint = i;
+            if (ownName(name) == QLatin1StringView("closeEvent"))
+                closeEvent = i;
+        } else if (part == Part::Decides) {
+            decision.frame = i;
+            decision.certain = true;
+            return decision;
+        }
+    }
+    decision.frame = hint;
+    return decision;
+}
+
+QString plainFunctionName(const QString &name)
+{
+    const QStringView function = qualifiedName(name);
+    const qsizetype open = function.indexOf(QLatin1Char('('));
+    return function.left(open < 0 ? function.size() : open).toString() + QStringLiteral("()");
 }
 
 QString formatFrames(const QJsonArray &frames, const QJsonArray &modules, const QString &indent)

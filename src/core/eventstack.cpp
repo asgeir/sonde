@@ -26,6 +26,10 @@ struct NamedStack
     QJsonArray modules; ///< The modules they index.
     int cause = -1; ///< Index of the application's function, or -1 (causeIn()).
     quintptr causeAddress = 0; ///< Its return address.
+    int through = -1; ///< Index of the function of Qt's that decided to, or -1 (decidedIn()).
+    bool throughCertain = false; ///< It decided, not only carried it out.
+    int end = 0; ///< Index in the raw addresses of the first frame that isn't part of it.
+    bool destroying = false; ///< The object was being destroyed.
     quint64 mark = 0; ///< loadedModulesMark() of that address when it was named.
     int qml = -1; ///< Index of the first frame in QtQml, where QML's own frames belong; or -1.
 };
@@ -96,8 +100,10 @@ int deliveryFrames(const QJsonArray &frames, const QJsonArray &modules, bool emi
     return 0;
 }
 
-/// @brief Names @p raw, the stack of an emission of @p signal or (empty) of an event.
-std::shared_ptr<const NamedStack> nameStack(const RawStack &raw, const QString &signal)
+/// @brief Names @p raw, the stack of an emission of @p signal or (empty) of an event of an
+///        object of @p classes.
+std::shared_ptr<const NamedStack> nameStack(const RawStack &raw, const QString &signal,
+                                            const QStringList &classes)
 {
     // Not Qt's own symbols: this may be the application's main thread.
     FrameNamer namer(FrameNamer::Tables::Applications);
@@ -127,7 +133,12 @@ std::shared_ptr<const NamedStack> nameStack(const RawStack &raw, const QString &
     }
     auto stack = std::make_shared<NamedStack>();
     stack->modules = namer.modules();
-    stack->cause = causeIn(frames, stack->modules, signal);
+    stack->cause = causeIn(frames, stack->modules, signal, classes);
+    const Decision decision = decidedIn(frames, stack->modules);
+    stack->through = decision.frame;
+    stack->throughCertain = decision.certain;
+    stack->end = decision.end + skip;
+    stack->destroying = decision.destroying;
     if (stack->cause >= 0) {
         const int index = stack->cause + skip;
         stack->causeAddress = raw.pcs.at(static_cast<std::size_t>(index));
@@ -150,13 +161,14 @@ class NamedStacks
 {
 public:
     /// @brief @p raw named, by an earlier call if there was one.
-    std::shared_ptr<const NamedStack> find(const RawStack &raw, const QString &signal)
+    std::shared_ptr<const NamedStack> find(const RawStack &raw, const QString &signal,
+                                           const QStringList &classes)
     {
         QByteArray key(
                 reinterpret_cast<const char *>(
                         raw.pcs.data()), // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): the addresses as bytes
                 static_cast<qsizetype>(sizeof(quintptr)) * raw.count);
-        key += signal.toUtf8();
+        key += signal.toUtf8() + '\n' + classes.join(QLatin1Char('\n')).toUtf8();
         {
             const std::scoped_lock lock(m_mutex);
             const auto known = m_stacks.value(key);
@@ -166,7 +178,7 @@ public:
                 return known;
         }
         // Not under the lock: it can take milliseconds, and other threads emit too.
-        auto stack = nameStack(raw, signal);
+        auto stack = nameStack(raw, signal, classes);
         const std::scoped_lock lock(m_mutex);
         if (m_stacks.size() >= kMost)
             m_stacks.clear();
@@ -209,8 +221,12 @@ std::pair<QJsonArray, QJsonArray> withUsedModules(QJsonArray frames, const QJson
 
 } // namespace
 
-EventCallStack::EventCallStack(std::shared_ptr<const NamedStack> stack, QJsonArray script)
-    : m_stack(std::move(stack)), m_script(std::move(script))
+EventCallStack::EventCallStack(std::shared_ptr<const NamedStack> stack, QJsonArray script,
+                               QString handler, int handlerFrame)
+    : m_stack(std::move(stack)),
+      m_script(std::move(script)),
+      m_handler(std::move(handler)),
+      m_handlerFrame(handlerFrame)
 {
 }
 
@@ -259,6 +275,31 @@ QString EventCallStack::byText() const
     return formatFrames({ frame }, m_stack->modules, { }).simplified();
 }
 
+QJsonObject EventCallStack::through() const
+{
+    if (causedByScript() || m_stack->cause >= 0)
+        return { };
+    // Not one below a nested event loop: that didn't cause what happens in the loop.
+    if (!m_stack->throughCertain && m_handlerFrame >= 0 && m_handlerFrame < m_stack->end)
+        return { { QStringLiteral("function"), m_handler } };
+    if (m_stack->through < 0)
+        return { };
+    const QJsonObject frame = m_stack->frames.at(m_stack->through).toObject();
+    return { { QStringLiteral("function"), frame.value(QStringLiteral("name")) },
+             { QStringLiteral("module"), moduleName(frame, m_stack->modules) } };
+}
+
+QString EventCallStack::throughText() const
+{
+    const QString name = through().value(QStringLiteral("function")).toString();
+    return name.isEmpty() ? name : plainFunctionName(name);
+}
+
+bool EventCallStack::destroying() const
+{
+    return m_stack->destroying;
+}
+
 QJsonArray EventCallStack::frames() const
 {
     if (m_script.isEmpty())
@@ -288,12 +329,13 @@ Event EventCallStack::addedTo(Event event) const
 }
 
 std::optional<EventStack> EventStack::take(const void *below, const QObject *object,
-                                           const QString &signal)
+                                           const QString &signal, const QStringList &classes)
 {
     EventStack stack;
     if (!StackCapture::here(below, stack.m_raw))
         return std::nullopt;
     stack.m_signal = signal;
+    stack.m_classes = classes;
     const ScriptStacks *const script = scriptStacks().load();
     const auto *const end = std::next(stack.m_raw.pcs.data(), stack.m_raw.count);
     if (script && std::any_of(std::as_const(stack.m_raw.pcs).data(), end, [script](quintptr pc) {
@@ -304,14 +346,40 @@ std::optional<EventStack> EventStack::take(const void *below, const QObject *obj
     return stack;
 }
 
+void EventStack::setHandler(const EventStack &delivery, const QString &handler)
+{
+    // The delivery's stack starts at the filter's callers in Qt, which have returned by the
+    // time the handler runs. Below them, this stack goes on with the same calls, if and only
+    // if the delivery isn't over: another event's would have had its own stack taken.
+    constexpr int kFiltersCallers = 4;
+    // A deep stack is cut at its bottom, so this one may end first; then this many must match.
+    constexpr int kEnough = 8;
+    const auto *const mine = m_raw.pcs.data();
+    const auto *const theirs = delivery.m_raw.pcs.data();
+    for (int skip = 1; skip <= kFiltersCallers && skip < delivery.m_raw.count; ++skip) {
+        const auto *const from = std::next(theirs, skip);
+        const auto length = delivery.m_raw.count - skip;
+        for (int i = 0; i < m_raw.count; ++i) {
+            const int common = std::min(length, m_raw.count - i);
+            if (std::equal(std::next(mine, i), std::next(mine, i + common), from)
+                && (common == length || common >= kEnough)) {
+                m_handler = handler;
+                m_handlerFrame = i;
+                return;
+            }
+        }
+    }
+}
+
 std::shared_ptr<const EventCallStack> EventStack::named() const
 {
-    return std::make_shared<const EventCallStack>(namedStacks().find(m_raw, m_signal), m_script);
+    return std::make_shared<const EventCallStack>(namedStacks().find(m_raw, m_signal, m_classes),
+                                                  m_script, m_handler, m_handlerFrame);
 }
 
 void emitWithStack(EventSource *source, LogLevel level, const QString &message,
                    const QString &category, QJsonObject data,
-                   const std::optional<EventStack> &stack)
+                   const std::optional<EventStack> &stack, QtsFunction qts)
 {
     if (!stack) {
         source->emitEvent(level, message, category, data);
@@ -322,6 +390,10 @@ void emitWithStack(EventSource *source, LogLevel level, const QString &message,
     if (const QString by = named->byText(); !by.isEmpty()) {
         text += QStringLiteral("; by ") + by;
         data.insert(QStringLiteral("by"), named->by());
+    } else if (const QString through = named->throughText();
+               qts == QtsFunction::Named && !through.isEmpty()) {
+        text += QStringLiteral("; through ") + through;
+        data.insert(QStringLiteral("through"), named->through());
     }
     const Emitting before = std::exchange(emitting(), Emitting{ source->name(), named });
     source->emitEvent(level, text, category, data);
@@ -360,6 +432,19 @@ QJsonObject eventStackProperties()
                                                     "one sample of a stall's.")) },
              { QStringLiteral("modules"),
                Schema::arrayProperty(anything, QStringLiteral("The modules its frames index.")) } };
+}
+
+QJsonObject throughProperty()
+{
+    const auto text = [](const QString &what) { return Schema::property(JsonType::String, what); };
+    return closedObject(
+            { { QStringLiteral("function"), text(QStringLiteral("Its name.")) },
+              { QStringLiteral("module"),
+                text(QStringLiteral("The binary it is in; not for one that is known from the "
+                                    "event it handles.")) } },
+            { },
+            QStringLiteral("Without `by`: Qt's own function that decided to, such as "
+                           "QMenu::keyPressEvent() for Escape."));
 }
 
 void setScriptStacks(const ScriptStacks &stacks)

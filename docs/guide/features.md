@@ -132,6 +132,10 @@ for [the tour](using.md#the-tour).
 - **Which code did it:** a focus change and a watched signal name the application's
   function that caused them, in C++ or QML, and `event_read` with `stacks` has the
   whole call stack ([which code did it](tools.md#which-code-did-it))
+- **Who closed that window:** each menu, dialog and window that is shown, hidden or
+  deleted is an event that names the code behind it, or what of Qt's closed it, such as
+  Escape; a watch does the same for the widgets inside one (`event_read`, `signal_watch`;
+  [who closed that window](tools.md#who-closed-that-window))
 - **Every signal a subtree emits** while you act, in the order they began, each under
   the one it happened inside (`signal_trace_start`;
   [what fired?](tools.md#what-fired-signal_trace_start))

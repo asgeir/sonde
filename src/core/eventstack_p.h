@@ -1,8 +1,9 @@
 #pragma once
 
 /// @file eventstack_p.h
-/// @brief Private: the code behind an event (design 0150): the call stack that a focus change
-///        or a watched signal's emission happened in, and the function of the application's in it.
+/// @brief Private: the code behind an event (design 0150): the call stack that a focus change,
+///        a watched signal's emission or a window's coming and going (design 0151) happened in,
+///        and the function of the application's in it.
 
 #include "stackcapture_p.h"
 
@@ -35,13 +36,22 @@ struct NamedStack;
 class EventCallStack
 {
 public:
-    /// @brief The stack whose C++ frames are @p stack's, with QML's frames @p script.
-    EventCallStack(std::shared_ptr<const NamedStack> stack, QJsonArray script);
+    /// @brief The stack whose C++ frames are @p stack's, with QML's frames @p script, and the
+    ///        event handler @p handler known to be running, called from frame @p handlerFrame.
+    EventCallStack(std::shared_ptr<const NamedStack> stack, QJsonArray script, QString handler,
+                   int handlerFrame);
 
     /// @brief `by`, for the event's data: the application's function nearest the top, or empty.
     QJsonObject by() const;
     /// @brief The same in a few words, for the event's message: "MainWindow::save() (myapp)".
     QString byText() const;
+    /// @brief `through`, for the event's data: the function of Qt's that decided to, if none of
+    ///        the application's did; or empty (design 0151).
+    QJsonObject through() const;
+    /// @brief The same in a few words: "QMenu::keyPressEvent()".
+    QString throughText() const;
+    /// @brief Whether the object was being destroyed.
+    bool destroying() const;
     /// @brief @p event with the whole stack: in its data as `samples` and `modules`, as a
     ///        stall has them, and in its message as text.
     Event addedTo(Event event) const;
@@ -54,6 +64,8 @@ private:
 
     std::shared_ptr<const NamedStack> m_stack; ///< The C++ frames.
     QJsonArray m_script; ///< QML's: "name", "file", "line" and "qml".
+    QString m_handler; ///< The event handler that was running: "QMenu::mouseReleaseEvent()".
+    int m_handlerFrame = -1; ///< Index of its delivery among the raw addresses; -1: none known.
 };
 
 /// @brief The stack of the calling thread at the moment of an event, not named yet: taking it
@@ -67,8 +79,17 @@ public:
     /// @param object What the event is about: its QML engine is the first one asked for QML's
     ///        own stack.
     /// @param signal The name of the signal, for an emission.
+    /// @param classes The classes of @p object, if it may be being deleted: their destructors
+    ///        aren't the cause.
     static std::optional<EventStack> take(const void *below, const QObject *object,
-                                          const QString &signal = { });
+                                          const QString &signal = { },
+                                          const QStringList &classes = { });
+
+    /// @brief Says that this happened in @p handler, an event handler, if @p delivery is still
+    ///        going on: the stack taken by an event filter before Qt called the handler. It is
+    ///        what decided, where the compiler made its last call a jump and the stack doesn't
+    ///        have it (design 0151).
+    void setHandler(const EventStack &delivery, const QString &handler);
 
     /// @brief Names the frames. Any thread, and soon: a module unloaded since can't be named.
     std::shared_ptr<const EventCallStack> named() const;
@@ -77,19 +98,31 @@ private:
     RawStack m_raw; ///< The return addresses.
     QJsonArray m_script; ///< QML's own stack.
     QString m_signal; ///< As take() has it.
+    QStringList m_classes; ///< As take() has them.
+    QString m_handler; ///< As setHandler() has it.
+    int m_handlerFrame = -1; ///< Where its delivery is in m_raw, or -1.
+};
+
+/// @brief Whether an event that the application's code didn't cause names Qt's function.
+enum class QtsFunction {
+    Unnamed, ///< It says nothing (design 0150).
+    Named, ///< It ends with "; through ..." (design 0151).
 };
 
 /// @brief Emits an event from @p source, as EventSource::emitEvent() does, with @p stack: its
 ///        message and data say what caused it, and the event buffer keeps the whole stack.
 SONDE_CORE_EXPORT void emitWithStack(EventSource *source, LogLevel level, const QString &message,
                                      const QString &category, QJsonObject data,
-                                     const std::optional<EventStack> &stack);
+                                     const std::optional<EventStack> &stack,
+                                     QtsFunction qts = QtsFunction::Unnamed);
 
 /// @brief The stack of @p event, if this thread is emitting it with emitWithStack(), or null.
 std::shared_ptr<const EventCallStack> stackBeingEmitted(const Event &event);
 
 /// @brief The data properties an event with a stack may have, for its source's schema.
 SONDE_CORE_EXPORT QJsonObject eventStackProperties();
+/// @brief The data property `through`, for the sources whose events have it.
+SONDE_CORE_EXPORT QJsonObject throughProperty();
 
 /// @brief Whether @p source's events get stacks (design 0150, D2): off when the application or
 ///        the user turned stack samples off, or the source has no server. It outlives the

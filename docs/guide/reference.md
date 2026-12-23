@@ -19,7 +19,7 @@ optional.
 | `SONDE_PROFILE` | `listenFromEnvironment()`, `sonde start` | `full` (the default), `observe` or `monitor`: what the listeners' clients may do ([profiles](tools.md#profiles-an-endpoint-that-only-watches)) |
 | `SONDE_THREADED` | every `Server` created without a threading argument | `1`: start in WorkerThread mode, as `Server(ServerThreading::WorkerThread)` does ([Step 3](using.md#step-3-switch-it-on)) |
 | `SONDE_NON_NATIVE_DIALOGS` | `installStandardTools()` | `1`: use Qt's own file and colour dialogs, which the tools can reach ([Native dialogs](tools.md#native-dialogs)) |
-| `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](tools.md#where-the-main-thread-was-stack-samples)), nor of focus changes and watched signals ([which code did it](tools.md#which-code-did-it)); `main`: only the main thread's, none of the other threads ([every thread](tools.md#a-stall-that-lasts-and-every-thread)) |
+| `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](tools.md#where-the-main-thread-was-stack-samples)), nor of focus changes, windows and watched signals ([which code did it](tools.md#which-code-did-it)); `main`: only the main thread's, none of the other threads ([every thread](tools.md#a-stall-that-lasts-and-every-thread)) |
 | `SONDE_CRASH_RECORD` | `Server` (Linux, macOS) | `0`: don't record a fatal signal beside the local socket ([the application crashed](agent-loop.md#the-application-crashed)) |
 | `SONDE_STACK_SAMPLES_SIGNAL` | `Server` (Linux) | The signal to sample the main thread with, instead of `SIGURG` (or `SIGRTMIN + 3` when the application handles `SIGURG`); no other is tried ([stack samples](tools.md#where-the-main-thread-was-stack-samples)) |
 | `SONDE_ACTIVATE_INSIDE_QT` | `input_keys`, `input_text`, `input_drag` | `0` stops the keyboard tools and `input_drag` making a window active inside Qt when the application is in the background, for an application that misbehaves when its window gains and loses focus. They then act on the inactive window, and say what that changed (designs [0079](../design/0079-activating-a-window-inside-qt.md) and [0141](../design/0141-a-drag-from-the-background.md), [tools.md](tools.md#when-the-window-isnt-active)) |
@@ -555,7 +555,7 @@ is still Beta ([design 0075](../design/0075-the-events-extension.md);
 versions don't get it; they keep the log notifications and `event_wait`.
 
 - **Each event source is an event type**, named as the source: `log`,
-  `stalls`, `focus`, `signals`, `handover`, and each source you add with
+  `stalls`, `focus`, `windows`, `signals`, `handover`, and each source you add with
   `Server::addEventSource()`. `events/list` lists them. A type's arguments are
   the filters `minLevel`, `category` (exact), `contains` and `regex`. Its
   payload is the event as `event_read` shows it, without the source and the

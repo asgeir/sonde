@@ -463,6 +463,10 @@ TEST(EventSchemas, Signals)
     const QSet<QString> fields = fieldsOf(all);
     const QJsonObject properties =
             Detail::eventDataSchema(source).value(QStringLiteral("properties")).toObject();
-    for (const QString &field : properties.keys())
-        EXPECT_TRUE(fields.contains(field)) << field.toStdString();
+    for (const QString &field : properties.keys()) {
+        // Only what is watched for its visibility has it: the GUI tests' part of the schema.
+        if (field != QLatin1StringView("through")) {
+            EXPECT_TRUE(fields.contains(field)) << field.toStdString();
+        }
+    }
 }

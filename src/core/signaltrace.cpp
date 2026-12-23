@@ -3628,8 +3628,8 @@ void installSignalTraceTools(Server &server, EventSource *events,
     trace.profile = ToolProfile::Observe;
     trace.title = QStringLiteral("Trace signals");
     trace.description = QStringLiteral(
-            "Record every signal an object and those below it emit, without naming them: to "
-            "see what fires when you act.");
+            "Record every signal an object and those below it emit: to see what fires "
+            "when you act.");
     trace.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
@@ -3660,8 +3660,8 @@ void installSignalTraceTools(Server &server, EventSource *events,
     stop.profile = ToolProfile::Observe;
     stop.title = QStringLiteral("Stop a signal trace");
     stop.description = QStringLiteral(
-            "End a trace and return its summary: each signal that fired, by object, with its "
-            "count and first and last emission, in order.");
+            "End a trace; return each signal that fired, by object, with its count, first "
+            "and last emission.");
     stop.inputSchema = Schema::object(
             { { QStringLiteral("trace"),
                 Schema::property(JsonType::Integer, QStringLiteral("From signal_trace_start.")) } },

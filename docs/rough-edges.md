@@ -25,22 +25,6 @@ the entry links to it.
   Sonde's input waited with `state_wait` (4 calls, 5 `sleep`s); the runs that drove with
   xdotool slept as before.
 
-- **2026-12-19: no call stack behind an event, so agents leave Sonde for gdb.** In the
-  same test, four Sonde runs saw the event that mattered (focus moving to the wrong
-  widget, a view becoming active) in `event_read {sources: [focus]}` or a signal trace,
-  then attached gdb, or logged a backtrace and rebuilt, to learn what caused it: the focus
-  event says where focus went and why (the reason), not from where in the code. Stack
-  samples exist for stalls only. Fix: an opt-in stack on focus events and on
-  `signal_watch` emissions (the main thread's stack at the moment, symbolised as the stall
-  samples are); it needs a design, for its cost and for where the symbols come from.
-  Design 0134's measurement (2026-12-20) again: two of three runs on a drag bug used gdb
-  on `QMenu::hideEvent` to learn what closed a menu, and one asked for a watch for what
-  hides or destroys a widget, covering widgets created after it starts.
-  Focus events and watched signals name the code that caused them since "Name the code
-  behind an event (0150)" (2026-12-23), with the whole stack in `event_read`
-  ([0150](design/0150-the-code-behind-an-event.md)). Left: that watch, for what shows,
-  hides or destroys a widget.
-
 - **2026-12-19: `signal_trace`'s summary is mostly QAction noise in a large application.**
   In the same test, a trace on a text editor's view during one Ctrl+F gave about 190
   emissions, most of them QActions' `enabledChanged` and `changed`, and about 2000 objects
@@ -96,6 +80,23 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-19: no call stack behind an event, so agents leave Sonde for gdb.** In the
+  same test, four Sonde runs saw the event that mattered (focus moving to the wrong
+  widget, a view becoming active) in `event_read {sources: [focus]}` or a signal trace,
+  then attached gdb, or logged a backtrace and rebuilt, to learn what caused it: the focus
+  event says where focus went and why (the reason), not from where in the code. Stack
+  samples exist for stalls only. Fix: an opt-in stack on focus events and on
+  `signal_watch` emissions (the main thread's stack at the moment, symbolised as the stall
+  samples are); it needs a design, for its cost and for where the symbols come from.
+  Design 0134's measurement (2026-12-20) again: two of three runs on a drag bug used gdb
+  on `QMenu::hideEvent` to learn what closed a menu, and one asked for a watch for what
+  hides or destroys a widget, covering widgets created after it starts.
+  Focus events and watched signals name the code that caused them since "Name the code
+  behind an event (0150)" (2026-12-23), with the whole stack in `event_read`
+  ([0150](design/0150-the-code-behind-an-event.md)). The watch followed in "Say which
+  code shows, hides and deletes a window (0151)" (2026-12-23): the `windows` source, and
+  `signal_watch` of `visibility` ([0151](design/0151-who-closed-that-window.md)).
 
 - **2026-12-22: `object_inspect` with `properties` leaves out the object's thread.** In tour
   runs 5 and 6, the guide asked `object_inspect {"object": "processor", "properties":
