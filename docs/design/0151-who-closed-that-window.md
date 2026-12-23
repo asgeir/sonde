@@ -294,8 +294,9 @@ the Linux image; CI adds Windows:
 "Tell a deleted window from a hidden one on Windows (0151)" (2026-12-23), after CI's first run:
 
 - **On Windows, Qt's destructors are told by their exports.** Qt comes without its PDBs, so its
-  frames had no names there, and every deletion was reported as "hidden". A frame of a module
-  without a PDB is now named if it is an exported destructor's: if its function, by the unwind
+  frames had no names there, and every deletion was reported as "hidden". The four that
+  hide a visible window (`QWidget`'s, `QDialog`'s, `QWindow`'s and `QQuickWindow`'s) are now
+  known as the event loop's functions already were: the frame's function, by the unwind
   tables, starts just where the export does. Whatever the platform, an object that is no longer
   of its own class is being deleted, too.
 

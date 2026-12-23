@@ -1753,9 +1753,7 @@ FrameFacts frameFacts(quintptr address, bool readTable)
     if (!readTable)
         return { };
     // Without a PDB, DbgHelp gives the nearest exported name, however far away: names
-    // are taken only from modules whose PDB is loaded, and only within the symbol. The one
-    // exception is an exported destructor that starts just where the frame's function does,
-    // which tells a window that is deleted from one that is hidden (design 0151).
+    // are taken only from modules whose PDB is loaded, and only within the symbol.
     const HANDLE process = dbgHelpSession();
     if (process == nullptr)
         return { };
@@ -1783,15 +1781,10 @@ FrameFacts frameFacts(quintptr address, bool readTable)
     }
     IMAGEHLP_MODULEW64 module = { };
     module.SizeOfStruct = sizeof(module);
-    if (!SymGetModuleInfoW64(process, address, &module))
+    if (!SymGetModuleInfoW64(process, address, &module) || module.SymType != SymPdb)
         return { };
     FrameFacts f;
     f.name = QString::fromWCharArray(symbol->Name, static_cast<int>(symbol->NameLen));
-    if (module.SymType != SymPdb) {
-        const bool exact = f.name.contains(QLatin1StringView("::~"))
-                && functionEntry(address) == static_cast<quintptr>(symbol->Address);
-        return exact ? f : FrameFacts{ };
-    }
     IMAGEHLP_LINEW64 line = { };
     line.SizeOfStruct = sizeof(line);
     DWORD column = 0;
@@ -1883,9 +1876,29 @@ QString landmarkName([[maybe_unused]] quintptr pc)
         return found;
     }();
     const quintptr start = functionEntry(pc - 1);
+    if (start == 0)
+        return { };
     for (std::size_t i = 0; i < starts.size(); ++i) {
-        if (start != 0 && starts[i] == start)
+        if (starts[i] == start)
             return QString::fromLatin1(kLandmarks[i].name);
+    }
+    // The destructors that hide a visible window (design 0151). Sonde::Core doesn't link their
+    // libraries, so they are looked for in the module that the frame is in.
+    static constexpr std::array<Landmark, 4> kDestructors{ {
+            { "??1QWidget@@UEAA@XZ", "QWidget::~QWidget()" },
+            { "??1QDialog@@UEAA@XZ", "QDialog::~QDialog()" },
+            { "??1QWindow@@UEAA@XZ", "QWindow::~QWindow()" },
+            { "??1QQuickWindow@@UEAA@XZ", "QQuickWindow::~QQuickWindow()" },
+    } };
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                            reinterpret_cast<LPCWSTR>(start), &module)) {
+        return { };
+    }
+    const auto release = qScopeGuard([module] { FreeLibrary(module); });
+    for (const Landmark &destructor : kDestructors) {
+        if (exportedFunction(module, destructor.exported) == start)
+            return QString::fromLatin1(destructor.name);
     }
 #  endif
     return { };

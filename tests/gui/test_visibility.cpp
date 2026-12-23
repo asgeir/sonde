@@ -96,6 +96,16 @@ protected:
             lines << e.toObject().value(QStringLiteral("message")).toString();
         return lines.join(u'\n').toStdString();
     }
+    /// @brief The events after @p since with their stacks, for a failure's message.
+    std::string stacksAfter(qint64 since)
+    {
+        const QJsonObject result =
+                call(QStringLiteral("event_read"),
+                     { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("windows") } },
+                       { QStringLiteral("sinceSequence"), since },
+                       { QStringLiteral("stacks"), true } });
+        return messages(data(result).value(QStringLiteral("events")).toArray());
+    }
     /// @brief The messages without the ids and the code behind them.
     static std::string what(const QJsonArray &events)
     {
@@ -263,7 +273,7 @@ TEST_F(VisibilityWidgetsTest, ADialogAcceptedByItsButtonIsQtsDoing)
     const QJsonArray events = eventsAfter(since);
     ASSERT_EQ(events.size(), 1) << messages(events);
     EXPECT_NE(messages(events).find("Button::mouseReleaseEvent()"), std::string::npos)
-            << messages(events);
+            << stacksAfter(since);
 }
 
 // What was handling an event isn't blamed for what happens in an event loop it runs, nor after
@@ -361,7 +371,7 @@ TEST_F(VisibilityWidgetsTest, AWindowWithManyChildrenIsOneEvent)
     showForTheUser(window);
     since = now();
     deleteForTheUser(window);
-    EXPECT_EQ(what(eventsAfter(since)), "QWidget#many deleted");
+    EXPECT_EQ(what(eventsAfter(since)), "QWidget#many deleted") << stacksAfter(since);
 }
 
 // A dialog goes with the window that it belongs to.
@@ -375,7 +385,7 @@ TEST_F(VisibilityWidgetsTest, AWindowTakesItsDialogsWithIt)
     dialog->show();
     const qint64 since = now();
     deleteForTheUser(window);
-    EXPECT_EQ(what(eventsAfter(since)), "QWidget#owner deleted");
+    EXPECT_EQ(what(eventsAfter(since)), "QWidget#owner deleted") << stacksAfter(since);
 }
 
 TEST_F(VisibilityWidgetsTest, AVisibleDialogGoesWithAPanelThatIsntReported)
@@ -386,7 +396,7 @@ TEST_F(VisibilityWidgetsTest, AVisibleDialogGoesWithAPanelThatIsntReported)
     dialog->show();
     const qint64 since = now();
     deleteForTheUser(panel);
-    EXPECT_EQ(what(eventsAfter(since)), "QDialog#orphan deleted");
+    EXPECT_EQ(what(eventsAfter(since)), "QDialog#orphan deleted") << stacksAfter(since);
 }
 
 TEST_F(VisibilityWidgetsTest, MinimisingIsNotHiding)
