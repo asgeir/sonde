@@ -59,7 +59,8 @@ TEST(EventCause, NothingBelowTheEventLoop)
          { QStringLiteral("QEventLoop::exec(QFlags<QEventLoop::ProcessEventsFlag>)"),
            QStringLiteral("QEventDispatcherGlib::processEvents(QFlags<int>)"),
            QStringLiteral("QCoreApplication::processEvents(QFlags<int>)"),
-           QStringLiteral("g_main_context_dispatch") }) {
+           QStringLiteral("g_main_context_dispatch"), QStringLiteral("QEventLoop::exec"),
+           QStringLiteral("QEventDispatcherWin32::processEvents") }) {
         const QJsonArray frames{ frame(1, QStringLiteral("QObject::event(QEvent*)")),
                                  frame(1, loop), frame(0, QStringLiteral("main")) };
         EXPECT_EQ(Detail::causeIn(frames, someModules()), -1) << loop.toStdString();
@@ -72,6 +73,22 @@ TEST(EventCause, NotTheApplicationsNotifyNorAPlatformPlugin)
                              frame(0, QStringLiteral("MyApplication::notify(QObject*, QEvent*)")),
                              frame(0, QStringLiteral("Window::open()")) };
     EXPECT_EQ(Detail::causeIn(frames, someModules()), 2);
+}
+
+// DbgHelp's names, on Windows: no parameters, and a space in "`anonymous namespace'".
+TEST(EventCause, NamesAsDbgHelpWritesThem)
+{
+    const QJsonObject tool = frame(0, QStringLiteral("Sonde::`anonymous namespace'::clickAt"));
+    const QJsonObject own = frame(0, QStringLiteral("`anonymous namespace'::Form::save"));
+    const QJsonObject emission = frame(0, QStringLiteral("`anonymous namespace'::Form::changed"));
+    const QJsonObject notify = frame(0, QStringLiteral("MyApplication::notify"));
+    const QJsonObject internal =
+            frame(1, QStringLiteral("QCoreApplication::notifyInternal2(QObject*, QEvent*)"));
+    EXPECT_EQ(Detail::causeIn({ tool, own }, someModules()), -1);
+    EXPECT_EQ(Detail::causeIn({ emission, own }, someModules(), QStringLiteral("changed")), 1);
+    EXPECT_EQ(Detail::causeIn({ notify, internal, own }, someModules()), 2);
+    // Another notify() is the application's code like any other.
+    EXPECT_EQ(Detail::causeIn({ notify, own }, someModules()), 0);
 }
 
 TEST(EventCause, NotTheSignalsOwnFunction)

@@ -154,10 +154,19 @@ protected:
                 .value(QStringLiteral("frames"))
                 .toArray();
     }
-    /// @brief @p event as text, for a failure's message.
+    /// @brief Whether `by` of @p event is @p name's function: on Windows, names have no
+    ///        parameters.
+    static bool isBy(const QJsonObject &event, QLatin1StringView name)
+    {
+        return function(event).section(u'(', 0, -2).endsWith(name)
+                || function(event).endsWith(name);
+    }
+    /// @brief @p event as text, for a failure's message: its `by`, and its own message, which
+    ///        has the stack if it was asked for.
     static std::string shown(const QJsonObject &event)
     {
-        return QJsonDocument(event).toJson().toStdString();
+        return QJsonDocument(by(event)).toJson(QJsonDocument::Compact).toStdString() + "\n"
+                + event.value(QStringLiteral("message")).toString().toStdString();
     }
     /// @brief Watches @p signal of @p object.
     void watch(const QString &object, const QString &signal)
@@ -243,7 +252,7 @@ TEST_F(EventStacksWidgetsTest, AClickThatMovesFocusNamesNobody)
     const qint64 since = now();
     ASSERT_FALSE(fails(QStringLiteral("input_click"),
                        { { QStringLiteral("object"), QStringLiteral("edit") } }));
-    const QJsonObject event = focusAfter(since);
+    const QJsonObject event = focusAfter(since, true);
     EXPECT_TRUE(event.value(QStringLiteral("message"))
                         .toString()
                         .contains(QStringLiteral("MouseFocusReason")))
@@ -251,6 +260,17 @@ TEST_F(EventStacksWidgetsTest, AClickThatMovesFocusNamesNobody)
     EXPECT_TRUE(by(event).isEmpty()) << shown(event);
     EXPECT_FALSE(event.value(QStringLiteral("message")).toString().contains(QStringLiteral("; by")))
             << shown(event);
+}
+
+// The code that runs an event loop, here for a while at most, is under whatever happens in it.
+TEST_F(EventStacksWidgetsTest, QueuedWorkNamesNobody)
+{
+    const qint64 since = now();
+    QMetaObject::invokeMethod(check, "setFocus", Qt::QueuedConnection);
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    const QJsonObject event = focusAfter(since, true);
+    EXPECT_FALSE(frames(event).isEmpty()) << shown(event);
+    EXPECT_TRUE(by(event).isEmpty()) << shown(event);
 }
 
 // The function that decided where focus ended up, not the one that moved it first.
@@ -293,7 +313,7 @@ TEST_F(EventStacksWidgetsTest, AnApplicationsOwnSignalNamesItsCaller)
     const qint64 since = now();
     emitter.change();
     const QJsonObject event = eventsAfter(since, QStringLiteral("signals")).first().toObject();
-    EXPECT_TRUE(function(event).contains(QStringLiteral("Emitter::change("))) << shown(event);
+    EXPECT_TRUE(isBy(event, QLatin1StringView("Emitter::change"))) << shown(event);
 }
 
 // The event is made on the main thread; the stack is the emitting thread's.
@@ -310,7 +330,7 @@ TEST_F(EventStacksWidgetsTest, AWorkersEmissionHasTheWorkersStack)
     ASSERT_TRUE(worker->wait());
     const QJsonObject event =
             eventsAfter(since, QStringLiteral("signals"), true).first().toObject();
-    EXPECT_TRUE(function(event).contains(QStringLiteral("Emitter::change("))) << shown(event);
+    EXPECT_TRUE(isBy(event, QLatin1StringView("Emitter::change"))) << shown(event);
     const QJsonArray stack = frames(event);
     EXPECT_FALSE(std::any_of(stack.begin(), stack.end(), [](const auto &frame) {
         return frame.toObject()
@@ -454,7 +474,7 @@ TEST_F(EventStacksTest, CppThatQmlCalledComesFirst)
                     QStringLiteral("script.js"));
     const QJsonObject event =
             eventsAfter(since, QStringLiteral("signals"), true).first().toObject();
-    EXPECT_TRUE(function(event).contains(QStringLiteral("Emitter::change("))) << shown(event);
+    EXPECT_TRUE(isBy(event, QLatin1StringView("Emitter::change"))) << shown(event);
     const QJsonArray stack = frames(event);
     EXPECT_TRUE(std::any_of(stack.begin(), stack.end(), [](const auto &frame) {
         return frame.toObject().value(QStringLiteral("name")).toString()

@@ -299,6 +299,16 @@ new fields. An event sent as a notification or a subscription has `by` only.
   images dyld reports as removed.
 - **Windows** is built and tested only by CI.
 
+"Read Windows' function names in an event's stack (0150)" (2026-12-23):
+
+- **DbgHelp writes names differently:** without parameters, and with a space in
+  `` `anonymous namespace' ``. A static Sonde's own functions weren't recognised by them, so a
+  tool's click was blamed on Sonde's code in the application's module. CI's first run on
+  Windows found it.
+- **`QEventDispatcherWin32::processEvents()` is one of the functions named without Qt's PDBs,**
+  as the overloads of `QCoreApplication::processEvents()` with a time limit don't go through
+  the others.
+
 ## Open questions
 
 1. The cost of Sonde's own unwinder on a live stack, and of the capture on Windows: to be

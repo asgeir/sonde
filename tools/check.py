@@ -287,7 +287,7 @@ def build():
     return done(start, run(["cmake", "--build", str(build_dir())]))
 
 
-def failed_test_output(ctest_output):
+def failed_test_output(ctest_output, lines=300):
     """The output of each failed test in a ctest --output-on-failure run: the result line and
     the block printed under it, which ctest keeps together even in a parallel run."""
     result_line = re.compile(r"^\s*\d+/\d+ Test\s+#\d+:")
@@ -303,7 +303,12 @@ def failed_test_output(ctest_output):
             current.append(line)
     if current:
         blocks.append(current)
-    return [line for block in blocks for line in block]
+    # Every failed test gets a share, its start (the first failed check) and its end: the last
+    # lines alone may be one test's, without what failed in it.
+    share = max(20, lines // max(1, len(blocks)))
+    return [line for block in blocks for line in
+            (block if len(block) <= share else
+             [*block[:share // 2], f"    ... {len(block) - share} lines ...", *block[-(share - share // 2):]])]
 
 
 def unit_tests():
@@ -324,7 +329,7 @@ def unit_tests():
             "They passed when run again on their own: look for a timing assumption, such as a "
             "fixed wait, a port or file shared with a test running at the same time, or a "
             "callback that runs on another thread.")
-    show_failure(["Failed:", *failed, hint, "", *failed_test_output(result.stdout)[-120:]])
+    show_failure(["Failed:", *failed, hint, "", *failed_test_output(result.stdout)])
     return done(start, False)
 
 
