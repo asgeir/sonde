@@ -2,7 +2,7 @@
 
 # Checking changes over steps and time
 
-Read this for waiting for the application, what a step changed, whether a value changes smoothly, what a signal is connected to, whether it fired and what fired, and applications with worker threads. Sections of Sonde's guides, as of Sonde 1.21.0.
+Read this for waiting for the application, what a step changed, whether a value changes smoothly, what a signal is connected to, whether it fired and what fired, and applications with worker threads. Sections of Sonde's guides, as of Sonde 1.22.0.
 
 ## Waiting for the application
 
@@ -17,7 +17,7 @@ Rather than sleeping, wait for what you need:
 
 A spec that doesn't parse, or is empty, fails at once, rather than waiting
 for an object it can never match
-([0092](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0092-tools-that-do-what-they-say.md)).
+([0092](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0092-tools-that-do-what-they-say.md)).
 
 The object is looked up again every 50 ms, so it may appear later. The
 default timeout is 5 seconds (`timeoutMs`, at most 60). A timeout is not an
@@ -34,8 +34,8 @@ commands sent back to back may otherwise do nothing.
 The input tools (`input_click`, `input_drag`, `input_keys`, `input_move`,
 `input_scroll`, `input_text`), `object_invoke` and `object_set` end their
 replies with what they changed in the window, compared after the settle time
-(design [0130](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0130-what-an-input-changed.md)), and what was logged
-meanwhile (design [0131](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0131-what-an-input-logged.md)). In the widgets
+(design [0130](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0130-what-an-input-changed.md)), and what was logged
+meanwhile (design [0131](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0131-what-an-input-logged.md)). In the widgets
 demo, with "Ada" typed and Shout checked, a click on Greet:
 
 ```
@@ -68,7 +68,7 @@ status bar's message, as `currentMessage`, though that isn't a property. It
 doesn't read the C++ properties of the application's own classes, or of a library such as
 KDE Frameworks: reading a property runs its getter, and an application's
 getter may expect to be called only the ways the application calls it
-(design [0133](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0133-getters-an-input-reads.md)). A label or a
+(design [0133](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0133-getters-an-input-reads.md)). A label or a
 control that shows such a value still changes; `state_snapshot` and
 `state_diff` read every property, when asked.
 
@@ -79,7 +79,7 @@ input. QActions are left out too: what an action's state does shows in the
 buttons and menu entries that show it. In a large application, those are
 most of a window: of the 626 objects in a text editor's window, 164 are
 compared (design
-[0137](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0137-what-an-input-compares-in-a-large-window.md)).
+[0137](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0137-what-an-input-compares-in-a-large-window.md)).
 
 The reply shows ten changes, and the structured content's `changes` says how
 many there are. The window as it was before the input is kept as the
@@ -90,7 +90,7 @@ more than 500 objects to compare isn't compared, and the reply says so: use
 takes longer than 100 ms to read before the input, on a slow machine or in a
 Debug build: the comparison runs on the application's GUI thread, and the
 budget keeps it from freezing the application (design
-[0138](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0138-how-long-an-input-may-compare.md)). `object_invoke` and
+[0138](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0138-how-long-an-input-may-compare.md)). `object_invoke` and
 `object_set` compare the window of the object they act on; for an object in
 no window, such as a model, they compare every visible window. On an object
 of another thread they say nothing of what changed.
@@ -220,7 +220,7 @@ signals:
 It reads Qt's private lists, through a copy of their layout that Sonde
 checks against the running Qt before it relies on it. If the check fails, the
 reply says that connections aren't listed, and why, and gives the rest (design
-[0125](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0125-what-a-signal-is-connected-to.md)).
+[0125](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0125-what-a-signal-is-connected-to.md)).
 
 In structured content each signal is `{"signature", "connections": [...]}`,
 with `fromQml` and `sondes` counts where there are any; each connection is
@@ -291,7 +291,7 @@ sonde signal_trace_stop '{"trace": 1}'
   was left out.
 - The summary names each object as it was when the trace started.
 - **The order is the order in which signals began** (design
-  [0086](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0086-traces-in-the-order-signals-began.md)). A signal
+  [0086](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0086-traces-in-the-order-signals-began.md)). A signal
   emitted inside a slot is listed after the signal that called the slot, and
   indented under it; its event has `"in"`, the number of that emission. On
   the tour's Add button, with an empty name:
@@ -308,7 +308,7 @@ sonde signal_trace_stop '{"trace": 1}'
   thread only. Sonde uses Qt's signal-spy callbacks for this, while a trace
   runs.
 - **What QML does for a signal is inside it too** (design
-  [0095](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0095-qml-inside-its-signal.md)): what an `onClicked:`
+  [0095](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0095-qml-inside-its-signal.md)): what an `onClicked:`
   handler emits, and the bindings that follow, are indented under `clicked`,
   before the slots connected in C++. A binding's `Changed` is under the change
   it follows. Clicking the QML demo's Greet button, traced from `mainWindow`
@@ -340,7 +340,7 @@ sonde signal_trace_stop '{"trace": 1}'
 Give `"slots": true` to `signal_trace_start` or `signal_watch`, and Sonde
 also records each *delivery* of the signal: the receiver, the slot where Qt
 says which, the connection type, the thread it ran on, when it began and how
-long it took (design [0103](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0103-slots-in-signal-traces.md)). Each
+long it took (design [0103](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0103-slots-in-signal-traces.md)). Each
 delivery names the emission that caused it, and what a slot emits is listed
 under it, so the summary reads as a tree that crosses threads. On the stream
 player, whose scaler hands each frame to the video buffer on the buffer's
@@ -404,7 +404,7 @@ slot with its count, and each signal's row says how many connections it had
   demangled name, shortened ("lambda in MainWindow::setUp()"), and for a
   member-function pointer the member function's
   ("Player::Stage::input(Player::Media const&)"; a virtual one is "a virtual
-  member function of Player::Stage", [0113](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0113-naming-a-member-function-slot.md));
+  member function of Player::Stage", [0113](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0113-naming-a-member-function-slot.md));
   on Linux, where a function's name is often not exported, a module and an
   offset, as stack samples give.
 - **Across threads.** What a queued slot emits is followed, even when its
@@ -412,7 +412,7 @@ slot with its count, and each signal's row says how many connections it had
   200 such records a trace; the rest are counted. A followed signal's row
   has no `connected` or `unseen`: Sonde counts a signal's connections only
   where it is connected to it itself, which is what makes counting safe
-  while other threads connect and emit ([0107](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0107-counting-connections-safely.md)).
+  while other threads connect and emit ([0107](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0107-counting-connections-safely.md)).
   What a nested event loop
   in a slot runs (a dialog's `exec()`) isn't counted as caused by that slot.
 - **Which emission.** A queued delivery is tied to its emission by order,
@@ -442,11 +442,11 @@ slot with its count, and each signal's row says how many connections it had
 
 Sonde reads and drives the application from its main thread. Objects that
 live on other threads are seen when the application names them (design
-[0059](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0059-objects-on-worker-threads.md)):
+[0059](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0059-objects-on-worker-threads.md)):
 
 - **Finding them:** Sonde finds only objects that hang off the main thread's
   tree. An application hands it its worker objects with a roots provider
-  ([extending.md](https://github.com/asgeir/sonde/blob/v1.21.0/docs/guide/extending.md#objects-on-worker-threads)). `object_tree`
+  ([extending.md](https://github.com/asgeir/sonde/blob/v1.22.0/docs/guide/extending.md#objects-on-worker-threads)). `object_tree`
   then shows each with its thread, and doesn't list what is below it:
 
   ```text
@@ -457,7 +457,7 @@ live on other threads are seen when the application names them (design
   `[property=value]` part doesn't match it, since that would read it from the
   main thread. Sonde reads the name on the object's own thread, the first time
   it sees the object, and follows it when it changes there (design
-  [0119](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0119-names-of-other-threads-objects.md)): the first call
+  [0119](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0119-names-of-other-threads-objects.md)): the first call
   after such an object appears waits for that, usually a few milliseconds. A
   thread that runs no event loop and pumps no port never answers: its objects
   show their class with "name unknown", and a spec by name says why it
@@ -485,7 +485,7 @@ live on other threads are seen when the application names them (design
 - **Threads without an event loop:** a thread that pumps a
   `Sonde::ThreadPort` is reached through it, and one that publishes a
   `Sonde::Snapshot` shows its values with their age
-  ([extending.md](https://github.com/asgeir/sonde/blob/v1.21.0/docs/guide/extending.md#threads-without-an-event-loop)). Without
+  ([extending.md](https://github.com/asgeir/sonde/blob/v1.22.0/docs/guide/extending.md#threads-without-an-event-loop)). Without
   either, it shows only through its stack in a long stall.
 - **Freezes:** `stalls` events are about the main thread. A stall that
   lasts 2 s is reported while it lasts, with every other thread's stack, so
@@ -496,8 +496,8 @@ live on other threads are seen when the application names them (design
 For a thread with no event loop, or a plain `std::thread`, give a
 main-thread object properties that read its state safely, such as counters
 kept in atomics, and log what it does. The
-[stream-player example](https://github.com/asgeir/sonde/blob/v1.21.0/examples/stream-player/README.md), a media
+[stream-player example](https://github.com/asgeir/sonde/blob/v1.22.0/examples/stream-player/README.md), a media
 pipeline on several kinds of worker thread, does all of this. Design
-[0057](https://github.com/asgeir/sonde/blob/v1.21.0/docs/design/0057-a-pipeline-with-worker-threads.md) used it in
-[a field test](https://github.com/asgeir/sonde/blob/v1.21.0/docs/field-tests/stream-player.md) of what agents need from
+[0057](https://github.com/asgeir/sonde/blob/v1.22.0/docs/design/0057-a-pipeline-with-worker-threads.md) used it in
+[a field test](https://github.com/asgeir/sonde/blob/v1.22.0/docs/field-tests/stream-player.md) of what agents need from
 Sonde in such applications.
