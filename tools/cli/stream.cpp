@@ -134,8 +134,10 @@ void Stream::connectLocal()
             waitFor(m_socket.get(), QDeadlineTimer(kConnectTimeoutMs), kConnectTimeoutMs,
                     &QLocalSocket::connected, &QLocalSocket::errorOccurred);
         }
-        if (m_socket->state() == QLocalSocket::ConnectedState)
+        if (m_socket->state() == QLocalSocket::ConnectedState) {
+            m_listener = LocalName::listenerOf(m_socket->socketDescriptor());
             return;
+        }
         const bool stillConnecting = m_socket->state() == QLocalSocket::ConnectingState;
         const QLocalSocket::LocalSocketError error = m_socket->error();
         const QString reason = m_socket->errorString();
@@ -222,7 +224,9 @@ void Stream::closedEarly()
                      .arg(m_process->exitCode()),
              1);
     }
-    fail(QStringLiteral("the server at %1 closed the connection before answering").arg(describe()),
+    const QString why = CrashReport::cutOff(m_target.local, m_listener).text;
+    fail(QStringLiteral("the server at %1 closed the connection before answering").arg(describe())
+                 + (why.isEmpty() ? QString() : u'\n' + why),
          1);
 }
 

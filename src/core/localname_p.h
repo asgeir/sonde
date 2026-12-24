@@ -34,6 +34,8 @@
 #  include <fcntl.h>
 #  if defined(Q_OS_MACOS)
 #    include <libproc.h>
+#    include <sys/proc.h>
+#    include <sys/sysctl.h>
 #  endif
 #endif
 
@@ -99,7 +101,32 @@ inline qint64 listenerOf(qintptr descriptor)
 #endif
 }
 
-/// @brief Whether process @p pid exists (one of another user's counts).
+/// @brief Whether process @p pid has ended and waits only for its parent to ask how: nothing of
+///        it is left but its number.
+inline bool isZombie(qint64 pid)
+{
+#if defined(Q_OS_LINUX)
+    QFile stat(QStringLiteral("/proc/%1/stat").arg(pid));
+    if (!stat.open(QIODevice::ReadOnly))
+        return false;
+    // "123 (name) Z ...": the name may have anything in it, also a parenthesis.
+    const QByteArray line = stat.read(1024);
+    const qsizetype name = line.lastIndexOf(')');
+    return name >= 0 && line.mid(name + 2, 1) == "Z";
+#elif defined(Q_OS_MACOS)
+    std::array<int, 4> which{ CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid) };
+    kinfo_proc facts = { };
+    std::size_t size = sizeof(facts);
+    return sysctl(which.data(), static_cast<unsigned>(which.size()), &facts, &size, nullptr, 0) == 0
+            && size == sizeof(facts) && facts.kp_proc.p_stat == SZOMB;
+#else
+    Q_UNUSED(pid);
+    return false;
+#endif
+}
+
+/// @brief Whether process @p pid runs (one of another user's counts; one that ended and that its
+///        parent hasn't asked about doesn't).
 inline bool isAlive(qint64 pid)
 {
     if (pid <= 0)
@@ -112,7 +139,7 @@ inline bool isAlive(qint64 pid)
     CloseHandle(process);
     return running;
 #else
-    return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+    return (kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM) && !isZombie(pid);
 #endif
 }
 

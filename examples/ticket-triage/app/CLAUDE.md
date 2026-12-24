@@ -26,7 +26,8 @@ saying it works.
   from an empty list.
 - **Talk to it through the `chores` MCP tools** (`mcp__chores__*`). They
   survive restarts. A call that fails with "closed the connection before
-  answering" was cut off by a restart; send it again.
+  answering" was cut off by a restart; send it again. One that says the
+  application crashed, don't.
 - **Screenshots to keep** (for a ticket, say): `mkdir -p shots`, then
   `sonde --image shots/NAME.png window_screenshot '{"window": "choresWindow"}'`
   saves one as a file.

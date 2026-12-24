@@ -26,7 +26,10 @@ skill says `sonde restart` and `sonde stop`; the MCP tools work the same.
 - **Is the user running it?** On a copy the user started (from their IDE, perhaps in
   the debugger), look with read-only tools, and don't click or change anything until
   they say so.
-- **Is it a crash?** Use the debugger; Sonde can't pause the application.
+- **Did it crash?** The answer to the call that crashed it says so, and where, with the
+  functions' names on Linux. `sonde symbolize` on the file it names gives files and lines:
+  run it before you start the application again. For variables, or to stop at a breakpoint,
+  use the debugger; Sonde can't pause the application.
 
 ## When you need more
 
@@ -64,7 +67,7 @@ one you need, when you need it:
   `sonde bridge`, so they survive restarts. Each tool describes itself; read the
   descriptions, because there is usually a tool that checks what you want without
   asking the user. A call that fails with "closed the connection before answering" was
-  cut off by a restart; send it again.
+  cut off by a restart; send it again. One that says the application crashed, don't.
 - **Only if those tools aren't connected,** use `sonde <tool> '<json>'`. It finds this
   checkout's copy by itself (`sonde endpoint` shows where). Run `sonde describe` first:
   it gives what the server tells every client (object specs, waiting, checking results)

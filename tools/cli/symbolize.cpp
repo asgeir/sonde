@@ -159,6 +159,7 @@ struct Named
     QString name; ///< Empty if unknown.
     QString file; ///< Empty if unknown.
     int line = 0; ///< 0 if unknown.
+    bool certain = false; ///< The address is within the function's size, in a stripped file.
 };
 
 /// @brief Runs @p program with @p args, returning its standard output, or nothing.
@@ -219,6 +220,46 @@ std::optional<QList<Named>> nameInElf(const QString &path, const QStringList &ad
         return out;
     }
     return std::nullopt;
+}
+
+/// @brief The names in @p named, or none if no tool gave any, with those that the ELF file
+///        @p path, linked at @p linkedBase, exports for @p addresses (as hex) in place of the
+///        guesses of a tool that has no symbol table to go by (design 0153).
+std::optional<QList<Named>> withExportedNames(std::optional<QList<Named>> named,
+                                              const QString &path, quint64 linkedBase,
+                                              const QStringList &addresses)
+{
+#if defined(Q_OS_LINUX)
+    namespace Table = Sonde::Detail::ElfTable;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return named;
+    const auto header = Table::headerOf(file);
+    if (!header)
+        return named;
+    const Table::Table functions = Table::functionsOf(file, *header, true);
+    if (!named)
+        named.emplace();
+    while (named->size() < addresses.size())
+        named->append(Named());
+    for (qsizetype i = 0; i < addresses.size(); ++i) {
+        Named n = named->at(i);
+        if (!n.file.isEmpty())
+            continue; // from debug information
+        const QByteArray name =
+                Table::nameAt(functions, addresses.at(i).toULongLong(nullptr, 16) - linkedBase);
+        if (name.isEmpty())
+            continue;
+        n.name = Sonde::Detail::demangled(name.constData());
+        n.certain = true;
+        named->replace(i, n);
+    }
+#else
+    Q_UNUSED(path);
+    Q_UNUSED(linkedBase);
+    Q_UNUSED(addresses);
+#endif
+    return named;
 }
 
 /// @brief Names @p addresses (as loaded at @p base, as hex) in the Mach-O file @p path,
@@ -396,8 +437,8 @@ std::pair<QList<Spot>, QStringList> unnamedFrames(const QJsonArray &samples, int
 }
 
 /// @brief Puts the names in @p named into the frames of @p samples at @p spots. Without a
-///        full symbol table (@p symbolTable false), only names with a source line are sure;
-///        the others are left out. @return How many were left out.
+///        full symbol table (@p symbolTable false), only names with a source line, or that the
+///        file exports, are sure; the others are left out. @return How many were left out.
 int applyNames(QJsonArray &samples, const QList<Spot> &spots, const QList<Named> &named,
                bool symbolTable)
 {
@@ -406,7 +447,7 @@ int applyNames(QJsonArray &samples, const QList<Spot> &spots, const QList<Named>
         const Named &n = named.at(i);
         if (n.name.isEmpty())
             continue;
-        if (!symbolTable && n.file.isEmpty()) {
+        if (!symbolTable && n.file.isEmpty() && !n.certain) {
             ++guesses;
             continue;
         }
@@ -503,9 +544,11 @@ QJsonObject nameFrames(QJsonObject stall, QStringList &notes)
             notes << why;
             continue;
         }
-        const auto named = elf
+        auto named = elf
                 ? nameInElf(path, addresses)
                 : nameInMachO(path, QStringLiteral("0x") + QString::number(base, 16), addresses);
+        if (elf && !(named && facts.symbolTable))
+            named = withExportedNames(std::move(named), path, facts.linkedBase, addresses);
         if (!named) {
             notes << QStringLiteral("%1: no tool to name its frames (%2)")
                              .arg(module.value(QStringLiteral("name")).toString(),

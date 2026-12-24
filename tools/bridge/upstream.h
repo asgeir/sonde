@@ -73,6 +73,9 @@ public:
     ///        crashed, with the signal and where, or was killed; empty if nothing says
     ///        (design 0139).
     virtual QString endedNote() const { return { }; }
+    /// @brief Why the connection closed during a call, once closed() was called: that the
+    ///        application crashed, or was stopped; empty if nothing says (design 0153).
+    virtual CrashReport::CutOff cutOff() const { return { }; }
     /// @brief Once for each copy that couldn't listen on the name because the process this
     ///        connection reaches holds it: a note saying so; otherwise empty (design 0105).
     virtual QString staleNote() { return { }; }
@@ -95,6 +98,7 @@ public:
     {
         QObject::connect(&m_socket, &QLocalSocket::connected, [this] {
             m_holder = LocalName::listenerOf(m_socket.socketDescriptor());
+            m_lastHolder = m_holder;
             opened();
         });
         QObject::connect(&m_socket, &QLocalSocket::disconnected, [this] {
@@ -159,6 +163,10 @@ public:
         return refusal.isEmpty() ? why : why + u' ' + refusal;
     }
     QString endedNote() const override { return CrashReport::endedNote(m_name); }
+    CrashReport::CutOff cutOff() const override
+    {
+        return CrashReport::cutOff(m_name, m_lastHolder);
+    }
     QString refusalNote() const override
     {
         const auto refusal = LocalName::readRefusal(m_name);
@@ -183,6 +191,7 @@ private:
     QString m_name; ///< Server name or socket path.
     QLocalSocket m_socket; ///< The connection.
     qint64 m_holder = -1; ///< The process at the other end, while connected, if known.
+    qint64 m_lastHolder = -1; ///< The same, kept once the connection has closed.
     QDateTime m_noted; ///< The refusal staleNote() last told of.
 };
 

@@ -22,7 +22,9 @@
 #  include <csignal>
 #  include <ctime>
 #  include <fcntl.h>
+#  include <poll.h>
 #  include <pthread.h>
+#  include <sys/stat.h>
 #  include <unistd.h>
 #endif
 #if defined(Q_OS_LINUX)
@@ -72,6 +74,15 @@ struct Installation
     QStringList sockets; ///< Each as install() was given it.
     bool installed = false; ///< Whether the handlers are installed.
 };
+/// @brief What standard error was when the handlers were installed: a file's device and inode,
+///        and whether it was open. Written before the handlers are installed, then only read.
+struct LogFile
+{
+    dev_t device = 0; ///< Its device.
+    ino_t inode = 0; ///< Its inode.
+    bool open = false; ///< Whether there was one.
+};
+LogFile g_log;
 Installation g_installation; // NOLINT(bugprone-throwing-static-initialization): empty
 
 /// @brief Guards g_installation, and installing and removing the handlers, which happen on
@@ -517,6 +528,57 @@ SONDE_NOT_INSTRUMENTED const char *recordOnce(int sig, const void *context)
     return nullptr;
 }
 
+/// @brief The name of signal @p sig, one of kSignals.
+SONDE_NOT_INSTRUMENTED const char *nameOf(int sig)
+{
+    switch (sig) {
+    case SIGSEGV:
+        return "SIGSEGV";
+    case SIGBUS:
+        return "SIGBUS";
+    case SIGILL:
+        return "SIGILL";
+    case SIGFPE:
+        return "SIGFPE";
+    default:
+        return "SIGABRT";
+    }
+}
+
+/// @brief Whether a line can be written to standard error: it is still the file it was, not
+///        one of the application's that was given its number, and takes a line without waiting.
+SONDE_NOT_INSTRUMENTED bool logTakesALine()
+{
+    struct stat facts = { };
+    if (!g_log.open || ::fstat(STDERR_FILENO, &facts) != 0 || facts.st_dev != g_log.device
+        || facts.st_ino != g_log.inode) {
+        return false;
+    }
+    // A pipe that is full would hold the crash up; one that nobody reads would end the
+    // application by SIGPIPE.
+    pollfd error = { STDERR_FILENO, POLLOUT, 0 };
+    return ::poll(&error, 1, 0) == 1 && error.revents == POLLOUT;
+}
+
+/// @brief Says in the application's log that signal @p sig came, and that the stack is in the
+///        record at @p path (design 0153); @p handled if a handler of the application's own is
+///        called next, which may repair the fault.
+SONDE_NOT_INSTRUMENTED void sayInLog(int sig, const char *path, bool handled)
+{
+    // A pipe that has room for anything has room for this much, and Writer's buffer too.
+    constexpr std::size_t kLine = 512;
+    constexpr std::size_t kWords = 160; // more than the words around the path
+    if (!logTakesALine())
+        return;
+    Writer out(STDERR_FILENO);
+    out.text(handled ? "Sonde: the application got a " : "Sonde: the application crashed: ")
+            .text(nameOf(sig))
+            .text(handled ? ", which its own handler takes next." : ".");
+    if (2 * std::strlen(path) + kWords <= kLine)
+        out.text(" The stack is in ").text(path).text(": sonde symbolize ").text(path);
+    out.text("\n");
+}
+
 /// @brief Removes the record at @p path, which this thread wrote: the application goes on.
 SONDE_NOT_INSTRUMENTED void forgetRecord(const char *path)
 {
@@ -579,6 +641,10 @@ SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *contex
     } else {
         sigaction(sig, &previous, nullptr);
     }
+    const bool ignored =
+            previous.sa_handler == SIG_IGN && !isFault(sig, info, context) && sig != SIGABRT;
+    if (record != nullptr && !ignored)
+        sayInLog(sig, record, callsHandler(previous));
     errno = savedErrno;
     if (callsHandler(previous)) {
         // As the kernel would call it: once only, or with the signals it asked for blocked.
@@ -608,7 +674,7 @@ SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *contex
         errno = afterErrno;
         return;
     }
-    if (previous.sa_handler == SIG_IGN && !isFault(sig, info, context) && sig != SIGABRT) {
+    if (ignored) {
         if (record != nullptr)
             forgetRecord(record);
         handedOn.store(false);
@@ -651,6 +717,9 @@ void installNow()
     }();
     Q_UNUSED(registered);
 #  endif
+    struct stat facts = { };
+    if (::fstat(STDERR_FILENO, &facts) == 0)
+        g_log = { facts.st_dev, facts.st_ino, true };
     struct sigaction sa = { };
     sa.sa_sigaction = onFatalSignal;
     sa.sa_flags = SA_SIGINFO | SA_ONSTACK;

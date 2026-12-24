@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **The call that a crash cuts off says so**
-  ([0153](design/0153-the-call-that-crashed-it.md)): its answer says that the application
-  crashed and where, with the functions' names on Linux, and the application's log gets a
-  line.
+Nothing: the next item is below.
 
 ## Next
 

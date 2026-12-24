@@ -7,6 +7,7 @@
 #include "commands.h"
 #include "common.h"
 #include "completion.h"
+#include "crashreport_p.h"
 #include "describe.h"
 #include "endpoints.h"
 #include "manpage.h"
@@ -19,6 +20,7 @@
 #include "project.h"
 #include "run.h"
 #include "stackcapture_p.h"
+#include "stream.h"
 #include "symbolize.h"
 #include "trust_p.h"
 #include "trustcommand.h"
@@ -43,6 +45,8 @@
 #include <ctime>
 #include <QtCore/QtEndian>
 #include <QtNetwork/QHostAddress>
+#include <QtNetwork/QLocalServer>
+#include <QtNetwork/QLocalSocket>
 #include <QtNetwork/QTcpServer>
 
 #include <gtest/gtest.h>
@@ -1886,3 +1890,52 @@ TEST(LocalCalls, SondeLocalOutsideAProjectNamesOnlyTheVariable)
               QStringLiteral("nothing is listening at the local socket '%1' (from SONDE_LOCAL)")
                       .arg(name));
 }
+
+#if !defined(Q_OS_WIN)
+// Design 0153: a call that the application's crash cuts off says so. The server here is this
+// process, which leaves a crash's record and closes the connection.
+TEST(StreamClient, ACallThatACrashCutsOffSaysSo)
+{
+    const QString name = SondeTest::uniqueName(QStringLiteral("cut"));
+    QLocalServer listener;
+    ASSERT_TRUE(listener.listen(name));
+    const QString path = listener.fullServerName();
+    Sonde::LocalName::writeMarker(path, QCoreApplication::applicationPid());
+    QObject::connect(&listener, &QLocalServer::newConnection, &listener, [&listener, &path] {
+        QLocalSocket *const peer = listener.nextPendingConnection();
+        QObject::connect(peer, &QLocalSocket::readyRead, peer, [peer, &path] {
+            while (peer->canReadLine()) {
+                const QJsonObject message = QJsonDocument::fromJson(peer->readLine()).object();
+                if (message.value(QStringLiteral("method")) == QLatin1String("tools/call")) {
+                    QFile record(Sonde::CrashReport::path(path));
+                    ASSERT_TRUE(record.open(QIODevice::WriteOnly));
+                    record.write(QByteArray(Sonde::CrashReport::kHeader) + "\npid "
+                                 + QByteArray::number(QCoreApplication::applicationPid())
+                                 + "\nsignal 11\ntime 1\n");
+                    record.close();
+                    peer->disconnectFromServer();
+                    return;
+                }
+                const QJsonObject reply{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
+                                         { QStringLiteral("id"),
+                                           message.value(QStringLiteral("id")) },
+                                         { QStringLiteral("result"), QJsonObject() } };
+                if (message.contains(QStringLiteral("id")))
+                    peer->write(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
+            }
+        });
+    });
+    StreamTarget target;
+    target.local = name;
+    const QString said = failure([&target] {
+        Stream(target).request(QStringLiteral("tools/call"),
+                               { { QStringLiteral("name"), QStringLiteral("crash") } }, 5000);
+    });
+    EXPECT_TRUE(said.contains(QStringLiteral("closed the connection before answering")))
+            << said.toStdString();
+    EXPECT_TRUE(said.contains(QStringLiteral("crashed during this call: SIGSEGV")))
+            << said.toStdString();
+    QFile::remove(Sonde::CrashReport::path(path));
+    QFile::remove(Sonde::LocalName::markerPath(path));
+}
+#endif

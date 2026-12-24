@@ -40,9 +40,11 @@ void spin(int ms);
 QString uniqueName(const QString &prefix);
 
 /// @brief Runs @p program with @p args, and the environment "NAME=value" @p env added, for
-///        the crash record's tests: no sanitizer handles its signals.
+///        the crash record's tests: no sanitizer handles its signals. What it writes on
+///        standard error goes to the file @p errors, if given.
 /// @return Whether a signal ended it.
-bool runToCrash(const QString &program, const QStringList &args, const QStringList &env);
+bool runToCrash(const QString &program, const QStringList &args, const QStringList &env,
+                const QString &errors = { });
 
 /// @brief Concatenates the text blocks of a tool result's content array; for a result with
 ///        structured content, its `$message`, then its other fields as indented JSON, then

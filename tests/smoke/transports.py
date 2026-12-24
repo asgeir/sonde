@@ -279,6 +279,43 @@ def run_bridge_application_exits(env):
         bridge.close()
 
 
+def run_crash_during_call(env):
+    """The call that a crash cuts off says that the application crashed, and where (design 0153)."""
+    if os.name == "nt":
+        return
+    print("a crash during a call")
+    local = LOCAL + "-crashes"
+    env = {k: v for k, v in env.items() if k != "SONDE_CRASH_RECORD"}
+
+    demo = subprocess.Popen([program(DEMO), "--local", local], env=env,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    # --answer-after: as in run_bridge_application_exits().
+    bridge = StdioClient([program(BRIDGE), "--reconnect", "--answer-after", "20", local], stderr=subprocess.DEVNULL)
+    try:
+        bridge.send(initialize("smoke"))
+        r, _ = bridge.receive(lambda m: m.get("id") == 1)
+        check(r is not None and "result" in r, "initialize through the bridge")
+        bridge.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        bridge.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                     "params": {"name": "event_wait", "arguments": {"contains": "never", "timeoutMs": 60000}}})
+        bridge.send({"jsonrpc": "2.0", "id": 3, "method": "ping"})
+        bridge.receive(lambda m: m.get("id") == 3)
+        demo.send_signal(signal.SIGSEGV)  # nobody waits for it: it stays a zombie
+        r, _ = bridge.receive(lambda m: m.get("id") == 2)
+        message = (r or {}).get("error", {}).get("message", "")
+        check("crashed during this call: SIGSEGV" in message and "Where: " in message
+              and "send the request again" not in message,
+              f"the bridge says that the call crashed it, and where ({message})")
+        _, errors = demo.communicate(timeout=10)
+        check(errors.count("Sonde: the application crashed: SIGSEGV") == 1,
+              f"and the application's log says it once ({errors[-300:]!r})")
+    finally:
+        if demo.poll() is None:
+            demo.kill()
+        demo.communicate(timeout=10)
+        bridge.close()
+
+
 def run_reconnect(env, project=False):
     """sonde-bridge --reconnect: one client connection across application restarts. With
     project, the same bridge in sonde's process: `sonde bridge` on a project (design 0030)."""
@@ -324,6 +361,9 @@ def run_reconnect(env, project=False):
         r, _ = receive(lambda m: m.get("id") == 3)
         check(r is not None and r.get("error", {}).get("code") == -32000,
               f"a request left unanswered by the exit gets an error ({r})")
+        if os.name != "nt":  # no record of the listener there
+            check("no record of a crash" in r["error"]["message"] and "send the request again" in r["error"]["message"],
+                  f"which says that it was stopped, not that it crashed ({r})")
         check(bridge.proc.poll() is None, "the bridge keeps running while the application is away")
 
         # A request sent while the application is away is held until it is back.

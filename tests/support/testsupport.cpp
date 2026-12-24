@@ -29,7 +29,8 @@ void reportCrashesOnStderr()
 #endif
 }
 
-bool runToCrash(const QString &program, const QStringList &args, const QStringList &env)
+bool runToCrash(const QString &program, const QStringList &args, const QStringList &env,
+                const QString &errors)
 {
     QProcess child;
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
@@ -47,7 +48,11 @@ bool runToCrash(const QString &program, const QStringList &args, const QStringLi
     for (const QString &pair : env)
         environment.insert(pair.section(u'=', 0, 0), pair.section(u'=', 1));
     child.setProcessEnvironment(environment);
-    child.setProcessChannelMode(QProcess::ForwardedChannels);
+    if (errors.isEmpty()) {
+        child.setProcessChannelMode(QProcess::ForwardedChannels);
+    } else {
+        child.setStandardErrorFile(errors);
+    }
     child.start(program, args);
     return child.waitForFinished(30'000) && child.exitStatus() == QProcess::CrashExit;
 }

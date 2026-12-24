@@ -123,6 +123,9 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     ehunwind.cpp
     stackcapture_p.h
     stackcapture.cpp
+    elftable_p.h
+    demangle_p.h
+    librarymodule_p.h
     elfsymbols_p.h
     elfsymbols.cpp
     eventstack_p.h

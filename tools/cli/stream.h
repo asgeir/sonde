@@ -91,6 +91,7 @@ private:
 
     StreamTarget m_target; ///< Where it connects.
     std::unique_ptr<QLocalSocket> m_socket; ///< With `--local`: the connection.
+    qint64 m_listener = -1; ///< With `--local`: the process connected to, if known.
     std::unique_ptr<QProcess> m_process; ///< With `--docker`: docker exec ... sonde-bridge.
     QString m_containerId; ///< With `--docker`: the container found.
     QByteArray m_buffer; ///< Read but not yet a whole line.

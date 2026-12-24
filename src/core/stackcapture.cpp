@@ -2,8 +2,10 @@
 /// @brief Private: Sonde::Detail::StackCapture, FrameNamer and formatSamples() (design 0016).
 
 #include "stackcapture_p.h"
+#include "demangle_p.h"
 #include "ehunwind_p.h"
 #include "elfsymbols_p.h"
+#include "librarymodule_p.h"
 
 #include <QtCore/QHash>
 #include <QtCore/QScopeGuard>
@@ -26,7 +28,6 @@
 #include <vector>
 
 #if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
-#  include <cxxabi.h>
 #  include <dlfcn.h>
 #  include <pthread.h>
 #endif
@@ -75,18 +76,6 @@ QString hex(quintptr value)
 {
     return QStringLiteral("0x") + QString::number(value, 16);
 }
-
-#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
-/// @brief @p name demangled, or as it is if it isn't a mangled C++ name.
-QString demangled(const char *name)
-{
-    int status = 0;
-    char *plain = abi::__cxa_demangle(name, nullptr, nullptr, &status);
-    const QString result = QString::fromUtf8(status == 0 && plain ? plain : name);
-    std::free(plain); // NOLINT(cppcoreguidelines-no-malloc): __cxa_demangle's buffer
-    return result;
-}
-#endif
 
 /// @brief The address to look up for frame @p index: a return address points after its
 ///        call, so the call is in the byte before it. Frame 0 is where the thread was.
@@ -2137,55 +2126,17 @@ QString shortName(const QString &name)
     return name.left(open + 1) + QChar(0x2026) + name.mid(close);
 }
 
-/// @brief Whether @p path (lower case, with '/') is a library that Homebrew or MacPorts has
-///        installed, as Linux's package managers do in /usr/lib. A program there isn't one.
-bool isPackagedLibrary(const QString &path)
-{
-    static const std::array<QLatin1StringView, 4> prefixes{
-        QLatin1StringView("/opt/homebrew/"),
-        QLatin1StringView("/usr/local/cellar/"),
-        QLatin1StringView("/usr/local/opt/"),
-        QLatin1StringView("/opt/local/"),
-    };
-    return path.contains(QLatin1StringView("/lib/"))
-            && std::any_of(prefixes.cbegin(), prefixes.cend(),
-                           [&path](QLatin1StringView p) { return path.startsWith(p); });
-}
-
 /// @brief Whether @p module (an entry of FrameNamer::modules()) is by its name Qt's, Sonde's or a
 ///        runtime of the compiler's, wherever it is installed.
 bool isKnownLibrary(const QJsonObject &module)
 {
-    const QString name = module.value(QStringLiteral("name")).toString().toLower();
-    // Qt: libQt6Core.so.6, Qt6Core.dll, QtCore (in QtCore.framework).
-    static const QRegularExpression qt(QStringLiteral("^(lib)?qt\\d*[a-z]"));
-    if (qt.match(name).hasMatch())
-        return true;
-    // Sonde's own libraries (design 0085): libSondeCore.so.1, SondeCore.dll and so on.
-    static const QRegularExpression sonde(
-            QStringLiteral("^(lib)?sonde(core|gui|widgets|quick|embedded)([._-]|$)"));
-    if (sonde.match(name).hasMatch())
-        return true;
-    // The C and C++ runtimes, wherever they are installed.
-    static const QRegularExpression runtime(QStringLiteral(
-            "^(libc\\+\\+|libc\\+\\+abi|libstdc\\+\\+|libgcc_s|libc|libm|libpthread|ld-linux|"
-            "msvcp\\d+|vcruntime\\d+|ucrtbase|libunwind|lib(a|hwa|l|t|ub)san)[._-]"));
-    return runtime.match(name).hasMatch();
+    return Detail::isKnownLibrary(module.value(QStringLiteral("name")).toString());
 }
 
 /// @brief Whether @p module is where the system's libraries are installed.
 bool isInSystemFolder(const QJsonObject &module)
 {
-    const QString path =
-            QDir::fromNativeSeparators(module.value(QStringLiteral("path")).toString()).toLower();
-    static const std::array<QLatin1StringView, 6> systemDirs{
-        QLatin1StringView("/usr/lib/"),   QLatin1StringView("/lib/"),
-        QLatin1StringView("/lib64/"),     QLatin1StringView("/system/"),
-        QLatin1StringView("c:/windows/"), QLatin1StringView("/usr/lib64/"),
-    };
-    return isPackagedLibrary(path)
-            || std::any_of(systemDirs.cbegin(), systemDirs.cend(),
-                           [&path](QLatin1StringView dir) { return path.startsWith(dir); });
+    return Detail::isInSystemFolder(module.value(QStringLiteral("path")).toString());
 }
 
 /// @brief Whether @p module (an entry of FrameNamer::modules()) is Qt's or the system's.

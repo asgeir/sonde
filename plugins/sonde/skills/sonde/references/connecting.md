@@ -51,7 +51,8 @@ agent's MCP connection survives restarts:
 
 - **A request the application didn't get to answer** gets a JSON-RPC error
   saying the application closed the connection. The agent sees that and
-  tries again.
+  tries again. If the application crashed, the error says so, and where
+  ([the application crashed](#the-application-crashed)).
 - **Requests sent while the application is away** are held for up to 15
   seconds (`--hold SECONDS` to change it), then answered with an error saying
   the application isn't running. So a call made just after `sonde
@@ -256,9 +257,10 @@ reconnect the server once (in Claude Code, `/mcp`).
 
 **A tool call failed with "The application closed the connection before
 answering".** The application exited or restarted while the call was in
-progress. That's expected after a restart; send it again. If it happens
-without a restart, the application crashed: see
-[the application crashed](#the-application-crashed).
+progress. That's expected after a restart; send it again. If the application
+crashed during the call, the message says that instead, and where: don't send
+the call again before that is fixed (see
+[the application crashed](#the-application-crashed)).
 
 **`sonde status` says "not running" while the copy it started runs.**
 `sonde` stops only the process it started: it records the process's id with
@@ -281,17 +283,30 @@ instead. `sonde` starts local processes only.
 On Linux and macOS, when the application listens on a local socket and is
 stopped by a fatal signal (`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE` or
 `SIGABRT`), Sonde writes down the signal and the crashed thread's stack in a
-file beside the socket, `NAME.crash`. Then `sonde`, `sonde status` and
-`sonde-bridge` say so where they would only say that nothing listens:
+file beside the socket, `NAME.crash`. The call that was in progress is answered from it,
+through `sonde-bridge` and by `sonde` alike, so the agent that crashed the application learns
+it from that call:
 
 ```text
-local socket 'myapp-1a2b': nothing listens on it
-The application (pid 4711) crashed: SIGSEGV, a bad memory access, at 10:12:39 UTC. Where: myapp+0x3d40, in QtCore+0x2a4d08, ..., and on. To name the frames: sonde symbolize /tmp/myapp-1a2b.crash
+$ sonde --local myapp-1a2b input_click '{"object": "#total"}'
+sonde: the server at the local socket 'myapp-1a2b' closed the connection before answering
+The application (pid 2467) crashed during this call: SIGSEGV, a bad memory access, at 21:07:34 UTC. Where: OrderView::showTotal() (myapp), …, in libQt6Core.so.6.8.2+0x1c2958, in QAbstractButton::clicked(bool) (libQt6Widgets.so.6.8.2), in libQt6Widgets.so.6.8.2+0x2c0080, in libQt6Widgets.so.6.8.2+0x2c1144, and on. For files and lines, before the application starts again: `sonde symbolize /tmp/myapp-1a2b.crash`.
 ```
 
-`sonde symbolize` with that file names the frames, with file and line, as it
-does a stall's ([stack samples](events.md#where-the-main-thread-was-stack-samples)).
-If a library was rebuilt after the crash, its frames stay unnamed.
+A call made afterwards, and `sonde status`, say it too while nothing listens on the socket.
+The application's own log gets a line, on standard error: `Sonde: the application crashed:
+SIGSEGV. The stack is in …`. If the application has a handler for the signal, the line says
+that the handler takes it next, since that may repair the fault. Nothing is written if
+standard error is a pipe that is full, or has become another file since the start.
+
+The message shows the first five frames, then the application's own function nearest to them.
+On Linux it names the functions: yours if your binary isn't stripped, and of a stripped
+library those that it exports. A frame that nothing names for certain stays an offset, as all
+do on macOS. `sonde symbolize` with the file names what it can of those, and gives file and
+line, as it does for a stall ([stack
+samples](events.md#where-the-main-thread-was-stack-samples)). Run it before you start the
+application again, which removes the record. If a library was rebuilt after the crash, its
+frames stay unnamed.
 
 On Linux, the stack is unwound when the record is first read, by whichever of these
 commands does it, from the application's own files. It goes on through JavaScript that
@@ -325,11 +340,12 @@ The file is readable by your user only. It holds the process's memory map and, o
 until it is first read, addresses from up to 1 MiB of the crashed thread's stack: those of
 code and of the stack itself. What else is on the stack, such as text, passwords and other
 values, is left out. A new copy listening on the socket removes it. Set
-`SONDE_CRASH_RECORD=0` for the application to leave the handler out. A
+`SONDE_CRASH_RECORD=0` for the application to leave the handler, and the line in the log, out. A
 debugger sees the signal before any handler, so a crash under a debugger
 stops there as before (design
-[0139](https://github.com/asgeir/sonde/blob/v1.24.0/docs/design/0139-saying-that-the-application-crashed.md), and
-[0147](https://github.com/asgeir/sonde/blob/v1.24.0/docs/design/0147-unwinding-a-crash-afterwards.md) for the stack on Linux).
+[0139](https://github.com/asgeir/sonde/blob/v1.24.0/docs/design/0139-saying-that-the-application-crashed.md);
+[0147](https://github.com/asgeir/sonde/blob/v1.24.0/docs/design/0147-unwinding-a-crash-afterwards.md) for the stack on Linux, and
+[0153](https://github.com/asgeir/sonde/blob/v1.24.0/docs/design/0153-the-call-that-crashed-it.md) for what the message says).
 
 ## If the main thread blocks: WorkerThread mode
 
