@@ -6,6 +6,7 @@
 | **Created** | 2026-12-22 |
 | **Updated** | 2026-12-22 |
 | **Updates** | [0085](0085-folding-qt-and-sonde-frames.md) (folding samples), [0131](0131-what-an-input-logged.md) (what an input logged) |
+| **Updated by** | [0152](0152-a-stall-in-fewer-frames.md) (`app_status`'s recent stalls) |
 | **Implemented in** | "Make stall replies smaller (0149)" (2026-12-22) |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples), [0040](0040-what-the-model-sees.md) (what the model sees), [0061](0061-stalls-while-they-last-and-every-thread.md) (stalls while they last), [the tour runs](../field-tests/tour-runs.md#run-5-after-the-fixes), [rough edges](../rough-edges.md#open) (2026-12-22) |
 
