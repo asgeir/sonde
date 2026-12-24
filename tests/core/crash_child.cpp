@@ -1,11 +1,12 @@
 /// @file crash_child.cpp
 /// @brief A program that listens on a local socket and then crashes, for the crash record's
 ///        tests (design 0139). `crash_child NAME [chain FILE | repair | moved |
-///        flagged | link TARGET RECORD | once FILE]`: with chain, it
+///        flagged | sent | link TARGET RECORD | once FILE]`: with chain, it
 ///        installs a SIGSEGV handler of its own first, which writes FILE and puts back the
 ///        default action, as KCrash would; with repair, one that repairs the fault, so that
 ///        the program goes on and ends with 0, as a language runtime's does; with moved, it
 ///        listens on another name first; with flagged, the default action has SA_SIGINFO; with
+///        sent, it sends itself SIGSEGV instead of faulting, and ends with 0 if it lives; with
 ///        link, RECORD is a link to TARGET when it crashes; with once,
 ///        as chain, with a handler installed for one signal (SA_RESETHAND) that only returns.
 ///        On Linux, `NAME (frames | overflow | badstack | smash | null | text) FILE` too, each
@@ -277,6 +278,13 @@ int main(int argc, char **argv)
             QFile::link(args.at(3), args.at(4));
 #if defined(Q_OS_LINUX)
         crashAs(args.value(2));
+#endif
+#if !defined(Q_OS_WIN)
+        if (args.value(2) == QLatin1String("sent")) {
+            (void)::kill(::getpid(), SIGSEGV);
+            QTimer::singleShot(200, qApp, [] { QCoreApplication::exit(0); });
+            return;
+        }
 #endif
         sondeCrashChildFaults();
     });

@@ -12,14 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-24: on a Mac, the first SIGSEGV that is sent to an application doesn't end it.**
-  Trying design 0153 with acme-orders: `kill -SEGV PID` left it running and answering calls,
-  with a `NAME.crash` beside its socket, and only a second one ended it. A real fault, and
-  SIGABRT, end it as they should. Sonde's handler (`onFatalSignal()` in `crashrecord.cpp`)
-  returns so that a fault happens again, and seems to take the sent signal for one
-  (`isFault()`; which code macOS gives it isn't checked yet). Fix: tell the two apart, and
-  test it with a signal that is sent.
-
 - **2026-12-24: when the application crashes during a call, Sonde says only that the connection
   closed.** In a field test, two of four agents crashed the application with their first fix,
   in the drop of an `input_drag`. The reply said the connection had closed, and the
@@ -105,6 +97,14 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-24: on a Mac, the first SIGSEGV that is sent to an application doesn't end it.**
+  Trying design 0153 with acme-orders: `kill -SEGV PID` left it running and answering calls,
+  with a `NAME.crash` beside its socket, and only a second one ended it. Sonde's handler
+  returns so that a fault happens again, and macOS gives a sent signal a fault's code, with
+  no sender. Fixed in "End the application on a fault's signal that is sent, on macOS"
+  (2026-12-24), on Apple silicon: the thread's exception state says that it was in a system
+  call. On an Intel Mac, where this can't be tried here, it is as before.
 
 - **2026-12-24: a library of one's own in a system folder is taken for the system's.** Trying
   the events' stacks on a large application whose framework was built from source and

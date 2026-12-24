@@ -355,6 +355,15 @@ TEST(CrashRecord, AFatalSignalIsRecordedBesideTheSocket)
     removeLeftovers(n);
 }
 
+TEST(CrashRecord, ASignalThatIsSentEndsTheApplication)
+{
+    // kill -SEGV: returning from the handler doesn't bring it back, as it does a fault.
+    const QString n = uniqueName(QStringLiteral("sent"));
+    EXPECT_TRUE(crashChild(n, { QStringLiteral("sent") }));
+    EXPECT_TRUE(CrashReport::read(CrashReport::path(socketPath(n))));
+    removeLeftovers(n);
+}
+
 TEST(CrashRecord, TheApplicationsOwnHandlerStillRuns)
 {
     // Sonde's handler hands the signal on to the one installed before it (KCrash's).

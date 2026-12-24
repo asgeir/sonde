@@ -18,6 +18,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`kill -SEGV` ends the application on a Mac** with Apple silicon. With Sonde's crash record
+  on, an application that was sent a fault's signal went on running, with a crash record
+  beside its socket, until a second one
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed)).
 - **A library of your own isn't taken for the system's on Linux.** The stack of a stall or an
   event folded the frames of every library in `/usr/lib` or `/lib64`, also one that you had
   built and installed there, such as your own framework. One that isn't stripped now has its
