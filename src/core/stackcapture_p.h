@@ -201,11 +201,22 @@ private:
     Tables m_tables = Tables::All; ///< As the constructor takes it.
 };
 
-/// @brief The frames at the top of a sample that foldLibraryFrames() always keeps.
+/// @brief The frames at the top of a stack that foldLibraryFrames() keeps with TopFrames::Five.
 inline constexpr qsizetype kTopFramesKept = 5;
+/// @brief The application's function is near, for TopFrames::WhereAndCalled, if it is one of
+///        this many frames at the top.
+inline constexpr qsizetype kNearFrames = 16;
 
-/// @brief @p frames with each run of two or more library frames below the top
-///        kTopFramesKept folded into one entry, `{"folded": n, "modules": [names]}`; the
+/// @brief Which library frames at the top of a stack foldLibraryFrames() keeps.
+enum class TopFrames : quint8 {
+    Five, ///< The first kTopFramesKept, whatever they are (design 0047).
+    /// @brief The top one, where the thread was, and the one that the application's function
+    ///        called; if that function isn't near, as Five (design 0152).
+    WhereAndCalled,
+};
+
+/// @brief @p frames with each run of two or more library frames, but for those at the top that
+///        @p top keeps, folded into one entry, `{"folded": n, "modules": [names]}`; the
 ///        application's frames and the bottom frame are kept (design 0047).
 /// @details A library frame is one in a Qt or system module, or a function in the C++
 ///          standard library's namespaces (templates instantiated in the application's own
@@ -214,9 +225,11 @@ inline constexpr qsizetype kTopFramesKept = 5;
 ///          got their names later can be folded again (design 0149).
 /// @param frames A sample's frames, top first, as FrameNamer::frames() gives them.
 /// @param modules The modules their `module` fields index.
-SONDE_CORE_EXPORT QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules);
+SONDE_CORE_EXPORT QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules,
+                                               TopFrames top = TopFrames::Five);
 
-/// @brief @p frames folded as foldLibraryFrames() does, and with the run they share with
+/// @brief @p frames, a stall's, folded as foldLibraryFrames() does with
+///        TopFrames::WhereAndCalled, and with the run they share with
 ///        @p before, the sample taken before them, as one entry,
 ///        `{"folded": n, "asBefore": true}` (design 0149).
 /// @details Both are whole stacks, not folded yet, with the same modules. A run of two frames

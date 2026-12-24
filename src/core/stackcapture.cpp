@@ -2229,8 +2229,9 @@ bool isSanitizerFunction(const QString &name)
 /// @brief Whether @p name (demangled) is Qt's inline code or Sonde's, which a frame in the
 ///        application's own module can be (design 0085): a function in Qt's private
 ///        namespaces, a member of a Qt class template (a scope `Q`, a capital letter and
-///        template arguments, such as `QList<QString>::`), or one in `Sonde::`. A Qt class
-///        that isn't a template is left alone: an application may name its own like that.
+///        template arguments, such as `QList<QString>::`), one of a Qt class that every
+///        application has (design 0152), or one in `Sonde::`. Another Qt class that isn't a
+///        template is left alone: an application may name its own like that.
 bool isQtOrSondeInlineFunction(const QString &name)
 {
     const QStringView qualified = enclosingName(name);
@@ -2243,8 +2244,18 @@ bool isQtOrSondeInlineFunction(const QString &name)
                     [&qualified](QLatin1StringView p) { return qualified.startsWith(p); })) {
         return true;
     }
-    static const QRegularExpression classTemplate(QStringLiteral("^Q[A-Z]\\w*<"));
-    return classTemplate.matchView(qualified).hasMatch();
+    // Defining one of the latter would clash with Qt's own.
+    static const QRegularExpression qtClass(QStringLiteral(
+            "^Q([A-Z]\\w*<|(String|StringView|AnyStringView|Latin1String|Latin1StringView|Char|"
+            "Latin1Char|ByteArray|ByteArrayView|ArrayData|AtomicInt|BasicMutex|Mutex|Variant|"
+            "Point|PointF|Size|SizeF|Rect|RectF|Line|LineF|Margins|MarginsF|Color|Date|Time|"
+            "DateTime|Url|ModelIndex|MetaType|MetaObject|Object|Event|Debug)::)"));
+    // Its helpers outside any class, such as `void qt_ptr_swap<…>(…)`, and the C++ library's
+    // operators, whose names have a space that qualifiedName() would cut at.
+    return qtClass.matchView(qualified).hasMatch()
+            || qualifiedName(name).startsWith(QLatin1StringView("qt_"))
+            || name.startsWith(QLatin1StringView("operator new"))
+            || name.startsWith(QLatin1StringView("operator delete"));
 }
 
 /// @brief One frame as a line of text.
@@ -2622,7 +2633,62 @@ QString formatFrames(const QJsonArray &frames, const QJsonArray &modules, const 
     return lines.join(QLatin1Char('\n'));
 }
 
-QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules)
+namespace {
+
+/// @brief The index in @p frames (top first) of the application's function, if it is near the
+///        top (design 0152); otherwise -1. A run already folded counts as its frames.
+qsizetype nearFunction(const QJsonArray &frames, const QJsonArray &modules)
+{
+    // As in causeIn(): a class named like Qt's may be the application's, or Qt's inline code.
+    static const QRegularExpression likeQts(QStringLiteral("^Q[A-Z]\\w*::"));
+    qsizetype maybe = -1; // the nearest function of such a class
+    qsizetype depth = 0;
+    for (qsizetype i = 0; i < frames.size() && depth < kNearFrames; ++i) {
+        const QJsonObject frame = frames.at(i).toObject();
+        if (const int folded = frame.value(QStringLiteral("folded")).toInt(); folded > 0) {
+            // Right below the top it was folded so because the function is near; elsewhere an
+            // event loop may be in it.
+            if (i != 1 || frame.contains(QStringLiteral("asBefore")))
+                break;
+            depth += folded;
+            continue;
+        }
+        ++depth;
+        const QString name = frame.value(QStringLiteral("name")).toString();
+        if (runsEventLoop(name))
+            break; // what is further down called none of this
+        if (!frame.contains(QStringLiteral("module")))
+            continue; // an address alone: compiled at run time, or unknown
+        const int module = frame.value(QStringLiteral("module")).toInt();
+        if (isLibraryFrame(frame, modules.at(module).toObject()))
+            continue;
+        if (!likeQts.matchView(qualifiedName(name)).hasMatch())
+            return i;
+        if (maybe < 0)
+            maybe = i;
+    }
+    return maybe;
+}
+
+/// @brief The library frames that foldFrames() keeps at the top.
+struct KeptAtTop
+{
+    qsizetype first = 0; ///< How many of the first.
+    qsizetype called = -1; ///< The index of one more, or -1.
+};
+
+/// @brief What to keep above the application's function, whose index is @p function or -1.
+KeptAtTop keptAbove(qsizetype function)
+{
+    if (function < 0)
+        return { kTopFramesKept, -1 };
+    return { 1, function - 1 };
+}
+
+/// @brief foldLibraryFrames() for the first frames of a stack, or all.
+/// @param whole Whether @p frames reach the stack's bottom, whose frame is kept.
+QJsonArray foldFrames(const QJsonArray &frames, const QJsonArray &modules, KeptAtTop kept,
+                      bool whole)
 {
     const auto moduleOf = [&modules](const QJsonObject &frame) {
         return modules.at(frame.value(QStringLiteral("module")).toInt()).toObject();
@@ -2647,7 +2713,9 @@ QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules
     };
     for (qsizetype i = 0; i < frames.size(); ++i) {
         const QJsonObject frame = frames.at(i).toObject();
-        const bool keep = i < kTopFramesKept || i == frames.size() - 1 || !isLibrary(frame);
+        const bool top = i < kept.first || i == kept.called;
+        const bool bottom = whole && i == frames.size() - 1;
+        const bool keep = top || bottom || !isLibrary(frame);
         if (keep) {
             flush();
             out.append(frame);
@@ -2657,6 +2725,15 @@ QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules
     }
     flush();
     return out;
+}
+
+} // namespace
+
+QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules, TopFrames top)
+{
+    const qsizetype function =
+            top == TopFrames::WhereAndCalled ? nearFunction(frames, modules) : -1;
+    return foldFrames(frames, modules, keptAbove(function), true);
 }
 
 namespace {
@@ -2722,13 +2799,15 @@ QJsonArray foldSharedFrames(const QJsonArray &frames, const QJsonArray &before,
 {
     const FrameRun shared = sharedRun(placesOf(frames), placesOf(before));
     if (shared.count == 0)
-        return foldLibraryFrames(frames, modules);
-    QJsonArray out = foldLibraryFrames(someFrames(frames, 0, shared.first), modules);
+        return foldLibraryFrames(frames, modules, TopFrames::WhereAndCalled);
+    QJsonArray out = foldFrames(someFrames(frames, 0, shared.first), modules,
+                                keptAbove(nearFunction(frames, modules)), false);
     out.append(QJsonObject{ { QStringLiteral("folded"), shared.count },
                             { QStringLiteral("asBefore"), true } });
     // Below it only when the stack before was cut higher up than this one.
     const qsizetype rest = shared.first + shared.count;
-    for (const auto &frame : someFrames(frames, rest, frames.size() - rest))
+    for (const auto &frame :
+         foldFrames(someFrames(frames, rest, frames.size() - rest), modules, { }, true))
         out.append(frame);
     return out;
 }

@@ -2146,26 +2146,31 @@ before are one entry, `... 56 frames as before` in the text and `{"folded": 56,
 "asBefore": true}` in the JSON; an earlier sample has them (design
 [0149](../design/0149-smaller-stall-replies.md)). The text
 shows the top 20 frames of each sample with their parameter lists elided;
-the event's JSON (`toJson()`, the `events://` resources, `app_status`'s
-`recentStalls`) has the full names, and for each module its path, load
+the event's JSON (`toJson()`, the `events://` resources) has the full names, and for each module its path, load
 address and build ID.
 
 **Short, where you didn't ask for the stacks.** An input that caused a stall
 lists it as one line, with the `event_read` call that gives its stacks.
-`app_status` has the stacks of the recent stalls in their data only, not again
-in their `message`.
+`app_status` has the stacks of one stall (design
+[0152](../design/0152-a-stall-in-fewer-frames.md)): the one in progress, in
+`currentStall`, or else the newest in `recentStalls`, in its data only. Each
+other entry has the stall's number, time, length and calls, and its message the
+`event_read` call that gives its stacks.
 
 **Library frames are folded** (design
 [0047](../design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)).
-Below the top 5 frames, which say what the thread was doing and are always
-kept, each run of two or more frames in Qt, in the system's libraries or in
-the C++ standard library (such as the `std::_Bind` wrappers that a
-`std::function` adds) becomes one line, `... 8 frames in libQt6Core.so.6,
-libc.so.6`. So does Qt's own code compiled into the application, such as
-`QtPrivate::` functions and members of Qt's class templates (`QList<QString>::`),
-and Sonde's own frames, from the tool call that caused the stall, for example
-(design [0085](../design/0085-folding-qt-and-sonde-frames.md)). In the JSON it is
-one entry, `{"folded": 8, "modules": [...]}`, in place of the frames. The
+Of those above the application's own function, two are kept: the top frame,
+which is where the thread was, and the one that the application called, such
+as `QString::toLower()`. If that function isn't among the top 16 frames, as
+when Qt spends the time painting, the top 5 are kept instead. Of the others,
+each run of two or more frames in Qt, in the system's libraries or in the C++
+standard library (such as the `std::_Bind` wrappers that a `std::function`
+adds) becomes one line, `... 8 frames in libQt6Core.so.6, libc.so.6`. So does
+Qt's own code compiled into the application, such as `QtPrivate::` functions
+and members of Qt's class templates (`QList<QString>::`) and of classes such as
+`QString`, and Sonde's own frames, from the tool call that caused the stall, for example (design
+[0085](../design/0085-folding-qt-and-sonde-frames.md)). In the JSON it is one
+entry, `{"folded": 8, "modules": [...]}`, in place of the frames. The
 application's own frames, and the bottom frame, are all kept.
 
 **Names.** A frame is named only when the name can't be wrong; otherwise it
@@ -2185,8 +2190,8 @@ shows as module and offset, such as `myapp+0x3d40`:
 
 `sonde symbolize` names the rest, with `addr2line` (or `llvm-symbolizer`) on
 Linux and `atos` on macOS, with file and line. With no argument it takes the
-stall in progress and the recent stalls from `app_status`, or with `--last` only
-the stall in progress, or else the newest; given a file (or
+stall in progress and the last three stalls, or with `--last` only the stall in
+progress, or else the newest; given a file (or
 `-` for standard input), it reads stall events as JSON, or the record a crash
 left beside the local socket
 ([the application crashed](agent-loop.md#the-application-crashed)). It first checks each

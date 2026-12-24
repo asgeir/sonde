@@ -876,6 +876,31 @@ TEST(Symbolize, FindsTheStallsInAppStatus)
             << titles.join(u'|').toStdString();
 }
 
+// Design 0152, D1: app_status has the samples of one stall only.
+TEST(Symbolize, TheOtherStallsComeFromEventRead)
+{
+    const auto stall = [](int sequence, bool sampled) {
+        QJsonObject data{ { QStringLiteral("blockedMs"), 900 } };
+        if (sampled) {
+            data.insert(QStringLiteral("samples"), QJsonArray());
+            data.insert(QStringLiteral("modules"), QJsonArray());
+        }
+        return QJsonObject{ { QStringLiteral("sequence"), sequence },
+                            { QStringLiteral("timestamp"), QStringLiteral("12:00") },
+                            { QStringLiteral("data"), data } };
+    };
+    const QJsonObject status{ { QStringLiteral("recentStalls"),
+                                QJsonArray{ stall(7, false), stall(9, true) } } };
+    const QJsonObject events{ { QStringLiteral("events"),
+                                QJsonArray{ stall(7, true), stall(9, true) } } };
+    EXPECT_EQ(Sonde::Cli::findStalls(status).size(), 1);
+    const auto all = Sonde::Cli::findStalls(Sonde::Cli::withRecentStalls(status, events));
+    ASSERT_EQ(all.size(), 2);
+    EXPECT_TRUE(all.first().first.startsWith(QStringLiteral("Stall #7")));
+    // An application that doesn't answer event_read: what app_status has.
+    EXPECT_EQ(Sonde::Cli::withRecentStalls(status, { }), status);
+}
+
 // Design 0150: event_read's reply with an event's stack.
 TEST(Symbolize, FindsTheStackOfAnyEvent)
 {

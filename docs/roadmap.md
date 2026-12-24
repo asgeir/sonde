@@ -11,8 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A stall in fewer frames, and once**
-  ([0152](design/0152-a-stall-in-fewer-frames.md)): accepted, to be implemented.
+Nothing: the next item is below.
 
 ## Next
 
