@@ -2175,6 +2175,11 @@ and Sonde's own frames, from the tool call that caused the stall, for example
 is one entry, `{"folded": 8, "modules": [...]}`, in place of the frames. The
 application's own frames, and the bottom frame, are all kept.
 
+A library that you built and installed among the system's, such as a framework
+in `/usr/lib64`, isn't folded: on Linux, one that still has its symbol table is
+taken for yours, since distributions strip theirs, and has `"own": true` in
+`modules`. Strip it, and its frames are folded as the system's are.
+
 **Names.** A frame is named only when the name can't be wrong; otherwise it
 shows as module and offset, such as `myapp+0x3d40`:
 - **macOS** names every function, the application's own static ones

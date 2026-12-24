@@ -1962,6 +1962,7 @@ namespace {
 
 bool isLibraryModule(const QJsonObject &module);
 bool isQtPlugin(const QJsonObject &module);
+bool isBuiltHere(const QJsonObject &module, quintptr base);
 
 #if defined(Q_OS_LINUX)
 /// @brief A module as it was when the loader was asked.
@@ -2020,9 +2021,11 @@ void readApplicationsTables([[maybe_unused]] const std::function<bool()> &stop)
     for (const LoadedModule &module : modules) {
         if (stop())
             return;
-        const QJsonObject facts{ { QStringLiteral("name"), QFileInfo(module.path).fileName() },
-                                 { QStringLiteral("path"), module.path } };
-        // Nothing of the module's own memory is read here: it may be gone by now.
+        QJsonObject facts{ { QStringLiteral("name"), QFileInfo(module.path).fileName() },
+                           { QStringLiteral("path"), module.path } };
+        // The module may be gone by now: its build ID is read only while the loader has it.
+        if (isBuiltHere(facts, module.base))
+            facts.insert(QStringLiteral("own"), true);
         if (!isLibraryModule(facts) && !isQtPlugin(facts)) {
             ElfSymbols::nameAt(module.base, module.path, module.base,
                                [&module] { return elfBuildId(module.base); });
@@ -2053,11 +2056,13 @@ int FrameNamer::moduleIndex(quintptr pc, quintptr &base)
     if (known >= 0)
         return static_cast<int>(known);
     m_bases.append(facts.base);
-    m_modules.append(QJsonObject{ { QStringLiteral("name"), QFileInfo(facts.path).fileName() },
-                                  { QStringLiteral("path"), facts.path },
-                                  { QStringLiteral("base"), hex(facts.base) },
-                                  { QStringLiteral("buildId"), facts.buildId } });
-    const QJsonObject module = m_modules.last().toObject();
+    QJsonObject module{ { QStringLiteral("name"), QFileInfo(facts.path).fileName() },
+                        { QStringLiteral("path"), facts.path },
+                        { QStringLiteral("base"), hex(facts.base) },
+                        { QStringLiteral("buildId"), facts.buildId } };
+    if (isBuiltHere(module, facts.base))
+        module.insert(QStringLiteral("own"), true);
+    m_modules.append(module);
     m_readable.append(m_tables == Tables::All || (!isLibraryModule(module) && !isQtPlugin(module)));
     return static_cast<int>(m_modules.size() - 1);
 }
@@ -2147,8 +2152,9 @@ bool isPackagedLibrary(const QString &path)
                            [&path](QLatin1StringView p) { return path.startsWith(p); });
 }
 
-/// @brief Whether @p module (an entry of FrameNamer::modules()) is Qt's or the system's.
-bool isLibraryModule(const QJsonObject &module)
+/// @brief Whether @p module (an entry of FrameNamer::modules()) is by its name Qt's, Sonde's or a
+///        runtime of the compiler's, wherever it is installed.
+bool isKnownLibrary(const QJsonObject &module)
 {
     const QString name = module.value(QStringLiteral("name")).toString().toLower();
     // Qt: libQt6Core.so.6, Qt6Core.dll, QtCore (in QtCore.framework).
@@ -2163,10 +2169,13 @@ bool isLibraryModule(const QJsonObject &module)
     // The C and C++ runtimes, wherever they are installed.
     static const QRegularExpression runtime(QStringLiteral(
             "^(libc\\+\\+|libc\\+\\+abi|libstdc\\+\\+|libgcc_s|libc|libm|libpthread|ld-linux|"
-            "msvcp\\d+|vcruntime\\d+|ucrtbase|libunwind)[._-]"));
-    if (runtime.match(name).hasMatch())
-        return true;
-    // The platform's own libraries.
+            "msvcp\\d+|vcruntime\\d+|ucrtbase|libunwind|lib(a|hwa|l|t|ub)san)[._-]"));
+    return runtime.match(name).hasMatch();
+}
+
+/// @brief Whether @p module is where the system's libraries are installed.
+bool isInSystemFolder(const QJsonObject &module)
+{
     const QString path =
             QDir::fromNativeSeparators(module.value(QStringLiteral("path")).toString()).toLower();
     static const std::array<QLatin1StringView, 6> systemDirs{
@@ -2177,6 +2186,27 @@ bool isLibraryModule(const QJsonObject &module)
     return isPackagedLibrary(path)
             || std::any_of(systemDirs.cbegin(), systemDirs.cend(),
                            [&path](QLatin1StringView dir) { return path.startsWith(dir); });
+}
+
+/// @brief Whether @p module (an entry of FrameNamer::modules()) is Qt's or the system's.
+bool isLibraryModule(const QJsonObject &module)
+{
+    return isKnownLibrary(module)
+            || (isInSystemFolder(module) && !module.value(QStringLiteral("own")).toBool());
+}
+
+/// @brief Whether @p module, loaded at @p base, is a library that was built here and installed
+///        among the system's: distributions strip theirs, so one that still has its symbol table
+///        is the user's (Linux only).
+bool isBuiltHere([[maybe_unused]] const QJsonObject &module, [[maybe_unused]] quintptr base)
+{
+#if defined(Q_OS_LINUX)
+    return isInSystemFolder(module) && !isKnownLibrary(module) && !isQtPlugin(module)
+            && ElfSymbols::hasNames(module.value(QStringLiteral("path")).toString(),
+                                    [base] { return elfBuildId(base); });
+#else
+    return false;
+#endif
 }
 
 /// @brief Where @p name (demangled) goes on after a return type written as `decltype(…)`, whose

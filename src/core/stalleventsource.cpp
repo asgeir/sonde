@@ -78,8 +78,11 @@ QJsonObject dataSchema()
                 property(JsonType::String, QStringLiteral("Load address, in hex.")) },
               { QStringLiteral("buildId"),
                 property(JsonType::String,
-                         QStringLiteral(
-                                 "Build ID, Mach-O UUID or PDB signature; may be empty.")) } },
+                         QStringLiteral("Build ID, Mach-O UUID or PDB signature; may be empty.")) },
+              { QStringLiteral("own"),
+                property(JsonType::Boolean,
+                         QStringLiteral("In a system folder but not stripped, so built here: its "
+                                        "frames are kept like the application's.")) } },
             { QStringLiteral("name"), QStringLiteral("path"), QStringLiteral("base"),
               QStringLiteral("buildId") });
     const QJsonObject thread = Detail::closedObject(

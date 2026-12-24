@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-23 |
-| **Updated** | 2026-12-23 |
+| **Updated** | 2026-12-24 |
 | **Updates** | [0009](0009-signal-watches.md) (signal watches), [0016](0016-main-thread-stack-samples.md) (names on Linux), [0053](0053-focus-and-hover.md) (the `focus` source) |
 | **Updated by** | [0151](0151-who-closed-that-window.md) (windows and widgets shown, hidden or deleted) |
 | **Implemented in** | "Name the code behind an event (0150)" (2026-12-23) |
@@ -344,6 +344,21 @@ new fields. An event sent as a notification or a subscription has `by` only.
   taken for one.
 - **A dying engine isn't asked for QML's stack:** a test has an object that JavaScript owns
   emit a watched signal as its engine goes.
+
+"Keep the frames of a library built here, wherever it is installed" (2026-12-24):
+
+- **A library in a system folder may be the user's own.** An application whose framework was
+  built from source and installed in `/lib64` had that framework's frames folded, as 0047
+  has it, and without names. In a field test, agents read such stacks and went on to a
+  debugger for the frames that were folded. On Linux, one there that has a symbol table of its own is now the
+  application's: FrameNamer marks its module `own`, which `sonde symbolize` goes by too.
+- **Why a symbol table tells.** In images of Debian 13 and Fedora 44, with up to 2,838
+  libraries, the only ones with a table were the C library, the loader and the compiler's
+  sanitizers, all known by name, and those that had been built there. A distribution that
+  strips nothing would have more frames kept than needed, not fewer.
+- **Checked** on two large applications with such a framework: a focus change, a signal, and
+  a menu shown or hidden each name the framework's function that did it, where before 45 to
+  50 frames were folded.
 
 ## Open questions
 

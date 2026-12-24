@@ -18,6 +18,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A library of your own isn't taken for the system's on Linux.** The stack of a stall or an
+  event folded the frames of every library in `/usr/lib` or `/lib64`, also one that you had
+  built and installed there, such as your own framework. One that isn't stripped now has its
+  functions named and kept, and an event's "by" can name one of them ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
 - **A recorded drag starts where it began.** In `sonde record`, a bug recording and a
   "Show me" turn, a drag of something that moves with the mouse, such as a Qt Quick slider's
   handle, was recorded as starting outside it. A click on a Qt Quick button's text is
