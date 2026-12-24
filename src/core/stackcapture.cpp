@@ -1848,7 +1848,7 @@ QString landmarkName([[maybe_unused]] quintptr pc)
         const char *exported;
         const char *name;
     };
-    static constexpr std::array<Landmark, 6> kLandmarks{ {
+    static constexpr std::array<Landmark, 10> kLandmarks{ {
             { "?notifyInternal2@QCoreApplication@@CA_NPEAVQObject@@PEAVQEvent@@@Z",
               "QCoreApplication::notifyInternal2(QObject*, QEvent*)" },
             { "?exec@QEventLoop@@QEAAHV?$QFlags@W4ProcessEventsFlag@QEventLoop@@@@@Z",
@@ -1862,6 +1862,14 @@ QString landmarkName([[maybe_unused]] quintptr pc)
             { "?processEvents@QEventDispatcherWin32@@UEAA_NV?$QFlags@W4ProcessEventsFlag@"
               "QEventLoop@@@@@Z",
               "QEventDispatcherWin32::processEvents(QFlags<QEventLoop::ProcessEventsFlag>)" },
+            // What emits signals, `destroyed` above all: what one sets off is another's doing.
+            { "?activate@QMetaObject@@SAXPEAVQObject@@HPEAPEAX@Z",
+              "QMetaObject::activate(QObject*, int, void**)" },
+            { "?activate@QMetaObject@@SAXPEAVQObject@@PEBU1@HPEAPEAX@Z",
+              "QMetaObject::activate(QObject*, QMetaObject const*, int, void**)" },
+            { "?activate@QMetaObject@@SAXPEAVQObject@@HHPEAPEAX@Z",
+              "QMetaObject::activate(QObject*, int, int, void**)" },
+            { "?destroyed@QObject@@QEAAXPEAV1@@Z", "QObject::destroyed(QObject*)" },
     } };
     static const std::array<quintptr, kLandmarks.size()> starts = [] {
         std::array<quintptr, kLandmarks.size()> found{ };
