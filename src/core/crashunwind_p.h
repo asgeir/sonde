@@ -171,6 +171,18 @@ inline bool readTables(QIODevice &file, quint64 pc, quint64 offset, Tables &tabl
     return true;
 }
 
+/// @brief Opens @p file if it is still the one, with @p inode, that a process which crashed at
+///        @p crashed (in seconds since 1970) had mapped: unchanged since.
+inline bool openAsMapped(QFile &file, quint64 inode, qint64 crashed)
+{
+    // Looked at before it is opened too: opening a pipe waits, and a device may do more.
+    if (!QFileInfo(file.fileName()).isFile() || !file.open(QIODevice::ReadOnly))
+        return false;
+    struct stat facts = { };
+    return ::fstat(file.handle(), &facts) == 0 && S_ISREG(facts.st_mode) && facts.st_ino == inode
+            && facts.st_ctime <= crashed;
+}
+
 /// @brief Finds modules' unwind tables in the files that a crashed process had mapped.
 class FileTables
 {
@@ -193,7 +205,7 @@ public:
         std::optional<Tables> &tables = it->second;
         if (added) {
             QFile file(mapping->path);
-            if (open(file, *mapping)) {
+            if (openAsMapped(file, mapping->inode, m_crashed)) {
                 tables.emplace();
                 if (!readTables(file, pc, pc - mapping->start + mapping->offset, *tables))
                     tables.reset(); // it has none: code in it goes by the frame pointer
@@ -217,16 +229,6 @@ private:
             return m.executable && pc >= m.start && pc < m.end;
         });
         return it == m_maps.cend() ? nullptr : &*it;
-    }
-    /// @brief Opens @p file if it is the one @p mapping had, unchanged since the crash.
-    bool open(QFile &file, const Mapping &mapping) const
-    {
-        // Looked at before it is opened too: opening a pipe waits, and a device may do more.
-        if (!QFileInfo(mapping.path).isFile() || !file.open(QIODevice::ReadOnly))
-            return false;
-        struct stat facts = { };
-        return ::fstat(file.handle(), &facts) == 0 && S_ISREG(facts.st_mode)
-                && facts.st_ino == mapping.inode && facts.st_ctime <= m_crashed;
     }
 
     QList<Mapping> m_maps; ///< As given.

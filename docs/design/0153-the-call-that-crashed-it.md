@@ -2,10 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-24 |
 | **Updated** | 2026-12-24 |
 | **Updates** | [0139](0139-saying-that-the-application-crashed.md) (where a crash is said, and with what) |
+| **Implemented in** | "End the application on a fault's signal that is sent, on macOS", "Say that a call crashed the application, and where (0153)" (2026-12-24) |
 | **Related** | [0147](0147-unwinding-a-crash-afterwards.md) (the record's stack), [0150](0150-the-code-behind-an-event.md) (function names from ELF files), [rough edges](../rough-edges.md#open) (2026-12-24) |
 
 ## Summary
@@ -199,6 +200,29 @@ exception. The bridge's and `sonde`'s texts are the only output that changes.
   call again on an error of the connection would take the crash for the tool's answer, and
   both agents did see the text. It would be a change to all the bridge's errors, not to this
   one.
+
+## Implementation notes
+
+- **A signal that is sent.** On a Mac with Apple silicon, the first `kill -SEGV` left the
+  application running: a sent signal looks like a fault there, and the handler waited for
+  the fault to happen again. "End the application on a fault's signal that is sent, on macOS"
+  (2026-12-24).
+
+"Say that a call crashed the application, and where (0153)" (2026-12-24):
+
+- **The application's own function is always shown.** After the first five frames comes the
+  application's nearest, if none of the five is one. Neither `main()` nor Sonde's code counts,
+  and Qt's templates that call a slot are left out, as they filled the message.
+- **The log's line with a handler of the application's own** says that it "got a SIGSEGV, which
+  its own handler takes next", since that may repair the fault. The path is left out if the
+  line would be longer than what a pipe takes in one piece.
+- **A crash doesn't end with "send the request again".** The request may be what crashed it.
+- **The crash from the field test, repeated** with the same faulty fix in the same image: the
+  `input_drag` answers 1.6 s after it began, with
+  `QBasicDrag::eventFilter(QObject*, QEvent*) (libQt6Gui.so.6.11.3)` as its third frame. The two
+  above it are in the stripped `libQt6XcbQpa`, which doesn't export them.
+- **GCC 16's false warning** in the reader of the symbol table went with the reader's move to
+  a header that `sonde` and the bridge share.
 
 ## Open questions
 

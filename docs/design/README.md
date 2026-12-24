@@ -165,7 +165,7 @@ supersedes it.
 | [0150](0150-the-code-behind-an-event.md) | The code behind an event | Implemented | 2026-12-23 |
 | [0151](0151-who-closed-that-window.md) | Who closed that window | Implemented | 2026-12-23 |
 | [0152](0152-a-stall-in-fewer-frames.md) | A stall in fewer frames, and once | Implemented | 2026-12-24 |
-| [0153](0153-the-call-that-crashed-it.md) | The call that crashed it | Accepted | |
+| [0153](0153-the-call-that-crashed-it.md) | The call that crashed it | Implemented | 2026-12-24 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

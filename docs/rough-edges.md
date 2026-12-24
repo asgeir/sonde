@@ -12,15 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-24: when the application crashes during a call, Sonde says only that the connection
-  closed.** In a field test, two of four agents crashed the application with their first fix,
-  in the drop of an `input_drag`. The reply said the connection had closed, and the
-  application's log had nothing, so both attached gdb, reproduced the drop again and read
-  the backtrace.
-  The crash's record was there all along: the answer to a call that is cut off doesn't read
-  it, and starting the application again removes it. Design
-  [0153](design/0153-the-call-that-crashed-it.md) has the answer say it.
-
 - **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
   16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
   the bounds [0, 1] of object QByteArray::_empty" (`-Warray-bounds`), an error in Sonde's
@@ -28,6 +19,9 @@ the entry links to it.
   time. Since 1.23.0; it is the only warning there. CI and `docker-test` build with GCC 14.
   `cmake --compile-no-warning-as-error` gets past it. Fix: write the copy so that GCC sees
   its bounds, and build with a newer GCC in CI.
+  The warning is gone since "Say that a call crashed the application, and where (0153)"
+  (2026-12-24), which reads the file straight into the table: the same build there has no
+  warnings. A newer GCC in CI is left.
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
@@ -97,6 +91,16 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-24: when the application crashes during a call, Sonde says only that the connection
+  closed.** In a field test, two of four agents crashed the application with their first fix,
+  in the drop of an `input_drag`. The reply said the connection had closed, and the
+  application's log had nothing, so both attached gdb, reproduced the drop again and read
+  the backtrace.
+  The crash's record was there all along: the answer to a call that is cut off doesn't read
+  it, and starting the application again removes it. Design
+  [0153](design/0153-the-call-that-crashed-it.md) has the answer say it.
+  Fixed by "Say that a call crashed the application, and where (0153)" (2026-12-24).
 
 - **2026-12-24: on a Mac, the first SIGSEGV that is sent to an application doesn't end it.**
   Trying design 0153 with acme-orders: `kill -SEGV PID` left it running and answering calls,

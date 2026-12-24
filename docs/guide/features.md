@@ -157,8 +157,8 @@ for [the tour](using.md#the-tour).
   the frames a sample shares with the one before given once,
   `sonde symbolize` for the rest
   ([stack samples](tools.md#where-the-main-thread-was-stack-samples))
-- **That the application crashed,** with the signal and where, from a record
-  beside the local socket, in `sonde`, `sonde status` and `sonde-bridge`
+- **That the application crashed,** with the signal and where, in the answer to the
+  call that crashed it, in `sonde status` and in the application's log
   ([the application crashed](agent-loop.md#the-application-crashed))
 - **Sampling an expected freeze closely** (`app_stall_arm`;
   [stack samples](tools.md#where-the-main-thread-was-stack-samples))

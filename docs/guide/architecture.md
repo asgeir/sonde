@@ -84,12 +84,14 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/ehframe_p.h` | Linux on x86_64 and arm64: unwinding a copy of a stack with `.eh_frame` tables, and by frame pointer through code without them (design 0093). Header-only and QtCore only, as the bridge uses it too |
 | `src/core/ehunwind_p.h`, `ehunwind.cpp` | The same with the tables of the modules loaded in this process, for a stall's samples |
 | `src/core/crashrecord_p.h`, `crashrecord.cpp` | The signal handler that writes a crash's record beside the socket, on Linux and macOS (design 0139): async-signal-safe calls only |
-| `src/core/crashreport_p.h` | Reading that record, for `sonde` and the bridge; header-only and QtCore only |
+| `src/core/crashreport_p.h` | Reading that record, for `sonde` and the bridge: what became of the application, and why a call was cut off (design 0153). Header-only and QtCore only |
 | `src/core/crashunwind_p.h` | The same with the tables read from the files that a crashed process had mapped, for a crash's record (design 0147). Header-only and QtCore only |
 | `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal on Linux, whose handler copies the registers and stack, or calls `backtrace()` where it can't; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |
 | `src/core/eventstack_p.h`, `eventstack.cpp` | The code behind an event (design 0150): takes the calling thread's stack for a focus change, a window's coming and going or a watched signal's emission, names it once for each place, finds the application's function in it, or Qt's that decided to, and keeps it beside the event for `event_read` |
 | `src/core/visibility_p.h`, `visibility.cpp` | Between `signal_watch` and the `windows` source: the watches of what is shown, hidden and deleted below an object, and what both say of it (design 0151) |
-| `src/core/elfsymbols_p.h`, `elfsymbols.cpp` | Linux: function names from a module file's own symbol table, once its build ID is checked |
+| `src/core/elftable_p.h` | Linux: the functions that an ELF file's symbol tables name, its own or those it exports. Header-only and QtCore only, as `sonde` and the bridge name a crash's frames with it |
+| `src/core/elfsymbols_p.h`, `elfsymbols.cpp` | The same for the modules loaded in this process, once a file's build ID is checked |
+| `src/core/librarymodule_p.h`, `demangle_p.h` | Whether a module is Qt's or the system's, by its name and folder; and C++ names as in the source. Header-only and QtCore only |
 | `src/core/sessions.cpp` | Letting clients in (design 0033): `initialize`, the application's approval, and ending sessions |
 | `src/core/modern.cpp` | MCP 2026-07-28 (design 0073): telling the eras apart, `server/discover`, the fields of its results, approval per connection, `subscriptions/listen` |
 | `src/core/peer_p.h`, `peer.cpp` | Which process is at the other end of a local socket, for each platform |

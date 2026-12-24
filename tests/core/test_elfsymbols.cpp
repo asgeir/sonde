@@ -1,6 +1,7 @@
 // Names from an ELF file's own symbol table, and which function caused an event (design 0150).
 
 #include "elfsymbols_p.h"
+#include "elftable_p.h"
 #include "stackcapture_p.h"
 
 #include <QtCore/QCoreApplication>
@@ -14,6 +15,10 @@
 #include <QtCore/QTemporaryDir>
 
 #include <gtest/gtest.h>
+
+#if defined(Q_OS_LINUX)
+#  include <dlfcn.h>
+#endif
 
 using namespace Sonde;
 
@@ -293,6 +298,40 @@ TEST(ElfSymbols, AStrippedOrDamagedFileNamesNothing)
     ASSERT_EQ(QProcess::execute(strip, { QStringLiteral("-o"), stripped, whole }), 0);
     EXPECT_TRUE(nameFrom(stripped).isEmpty());
     EXPECT_FALSE(Detail::ElfSymbols::hasNames(stripped, [&id] { return QString(id); }));
+}
+
+// Design 0153: what a stripped library exports is named, by its size.
+TEST(ElfTable, AStrippedLibraryNamesWhatItExports)
+{
+    const QByteArray exec = "_ZN16QCoreApplication4execEv";
+    const void *const address = ::dlsym(RTLD_DEFAULT, exec.constData());
+    Dl_info info = { };
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): addresses, compared as numbers
+    if (address == nullptr || ::dladdr(address, &info) == 0
+        || Detail::moduleRange(ownAddress()).low == reinterpret_cast<quintptr>(info.dli_fbase)) {
+        GTEST_SKIP() << "Qt is linked in";
+    }
+    const quint64 offset =
+            reinterpret_cast<quintptr>(address) - reinterpret_cast<quintptr>(info.dli_fbase);
+    // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+    const QString strip = QStandardPaths::findExecutable(QStringLiteral("strip"));
+    if (strip.isEmpty())
+        GTEST_SKIP() << "no strip";
+    const QTemporaryDir dir;
+    const QString stripped = dir.filePath(QStringLiteral("stripped"));
+    ASSERT_EQ(QProcess::execute(
+                      strip, { QStringLiteral("-o"), stripped, QFile::decodeName(info.dli_fname) }),
+              0);
+    QFile file(stripped);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const auto header = Detail::ElfTable::headerOf(file);
+    ASSERT_TRUE(header);
+    const Detail::ElfTable::Table table = Detail::ElfTable::functionsOf(file, *header, true);
+    EXPECT_FALSE(table.whole);
+    EXPECT_EQ(Detail::ElfTable::nameAt(table, offset).toStdString(), exec.toStdString());
+    EXPECT_TRUE(Detail::ElfTable::nameAt(table, 0).isEmpty()); // the file's header
+    // A library that only exports isn't one that was built here.
+    EXPECT_TRUE(Detail::ElfTable::functionsOf(file, *header, false).functions.empty());
 }
 
 #endif

@@ -1,8 +1,9 @@
 /// @file fuzz_crash_record.cpp
 /// @brief Fuzzes what reads a crash's record (design 0147): the record itself, and the unwind
-///        tables of an ELF file, with a stack to unwind.
+///        tables and function names of an ELF file, with a stack to unwind.
 
 #include "crashreport_p.h"
+#include "elftable_p.h"
 
 #include <QtCore/QBuffer>
 
@@ -32,6 +33,22 @@ void readRecord(const QByteArray &data)
     (void)Sonde::CrashReport::asSamples(*report, QStringLiteral("crash"));
 }
 
+/// @brief Reads the names of the functions of the ELF file @p file, and the one at @p offset.
+void readNames(QIODevice &file, quint64 offset)
+{
+    namespace ElfTable = Sonde::Detail::ElfTable;
+    const auto header = ElfTable::headerOf(file);
+    if (!header)
+        return;
+    (void)ElfTable::buildIdOf(file, *header);
+    for (const bool exportedToo : { false, true }) {
+        const ElfTable::Table table = ElfTable::functionsOf(file, *header, exportedToo);
+        (void)ElfTable::nameAt(table, offset);
+        for (const ElfTable::Function &function : table.functions)
+            (void)ElfTable::nameAt(table, function.start);
+    }
+}
+
 /// @brief Unwinds the stack in the first bytes of @p data with the tables of the ELF file that
 ///        the rest is, whose first bytes are made those of this machine's.
 void readFile(QByteArray data)
@@ -54,6 +71,7 @@ void readFile(QByteArray data)
     elf.e_ident[EI_CLASS] = ELFCLASS64;
     elf.e_ident[EI_DATA] = ELFDATA2LSB;
     elf.e_phentsize = sizeof(Elf64_Phdr);
+    elf.e_shentsize = sizeof(Elf64_Shdr);
 #if defined(Q_PROCESSOR_X86_64)
     elf.e_machine = EM_X86_64;
 #else
@@ -62,6 +80,7 @@ void readFile(QByteArray data)
     std::memcpy(data.data(), &elf, sizeof elf);
     QBuffer file(&data);
     require(file.open(QIODevice::ReadOnly));
+    readNames(file, offset);
     Sonde::CrashReport::Detail::Tables tables;
     if (!Sonde::CrashReport::Detail::readTables(file, kBase + offset, offset, tables))
         return;

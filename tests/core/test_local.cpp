@@ -16,6 +16,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QProcess>
 #include <QtNetwork/QLocalServer>
+#include <QtNetwork/QLocalSocket>
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +28,11 @@
 #include <string_view>
 
 #include <gtest/gtest.h>
+
+#if !defined(Q_OS_WIN)
+#  include <sys/wait.h>
+#  include <unistd.h>
+#endif
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -313,6 +319,13 @@ constexpr bool kRecordsHandled = false;
 constexpr bool kRecordsHandled = true;
 #  endif
 
+/// @brief The bytes of the file @p path.
+QByteArray contents(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
 /// @brief Removes what a crashed copy on socket @p n left.
 void removeLeftovers(const QString &n)
 {
@@ -415,13 +428,6 @@ TEST(CrashRecord, ADefaultActionWithAFlagEndsTheApplication)
 
 #  if defined(SONDE_EH_UNWIND)
 namespace {
-
-/// @brief The bytes of the file @p path.
-QByteArray contents(const QString &path)
-{
-    QFile f(path);
-    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
-}
 
 /// @brief The file name of the module of frame @p i of @p report, or empty.
 QString moduleOf(const CrashReport::Report &report, int i)
@@ -741,6 +747,170 @@ TEST(CrashRecord, NamesTheMappingTheCrashWasIn)
     EXPECT_EQ(CrashReport::frameText(*report, 0), QStringLiteral("app+0x4010"));
     EXPECT_FALSE(CrashReport::parse("something else"));
 }
+
+// Design 0153: the call that a crash cuts off is answered from the record.
+TEST(CrashRecord, SaysWhyACallWasCutOff)
+{
+    const QString n = uniqueName(QStringLiteral("cutoff"));
+    ASSERT_TRUE(crashChild(n));
+    const qint64 pid = LocalName::markedPid(socketPath(n));
+    const CrashReport::CutOff why = CrashReport::cutOff(n, pid);
+    EXPECT_TRUE(why.crashed);
+    EXPECT_TRUE(why.text.contains(QStringLiteral("crashed during this call: SIGSEGV")))
+            << why.text.toStdString();
+    EXPECT_FALSE(why.text.contains(QStringLiteral("still runs"))) << why.text.toStdString();
+    EXPECT_TRUE(CrashReport::cutOff(n, -1).crashed);
+    // Another process was connected: the record isn't of that one.
+    EXPECT_TRUE(CrashReport::cutOff(n, pid + 1).text.isEmpty());
+    // No record: it was killed, or turned the record off.
+    QFile::remove(CrashReport::path(socketPath(n)));
+    const CrashReport::CutOff ended = CrashReport::cutOff(n, pid);
+    EXPECT_FALSE(ended.crashed);
+    EXPECT_TRUE(ended.text.contains(QStringLiteral("no record of a crash")))
+            << ended.text.toStdString();
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, SaysNothingOfAnApplicationThatRunsOrShutDown)
+{
+    const QString n = uniqueName(QStringLiteral("shutdown"));
+    {
+        Server s;
+        ASSERT_TRUE(s.listenLocal(n));
+        EXPECT_TRUE(CrashReport::cutOff(n, QCoreApplication::applicationPid(), 20).text.isEmpty());
+    }
+    EXPECT_TRUE(CrashReport::cutOff(n, QCoreApplication::applicationPid()).text.isEmpty());
+}
+
+// Until its parent asks how a process ended, its number still answers kill(pid, 0).
+TEST(LocalName, AnEndedProcessNobodyAskedAboutIsNotAlive)
+{
+    const pid_t child = ::fork();
+    if (child == 0)
+        ::_exit(0);
+    ASSERT_GT(child, 0);
+    siginfo_t info = { };
+    ASSERT_EQ(::waitid(P_PID, static_cast<id_t>(child), &info, WEXITED | WNOWAIT), 0);
+    EXPECT_EQ(::kill(child, 0), 0);
+    EXPECT_FALSE(LocalName::isAlive(child));
+    EXPECT_EQ(::waitpid(child, nullptr, 0), child);
+    EXPECT_FALSE(LocalName::isAlive(child));
+    EXPECT_TRUE(LocalName::isAlive(::getpid()));
+}
+
+TEST(CrashRecord, TheLogSaysIt)
+{
+    // Design 0153, D3: a line on standard error, where people look first.
+    const QTemporaryDir dir;
+    const QString n = uniqueName(QStringLiteral("log"));
+    const QString log = dir.filePath(QStringLiteral("log"));
+    const auto run = [&](const QStringList &args, const QStringList &env = { }) {
+        QFile::remove(log);
+        EXPECT_TRUE(
+                runToCrash(QStringLiteral(SONDE_CRASH_CHILD), QStringList{ n } + args, env, log));
+        return QString::fromUtf8(contents(log));
+    };
+    const QString line = run({ });
+    const QString record = CrashReport::path(socketPath(n));
+    EXPECT_EQ(line.count(QStringLiteral("Sonde: the application crashed: SIG")), 1)
+            << line.toStdString();
+    if (2 * record.size() + 160 <= 512) {
+        EXPECT_TRUE(line.contains(QStringLiteral("sonde symbolize ") + record))
+                << line.toStdString();
+    }
+    EXPECT_FALSE(run({ }, { QStringLiteral("SONDE_CRASH_RECORD=0") })
+                         .contains(QStringLiteral("Sonde: the application crashed")));
+    if (kRecordsHandled) {
+        const QString own =
+                run({ QStringLiteral("chain"), dir.filePath(QStringLiteral("chained")) });
+        EXPECT_TRUE(own.contains(QStringLiteral("its own handler takes next")))
+                << own.toStdString();
+    }
+    removeLeftovers(n);
+}
+
+TEST(CrashRecord, TheLogHoldsNoCrashUpAndNoFileOfTheApplicationsIsWritten)
+{
+    const QTemporaryDir dir;
+    const QString n = uniqueName(QStringLiteral("nolog"));
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("fullpipe") })); // it ends, in time
+    EXPECT_TRUE(CrashReport::read(CrashReport::path(socketPath(n))));
+    const QString data = dir.filePath(QStringLiteral("data"));
+    ASSERT_TRUE(crashChild(n, { QStringLiteral("reused"), data }));
+    EXPECT_TRUE(CrashReport::read(CrashReport::path(socketPath(n))));
+    ASSERT_TRUE(QFile::exists(data));
+    EXPECT_FALSE(contents(data).contains("Sonde:")) << contents(data).toStdString();
+    removeLeftovers(n);
+}
+
+#  if defined(Q_OS_LINUX)
+// A crash reporter in the application may close its files, then work on: the connection closes
+// while the process still runs.
+TEST(CrashRecord, SaysThatACrashHandlerIsStillAtWork)
+{
+    const QString n = uniqueName(QStringLiteral("lingers"));
+    QProcess child;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("SONDE_CRASH_RECORD"));
+    child.setProcessEnvironment(env);
+    child.start(QStringLiteral(SONDE_CRASH_CHILD), { n, QStringLiteral("lingers") });
+    ASSERT_TRUE(child.waitForStarted());
+    const qint64 pid = child.processId();
+    const auto connects = [&n] {
+        QLocalSocket socket;
+        socket.connectToServer(n);
+        return socket.waitForConnected(100);
+    };
+    ASSERT_TRUE(waitUntil([&n] { return QFile::exists(CrashReport::path(socketPath(n))); }));
+    ASSERT_TRUE(waitUntil([&connects] { return !connects(); }));
+    const CrashReport::CutOff why = CrashReport::cutOff(n, pid);
+    EXPECT_TRUE(why.crashed) << why.text.toStdString();
+    EXPECT_TRUE(why.text.contains(QStringLiteral("still runs"))) << why.text.toStdString();
+    child.kill();
+    EXPECT_TRUE(child.waitForFinished());
+    removeLeftovers(n);
+}
+
+#    if defined(SONDE_EH_UNWIND)
+// Design 0153, D2: names, and the application's own function though it isn't exported.
+TEST(CrashRecord, NamesTheFunctions)
+{
+    const QString n = uniqueName(QStringLiteral("names"));
+    ASSERT_TRUE(crashChild(n));
+    const QString note = CrashReport::endedNote(n);
+    EXPECT_TRUE(note.contains(QStringLiteral("sondeCrashChildFaults() (") + childName() + u')'))
+            << note.toStdString();
+    // Qt's templates that call the slot are left out.
+    EXPECT_FALSE(note.contains(QStringLiteral("QtPrivate::"))) << note.toStdString();
+    EXPECT_FALSE(note.contains(childName() + QStringLiteral("+0x"))) << note.toStdString();
+    removeLeftovers(n);
+}
+
+// The library's frames come first, then the application's nearest: here all but one are Qt's.
+TEST(CrashRecord, ShowsTheApplicationsFunctionBelowTheLibraries)
+{
+    CrashReport::Report r;
+    r.modules = { { QStringLiteral("/usr/lib64/libQt6Core.so.6"), 0x10000, 1 },
+                  { QStringLiteral("/home/me/app"), 0x90000, 2 } };
+    for (int i = 0; i < 8; ++i) {
+        r.frames << 0x10010U + static_cast<quint64>(i);
+        r.frameModules << 0;
+    }
+    r.frames << 0x90020U << 0x90030U;
+    r.frameModules << 1 << 1;
+    const QString text = CrashReport::whereText(r, QStringLiteral("/tmp/x.crash"));
+    EXPECT_TRUE(text.contains(QStringLiteral("libQt6Core.so.6+0x14, …, in app+0x20, and on.")))
+            << text.toStdString();
+    // Sonde's own code isn't the application's.
+    r.modules << CrashReport::Module{ QStringLiteral("/opt/x/libsonde-inject.so"), 0x70000, 3 };
+    r.frames.insert(8, 0x70040U);
+    r.frameModules.insert(8, 2);
+    EXPECT_EQ(CrashReport::whereText(r, QStringLiteral("/tmp/x.crash")), text);
+    EXPECT_TRUE(text.contains(QStringLiteral("`sonde symbolize /tmp/x.crash`")))
+            << text.toStdString();
+}
+#    endif
+#  endif
 
 TEST(CrashRecord, OffWithTheVariable)
 {

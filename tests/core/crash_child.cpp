@@ -1,11 +1,13 @@
 /// @file crash_child.cpp
 /// @brief A program that listens on a local socket and then crashes, for the crash record's
 ///        tests (design 0139). `crash_child NAME [chain FILE | repair | moved |
-///        flagged | sent | link TARGET RECORD | once FILE]`: with chain, it
+///        flagged | sent | fullpipe | reused FILE | lingers | link TARGET RECORD | once FILE]`: with chain, it
 ///        installs a SIGSEGV handler of its own first, which writes FILE and puts back the
 ///        default action, as KCrash would; with repair, one that repairs the fault, so that
 ///        the program goes on and ends with 0, as a language runtime's does; with moved, it
 ///        listens on another name first; with flagged, the default action has SA_SIGINFO; with
+///        fullpipe, standard error is a pipe that is full; with reused, FILE is open in its
+///        place when it crashes; with lingers, its own handler closes every file and runs on; with
 ///        sent, it sends itself SIGSEGV instead of faulting, and ends with 0 if it lives; with
 ///        link, RECORD is a link to TARGET when it crashes; with once,
 ///        as chain, with a handler installed for one signal (SA_RESETHAND) that only returns.
@@ -29,6 +31,7 @@
 
 #if !defined(Q_OS_WIN)
 #  include <fcntl.h>
+#  include <poll.h>
 #  include <sys/mman.h>
 #  include <unistd.h>
 #endif
@@ -69,6 +72,56 @@ void onceHandler(int /*sig*/)
     if (fd >= 0) {
         (void)::write(fd, "once\n", 5);
         ::close(fd);
+    }
+}
+
+/// @brief A handler that closes every file and doesn't return for a minute, as a crash reporter
+///        that has started another program may.
+void lingeringHandler(int /*sig*/)
+{
+    for (int fd = 0; fd < 256; ++fd)
+        ::close(fd);
+    (void)::poll(nullptr, 0, 60'000);
+    ::_exit(1);
+}
+
+/// @brief Makes standard error a pipe with no room left.
+void fillStandardError()
+{
+    std::array<int, 2> ends{ };
+    if (::pipe(ends.data()) != 0)
+        return;
+    const int flags = ::fcntl(ends.back(), F_GETFL);
+    // NOLINTNEXTLINE(hicpp-signed-bitwise,bugprone-signed-bitwise): as fcntl() takes them
+    (void)::fcntl(ends.back(), F_SETFL, flags | O_NONBLOCK);
+    while (::write(ends.back(), "x", 1) == 1) { }
+    (void)::fcntl(ends.back(), F_SETFL, flags);
+    (void)::dup2(ends.back(), STDERR_FILENO);
+}
+
+/// @brief Opens @p file as standard error's number, as a program that closed that may.
+void reuseStandardError(const QString &file)
+{
+    const int fd = ::open(QFile::encodeName(file).constData(), O_WRONLY | O_CREAT, 0600);
+    if (fd >= 0)
+        (void)::dup2(fd, STDERR_FILENO);
+}
+
+/// @brief Sends this process a fault's signal, and exits normally if it doesn't end it.
+void sendTheSignal()
+{
+    (void)::kill(::getpid(), SIGSEGV);
+    QTimer::singleShot(200, qApp, [] { QCoreApplication::exit(0); });
+}
+
+/// @brief What the way to crash @p way needs before the server listens, for the log's tests.
+void prepareLog(const QString &way)
+{
+    if (way == QLatin1String("fullpipe"))
+        fillStandardError();
+    if (way == QLatin1String("lingers")) {
+        for (const int sig : { SIGSEGV, SIGBUS })
+            (void)std::signal(sig, lingeringHandler);
     }
 }
 
@@ -252,6 +305,7 @@ int main(int argc, char **argv)
         defaults.sa_flags = SA_SIGINFO;
         (void)::sigaction(SIGSEGV, &defaults, nullptr);
     }
+    prepareLog(args.value(2));
     const bool repair = args.value(2) == QLatin1String("repair");
     if (repair) {
         g_page = ::mmap(nullptr, kPageSize, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -280,9 +334,10 @@ int main(int argc, char **argv)
         crashAs(args.value(2));
 #endif
 #if !defined(Q_OS_WIN)
+        if (args.value(2) == QLatin1String("reused"))
+            reuseStandardError(args.value(3));
         if (args.value(2) == QLatin1String("sent")) {
-            (void)::kill(::getpid(), SIGSEGV);
-            QTimer::singleShot(200, qApp, [] { QCoreApplication::exit(0); });
+            sendTheSignal();
             return;
         }
 #endif

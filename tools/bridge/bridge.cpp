@@ -1279,6 +1279,28 @@ private:
         m_answeredVersion.clear();
     }
 
+    /// @brief The error for a call that the application's end cut off: that it crashed and where,
+    ///        if its record says so (design 0153). @p reconnects as with --reconnect.
+    QString cutOffWhy(bool reconnects) const
+    {
+        const CrashReport::CutOff found = m_up->cutOff();
+        if (!reconnects) {
+            return found.text.isEmpty()
+                    ? QStringLiteral("The application closed the connection before answering "
+                                     "(it exited or crashed).")
+                    : found.text;
+        }
+        // The same call again would crash it again.
+        if (found.crashed)
+            return found.text + QStringLiteral(" sonde-bridge reconnects when it is back.");
+        return (found.text.isEmpty()
+                        ? QStringLiteral("The application closed the connection before answering "
+                                         "(it exited, crashed or is restarting).")
+                        : found.text)
+                + QStringLiteral(" sonde-bridge reconnects when it is back; send the request "
+                                 "again then.");
+    }
+
     /// @brief The server closed the connection: exit, or (with --reconnect) answer what was
     ///        left unanswered and start waiting for the application to come back.
     void onDisconnected()
@@ -1297,13 +1319,9 @@ private:
                                    "request(s) unanswered\n",
                                    static_cast<long long>(unanswered.size()));
             }
-            for (auto it = unanswered.cbegin(); it != unanswered.cend(); ++it) {
-                toClient(notConnectedError(
-                        it.value(),
-                        QStringLiteral("The application closed the connection before answering "
-                                       "(it exited or crashed)."),
-                        m_clientModern));
-            }
+            const QString why = unanswered.isEmpty() ? QString() : cutOffWhy(false);
+            for (auto it = unanswered.cbegin(); it != unanswered.cend(); ++it)
+                toClient(notConnectedError(it.value(), why, m_clientModern));
             exitOnceExtensionAnswered(
                     unanswered.isEmpty() ? 0 : 1); // its answers don't need the application
             return;
@@ -1331,15 +1349,9 @@ private:
         }
         if (m_extension)
             m_extension->disconnected();
-        for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it) {
-            toClient(notConnectedError(
-                    it.value(),
-                    QStringLiteral("The application closed the connection before answering (it "
-                                   "exited, crashed or is restarting). "
-                                   "sonde-bridge reconnects when it is back; send the request "
-                                   "again then."),
-                    m_clientModern));
-        }
+        const QString why = m_outstanding.isEmpty() ? QString() : cutOffWhy(true);
+        for (auto it = m_outstanding.cbegin(); it != m_outstanding.cend(); ++it)
+            toClient(notConnectedError(it.value(), why, m_clientModern));
         m_outstanding.clear();
         m_holdCheck.start();
         m_announcedWait = false;

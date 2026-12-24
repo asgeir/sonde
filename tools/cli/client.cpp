@@ -143,6 +143,17 @@ std::optional<EndpointRecord> endpointRecord(const QString &explicitConfig)
                            shown };
 }
 
+/// @brief Why @p error ended a call to the application that also listens on the local socket
+///        @p local (empty if it doesn't), as a line of its own: that it crashed, or was stopped
+///        (design 0153). Empty if nothing says.
+QString whyCutOff(QNetworkReply::NetworkError error, const QString &local)
+{
+    if (error != QNetworkReply::RemoteHostClosedError || local.isEmpty())
+        return { };
+    const QString why = CrashReport::cutOff(local, -1).text;
+    return why.isEmpty() ? QString() : u'\n' + why;
+}
+
 } // namespace
 
 QString freeImagePath(const QString &dir, const QString &ext)
@@ -678,7 +689,7 @@ Client::Answer Client::post(const QJsonObject &message, const QByteArray &sessio
             || reply.error == QNetworkReply::TimeoutError) {
             fail(QStringLiteral("timed out"), 1);
         }
-        fail(reply.errorString, 1);
+        fail(reply.errorString + whyCutOff(reply.error, m_local), 1);
     }
     if (reply.status == 401) {
         fail(QStringLiteral("the server refused the request: it needs the right bearer token "

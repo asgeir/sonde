@@ -5,8 +5,18 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **The application's log says that it crashed.** Sonde writes a line on standard error, with
+  the signal and the file that has the stack. `SONDE_CRASH_RECORD=0` turns it off
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed), design 0153).
+
 ### Changed
 
+- **The call that crashes the application says so, and where.** Through `sonde-bridge` and
+  from `sonde`, on Linux and macOS, its answer was only that the connection had closed. On Linux
+  it names the functions, the application's own among them
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed), design 0153).
 - **Stalls take less to read.** Above the application's own function, a stack sample keeps
   two library frames: where the thread was, and what the application had called. It kept the
   top five, which in a debug build are often templates of Qt's; it still does when the
@@ -18,6 +28,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A crashed application whose parent hasn't collected it isn't taken for a running one,** so a
+  later call says at once that it crashed
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed)).
+- **Sonde builds with GCC 16 when optimising.** A false warning stopped the build
+  ([the compilers](docs/guide/developing.md#before-you-ask-for-review)).
 - **`kill -SEGV` ends the application on a Mac** with Apple silicon. With Sonde's crash record
   on, an application that was sent a fault's signal went on running, with a crash record
   beside its socket, until a second one
