@@ -877,6 +877,25 @@ TEST(StackSamplesFormat, PackagedLibrariesAreFoldedOnMacosToo)
     EXPECT_FALSE(folded("/opt/mine/lib/libmine.dylib"));
 }
 
+TEST(StackSamplesFormat, ALibraryBuiltHereIsntFoldedInASystemFolder)
+{
+    // FrameNamer marks one that isn't stripped; Qt's and the compiler's are known by name.
+    const QJsonArray frames = framesNamed(QStringList(9, QStringLiteral("Framework::work()")));
+    const auto kept = [&frames](const char *name, bool own) {
+        QJsonObject module{ { QStringLiteral("name"), QLatin1StringView(name) },
+                            { QStringLiteral("path"),
+                              QStringLiteral("/lib64/") + QLatin1StringView(name) } };
+        if (own)
+            module.insert(QStringLiteral("own"), true);
+        return Detail::foldLibraryFrames(frames, { module }).size() == frames.size();
+    };
+    EXPECT_TRUE(kept("libframework.so.6", true));
+    EXPECT_FALSE(kept("libframework.so.6", false));
+    EXPECT_FALSE(kept("libQt6Widgets.so.6", true));
+    EXPECT_FALSE(kept("libc.so.6", true));
+    EXPECT_FALSE(kept("libasan.so.8", true));
+}
+
 TEST(StackSamplesFormat, LibraryFunctionsOutsideClassesArentTheApplications)
 {
     // Seen above the application's functions in design 0152's stalls.

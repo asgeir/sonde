@@ -270,6 +270,7 @@ TEST(ElfSymbols, AStrippedOrDamagedFileNamesNothing)
     ASSERT_TRUE(QFile::copy(QStringLiteral("/proc/self/exe"), whole));
     if (!id.isEmpty()) {
         EXPECT_FALSE(nameFrom(whole).isEmpty());
+        EXPECT_TRUE(Detail::ElfSymbols::hasNames(whole, [&id] { return QString(id); }));
     }
     // Cut short anywhere, a file gives no name and nothing worse.
     QFile file(whole);
@@ -291,6 +292,7 @@ TEST(ElfSymbols, AStrippedOrDamagedFileNamesNothing)
     const QString stripped = dir.filePath(QStringLiteral("stripped"));
     ASSERT_EQ(QProcess::execute(strip, { QStringLiteral("-o"), stripped, whole }), 0);
     EXPECT_TRUE(nameFrom(stripped).isEmpty());
+    EXPECT_FALSE(Detail::ElfSymbols::hasNames(stripped, [&id] { return QString(id); }));
 }
 
 #endif

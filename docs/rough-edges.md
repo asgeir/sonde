@@ -12,6 +12,21 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-24: when the application crashes during a call, Sonde says only that the connection
+  closed.** In a field test, two of four agents crashed the application with their first fix,
+  in the drop of an `input_drag`. The reply said the connection had closed, and the
+  application's log had nothing, so both attached gdb, reproduced the drop again and read
+  the backtrace. A fix to think about, for a design: whether what 0139 does for an exit in a
+  crash can reach an application Sonde didn't start, and what the reply can say about it.
+
+- **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
+  16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
+  the bounds [0, 1] of object QByteArray::_empty" (`-Warray-bounds`), an error in Sonde's
+  build. The copy is made only when there is something to copy, so nothing is wrong at run
+  time. Since 1.23.0; it is the only warning there. CI and `docker-test` build with GCC 14.
+  `cmake --compile-no-warning-as-error` gets past it. Fix: write the copy so that GCC sees
+  its bounds, and build with a newer GCC in CI.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -80,6 +95,18 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-24: a library of one's own in a system folder is taken for the system's.** Trying
+  the events' stacks on a large application whose framework was built from source and
+  installed over the distribution's, in `/lib64`: a window's event said "through
+  QMenu::exec()" without "by", and the framework's frames were offsets, though the library
+  had its symbols and debug information. `isLibraryModule()` goes by the folder.
+  `sonde symbolize -` on the event's JSON named the frame, with its file and line. In a
+  field test the same day, it sent agents to gdb: two of three that asked for an event's
+  stack got 45 and 50 frames folded, their own framework's among them, and set breakpoints
+  to see those frames. Nothing in the reply said how to get them. Fixed in "Keep the frames
+  of a library built here, wherever it is installed" (2026-12-24): on Linux, such a library
+  that isn't stripped is one's own.
 
 - **2026-12-24: stall replies are large again, now that their frames have names.** In
   [tour run 7](field-tests/tour-runs.md#run-7-1240), one 1.2 s stall in a debug build on

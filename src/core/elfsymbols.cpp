@@ -175,10 +175,9 @@ Tables &tables()
     return all;
 }
 
-} // namespace
-
-QByteArray nameAt(quintptr base, const QString &path, quintptr address,
-                  const std::function<QString()> &loadedBuildId)
+/// @brief The table of @p path (empty: the program's own file), read now if it wasn't yet.
+std::shared_ptr<const Entry> entryOf(const QString &path,
+                                     const std::function<QString()> &loadedBuildId)
 {
     // The program's own file by the link the system keeps, which holds if it was moved.
     const QString file = path.isEmpty() ? QStringLiteral("/proc/self/exe") : path;
@@ -194,6 +193,15 @@ QByteArray nameAt(quintptr base, const QString &path, quintptr address,
         }
     }
     std::call_once(entry->once, [&] { entry->table = readTable(key.first, key.second); });
+    return entry;
+}
+
+} // namespace
+
+QByteArray nameAt(quintptr base, const QString &path, quintptr address,
+                  const std::function<QString()> &loadedBuildId)
+{
+    const std::shared_ptr<const Entry> entry = entryOf(path, loadedBuildId);
     const Table *const table = &entry->table;
     const quint64 at = address - base;
     auto it = std::upper_bound(table->functions.cbegin(), table->functions.cend(), at,
@@ -204,6 +212,11 @@ QByteArray nameAt(quintptr base, const QString &path, quintptr address,
     if (at - it->start >= it->size)
         return { };
     return { table->names.sliced(it->name).constData() }; // up to its zero
+}
+
+bool hasNames(const QString &path, const std::function<QString()> &loadedBuildId)
+{
+    return !entryOf(path, loadedBuildId)->table.functions.empty();
 }
 
 } // namespace Sonde::Detail::ElfSymbols

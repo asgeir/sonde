@@ -187,7 +187,8 @@ public:
     /// @brief The frames of @p stack, as JSON objects: "module" (an index into modules()),
     ///        "offset", and "name", "file" and "line" when they are certain (design 0016).
     QJsonArray frames(const RawStack &stack);
-    /// @brief The modules seen so far: "name", "path", "base" (hex) and "buildId".
+    /// @brief The modules seen so far: "name", "path", "base" (hex) and "buildId", and "own" for
+    ///        a library in a system folder that isn't stripped, so was built here.
     QJsonArray modules() const { return m_modules; }
 
 private:
