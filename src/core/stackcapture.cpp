@@ -2500,7 +2500,8 @@ bool emitsSignals(const QString &name, const QJsonObject &module)
         return module.value(QStringLiteral("name")).toString().contains(QLatin1StringView("Core"));
     }
     return qualifiedName(name).startsWith(QLatin1StringView("doActivate<"))
-            || isFunction(name, QLatin1StringView("QMetaObject::activate"));
+            || isFunction(name, QLatin1StringView("QMetaObject::activate"))
+            || isFunction(name, QLatin1StringView("QObject::destroyed"));
 }
 
 } // namespace
@@ -2562,9 +2563,7 @@ Decision decidedIn(const QJsonArray &frames, const QJsonArray &modules)
             break;
         decision.end = i + 1;
         if (name.isEmpty()) {
-            // At the top it is what sent the event.
             emitted = emitsSignals(name, module);
-            carriedOut = carriedOut && (!emitted || i == 0);
             continue;
         }
         if (!isLibraryFrame(frame, module)) {
@@ -2582,7 +2581,10 @@ Decision decidedIn(const QJsonArray &frames, const QJsonArray &modules)
         // What a signal of a destructor's sets off, `destroyed` above all, is another's.
         carriedOut = carriedOut && !emitted;
         if (part == Part::Destroys) {
-            decision.destroying = decision.destroying || carriedOut;
+            // One without a name emitted a signal only if the destructor called it: further up, or
+            // at the top, it delivered an event, such as the closing's.
+            const bool itsSignal = signal && i > 1;
+            decision.destroying = decision.destroying || (carriedOut && !itsSignal);
         } else if (part == Part::Hints || (part == Part::Decides && signal)) {
             hint = i;
             if (ownName(name) == QLatin1StringView("closeEvent"))

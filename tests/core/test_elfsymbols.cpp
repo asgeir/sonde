@@ -376,4 +376,13 @@ TEST(EventDecision, ADestructor)
     const QJsonObject activate =
             frame(1, QStringLiteral("void doActivate<false>(QObject*, int, void**)"));
     EXPECT_FALSE(Detail::decidedIn({ visible, activate, qts }, someModules()).destroying);
+    // A stripped QtCore, as on Windows: an emitter without a name is just above the destructor or
+    // the signal, while one further up only delivered the closing's event.
+    const QJsonObject unnamed = frame(1, { });
+    const QJsonObject destroyed = frame(1, QStringLiteral("QObject::destroyed(QObject*)"));
+    const QJsonObject close = frame(1, QStringLiteral("QWindow::close()"));
+    EXPECT_FALSE(Detail::decidedIn({ visible, unnamed, qts }, someModules()).destroying);
+    EXPECT_FALSE(Detail::decidedIn({ visible, unnamed, destroyed, qts }, someModules()).destroying);
+    EXPECT_TRUE(
+            Detail::decidedIn({ unnamed, visible, unnamed, close, qts }, someModules()).destroying);
 }
