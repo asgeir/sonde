@@ -31,6 +31,7 @@
 #elif defined(Q_OS_MACOS)
 #  include <dlfcn.h>
 #  include <mach-o/dyld.h>
+#  include <sys/ucontext.h>
 #endif
 
 // The handler runs in a crashed process: it allocates nothing, takes no lock and calls only
@@ -525,10 +526,22 @@ SONDE_NOT_INSTRUMENTED void forgetRecord(const char *path)
 }
 
 /// @brief Whether the thread faulted, so that returning runs the instruction again; else the
-///        signal was sent: kill(), raise() or abort().
-SONDE_NOT_INSTRUMENTED bool isFault(int sig, const siginfo_t *info)
+///        signal was sent: kill(), raise() or abort(). @p context is the handler's.
+SONDE_NOT_INSTRUMENTED bool isFault(int sig, const siginfo_t *info,
+                                    [[maybe_unused]] const void *context)
 {
-    // Linux gives sent signals a code of 0 or less; macOS, 0 or SI_USER and up.
+#  if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
+    // macOS gives a sent signal the code of a fault, with no sender. What stopped the thread
+    // is then a system call (exception class 0x15), which is no fault.
+    constexpr unsigned kClassShift = 26;
+    constexpr unsigned kSystemCall = 0x15;
+    if (context != nullptr
+        && (static_cast<const ucontext_t *>(context)->uc_mcontext->__es.__esr >> kClassShift)
+                == kSystemCall) {
+        return false;
+    }
+#  endif
+    // Linux gives sent signals a code of 0 or less; macOS, 0 or SI_USER and up for some.
     return sig != SIGABRT && info != nullptr && info->si_code > 0 && info->si_code < 0x10000;
 }
 
@@ -595,7 +608,7 @@ SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *contex
         errno = afterErrno;
         return;
     }
-    if (previous.sa_handler == SIG_IGN && !isFault(sig, info) && sig != SIGABRT) {
+    if (previous.sa_handler == SIG_IGN && !isFault(sig, info, context) && sig != SIGABRT) {
         if (record != nullptr)
             forgetRecord(record);
         handedOn.store(false);
@@ -604,7 +617,7 @@ SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *contex
     }
     // The default action: a fault happens again when this returns; a signal that was sent
     // has to be sent again. It is blocked until this returns.
-    if (!isFault(sig, info))
+    if (!isFault(sig, info, context))
         (void)raise(sig);
 }
 
