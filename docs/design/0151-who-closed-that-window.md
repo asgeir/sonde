@@ -305,6 +305,10 @@ the Linux image; CI adds Windows:
 - **A window hidden by another's destruction isn't deleted.** With `destroyed` connected to
   `QWidget::hide()`, the nearest function that did more than carry it out is a destructor, the
   other object's. So a signal's emission above a destructor means that it isn't this window's.
+  A stripped QtCore, as on Windows, has no name for what emits signals, nor for some of what
+  delivers events. So a function of its without a name counts only just above the destructor:
+  deleting a visible window closes it, and that delivers an event further up ("Don't take an
+  event's delivery for a signal on Windows (0151)", 2026-12-24).
 - **An address isn't an object.** An allocator often gives a new dialog the address of the one
   just deleted. A watch whose object had gone, but which hadn't ended yet, reported the new one,
   and a window could be said to be deleted by the last one's `deleteLater()`. Both are now
