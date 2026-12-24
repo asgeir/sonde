@@ -6,7 +6,7 @@
 | **Created** | 2026-12-24 |
 | **Updated** | 2026-12-24 |
 | **Updates** | [0149](0149-smaller-stall-replies.md) (`app_status`'s recent stalls), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (the top five frames) |
-| **Implemented in** | "Keep two library frames above the application's, and one stall's stacks (0152)" (2026-12-24) |
+| **Implemented in** | "Keep two library frames above the application's, and one stall's stacks (0152)", "Name what the application called in a deep stack too (0152)" (2026-12-24) |
 | **Related** | [0085](0085-folding-qt-and-sonde-frames.md) (folding Qt's templates), [0150](0150-the-code-behind-an-event.md) (names on Linux), [tour run 7](../field-tests/tour-runs.md#run-7-1240), [rough edges](../rough-edges.md#open) (2026-12-24) |
 
 ## Summary
@@ -203,11 +203,26 @@ All in "Keep two library frames above the application's, and one stall's stacks 
   so the event shrinks by less than was worked out from run 7, which was a large one. It no
   longer has the largest sizes.
 
+In "Name what the application called in a deep stack too (0152)" (2026-12-24), after a look
+at the replies:
+
+- **Further down than 16 frames, the frame that the application called is kept too,** beside
+  the top five. This was the open question here, and the maintainer decided it: one line more
+  says `QWidget::grab()` or `QJSValue::call()`.
+- **An application's own `notify()` isn't the function to look for,** as in 0150: it is under
+  every event, and the frames above it were lost.
+- **More library code is known for what it is,** in every stack that is folded, and where 0150
+  looks for the code behind an event: what Homebrew and MacPorts install, the `Qt::`
+  namespace, names that start with `__`, and operators and `qHash()` that take none of the
+  application's types. A function without a name is taken for the application's only if no
+  other near it is.
+- **Measured** with the 24 stalls: the frame that the application called was in 790 of 952
+  samples on macOS and 800 of 905 on Linux with only the first two changes, and then in 916 of
+  940 and 875 of 894. Most of the others are in a class of the program's own, which is right.
+
 ## Open questions
 
-- Whether a function further down than 16 frames should have the frame it called kept too,
-  beside the top five. In the stalls tried, that would name `QWidget::grab()` and
-  `QJSValue::call()`, for one line more.
+None.
 
 ## References
 

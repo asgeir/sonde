@@ -2161,16 +2161,18 @@ other entry has the stall's number, time, length and calls, and its message the
 [0047](../design/0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md)).
 Of those above the application's own function, two are kept: the top frame,
 which is where the thread was, and the one that the application called, such
-as `QString::toLower()`. If that function isn't among the top 16 frames, as
-when Qt spends the time painting, the top 5 are kept instead. Of the others,
-each run of two or more frames in Qt, in the system's libraries or in the C++
-standard library (such as the `std::_Bind` wrappers that a `std::function`
-adds) becomes one line, `... 8 frames in libQt6Core.so.6, libc.so.6`. So does
-Qt's own code compiled into the application, such as `QtPrivate::` functions
-and members of Qt's class templates (`QList<QString>::`) and of classes such as
-`QString`, and Sonde's own frames, from the tool call that caused the stall, for example (design
-[0085](../design/0085-folding-qt-and-sonde-frames.md)). In the JSON it is one
-entry, `{"folded": 8, "modules": [...]}`, in place of the frames. The
+as `QString::toLower()`. If the application's function isn't among the top 16
+frames, as in a `QWidget::grab()` of a large widget, the top 5 are kept beside
+the one it called. If Qt does the work by itself, such as painting, there is
+no such function, and the top 5 are kept. Of the others, each run of two or
+more frames in Qt, in the system's libraries or in the C++ standard library
+(such as the `std::_Bind` wrappers that a `std::function` adds) becomes one
+line, `... 8 frames in libQt6Core.so.6, libc.so.6`. So does Qt's own code
+compiled into the application, such as `QtPrivate::` functions and members of
+Qt's class templates (`QList<QString>::`) and of classes such as `QString`,
+and Sonde's own frames, from the tool call that caused the stall, for example
+(design [0085](../design/0085-folding-qt-and-sonde-frames.md)). In the JSON it
+is one entry, `{"folded": 8, "modules": [...]}`, in place of the frames. The
 application's own frames, and the bottom frame, are all kept.
 
 **Names.** A frame is named only when the name can't be wrong; otherwise it

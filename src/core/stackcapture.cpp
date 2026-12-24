@@ -2132,6 +2132,21 @@ QString shortName(const QString &name)
     return name.left(open + 1) + QChar(0x2026) + name.mid(close);
 }
 
+/// @brief Whether @p path (lower case, with '/') is a library that Homebrew or MacPorts has
+///        installed, as Linux's package managers do in /usr/lib. A program there isn't one.
+bool isPackagedLibrary(const QString &path)
+{
+    static const std::array<QLatin1StringView, 4> prefixes{
+        QLatin1StringView("/opt/homebrew/"),
+        QLatin1StringView("/usr/local/cellar/"),
+        QLatin1StringView("/usr/local/opt/"),
+        QLatin1StringView("/opt/local/"),
+    };
+    return path.contains(QLatin1StringView("/lib/"))
+            && std::any_of(prefixes.cbegin(), prefixes.cend(),
+                           [&path](QLatin1StringView p) { return path.startsWith(p); });
+}
+
 /// @brief Whether @p module (an entry of FrameNamer::modules()) is Qt's or the system's.
 bool isLibraryModule(const QJsonObject &module)
 {
@@ -2159,8 +2174,26 @@ bool isLibraryModule(const QJsonObject &module)
         QLatin1StringView("/lib64/"),     QLatin1StringView("/system/"),
         QLatin1StringView("c:/windows/"), QLatin1StringView("/usr/lib64/"),
     };
-    return std::any_of(systemDirs.cbegin(), systemDirs.cend(),
-                       [&path](QLatin1StringView dir) { return path.startsWith(dir); });
+    return isPackagedLibrary(path)
+            || std::any_of(systemDirs.cbegin(), systemDirs.cend(),
+                           [&path](QLatin1StringView dir) { return path.startsWith(dir); });
+}
+
+/// @brief Where @p name (demangled) goes on after a return type written as `decltype(…)`, whose
+///        expression may have anything in it; 0 if it doesn't start with one.
+qsizetype afterDecltype(const QString &name)
+{
+    if (!name.startsWith(QLatin1StringView("decltype(")))
+        return 0;
+    int parens = 0;
+    for (qsizetype i = 0; i < name.size(); ++i) {
+        if (name.at(i) == QLatin1Char('(')) {
+            ++parens;
+        } else if (name.at(i) == QLatin1Char(')') && --parens == 0) {
+            return i + 1;
+        }
+    }
+    return 0;
 }
 
 /// @brief The qualified name of the function @p name (demangled) names: the last word
@@ -2173,8 +2206,8 @@ QStringView qualifiedName(const QString &name)
     // space in quotes: "Sonde::`anonymous namespace'::click".
     int angles = 0;
     bool quoted = false;
-    qsizetype wordStart = 0;
-    for (qsizetype i = 0; i < name.size(); ++i) {
+    qsizetype wordStart = afterDecltype(name);
+    for (qsizetype i = wordStart; i < name.size(); ++i) {
         const QChar c = name.at(i);
         if (c == QLatin1Char('`') || (quoted && c == QLatin1Char('\''))) {
             quoted = c == QLatin1Char('`');
@@ -2226,34 +2259,56 @@ bool isSanitizerFunction(const QString &name)
             || name.startsWith(QLatin1StringView("sighandler(int, __sanitizer::"));
 }
 
+/// @brief Qt's classes that every application has, for a regular expression: defining one of
+///        its own would clash with Qt's (design 0152).
+constexpr QLatin1StringView kQtsOwnClasses(
+        "Q(String|StringView|AnyStringView|Latin1String|Latin1StringView|Char|Latin1Char|ByteArray|"
+        "ByteArrayView|ArrayData|AtomicInt|BasicMutex|Mutex|Variant|Point|PointF|Size|SizeF|Rect|"
+        "RectF|Line|LineF|Margins|MarginsF|Color|Date|Time|DateTime|Url|ModelIndex|MetaType|"
+        "MetaObject|Object|Event|Debug)");
+
+/// @brief Whether @p function (as qualifiedName() gives it) is Qt's or the C++ library's, though
+///        outside their classes: a `qt_` helper, one of the compiler's, whose names start with
+///        "__", or an operator or qHash() that takes none of the application's types.
+bool isLibraryHelper(QStringView function)
+{
+    static const QRegularExpression onTheirTypes(
+            QStringLiteral(
+                    "^(operator[^\\w\\s(]+|qHash|comparesEqual|compareThreeWay)\\("
+                    "((%1|std::[\\w:]+(<[^()]*>)?|bool|int|char\\w*|float|double|"
+                    "(unsigned |long )*(char|short|int|long))( const|[&*])*(, |(?=\\))))+\\)")
+                    .arg(kQtsOwnClasses));
+    return function.startsWith(QLatin1StringView("qt_"))
+            || function.startsWith(QLatin1StringView("__"))
+            || onTheirTypes.matchView(function).hasMatch();
+}
+
 /// @brief Whether @p name (demangled) is Qt's inline code or Sonde's, which a frame in the
-///        application's own module can be (design 0085): a function in Qt's private
-///        namespaces, a member of a Qt class template (a scope `Q`, a capital letter and
-///        template arguments, such as `QList<QString>::`), one of a Qt class that every
-///        application has (design 0152), or one in `Sonde::`. Another Qt class that isn't a
-///        template is left alone: an application may name its own like that.
+///        application's own module can be (design 0085): a function in Qt's namespaces, a
+///        member of a Qt class template (a scope `Q`, a capital letter and template arguments,
+///        such as `QList<QString>::`), one of a Qt class that every application has or outside
+///        any class (design 0152), or one in `Sonde::`. Another Qt class that isn't a template
+///        is left alone: an application may name its own like that.
 bool isQtOrSondeInlineFunction(const QString &name)
 {
     const QStringView qualified = enclosingName(name);
-    static const std::array<QLatin1StringView, 6> prefixes{
-        QLatin1StringView("QtPrivate::"),       QLatin1StringView("QtMetaContainerPrivate::"),
-        QLatin1StringView("QHashPrivate::"),    QLatin1StringView("QtGlobalStatic::"),
-        QLatin1StringView("QtSharedPointer::"), QLatin1StringView("Sonde::"),
+    static const std::array<QLatin1StringView, 7> prefixes{
+        QLatin1StringView("QtPrivate::"),
+        QLatin1StringView("QtMetaContainerPrivate::"),
+        QLatin1StringView("QHashPrivate::"),
+        QLatin1StringView("QtGlobalStatic::"),
+        QLatin1StringView("QtSharedPointer::"),
+        QLatin1StringView("Sonde::"),
+        QLatin1StringView("Qt::"),
     };
     if (std::any_of(prefixes.cbegin(), prefixes.cend(),
                     [&qualified](QLatin1StringView p) { return qualified.startsWith(p); })) {
         return true;
     }
-    // Defining one of the latter would clash with Qt's own.
-    static const QRegularExpression qtClass(QStringLiteral(
-            "^Q([A-Z]\\w*<|(String|StringView|AnyStringView|Latin1String|Latin1StringView|Char|"
-            "Latin1Char|ByteArray|ByteArrayView|ArrayData|AtomicInt|BasicMutex|Mutex|Variant|"
-            "Point|PointF|Size|SizeF|Rect|RectF|Line|LineF|Margins|MarginsF|Color|Date|Time|"
-            "DateTime|Url|ModelIndex|MetaType|MetaObject|Object|Event|Debug)::)"));
-    // Its helpers outside any class, such as `void qt_ptr_swap<…>(…)`, and the C++ library's
-    // operators, whose names have a space that qualifiedName() would cut at.
-    return qtClass.matchView(qualified).hasMatch()
-            || qualifiedName(name).startsWith(QLatin1StringView("qt_"))
+    static const QRegularExpression qtClass(
+            QStringLiteral("^(Q[A-Z]\\w*<|%1::)").arg(kQtsOwnClasses));
+    // The C++ library's operators have a space in their names, where qualifiedName() would cut.
+    return qtClass.matchView(qualified).hasMatch() || isLibraryHelper(qualifiedName(name))
             || name.startsWith(QLatin1StringView("operator new"))
             || name.startsWith(QLatin1StringView("operator delete"));
 }
@@ -2426,7 +2481,8 @@ bool maybeApplications(const QJsonObject &frame, const QJsonObject &module)
     const QString path = module.value(QStringLiteral("path")).toString();
     static const QRegularExpression qtOrSonde(QStringLiteral("^(lib)?(qt\\d*[a-z]|sonde)"),
                                               QRegularExpression::CaseInsensitiveOption);
-    return name.contains(QLatin1StringView("::")) && path.startsWith(QLatin1StringView("/usr/lib"))
+    return name.contains(QLatin1StringView("::"))
+            && (path.startsWith(QLatin1StringView("/usr/lib")) || isPackagedLibrary(path.toLower()))
             && !qtOrSonde.match(module.value(QStringLiteral("name")).toString()).hasMatch()
             && !isStandardLibraryFunction(name) && !isQtOrSondeInlineFunction(name);
 }
@@ -2635,41 +2691,6 @@ QString formatFrames(const QJsonArray &frames, const QJsonArray &modules, const 
 
 namespace {
 
-/// @brief The index in @p frames (top first) of the application's function, if it is near the
-///        top (design 0152); otherwise -1. A run already folded counts as its frames.
-qsizetype nearFunction(const QJsonArray &frames, const QJsonArray &modules)
-{
-    // As in causeIn(): a class named like Qt's may be the application's, or Qt's inline code.
-    static const QRegularExpression likeQts(QStringLiteral("^Q[A-Z]\\w*::"));
-    qsizetype maybe = -1; // the nearest function of such a class
-    qsizetype depth = 0;
-    for (qsizetype i = 0; i < frames.size() && depth < kNearFrames; ++i) {
-        const QJsonObject frame = frames.at(i).toObject();
-        if (const int folded = frame.value(QStringLiteral("folded")).toInt(); folded > 0) {
-            // Right below the top it was folded so because the function is near; elsewhere an
-            // event loop may be in it.
-            if (i != 1 || frame.contains(QStringLiteral("asBefore")))
-                break;
-            depth += folded;
-            continue;
-        }
-        ++depth;
-        const QString name = frame.value(QStringLiteral("name")).toString();
-        if (runsEventLoop(name))
-            break; // what is further down called none of this
-        if (!frame.contains(QStringLiteral("module")))
-            continue; // an address alone: compiled at run time, or unknown
-        const int module = frame.value(QStringLiteral("module")).toInt();
-        if (isLibraryFrame(frame, modules.at(module).toObject()))
-            continue;
-        if (!likeQts.matchView(qualifiedName(name)).hasMatch())
-            return i;
-        if (maybe < 0)
-            maybe = i;
-    }
-    return maybe;
-}
-
 /// @brief The library frames that foldFrames() keeps at the top.
 struct KeptAtTop
 {
@@ -2677,12 +2698,47 @@ struct KeptAtTop
     qsizetype called = -1; ///< The index of one more, or -1.
 };
 
-/// @brief What to keep above the application's function, whose index is @p function or -1.
-KeptAtTop keptAbove(qsizetype function)
+/// @brief What to keep above the application's function in @p frames, top first (design 0152):
+///        the frame it called, and the top one if the function is near, or else the top five.
+///        A run already folded counts as its frames.
+KeptAtTop keptAbove(const QJsonArray &frames, const QJsonArray &modules)
 {
-    if (function < 0)
-        return { kTopFramesKept, -1 };
-    return { 1, function - 1 };
+    // As in causeIn(): a class named like Qt's may be the application's, or Qt's inline code. So
+    // may a function without a name.
+    static const QRegularExpression likeQts(QStringLiteral("^Q[A-Z]\\w*::"));
+    KeptAtTop maybe{ kTopFramesKept, -1 }; // for the nearest of those
+    bool isNear = true;
+    qsizetype depth = 0;
+    for (qsizetype i = 0; i < frames.size(); ++i) {
+        const QJsonObject frame = frames.at(i).toObject();
+        if (const int folded = frame.value(QStringLiteral("folded")).toInt(); folded > 0) {
+            if (frame.contains(QStringLiteral("asBefore")))
+                break;
+            // Right below the top it was folded so because the function is near.
+            isNear = isNear && i == 1;
+            depth += folded;
+            continue;
+        }
+        isNear = isNear && ++depth <= kNearFrames;
+        if (!isNear && maybe.called >= 0)
+            break; // the near one, then
+        const QString name = frame.value(QStringLiteral("name")).toString();
+        if (runsEventLoop(name))
+            break; // what is further down called none of this
+        if (!frame.contains(QStringLiteral("module")))
+            continue; // an address alone: compiled at run time, or unknown
+        const int module = frame.value(QStringLiteral("module")).toInt();
+        const QStringView function = qualifiedName(name);
+        const QString caller = frames.at(i + 1).toObject().value(QStringLiteral("name")).toString();
+        if (isLibraryFrame(frame, modules.at(module).toObject()) || neverCauses(function, caller))
+            continue;
+        const KeptAtTop kept{ isNear ? 1 : kTopFramesKept, i - 1 };
+        if (!name.isEmpty() && !likeQts.matchView(function).hasMatch())
+            return kept;
+        if (maybe.called < 0)
+            maybe = kept;
+    }
+    return maybe;
 }
 
 /// @brief foldLibraryFrames() for the first frames of a stack, or all.
@@ -2731,9 +2787,9 @@ QJsonArray foldFrames(const QJsonArray &frames, const QJsonArray &modules, KeptA
 
 QJsonArray foldLibraryFrames(const QJsonArray &frames, const QJsonArray &modules, TopFrames top)
 {
-    const qsizetype function =
-            top == TopFrames::WhereAndCalled ? nearFunction(frames, modules) : -1;
-    return foldFrames(frames, modules, keptAbove(function), true);
+    const KeptAtTop kept = top == TopFrames::WhereAndCalled ? keptAbove(frames, modules)
+                                                            : KeptAtTop{ kTopFramesKept, -1 };
+    return foldFrames(frames, modules, kept, true);
 }
 
 namespace {
@@ -2801,7 +2857,7 @@ QJsonArray foldSharedFrames(const QJsonArray &frames, const QJsonArray &before,
     if (shared.count == 0)
         return foldLibraryFrames(frames, modules, TopFrames::WhereAndCalled);
     QJsonArray out = foldFrames(someFrames(frames, 0, shared.first), modules,
-                                keptAbove(nearFunction(frames, modules)), false);
+                                keptAbove(frames, modules), false);
     out.append(QJsonObject{ { QStringLiteral("folded"), shared.count },
                             { QStringLiteral("asBefore"), true } });
     // Below it only when the stack before was cut higher up than this one.

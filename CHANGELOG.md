@@ -9,11 +9,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 - **Stalls take less to read.** Above the application's own function, a stack sample keeps
   two library frames: where the thread was, and what the application had called. It kept the
-  top five, which in a debug build are often templates of Qt's. `app_status` has the stacks
-  of one stall, the one in progress or else the newest, and for each other recent one the
-  `event_read` call that gives them. `sonde symbolize` still names them all; one older than
-  the application's Sonde names that one stall
-  ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples), design 0152).
+  top five, which in a debug build are often templates of Qt's; it still does when the
+  application's function is more than 16 frames down, beside the one that it called.
+  `app_status` has the stacks of one stall, the one in progress or else the newest, and for
+  each other recent one the `event_read` call that gives them. `sonde symbolize` still names
+  them all; one older than the application's Sonde names that one stall ([stack
+  samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples), design 0152).
 
 ### Fixed
 

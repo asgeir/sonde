@@ -211,7 +211,8 @@ inline constexpr qsizetype kNearFrames = 16;
 enum class TopFrames : quint8 {
     Five, ///< The first kTopFramesKept, whatever they are (design 0047).
     /// @brief The top one, where the thread was, and the one that the application's function
-    ///        called; if that function isn't near, as Five (design 0152).
+    ///        called; if that function isn't near, the first kTopFramesKept and that one
+    ///        (design 0152).
     WhereAndCalled,
 };
 

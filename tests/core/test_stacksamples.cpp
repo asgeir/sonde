@@ -781,11 +781,25 @@ TEST(StackSamplesFormat, AboveTheApplicationsFunctionTheTopAndWhatItCalledAreKep
               "std::move QArrayDataPointer<QString>::f0 QList<QString>::append work");
     EXPECT_EQ(fold({ QStringLiteral("work()"), QStringLiteral("main") }).toStdString(),
               "work main");
-    // The last of the top 16 frames is near, and the next isn't: the top five are kept.
+    // The last of the top 16 frames is near, and the next isn't: the top five are kept too.
     EXPECT_EQ(fold(downToWork(13)).toStdString(), "std::move [13] QList<QString>::append work");
     EXPECT_EQ(fold(downToWork(14)).toStdString(),
               "std::move QArrayDataPointer<QString>::f0 QArrayDataPointer<QString>::f1 "
-              "QArrayDataPointer<QString>::f2 QArrayDataPointer<QString>::f3 [11] work");
+              "QArrayDataPointer<QString>::f2 QArrayDataPointer<QString>::f3 [10] "
+              "QList<QString>::append work");
+    // An application's notify() is under every event, and called nothing that matters.
+    const QStringList inAnEvent{
+        QStringLiteral("std::a()"),
+        QStringLiteral("std::b()"),
+        QStringLiteral("std::c()"),
+        QStringLiteral("QObject::event(QEvent*)"),
+        QStringLiteral("QApplication::notify(QObject*, QEvent*)"),
+        QStringLiteral("App::notify(QObject*, QEvent*)"),
+        QStringLiteral("QEventLoop::exec(QFlags<QEventLoop::ProcessEventsFlag>)"),
+        QStringLiteral("main"),
+    };
+    EXPECT_TRUE(fold(inAnEvent).startsWith(QStringLiteral("std::a std::b std::c QObject::event")))
+            << fold(inAnEvent).toStdString();
     // What is below the event loop called none of this: main() isn't what to look for.
     const QStringList inQt{
         QStringLiteral("std::a()"),
@@ -821,6 +835,15 @@ TEST(StackSamplesFormat, AboveTheApplicationsFunctionTheTopAndWhatItCalledAreKep
                       .toStdString(),
               "std::a [2] std::d QMyView::refresh");
 
+    // A function without a name may be either's: one further down that has one is surer.
+    const QJsonArray unnamed = framesNamed(
+            { QStringLiteral("std::a()"), QStringLiteral("std::b()"), QStringLiteral("std::c()"),
+              QString(), QStringLiteral("QList<int>::f()"), QStringLiteral("work()") });
+    EXPECT_EQ(
+            namesIn(Detail::foldLibraryFrames(unnamed, modules, Detail::TopFrames::WhereAndCalled))
+                    .toStdString(),
+            "std::a [2]  QList<int>::f work");
+
     // Folded again once names are known: the same, whichever way it was folded before.
     const auto again = [&](const QJsonArray &frames) {
         return namesIn(
@@ -829,10 +852,66 @@ TEST(StackSamplesFormat, AboveTheApplicationsFunctionTheTopAndWhatItCalledAreKep
     const QJsonArray once = Detail::foldLibraryFrames(framesNamed(downToWork(4)), modules,
                                                       Detail::TopFrames::WhereAndCalled);
     EXPECT_EQ(again(once), namesIn(once));
+    const QJsonArray deep = Detail::foldLibraryFrames(framesNamed(downToWork(20)), modules,
+                                                      Detail::TopFrames::WhereAndCalled);
+    EXPECT_EQ(again(deep), namesIn(deep));
     QStringList painting(12, QStringLiteral("std::paint()"));
     painting << QStringLiteral("QEventLoop::exec()") << QStringLiteral("main");
     const QJsonArray five = Detail::foldLibraryFrames(framesNamed(painting), modules);
     EXPECT_EQ(again(five), namesIn(five)); // the event loop is in the folded run
+}
+
+TEST(StackSamplesFormat, PackagedLibrariesAreFoldedOnMacosToo)
+{
+    // Homebrew's aren't in the system's folders; a program that it installed isn't a library.
+    const QJsonArray frames = framesNamed(QStringList(9, QStringLiteral("g_main_dispatch")));
+    const auto folded = [&frames](const char *path) {
+        const QJsonArray modules{ QJsonObject{
+                { QStringLiteral("name"), QStringLiteral("x") },
+                { QStringLiteral("path"), QLatin1StringView(path) } } };
+        return Detail::foldLibraryFrames(frames, modules).size() == 5 + 1 + 1;
+    };
+    EXPECT_TRUE(folded("/opt/homebrew/Cellar/glib/2.86.3/lib/libglib-2.0.0.dylib"));
+    EXPECT_TRUE(folded("/usr/local/opt/glib/lib/libglib-2.0.0.dylib"));
+    EXPECT_FALSE(folded("/opt/homebrew/Cellar/tool/1.0/bin/tool"));
+    EXPECT_FALSE(folded("/opt/mine/lib/libmine.dylib"));
+}
+
+TEST(StackSamplesFormat, LibraryFunctionsOutsideClassesArentTheApplications)
+{
+    // Seen above the application's functions in design 0152's stalls.
+    const QJsonArray modules{
+        QJsonObject{ { QStringLiteral("name"), QStringLiteral("app") },
+                     { QStringLiteral("path"), QStringLiteral("/home/me/app") } },
+    };
+    const auto isFolded = [&modules](const char *name) {
+        QStringList names{ QStringLiteral("work()") };
+        names << QStringList(6, QLatin1StringView(name)) << QStringLiteral("main");
+        return Detail::foldLibraryFrames(framesNamed(names), modules).size() < names.size();
+    };
+    for (const auto *name : {
+                 "__gthread_mutex_lock(pthread_mutex_t*)",
+                 "Qt::strong_ordering::strong_ordering(std::strong_ordering)",
+                 "Qt::strong_ordering Qt::compareThreeWay<int, int, true, true>(int, int)",
+                 "qHash(QString const&, unsigned long)",
+                 "operator<=>(QString const&, QString const&)",
+                 "operator==(QByteArray const&, char const* const&)",
+                 "operator<<(QDebug, QString const&)",
+                 "decltype(std::forward<int>(fp) < (fp0)) std::less<void>::operator()<int>(int&&)",
+         }) {
+        EXPECT_TRUE(isFolded(name)) << name;
+    }
+    for (const auto *name : {
+                 "qHash(Row const&, unsigned long)",
+                 "operator<=>(Row const&, Row const&)",
+                 "operator==(QString const&, Row const&)",
+                 "operator<<(QDebug, Row const&)",
+                 "compareRows(QString const&, QString const&)",
+                 "Row::operator=(Row&&)",
+                 "decltype(std::declval<int>() < 1) Row::isLess<int>(int)",
+         }) {
+        EXPECT_FALSE(isFolded(name)) << name;
+    }
 }
 
 TEST(StackSamplesFormat, AboveASharedRunTheSameFramesAreKept)
