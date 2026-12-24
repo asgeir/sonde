@@ -79,6 +79,8 @@ input_text({ object: "nameEdit", text: "Kumquat\n" });
 check(event_wait({ sources: ["signals"], contains: "Kumquat", sinceSequence: watch.lastSequence, timeoutMs: 2000 }),
       "4: the watched signal's arguments");
 signal_unwatch({ watch: watch.watch });
+expect(event_read({ sources: ["signals"], sinceSequence: watch.lastSequence }), "ItemsModel::addItem",
+       "4: and the application's function that emitted it");
 const trace = signal_trace_start({ object: "tourWindow" });
 input_click({ object: "addButton" });
 expect(signal_trace_stop({ trace: trace.trace }), "clicked", "4: the trace shows what fired on a click");
@@ -103,6 +105,13 @@ input_click({ object: "addButton" });
 check(event_wait({ minLevel: "warning", contains: "needs a name", sinceSequence: mark, timeoutMs: 2000 }),
       "6: adding without a name logs a warning");
 expect(event_read({ sources: ["log"], sinceSequence: mark }), "tour.items", "6: with its category");
+const beforeSummary = event_read({ limit: 0 }).lastSequence;
+expect(input_keys({ keys: "Ctrl+I" }), "TourWindow::showSummary", "6: the reply says what opened the summary");
+expect(input_text({ object: "nameEdit", text: "Medlar\n" }), "TourWindow::closeOldSummary",
+       "6: adding an item closes it, and the reply says what did");
+const windows = event_read({ sources: ["windows"], sinceSequence: beforeSummary });
+expect(windows, "#summaryDialog", "6: the windows source has it");
+expect(windows, "hidden; by", "6: closed by the application");
 
 // 7. QML -----------------------------------------------------------------------------
 

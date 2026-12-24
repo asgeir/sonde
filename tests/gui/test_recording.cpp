@@ -10,11 +10,16 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QPointer>
 #include <QtGui/QAction>
+#include <QtQml/QQmlComponent>
+#include <QtQuick/QQuickItem>
+#include <QtQuick/QQuickWindow>
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMenuBar>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QSpinBox>
+
+#include <memory>
 
 using namespace SondeTest;
 
@@ -451,4 +456,65 @@ TEST_F(RecordingTest, HandingBackWithoutTheRecordingKeepsNothing)
     EXPECT_FALSE(without->isVisible());
     start(); // the recorder is free again
     stop();
+}
+
+/// @brief A recording client, and a Qt Quick window with a slider and a button.
+class QuickRecordingTest : public RecordingTest
+{
+protected:
+    bool withQuick() const override { return true; }
+
+    /// @brief Opens the window.
+    void SetUp() override
+    {
+        RecordingTest::SetUp();
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport QtQuick.Controls.Fusion\n"
+                          "Window { width: 300; height: 200; visible: true; title: 'Quick'\n"
+                          "Slider { objectName: 'level'; width: 200; height: 40; to: 100 }\n"
+                          "Button { objectName: 'reset'; y: 100; width: 120; height: 40\n"
+                          "text: 'Reset' } }",
+                          QUrl());
+        made.reset(component.create());
+        shown = qobject_cast<QQuickWindow *>(made.get());
+        ASSERT_NE(shown, nullptr) << component.errorString().toStdString();
+        ASSERT_TRUE(QTest::qWaitForWindowExposed(shown));
+    }
+    /// @brief Closes the window before the application's.
+    void TearDown() override
+    {
+        made.reset();
+        RecordingTest::TearDown();
+    }
+    std::unique_ptr<QObject> made; ///< The window's owner.
+    QQuickWindow *shown = nullptr; ///< The window.
+};
+
+// The slider's handle moves with the mouse: the drag starts where it was when it was pressed.
+TEST_F(QuickRecordingTest, ADragStartsWhereTheHandleWas)
+{
+    const auto *level = shown->findChild<QQuickItem *>(QStringLiteral("level"));
+    ASSERT_NE(level, nullptr);
+    const auto *handle = level->property("handle").value<QQuickItem *>();
+    ASSERT_NE(handle, nullptr);
+    const QPointF from = handle->mapToScene(QPointF(handle->width() / 2, handle->height() / 2));
+    start();
+    person.drag(shown, from, from + QPointF(80, 0));
+    EXPECT_GT(level->property("value").toDouble(), 30);
+    const QJsonObject recording = stop();
+    const QJsonArray steps = recording.value(QStringLiteral("steps")).toArray();
+    ASSERT_EQ(steps.size(), 1) << lines(recording).join(u'\n').toStdString();
+    const QJsonObject args = steps.first().toObject().value(QStringLiteral("args")).toObject();
+    // From the handle's own corner, wherever the handle is by then.
+    EXPECT_GE(args.value(QStringLiteral("x")).toInt(0), 0)
+            << lines(recording).join(u'\n').toStdString();
+    EXPECT_EQ(args.value(QStringLiteral("toX")).toInt(), qRound(from.x() + 80));
+}
+
+// Its text and background are parts of the button, with names of Qt's or none.
+TEST_F(QuickRecordingTest, AClickOnAButtonsTextIsTheButtons)
+{
+    start();
+    person.click(shown, QPointF(60, 120));
+    EXPECT_EQ(lines(stop()).join(u'\n').toStdString(), R"(input_click {"object":"#reset"})");
 }

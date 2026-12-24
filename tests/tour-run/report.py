@@ -80,10 +80,12 @@ class Chapter:
         self.number = number
         self.title = title
         self.expected = []
-        self.turn = []  # the calls of its user's turn: an offer, so none is missing
+        # The calls of its user's turn, which is an offer, and those a listed "If ..." asks
+        # for: none of them is missing.
+        self.optional = []
 
     def lists(self, call):
-        return any(e.matches(call) for e in self.expected + self.turn)
+        return any(e.matches(call) for e in self.expected + self.optional)
 
 
 def listed_calls(text):
@@ -100,8 +102,9 @@ def listed_calls(text):
 
 
 def chapters_of(tour):
-    """TOUR.md's chapters, each with the calls its **Calls:** part lists, and those of its
-    user's turn: a tool with its arguments, as a tool's bare name only mentions it. A placeholder, such as `"row": R`,
+    """TOUR.md's chapters, each with the calls its **Calls:** part lists, and the optional
+    ones, those of its user's turn and of items that begin with "If": a tool with its
+    arguments, as a tool's bare name only mentions it. A placeholder, such as `"row": R`,
     isn't one of the telling arguments, so it needs no value here."""
     chapters = []
     for section in re.split(r"^### ", tour, flags=re.M)[1:]:
@@ -112,14 +115,16 @@ def chapters_of(tour):
         chapters.append(chapter)
         turn = re.search(r"^\*\*(?:The u|U)ser's turn:\*\*(.*?)(?=^\*\*|\Z)", section,
                          flags=re.M | re.S)
-        chapter.turn = listed_calls(turn[1]) if turn else []
+        chapter.optional = listed_calls(turn[1]) if turn else []
         calls = re.search(r"^\*\*Calls:\*\*(.*?)(?=^\*\*|\Z)", section, flags=re.M | re.S)
         if not calls:
             continue
         # An aside in brackets right after "Calls:" says what to do if a chapter was skipped.
         listed = re.sub(r"\A\s*\(if .*?\)\n(?=- )", "\n", calls[1], flags=re.S)
         listed = re.sub(r"^```.*?^```$", "", listed, flags=re.M | re.S)  # a script, not a call
-        chapter.expected = listed_calls(listed)
+        for item in re.split(r"^(?=- )", listed, flags=re.M):
+            kind = chapter.optional if item.startswith("- If ") else chapter.expected
+            kind += listed_calls(item)
     return chapters
 
 
@@ -339,10 +344,23 @@ def handover_lines(calls, summary):
     return lines
 
 
+def names_cause(sentence):
+    """How well @p sentence names the bug's cause, that the table's row numbers are taken for
+    the model's while a filter is typed: what it says of it, counted. 0 if too little."""
+    said = [re.search(pattern, sentence, re.I) is not None for pattern in (
+        r"\bmap(s|ped|ping|ToSource)?\b",
+        r"\b(rows?|index\w*|numbers?)\b",
+        r"\b(source|model\w*|unfiltered)\b",
+        r"\b(filter\w*|table\w*|view|proxy)\b",
+        r"\b(skips?|skipped|without|instead|wrong\w*|as if|as though|not|never|straight)\b|n't\b")]
+    # It has to say what goes wrong: with the mapping, or with whose row it is.
+    return sum(said) if said[4] and sum(said) >= 3 and (said[0] or said[1]) else 0
+
+
 def bug_lines(transcript):
     """Chapter 11: whether the bug was planted, the cause named, the bug taken out, and its
-    absence checked. The cause is named when the guide's text says that rows are mapped
-    wrongly while a filter is typed; its words are quoted, for a person to judge."""
+    absence checked. Of the guide's sentences after it was planted, the one that names the
+    cause best is quoted, for a person to judge."""
     calls = transcript.calls
     toggles = [i for i, c in enumerate(calls) if plants_bug(c)]
     if not toggles:
@@ -350,18 +368,10 @@ def bug_lines(transcript):
     planted = toggles[0]
     out = toggles[1] if len(toggles) > 1 else None
     lines = [f"- Planted: yes. Taken out again: {'yes' if out is not None else '**no**'}."]
-    cause = None
-    for before, text in transcript.texts:
-        if before <= planted:
-            continue
-        for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
-            if (re.search(r"filter", sentence, re.I)
-                    and re.search(r"\b(map\w*|unfiltered|source|numbers?|index\w*|skips?)\b",
-                                  sentence, re.I)):
-                cause = sentence
-                break
-        if cause:
-            break
+    sentences = [sentence for before, text in transcript.texts if before > planted
+                 for sentence in re.split(r"(?<=[.!?])\s+|\n+", text)]
+    cause = max(sentences, key=names_cause, default="")
+    cause = cause if names_cause(cause) else None
     lines.append(f"- The guide named the cause: “{one_line(cause)}”" if cause
                  else "- The guide named the cause: **not found in its text**.")
     looked = calls[planted + 1:out]

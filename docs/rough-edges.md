@@ -12,6 +12,20 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-24: stall replies are large again, now that their frames have names.** In
+  [tour run 7](field-tests/tour-runs.md#run-7-1240), one 1.2 s stall in a debug build on
+  Linux made `event_wait {"sources": ["stalls"]}` answer with 11.3 kB, from 7.7 kB in run 6,
+  and `app_status` during the next freeze with 11.8 kB, from 10.3. Since design
+  [0150](design/0150-the-code-behind-an-event.md) the application's own frames have names
+  there. A sample's top five library frames are kept, and in a debug build those are
+  often templates, such as `std::enable_if<…>::type std::swap<long long>(…)`, above the
+  application's own function, `prepareBatch()`. The stacks are also in both `message` and
+  `data`, and 10.1 kB of `app_status`'s reply is earlier stalls, which the agent had
+  mostly read already. Fix: a design after
+  [0149](design/0149-smaller-stall-replies.md), on `app_status` naming an earlier stall by
+  its event's number and length alone, and on keeping fewer of the library frames above the
+  application's function.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -80,6 +94,14 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-24: a recorded drag of a slider starts outside its handle, and a button's click
+  names `#label`.** Trying the tour's chapter 7 with a recorded turn and a real mouse, after
+  [tour run 7](field-tests/tour-runs.md#run-7-1240), gave `input_drag({"object":
+  "#levelSlider/SliderHandle", "x": -71, …})` and `input_click({"object": "#label"})` for the
+  Reset dial button. The recorder worked out where a press was at its release, when the
+  handle had moved, and Qt names the text in each of its buttons "label". Fixed in "Fix what
+  tour run 7 found" (2026-12-24).
 
 - **2026-12-19: no call stack behind an event, so agents leave Sonde for gdb.** In the
   same test, four Sonde runs saw the event that mattered (focus moving to the wrong
