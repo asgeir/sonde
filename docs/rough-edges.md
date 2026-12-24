@@ -12,12 +12,22 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-24: on a Mac, the first SIGSEGV that is sent to an application doesn't end it.**
+  Trying design 0153 with acme-orders: `kill -SEGV PID` left it running and answering calls,
+  with a `NAME.crash` beside its socket, and only a second one ended it. A real fault, and
+  SIGABRT, end it as they should. Sonde's handler (`onFatalSignal()` in `crashrecord.cpp`)
+  returns so that a fault happens again, and seems to take the sent signal for one
+  (`isFault()`; which code macOS gives it isn't checked yet). Fix: tell the two apart, and
+  test it with a signal that is sent.
+
 - **2026-12-24: when the application crashes during a call, Sonde says only that the connection
   closed.** In a field test, two of four agents crashed the application with their first fix,
   in the drop of an `input_drag`. The reply said the connection had closed, and the
   application's log had nothing, so both attached gdb, reproduced the drop again and read
-  the backtrace. A fix to think about, for a design: whether what 0139 does for an exit in a
-  crash can reach an application Sonde didn't start, and what the reply can say about it.
+  the backtrace.
+  The crash's record was there all along: the answer to a call that is cut off doesn't read
+  it, and starting the application again removes it. Design
+  [0153](design/0153-the-call-that-crashed-it.md) has the answer say it.
 
 - **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
   16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
