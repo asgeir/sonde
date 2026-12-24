@@ -31,7 +31,8 @@ which says how to build and start the application.
 
 One Qt Widgets window: a table of items with a filter, fields to add one, a details
 panel, and a Qt Quick panel in a `QQuickWidget`. A worker thread processes items, and
-"Process all" freezes the window for a moment on purpose. The Tour menu's "Plant the bug"
+"Process all" freezes the window for a moment on purpose. "Summary" in the Items menu opens a
+dialog that the application closes by itself when an item is added or removed. The Tour menu's "Plant the bug"
 turns on a bug for the last chapter; it is off when the application starts.
 
 ## Checked in CI

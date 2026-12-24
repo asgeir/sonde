@@ -3,6 +3,16 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **A recorded drag starts where it began.** In `sonde record`, a bug recording and a
+  "Show me" turn, a drag of something that moves with the mouse, such as a Qt Quick slider's
+  handle, was recorded as starting outside it. A click on a Qt Quick button's text is
+  recorded as the button's, not as `#label`, Qt's own name for the text
+  ([recording a script](docs/guide/repro-scripts.md#recording-a-script-sonde-record)).
+
 ## 1.24.0 (2026-12-23)
 
 ### Added

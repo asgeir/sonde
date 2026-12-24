@@ -28,6 +28,23 @@ public:
         send(window, pos, QEvent::MouseButtonPress);
         send(window, pos, QEvent::MouseButtonRelease);
     }
+    /// @brief Clicks at @p pos in @p window.
+    void click(QWindow *window, const QPointF &pos)
+    {
+        m_time += 1000;
+        send(window, pos, QEvent::MouseButtonPress);
+        send(window, pos, QEvent::MouseButtonRelease);
+    }
+    /// @brief Drags from @p from to @p to in @p window, in ten moves.
+    void drag(QWindow *window, const QPointF &from, const QPointF &to)
+    {
+        constexpr int kMoves = 10;
+        m_time += 1000;
+        send(window, from, QEvent::MouseButtonPress);
+        for (int i = 1; i <= kMoves; ++i)
+            send(window, from + (to - from) * i / kMoves, QEvent::MouseMove);
+        send(window, to, QEvent::MouseButtonRelease);
+    }
     /// @brief Clicks @p w twice in quick succession, as a double-click.
     void doubleClick(QWidget *w)
     {
@@ -64,7 +81,7 @@ private:
     void send(QWindow *window, const QPointF &pos, QEvent::Type type)
     {
         const Qt::MouseButtons state =
-                type == QEvent::MouseButtonPress ? Qt::MouseButtons(Qt::LeftButton) : Qt::NoButton;
+                type == QEvent::MouseButtonRelease ? Qt::MouseButtons() : Qt::LeftButton;
         qt_handleMouseEvent(window, pos, window->mapToGlobal(pos), state,
                             type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, type,
                             Qt::NoModifier, m_time += 100);

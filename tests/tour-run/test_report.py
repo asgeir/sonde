@@ -29,6 +29,7 @@ TOUR = """# The tour
 - `input_click {"object": "addButton"}`
 - `event_read {"limit": 0}`
 - `event_read {"sources": ["log"], "sinceSequence": N}`
+- If it has no names: `../../build/sonde symbolize --last`
 
 ### 3. A script
 
@@ -158,6 +159,20 @@ class ReportTest(unittest.TestCase):
         self.assertIn("- Handed the window to the user: 1 time(s), in chapter(s) 1.\n", text)
         self.assertIn("| 1. Looking | 2 of 2 |", text)
 
+    def test_the_cause_is_the_sentence_that_says_it(self):
+        """Not the first about the filter or its numbers, as in tour run 7."""
+        self.whole_tour()
+        cause = "The Remove handler used the table's row number as if it were the model's."
+        self.run_.say("**`object_inspect`:** It showed the filter was set, which is what makes "
+                      f"the two row numbers differ. {cause} With no bug, it maps the row.")
+        self.assertIn(f"- The guide named the cause: “{cause}”\n", self.run_.report())
+
+    def test_the_symptom_is_not_the_cause(self):
+        self.whole_tour()
+        self.run_.say("With the filter on, you removed Apricot and Apple went instead.")
+        self.assertIn("- The guide named the cause: **not found in its text**.\n",
+                      self.run_.report())
+
     def test_what_went_wrong_is_said(self):
         run = self.run_
         run.starts(2)
@@ -201,7 +216,7 @@ class ReportTest(unittest.TestCase):
         for chapter in chapters:
             self.assertTrue(chapter.expected, f"chapter {chapter.number} has no calls")
         self.assertIn("plantBugAction", chapters[-1].expected[0].text)
-        self.assertEqual([c.number for c in chapters if c.turn], [2, 7])
+        self.assertEqual([c.number for c in chapters if c.optional], [2, 7, 9])
 
 
 if __name__ == "__main__":

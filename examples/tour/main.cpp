@@ -23,6 +23,7 @@
 #include <QtCore/QTimer>
 #include <QtQuickWidgets/QQuickWidget>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QDialog>
 #include <QtWidgets/QFormLayout>
 #include <QtWidgets/QGroupBox>
 #include <QtWidgets/QHBoxLayout>
@@ -41,6 +42,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <numeric>
 
 Q_LOGGING_CATEGORY(lcItems, "tour.items")
 Q_LOGGING_CATEGORY(lcWork, "tour.work")
@@ -132,6 +134,13 @@ public:
         return static_cast<int>(std::count_if(m_items.cbegin(), m_items.cend(), [](const Item &i) {
             return i.state == QLatin1String("done");
         }));
+    }
+
+    /// @brief The quantities of every item, added up.
+    int total() const
+    {
+        return std::accumulate(m_items.cbegin(), m_items.cend(), 0,
+                               [](int sum, const Item &i) { return sum + i.quantity; });
     }
 
     /// @brief Adds an item, at the end.
@@ -266,6 +275,7 @@ public:
         statusBar()->showMessage(QStringLiteral("Ready"));
         resize(900, 560);
         updateDetails();
+        connect(m_items, &ItemsModel::countChanged, this, &TourWindow::closeOldSummary);
     }
 
 private:
@@ -284,6 +294,10 @@ private:
         process->setObjectName(QStringLiteral("processAction"));
         process->setShortcut(QKeySequence(QStringLiteral("Ctrl+P")));
         connect(process, &QAction::triggered, this, &TourWindow::processAll);
+        auto *summary = new QAction(QStringLiteral("&Summary"), this);
+        summary->setObjectName(QStringLiteral("summaryAction"));
+        summary->setShortcut(QKeySequence(QStringLiteral("Ctrl+I")));
+        connect(summary, &QAction::triggered, this, &TourWindow::showSummary);
         auto *plant = new QAction(QStringLiteral("Plant the &bug"), this);
         plant->setObjectName(QStringLiteral("plantBugAction"));
         plant->setStatusTip(QStringLiteral("For the tour's last chapter: something stops "
@@ -299,6 +313,7 @@ private:
         items->addAction(remove);
         items->addSeparator();
         items->addAction(process);
+        items->addAction(summary);
         QMenu *tour = menuBar()->addMenu(QStringLiteral("&Tour"));
         tour->addAction(plant);
 
@@ -466,6 +481,35 @@ private:
                                   Q_ARG(QStringList, names));
     }
 
+    /// @brief Shows how many items there are, in a dialog beside the window's work.
+    void showSummary()
+    {
+        if (!m_summary) {
+            m_summary = new QDialog(this);
+            m_summary->setObjectName(QStringLiteral("summaryDialog"));
+            m_summary->setWindowTitle(QStringLiteral("Summary"));
+            // The tour's user is typing to their agent: leave the keyboard there.
+            m_summary->setAttribute(Qt::WA_ShowWithoutActivating);
+            m_summaryText = new QLabel;
+            m_summaryText->setObjectName(QStringLiteral("summaryText"));
+            auto *layout = new QVBoxLayout(m_summary);
+            layout->setContentsMargins(24, 24, 24, 24);
+            layout->addWidget(m_summaryText);
+        }
+        m_summaryText->setText(QStringLiteral("%1 items, %2 pieces in all")
+                                       .arg(m_items->count())
+                                       .arg(m_items->total()));
+        m_summary->show();
+    }
+
+    /// @brief Closes the summary once an item is added or removed: what it says is no longer
+    ///        so. The user sees only that it went, which chapter 6 explains.
+    void closeOldSummary()
+    {
+        if (m_summary)
+            m_summary->close();
+    }
+
     /// @brief Shows the selected item in the details panel.
     void updateDetails()
     {
@@ -491,6 +535,8 @@ private:
     QLabel *m_selectedName = nullptr; ///< In the details panel.
     QLabel *m_selectedQuantity = nullptr; ///< In the details panel.
     QLabel *m_selectedState = nullptr; ///< In the details panel.
+    QDialog *m_summary = nullptr; ///< The Items menu's "Summary", once it was opened.
+    QLabel *m_summaryText = nullptr; ///< In the summary.
     bool m_bugPlanted = false; ///< The Tour menu's "Plant the bug".
 };
 

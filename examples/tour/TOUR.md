@@ -144,12 +144,15 @@ waiting for the result rather than sleeping.
 **Point out:**
 - The diff lists the properties that changed, with their old and new values: the details
   panel now shows the row clicked.
-- The watched signal's event carries its arguments, the name and the quantity.
+- The watched signal's event carries its arguments, the name and the quantity, and names the
+  application's function that emitted it, `ItemsModel::addItem()`.
 - The trace shows every signal that fired below the window, without naming any first:
   the click, and what it led to, in the order they began. Kumquat was added before the
   trace began, which emptied the name field, so this click adds nothing: tell the user
   that it is refused, and why. A signal emitted inside the
-  click's handler is indented under `clicked`: the status bar's message, here.
+  click's handler is indented under `clicked`: the status bar's message, here. A `QTimer`'s
+  `timeout()` and an empty `messageChanged` aren't the click's: they are the message about
+  Kumquat going away after its three seconds.
 
 **Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
 [What fired?](../../docs/guide/tools.md#what-fired-signal_trace_start)
@@ -179,7 +182,7 @@ waiting for the result rather than sleeping.
 
 ### 6. The log and events
 
-**Shows:** the application's log, as events, and waiting for one.
+**Shows:** the application's log, as events, waiting for one, and who closed a window.
 
 **Calls:**
 - `event_read {"limit": 0}`, for the `lastSequence`: no events, only where the buffer is
@@ -187,6 +190,9 @@ waiting for the result rather than sleeping.
   "Ctrl+A"}`, `input_keys {"keys": "Delete"}`), then `input_click {"object": "addButton"}`
 - `event_wait {"minLevel": "warning", "sinceSequence": N, "timeoutMs": 2000}`
 - `event_read {"sources": ["log"], "sinceSequence": N}`
+- `input_keys {"keys": "Ctrl+I"}`, which opens the summary, then `input_text {"object":
+  "nameEdit", "text": "Medlar\n"}`, and `event_read {"sources": ["windows"],
+  "sinceSequence": N}`
 
 **Point out:**
 - The status bar says "Type a name first" for three seconds, so the user may miss it. The
@@ -197,8 +203,12 @@ waiting for the result rather than sleeping.
   before.
 - Without `sinceSequence`, `event_wait` waits for what comes after the call: too late for
   an action already made, hence the first call, made before the click.
+- The summary closed by itself when the item was added, which a user sees as a window that
+  vanished. The `windows` events say who did it: `; by TourWindow::closeOldSummary()`. They
+  are always on, so an agent can ask afterwards. Each input's answer had them too.
 
 **Guide:** [The application log and other events](../../docs/guide/tools.md#the-application-log-and-other-events)
+and [Who closed that window?](../../docs/guide/tools.md#who-closed-that-window)
 
 ### 7. QML in the window
 
@@ -226,9 +236,9 @@ waiting for the result rather than sleeping.
   this kind is hard to see in the source; Sonde shows it in the running application.
 
 **User's turn:** they can drag the slider before and after Reset dial. `app_handover
-{"to": "user", "message": "Drag the slider, press Reset dial, drag again. Then press Hand
-to agent."}` and wait on `handover` events. If they pressed Reset dial, leave out that
-click.
+{"to": "show", "message": "Drag the slider, press Reset dial, drag again. Then press Hand
+to agent."}` and wait on `handover` events, which bring what they did as tool calls. If they
+pressed Reset dial, leave out that click.
 
 **Guide:** [QML state](../../docs/guide/tools.md#qml-state-qml_eval) and
 [Is it still bound?](../../docs/guide/tools.md#is-it-still-bound-qml_binding)
@@ -270,23 +280,24 @@ and [Does it change smoothly?](../../docs/guide/tools.md#does-it-change-smoothly
 another thread.
 
 **Calls:**
+- End your turn here: tell the user that the window will freeze twice, for about a second and
+  then for four, that it is on purpose, and that they can try to click in it meanwhile. Ask
+  them to say when they are watching
 - `app_stall_arm {}`, add an item (chapter 2), then `input_click {"object":
   "processButton"}`
 - `event_wait {"sources": ["stalls"], "sinceSequence": N, "timeoutMs": 5000}`
-- If the application's own frames in it are addresses (`sonde-tour+0x433f8`), as on
-  Linux: `../../build/sonde symbolize --last` in this folder, a command, not a
-  tool
+- If the application's own frames in it are addresses (`sonde-tour+0x433f8`):
+  `../../build/sonde symbolize --last` in this folder, a command, not a tool
 - `object_inspect {"object": "processor"}`
 - `app_freeze {"ms": 4000}`, then `app_status {}` a second or two later, while it lasts
 
 **Point out:**
 - "Process all" blocks the main thread for about a second. The `stalls` event says for
   how long, with stack samples of the main thread taken while it was blocked: look for
-  `prepareBatch` and `processAll` in them, the application's own functions. macOS names
-  them in the event. Linux names only exported functions there, so the application's
-  frames are addresses until `sonde symbolize` names them, with file and line, from the
-  executable's debug information; it checks first that the executable is the one that
-  ran. If it can't name them either (a build without debug information), say so; the
+  `prepareBatch` and `processAll` in them, the application's own functions. The event names
+  them itself, unless the executable was stripped: then they are addresses until `sonde
+  symbolize` names them, with file and line, from debug information kept apart. It checks
+  first that this is the executable that ran. If it can't name them either, say so; the
   duration still shows.
 - `processor` lives on the thread `tour-worker`. Sonde reads it on that thread, and says
   so.

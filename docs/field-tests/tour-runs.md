@@ -23,6 +23,7 @@ and tour)" (2026-12-08) was merged.
 | 4 | 1–11 | The guide stopping the application, after chapter 11 | 16 | 9.0 | $1.06 + $0.04 |
 | 5 | 1–11 | The user stopping, after chapter 11 | 15 | 7.5 | $1.60 + $0.07 |
 | 6 | 1–11 | The guide stopping the application, after chapter 11 | 16 | 8.1 | $1.01 + $0.11 |
+| 7 | 1–11 | The user stopping, after chapter 11 | 14 | 8.8 | $0.95 + $0.09 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
@@ -33,6 +34,8 @@ Run 5 was on 22 December 2026, with the fixes of "Fix what the tour runs found" 
 
 Run 6 was later the same day, on master after "Make stall replies smaller (0149)":
 [below](#run-6-smaller-stall-replies).
+
+Run 7 was on 24 December 2026, on 1.24.0 as released: [below](#run-7-1240).
 
 Between the runs the harness changed:
 - **After run 1:** the user agent got the guide's tool calls as one line each, as
@@ -231,6 +234,55 @@ application.
 
 Reported, and left as it is: the size hints in an input's "Changed:" list, which followed
 the one change that mattered in four chapters.
+
+## Run 7: 1.24.0
+
+The user took the chapters in order, with hand-overs in chapters 2, 7 and 11. No tool
+failed. The guide left out chapter 2's own clicks and `state_wait`, since the user had
+added an item, and Reset dial, which the user had pressed.
+
+What the fixes since run 6 changed:
+- **Chapter 8** worked: the guide opened the chart, ended its turn, and clicked once the
+  user said they were watching. The user saw it climb.
+- **Chapter 2's scroll** moved the table, from 0 to 9.
+- **The keyboard:** the guide said that the window takes it, and the user clicked the
+  terminal first.
+
+What it found, checked in the trace, the code or `TOUR.md`. All but the stall replies are
+fixed in "Fix what tour run 7 found" (2026-12-24), which no run has tried yet:
+- **Chapter 9 freezes the window without warning.** The user saw neither freeze, and said so.
+  The guide's words before `app_freeze` were in the same turn as the call. Chapter 8 had the
+  same fault until run 6, and the same fix would do: say what is coming, and end the turn.
+- **Chapter 9 is out of date on Linux.** It says that the application's frames are addresses
+  there until `sonde symbolize` names them. Since
+  [0150](../design/0150-the-code-behind-an-event.md) the event names them itself, unless the
+  application is stripped.
+- **Stall replies have grown again,** now that they have names: `event_wait` on `stalls` gave
+  11.3 kB, from 7.7 in run 6, and `app_status` 11.8, from 10.3. Three things add up
+  ([rough edges](../rough-edges.md#open)): `std::swap` and `QArrayDataPointer` frames above
+  the application's own function, the same stacks in both `message` and `data`, and
+  `app_status`'s earlier stalls, 10.1 kB of its 11.8.
+- **Chapter 7's hand-over doesn't record** what the user does: it is `"to": "user"`, and only
+  `"show"` records. The guide pieced the steps together from the log and `qml_binding`. Trying
+  `"show"` there found [two bugs in the recorder](../rough-edges.md#fixed), now fixed.
+- **Chapter 4's trace may begin with the last message expiring:** a `QTimer`'s `timeout()` and
+  an empty `messageChanged`, from the item added just before. The chapter doesn't say so.
+- **No chapter shows what 1.23.0 and 1.24.0 added.** The guide mentioned by itself that the
+  watched signal's event names `ItemsModel::addItem()`. The application opens no dialog, so
+  no event said who closed a window. It has a summary dialog now, which it closes by itself
+  when an item is added, and chapter 6 asks who did.
+- **The report** quoted the wrong sentence as the bug's cause, and counts `sonde symbolize`
+  as left out when the frames had names.
+
+Partly the harness: the user was surprised when "Yuzu" was typed and the level went to 70.
+The guide had said both just before, in the same turn, which a person sees as it is written,
+but the user agent only afterwards.
+
+Not a problem: `object_tree`'s reply ended with Sonde's instructions. `sonde bridge` adds
+them to the first result when the application started after the client, and says above them
+that they aren't part of it.
+
+Reported, and left as it is: the size hints in an input's "Changed:" list, again.
 
 ## About the harness
 

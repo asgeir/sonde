@@ -84,7 +84,8 @@ python3 tests/tour-run/report.py build-tour-run/<time>
 
 It prints a report on the run and writes it to the run's folder as `report.md`:
 - **Chapters:** which were given, and which of the calls `TOUR.md` lists each one made. It
-  reads the run's own `TOUR.md`, so an old run is held to the tour it was given.
+  reads the run's own `TOUR.md`, so an old run is held to the tour it was given. A call in
+  the user's turn, or in an item that begins with "If", is never counted as left out.
 - **Tool errors,** and calls refused, by Sonde while the user had control or by Claude
   Code's permissions.
 - **The application:** whether it started once and was stopped at the end.

@@ -268,6 +268,7 @@ private:
         Qt::KeyboardModifiers mods; ///< Modifiers held.
         QPointer<QObject> target; ///< The object under it.
         qreal travel = 0; ///< Farthest it moved from pos.
+        QJsonObject args; ///< What was pressed and where: by the release, a drag has moved it.
     };
     /// @brief Text typed into one object, not yet a step.
     struct Typing
@@ -319,7 +320,8 @@ private:
         }
         flushPending();
         m_doubleClick = false;
-        m_press = Press{ window, e->position(), e->button(), e->modifiers(), target, 0 };
+        m_press = Press{ window, e->position(), e->button(), e->modifiers(), target, 0, { } };
+        addTarget(m_press->args, target, window, e->position());
     }
 
     /// @brief A move: how far a press has travelled, to tell a drag from a click.
@@ -427,8 +429,7 @@ private:
     {
         if (cellClick(press))
             return;
-        QJsonObject args;
-        addTarget(args, press.target, press.window, press.pos);
+        QJsonObject args = press.args;
         if (press.button != Qt::LeftButton)
             args.insert(QStringLiteral("button"), buttonName(press.button));
         if (m_doubleClick)
@@ -453,8 +454,7 @@ private:
     /// @brief A drag from @p press to @p to in @p window.
     void drag(const Press &press, QWindow *window, const QPointF &to)
     {
-        QJsonObject args;
-        addTarget(args, press.target, press.window, press.pos);
+        QJsonObject args = press.args;
         QObject *dropped = Gui::objectAt(window, to);
         const QString dropSpec =
                 dropped && dropped != press.target ? ObjectTree::uniqueSpecFor(dropped) : QString();
@@ -512,11 +512,26 @@ private:
         return false;
     }
 
+    /// @brief The Qt Quick button that @p object is a part of, or @p object: Qt calls every
+    ///        button's text "label", which names none of them.
+    static QObject *buttonOf(QObject *object)
+    {
+        constexpr int kMostParts = 4; // text, its row, the content
+        QObject *part = object;
+        for (int up = 0; part && up < kMostParts; ++up) {
+            if (part->inherits("QQuickAbstractButton"))
+                return part;
+            part = ObjectTree::treeParent(part);
+        }
+        return object;
+    }
+
     /// @brief Adds the object (or, without a spec, the coordinates in the nearest ancestor that
     ///        has one, or in the window) to @p args. @p pos, if given, is where in the window
     ///        it was pressed: a press near the object's middle is recorded at the object.
     void addTarget(QJsonObject &args, QObject *target, QWindow *window, std::optional<QPointF> pos)
     {
+        target = buttonOf(target);
         QObject *anchor = target;
         QString spec;
         for (; anchor; anchor = ObjectTree::treeParent(anchor)) {
