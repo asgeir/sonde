@@ -79,6 +79,34 @@ void closeWorkerServers()
     }
 }
 
+/// @brief @p stalls, oldest first, as app_status lists them: with the stacks of the newest that
+///        has any, if @p withStacks, and for the others how to get them (design 0152).
+QJsonArray briefStalls(const QList<Event> &stalls, bool withStacks)
+{
+    const auto hasStacks = [](const Event &e) {
+        return e.data.contains(QStringLiteral("samples"));
+    };
+    const auto newest = std::find_if(stalls.crbegin(), stalls.crend(), hasStacks);
+    QJsonArray listed;
+    for (const Event &e : stalls) {
+        Event brief = e;
+        if (withStacks && newest != stalls.crend() && e.sequence == newest->sequence) {
+            // Once, in the data, where `sonde symbolize` reads them (design 0149).
+            brief.message = StallEventSourcePrivate::withoutStacks(e, QStringLiteral(", in data"));
+        } else if (hasStacks(e)) {
+            brief.message = StallEventSourcePrivate::withoutStacks(
+                    e,
+                    QStringLiteral(": event_read {\"sources\": [\"stalls\"], "
+                                   "\"sinceSequence\": %1, \"limit\": 1}.")
+                            .arg(e.sequence - 1));
+            for (const auto *key : { "samples", "modules", "threads" })
+                brief.data.remove(QLatin1StringView(key));
+        }
+        listed.append(brief.toJson());
+    }
+    return listed;
+}
+
 } // namespace
 
 ServerPrivate::ServerPrivate(Server *server)
@@ -204,13 +232,6 @@ ToolResult ServerPrivate::appStatus() const
     EventFilter stallFilter;
     stallFilter.sources << QStringLiteral("stalls");
     const QList<Event> stalls = queryEvents(stallFilter, kRecentStalls, true);
-    QJsonArray recentStalls;
-    for (const Event &e : stalls) {
-        // The stacks once, in the data, where `sonde symbolize` reads them (design 0149).
-        Event brief = e;
-        brief.message = StallEventSourcePrivate::withoutStacks(e, QStringLiteral(", in data"));
-        recentStalls.append(brief.toJson());
-    }
     QJsonObject fields{ { QStringLiteral("threading"),
                           worker ? QStringLiteral("WorkerThread")
                                  : QStringLiteral("ServerThread") },
@@ -221,13 +242,14 @@ ToolResult ServerPrivate::appStatus() const
                         { QStringLiteral("sessions"), visibleSessionCount() },
                         { QStringLiteral("guiResponseTimeoutMs"),
                           static_cast<qint64>(limits.guiResponseTimeout.count()) },
-                        { QStringLiteral("recentStalls"), recentStalls },
                         { QStringLiteral("threadPool"),
                           QJsonObject{ { QStringLiteral("active"), poolActive },
                                        { QStringLiteral("max"), poolMax } } } };
     if (frozen)
         fields.insert(QStringLiteral("cause"), Detail::freezeCause());
     describeStackSampling(text, fields);
+    fields.insert(QStringLiteral("recentStalls"),
+                  briefStalls(stalls, !fields.contains(QStringLiteral("currentStall"))));
     return ToolResult::structured(fields).setMessage(text);
 }
 

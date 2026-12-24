@@ -231,6 +231,54 @@ TEST_F(StackSamplesTest, AStallsMessageWithoutItsStacks)
     EXPECT_EQ(brief.count(u'\n'), 1) << brief.toStdString();
 }
 
+TEST_F(StackSamplesTest, AppStatusHasTheStacksOfOneStall)
+{
+    // Design 0152, D1: the newest stall's; of the others, how to get them.
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event first = blockUntilSampled(700);
+    const Event second = blockUntilSampled(700);
+    ASSERT_TRUE(first.data.contains(QStringLiteral("samples"))) << first.message.toStdString();
+    ASSERT_TRUE(second.data.contains(QStringLiteral("samples"))) << second.message.toStdString();
+    const QJsonArray recent = ServerPrivate::get(&server)
+                                      ->appStatus()
+                                      .structuredContent()
+                                      .value(QStringLiteral("recentStalls"))
+                                      .toArray();
+    ASSERT_GE(recent.size(), 2);
+    // The two with samples, as the server has them: what the source emits has no number yet.
+    EventFilter filter;
+    filter.sources << QStringLiteral("stalls");
+    const QList<Event> reported =
+            ServerPrivate::get(&server)->queryEvents(filter, static_cast<int>(recent.size()), true);
+    ASSERT_EQ(reported.size(), recent.size());
+    qsizetype withStacks = 0;
+    for (qsizetype i = 0; i < recent.size(); ++i) {
+        const Event &event = reported.at(i);
+        const QJsonObject entry = recent.at(i).toObject();
+        const QJsonObject data = entry.value(QStringLiteral("data")).toObject();
+        const QString message = entry.value(QStringLiteral("message")).toString();
+        EXPECT_EQ(data.value(QStringLiteral("blockedMs")),
+                  event.data.value(QStringLiteral("blockedMs")));
+        if (i == recent.size() - 1) {
+            EXPECT_EQ(data.value(QStringLiteral("samples")),
+                      event.data.value(QStringLiteral("samples")));
+            EXPECT_EQ(data.value(QStringLiteral("modules")),
+                      event.data.value(QStringLiteral("modules")));
+            continue;
+        }
+        EXPECT_FALSE(data.contains(QStringLiteral("samples")));
+        EXPECT_FALSE(data.contains(QStringLiteral("modules")));
+        if (!event.data.contains(QStringLiteral("samples")))
+            continue;
+        ++withStacks;
+        EXPECT_TRUE(message.contains(QStringLiteral("event_read {\"sources\": [\"stalls\"], "
+                                                    "\"sinceSequence\": %1, \"limit\": 1}")
+                                             .arg(event.sequence - 1)))
+                << message.toStdString();
+    }
+    EXPECT_GE(withStacks, 1);
+}
+
 TEST_F(StackSamplesTest, ABlockInTheBackgroundIsAWarning)
 {
     // The tour's trial run (design 0080): a real block, seen while the application was in
@@ -683,6 +731,155 @@ TEST(StackSamplesFormat, QtTemplatesAndSondeFramesAreFolded)
               QStringLiteral("QString::~QString | QArrayDataPointer<char16_t>::~QArrayDataPointer"
                              " | top 3 | top 4 | top 5 | [2] | prepareBatch | QString::toLower | "
                              "QMyWidget::refresh | [2] | Window::onOpen | [3] | main"));
+}
+
+/// @brief @p frames as text: each name without its parameters, a folded run as "[n]", and one
+///        shared with the sample before as "<n>".
+QString namesIn(const QJsonArray &frames)
+{
+    QStringList shape;
+    for (const auto &v : frames) {
+        const QJsonObject f = v.toObject();
+        const QString count = QString::number(f.value(QStringLiteral("folded")).toInt());
+        if (f.value(QStringLiteral("asBefore")).toBool()) {
+            shape << u'<' + count + u'>';
+        } else if (f.contains(QStringLiteral("folded"))) {
+            shape << u'[' + count + u']';
+        } else {
+            shape << f.value(QStringLiteral("name")).toString().section(u'(', 0, 0);
+        }
+    }
+    return shape.join(u' ');
+}
+
+/// @brief The names of a stack from "move" down to "work", the application's, by way of
+///        @p between more of Qt's functions.
+QStringList downToWork(int between)
+{
+    QStringList names{ QStringLiteral("std::move(int&)") };
+    for (int i = 0; i < between; ++i)
+        names << QStringLiteral("QArrayDataPointer<QString>::f%1()").arg(i);
+    names << QStringLiteral("QList<QString>::append(QString const&)") << QStringLiteral("work()");
+    return names;
+}
+
+TEST(StackSamplesFormat, AboveTheApplicationsFunctionTheTopAndWhatItCalledAreKept)
+{
+    // Design 0152, D2.
+    const QJsonArray modules{
+        QJsonObject{ { QStringLiteral("name"), QStringLiteral("app") },
+                     { QStringLiteral("path"), QStringLiteral("/home/me/app") } },
+    };
+    const auto fold = [&](const QStringList &names) {
+        return namesIn(Detail::foldLibraryFrames(framesNamed(names), modules,
+                                                 Detail::TopFrames::WhereAndCalled));
+    };
+    EXPECT_EQ(fold(downToWork(4) << QStringLiteral("main")).toStdString(),
+              "std::move [4] QList<QString>::append work main");
+    // A run of one is kept, and nothing above the application's function needs nothing.
+    EXPECT_EQ(fold(downToWork(1)).toStdString(),
+              "std::move QArrayDataPointer<QString>::f0 QList<QString>::append work");
+    EXPECT_EQ(fold({ QStringLiteral("work()"), QStringLiteral("main") }).toStdString(),
+              "work main");
+    // The last of the top 16 frames is near, and the next isn't: the top five are kept.
+    EXPECT_EQ(fold(downToWork(13)).toStdString(), "std::move [13] QList<QString>::append work");
+    EXPECT_EQ(fold(downToWork(14)).toStdString(),
+              "std::move QArrayDataPointer<QString>::f0 QArrayDataPointer<QString>::f1 "
+              "QArrayDataPointer<QString>::f2 QArrayDataPointer<QString>::f3 [11] work");
+    // What is below the event loop called none of this: main() isn't what to look for.
+    const QStringList inQt{
+        QStringLiteral("std::a()"),
+        QStringLiteral("std::b()"),
+        QStringLiteral("std::c()"),
+        QStringLiteral("std::d()"),
+        QStringLiteral("std::e()"),
+        QStringLiteral("std::f()"),
+        QStringLiteral("QEventLoop::exec(QFlags<QEventLoop::ProcessEventsFlag>)"),
+        QStringLiteral("main"),
+    };
+    EXPECT_FALSE(fold(inQt).contains(u'[')) << fold(inQt).toStdString();
+
+    // Qt's inline code isn't the application's; a class named like Qt's may be, so it stays.
+    EXPECT_EQ(fold({ QStringLiteral("std::a()"), QStringLiteral("QString::~QString()"),
+                     QStringLiteral("QString::~QString()"), QStringLiteral("QList<int>::f()"),
+                     QStringLiteral("work()") })
+                      .toStdString(),
+              "std::a [2] QList<int>::f work");
+    EXPECT_EQ(fold({ QStringLiteral("operator new(unsigned long)"), QStringLiteral("std::a()"),
+                     QStringLiteral("void qt_ptr_swap<int>(int*&, int*&)"),
+                     QStringLiteral("QList<int>::f()"), QStringLiteral("work()") })
+                      .toStdString(),
+              "operator new [2] QList<int>::f work");
+    EXPECT_EQ(fold({ QStringLiteral("std::a()"), QStringLiteral("std::b()"),
+                     QStringLiteral("std::c()"), QStringLiteral("QMyView::refresh()"),
+                     QStringLiteral("std::d()"), QStringLiteral("work()") })
+                      .toStdString(),
+              "std::a [2] QMyView::refresh std::d work");
+    EXPECT_EQ(fold({ QStringLiteral("std::a()"), QStringLiteral("std::b()"),
+                     QStringLiteral("std::c()"), QStringLiteral("std::d()"),
+                     QStringLiteral("QMyView::refresh()") })
+                      .toStdString(),
+              "std::a [2] std::d QMyView::refresh");
+
+    // Folded again once names are known: the same, whichever way it was folded before.
+    const auto again = [&](const QJsonArray &frames) {
+        return namesIn(
+                Detail::foldLibraryFrames(frames, modules, Detail::TopFrames::WhereAndCalled));
+    };
+    const QJsonArray once = Detail::foldLibraryFrames(framesNamed(downToWork(4)), modules,
+                                                      Detail::TopFrames::WhereAndCalled);
+    EXPECT_EQ(again(once), namesIn(once));
+    QStringList painting(12, QStringLiteral("std::paint()"));
+    painting << QStringLiteral("QEventLoop::exec()") << QStringLiteral("main");
+    const QJsonArray five = Detail::foldLibraryFrames(framesNamed(painting), modules);
+    EXPECT_EQ(again(five), namesIn(five)); // the event loop is in the folded run
+}
+
+TEST(StackSamplesFormat, AboveASharedRunTheSameFramesAreKept)
+{
+    // Design 0152, D2, with 0149's D1.
+    const QJsonArray modules{
+        QJsonObject{ { QStringLiteral("name"), QStringLiteral("app") },
+                     { QStringLiteral("path"), QStringLiteral("/home/me/app") } },
+    };
+    QStringList seen; // each name is a place of its own
+    const auto stack = [&seen](const QStringList &names) {
+        QJsonArray frames = framesNamed(names);
+        for (qsizetype i = 0; i < frames.size(); ++i) {
+            if (!seen.contains(names.at(i)))
+                seen << names.at(i);
+            QJsonObject frame = frames.at(i).toObject();
+            frame.insert(QStringLiteral("offset"), seen.indexOf(names.at(i)));
+            frames.replace(i, frame);
+        }
+        return frames;
+    };
+    const QJsonArray before = stack(downToWork(4) << QStringLiteral("main"));
+    const auto fold = [&](const QStringList &names) {
+        return namesIn(Detail::foldSharedFrames(stack(names), before, modules));
+    };
+    // What was called is new, and then it is in the shared run.
+    EXPECT_EQ(fold({ QStringLiteral("std::a()"), QStringLiteral("std::b()"),
+                     QStringLiteral("std::c()"), QStringLiteral("QString::toLower()"),
+                     QStringLiteral("work()"), QStringLiteral("main") })
+                      .toStdString(),
+              "std::a [2] QString::toLower <2>");
+    EXPECT_EQ(fold({ QStringLiteral("std::a()"), QStringLiteral("std::b()"),
+                     QStringLiteral("std::c()"),
+                     QStringLiteral("QList<QString>::append(QString const&)"),
+                     QStringLiteral("work()"), QStringLiteral("main") })
+                      .toStdString(),
+              "std::a [2] <3>");
+    // The one before was cut higher up: what is below the shared run is folded as elsewhere.
+    const QJsonArray cut = stack(downToWork(4));
+    EXPECT_EQ(
+            namesIn(Detail::foldSharedFrames(stack(downToWork(4) << QStringLiteral("QtPrivate::a()")
+                                                                 << QStringLiteral("QtPrivate::b()")
+                                                                 << QStringLiteral("main")
+                                                                 << QStringLiteral("start")),
+                                             cut, modules))
+                    .toStdString(),
+            "<7> [2] main start");
 }
 
 TEST(StackSamplesFormat, IdenticalSamplesAreOneEntry)

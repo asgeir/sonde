@@ -2,10 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-24 |
 | **Updated** | 2026-12-24 |
 | **Updates** | [0149](0149-smaller-stall-replies.md) (`app_status`'s recent stalls), [0047](0047-inactive-windows-stall-size-and-the-cli-over-a-socket.md) (the top five frames) |
+| **Implemented in** | "Keep two library frames above the application's, and one stall's stacks (0152)" (2026-12-24) |
 | **Related** | [0085](0085-folding-qt-and-sonde-frames.md) (folding Qt's templates), [0150](0150-the-code-behind-an-event.md) (names on Linux), [tour run 7](../field-tests/tour-runs.md#run-7-1240), [rough edges](../rough-edges.md#open) (2026-12-24) |
 
 ## Summary
@@ -166,10 +167,47 @@ some frames, so the frame that was called is counted there at the size of a fold
 - **Leaving out what the session has read.** Rejected in 0149: the same call would answer
   differently.
 
+## Implementation notes
+
+All in "Keep two library frames above the application's, and one stall's stacks (0152)"
+(2026-12-24). What the design doesn't say, or what differs:
+
+- **16 frames is right for "near".** A program that stalled in 24 ways, in debug builds on
+  Linux (Qt 6.8, GCC) and macOS (Qt 6.12, Clang), was sampled 40 times in each. Waiting for
+  a lock, a process or a semaphore, and reading a file, are at most 10 frames deep; sorting,
+  containers, JSON and regular expressions mostly 4 to 13, with a few samples past 16; laying
+  out widgets, `QWidget::grab()` and JavaScript are often deeper, and keep their top five.
+- **The search stops at the event loop,** as 0150's does. When Qt blocks in the event loop
+  itself, `main()` can be among the top 16, and it called nothing that matters.
+- **`QString` is Qt's.** 0085 folds the members of Qt's class templates in the
+  application's module, and leaves other `Q` classes alone, as the application may have its
+  own. So `QString::~QString()` was taken for the application's function. Classes that every
+  Qt application has, and so can't define itself, are now folded too, in every stack, and so
+  are Qt's `qt_` helpers and `operator new`. For
+  another `Q` class, the search prefers a function that isn't of one, as 0150 does, and the
+  frame is kept.
+- **The frames below a shared run are folded.** 0149 left them as they were, when the sample
+  before was cut higher up: up to ten lines of the event loop on macOS.
+- **The newest stall with samples** is the one whose stacks `app_status` has, so that `sonde
+  symbolize --last` of an older version finds the same stall as before. The other threads'
+  stacks (0061) are left out with the samples.
+- **Measured** in the tour's chapter 9, with `--json`, on the same day before and after:
+
+  | Reply | Linux, before | Linux, now | macOS, before | macOS, now |
+  |---|---|---|---|---|
+  | `event_read`, the stall | 6.5 to 9.8 kB | 6.0 to 6.9 kB | 10.1 kB | 7.3 kB |
+  | `app_status`, in the freeze after it | 6.8 to 8.8 kB | 2.8 kB | not measured | 4.1 kB |
+  | `app_status`, after both | 12.1 to 14.2 kB | 3.1 kB | not measured | 4.3 kB |
+
+  Four runs each on Linux, one on macOS. The stall's size depends on where the samples land,
+  so the event shrinks by less than was worked out from run 7, which was a large one. It no
+  longer has the largest sizes.
+
 ## Open questions
 
-- Whether 16 frames is right for "near". The implementation should look at stalls in the
-  examples: sorting, reading a file, waiting for a lock, painting, and QML.
+- Whether a function further down than 16 frames should have the frame it called kept too,
+  beside the top five. In the stalls tried, that would name `QWidget::grab()` and
+  `QJSValue::call()`, for one line more.
 
 ## References
 

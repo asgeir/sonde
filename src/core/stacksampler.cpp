@@ -225,7 +225,8 @@ QJsonArray StackSampler::sampleOtherThreads(QJsonArray &modules)
         mergeModules(modules, namer.modules(), frames);
         if (const QString idle = idleIn(frames); !idle.isEmpty())
             thread.insert(QStringLiteral("idle"), idle);
-        thread.insert(QStringLiteral("frames"), foldLibraryFrames(frames, modules));
+        thread.insert(QStringLiteral("frames"),
+                      foldLibraryFrames(frames, modules, TopFrames::WhereAndCalled));
         out.append(thread);
     }
     StackCapture::release(threads);
@@ -289,7 +290,7 @@ void StackSampler::addSample(Samples &stall, qint64 atMs, QJsonArray frames,
     } else if (last.isEmpty() || kind == SampleKind::Waiting
                || last.contains(QStringLiteral("idle"))) {
         // A waiting sample's text is one line, so the next can't refer to its frames.
-        folded = foldLibraryFrames(frames, stall.modules);
+        folded = foldLibraryFrames(frames, stall.modules, TopFrames::WhereAndCalled);
     } else {
         folded = foldSharedFrames(frames, stall.lastStack, stall.modules);
         stack = withFramesBelow(frames, stall.lastStack);

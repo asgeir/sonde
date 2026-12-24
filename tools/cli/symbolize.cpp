@@ -335,13 +335,23 @@ lastStall(const QList<std::pair<QString, QJsonObject>> &stalls)
     return stalls.isEmpty() ? stalls : stalls.last(1); // events are oldest first
 }
 
+QJsonObject withRecentStalls(QJsonObject status, const QJsonObject &events)
+{
+    if (const QJsonValue stalls = events.value(QStringLiteral("events")); stalls.isArray())
+        status.insert(QStringLiteral("recentStalls"), stalls);
+    return status;
+}
+
 QJsonArray foldedAgain(QJsonArray samples, const QJsonArray &modules)
 {
     for (qsizetype i = 0; i < samples.size(); ++i) {
         QJsonObject sample = samples.at(i).toObject();
+        // An event's own stack has no time, and keeps its top five (design 0152).
+        const auto top = sample.contains(QStringLiteral("atMs")) ? Detail::TopFrames::WhereAndCalled
+                                                                 : Detail::TopFrames::Five;
         sample.insert(QStringLiteral("frames"),
                       Detail::foldLibraryFrames(sample.value(QStringLiteral("frames")).toArray(),
-                                                modules));
+                                                modules, top));
         samples.replace(i, sample);
     }
     return samples;
@@ -538,6 +548,29 @@ QJsonObject crashAsSamples(const CrashReport::Report &report, const QString &tit
     return stall;
 }
 
+/// @brief The current and the recent stalls of the application that @p client talks to.
+/// @param last Only the one in progress, or else the newest, is wanted: app_status has it.
+QJsonValue stallsOf(Client &client, bool last)
+{
+    constexpr int kRecent = 3; // as many as app_status lists
+    const auto call = [&client](const QString &tool, const QJsonObject &arguments) {
+        return client
+                .request(QStringLiteral("tools/call"),
+                         { { QStringLiteral("name"), tool },
+                           { QStringLiteral("arguments"), arguments } })
+                .value(QStringLiteral("structuredContent"))
+                .toObject();
+    };
+    QJsonObject status = call(QStringLiteral("app_status"), { });
+    if (last)
+        return status;
+    return withRecentStalls(
+            std::move(status),
+            call(QStringLiteral("event_read"),
+                 { { QStringLiteral("sources"), QJsonArray{ QStringLiteral("stalls") } },
+                   { QStringLiteral("limit"), kRecent } }));
+}
+
 /// @brief The stalls, or the crash, in the file @p input, or standard input for "-".
 /// @param crash Set when it is a crash's record.
 QJsonValue samplesIn(const QString &input, bool &crash)
@@ -581,10 +614,7 @@ void symbolizeCommand(const Options &options, const QStringList &args)
     QJsonValue source;
     if (input.isEmpty()) {
         Client client = clientFrom(options);
-        source = client.request(QStringLiteral("tools/call"),
-                                { { QStringLiteral("name"), QStringLiteral("app_status") },
-                                  { QStringLiteral("arguments"), QJsonObject() } })
-                         .value(QStringLiteral("structuredContent"));
+        source = stallsOf(client, arguments.flags.contains(QStringLiteral("--last")));
     } else {
         source = samplesIn(input, crash);
     }

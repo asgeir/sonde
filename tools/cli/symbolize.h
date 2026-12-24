@@ -34,6 +34,11 @@ BinaryFacts binaryFacts(const QString &path);
 ///        deep, with a title for each (from the event around it, if any).
 QList<std::pair<QString, QJsonObject>> findStalls(const QJsonValue &json);
 
+/// @brief @p status, `app_status`'s structured content, with every recent stall's samples:
+///        it has those of one stall only, and @p events, `event_read`'s reply for the last
+///        stalls, has them all (design 0152). Without events, @p status as it is.
+QJsonObject withRecentStalls(QJsonObject status, const QJsonObject &events);
+
 /// @brief Of @p stalls, as findStalls() gives them, the one in progress, or else the newest;
 ///        empty if there is none (design 0149).
 QList<std::pair<QString, QJsonObject>>
