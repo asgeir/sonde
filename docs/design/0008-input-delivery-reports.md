@@ -4,10 +4,10 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-11-29 (after the fact) |
-| **Updated** | 2026-12-13 |
+| **Updated** | 2026-12-25 |
 | **Implemented in** | "Add input-delivery reports, signal_watch, qtmcp-run and bridge --reconnect" (2026-11-29); a wording fix in "Fix review findings: stale pids, TableView scrolling, diff limits, threads" (2026-11-29) |
 | **Updates** | [0004](0004-gui-integrations-and-input.md) |
-| **Updated by** | [0099](0099-what-input-did.md) (the delivery report) |
+| **Updated by** | [0099](0099-what-input-did.md) (the delivery report), [0154](0154-which-action-a-shortcut-triggers.md) (an ambiguous shortcut) |
 
 ## Summary
 

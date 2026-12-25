@@ -11,7 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item is below.
+- **Which action a shortcut triggers**
+  ([0154](design/0154-which-action-a-shortcut-triggers.md)): saying that two actions clash,
+  and asking without triggering anything.
 
 ## Next
 
