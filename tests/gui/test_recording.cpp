@@ -473,7 +473,9 @@ protected:
                           "Window { width: 300; height: 200; visible: true; title: 'Quick'\n"
                           "Slider { objectName: 'level'; width: 200; height: 40; to: 100 }\n"
                           "Button { objectName: 'reset'; y: 100; width: 120; height: 40\n"
-                          "text: 'Reset' } }",
+                          "text: 'Reset' }\n"
+                          "ItemDelegate { objectName: 'row'; y: 150; width: 280; height: 40\n"
+                          "contentItem: Row { TextField { objectName: 'amount'; width: 200 } } } }",
                           QUrl());
         made.reset(component.create());
         shown = qobject_cast<QQuickWindow *>(made.get());
@@ -517,4 +519,20 @@ TEST_F(QuickRecordingTest, AClickOnAButtonsTextIsTheButtons)
     start();
     person.click(shown, QPointF(60, 120));
     EXPECT_EQ(lines(stop()).join(u'\n').toStdString(), R"(input_click {"object":"#reset"})");
+}
+
+// The review of 1.25.0: a delegate is a button too, but a field in it takes its own text.
+TEST_F(QuickRecordingTest, AFieldInADelegateIsNotTheDelegate)
+{
+    auto *amount = shown->findChild<QQuickItem *>(QStringLiteral("amount"));
+    ASSERT_NE(amount, nullptr);
+    start();
+    person.click(shown, amount->mapToScene(QPointF(100, amount->height() / 2)));
+    ASSERT_TRUE(QTest::qWaitFor([&] { return amount->hasActiveFocus(); }));
+    QTest::keyClick(shown, Qt::Key_1);
+    QTest::keyClick(shown, Qt::Key_2);
+    const QString text = lines(stop()).join(u'\n');
+    EXPECT_TRUE(text.contains(QStringLiteral(R"(input_text {"object":"#amount","text":"12"})")))
+            << text.toStdString();
+    EXPECT_FALSE(text.contains(QStringLiteral("#row"))) << text.toStdString();
 }

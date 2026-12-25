@@ -807,6 +807,27 @@ TEST(Symbolize, NamesAFrameOfThisProgram)
             << firstName(named).toStdString() << " " << notes.join(u'\n').toStdString();
 }
 
+TEST(Symbolize, SaysThatNoToolIsInstalled)
+{
+#if defined(Q_OS_WIN)
+    GTEST_SKIP() << "on Windows the application names frames itself";
+#endif
+    const QByteArray path = qgetenv("PATH");
+    const QTemporaryDir empty;
+    qputenv("PATH", QFile::encodeName(empty.path()));
+    QStringList notes;
+    const QJsonObject named = Sonde::Cli::nameFrames(unnamedStall(), notes);
+    qputenv("PATH", path);
+    EXPECT_TRUE(notes.join(u'\n').contains(QStringLiteral("no tool to")))
+            << notes.join(u'\n').toStdString();
+#if defined(Q_OS_LINUX)
+    // From the program's own symbols: only the lines are missing.
+    EXPECT_TRUE(firstName(named).contains(QStringLiteral("sondeCliTestNamedFunction")));
+    EXPECT_TRUE(notes.join(u'\n').contains(QStringLiteral("files and lines")))
+            << notes.join(u'\n').toStdString();
+#endif
+}
+
 TEST(Symbolize, LeavesFramesOfARebuiltModuleUnnamed)
 {
 #if defined(Q_OS_WIN)
