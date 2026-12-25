@@ -370,6 +370,10 @@ private:
         processButton->setObjectName(QStringLiteral("processButton"));
         processButton->setToolTip(QStringLiteral("Send every new item to the worker (Ctrl+P)"));
         connect(processButton, &QPushButton::clicked, this, &TourWindow::processAll);
+        // A click leaves the focus where it was. A user who types to their agent without
+        // clicking the terminal first would press a button that has it with every space.
+        for (QPushButton *button : { addButton, removeButton, processButton })
+            button->setFocusPolicy(Qt::TabFocus);
         addRow->addWidget(m_nameEdit, 1);
         addRow->addWidget(m_quantity);
         addRow->addWidget(addButton);

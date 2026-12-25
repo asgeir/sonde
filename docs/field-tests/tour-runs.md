@@ -24,6 +24,8 @@ and tour)" (2026-12-08) was merged.
 | 5 | 1–11 | The user stopping, after chapter 11 | 15 | 7.5 | $1.60 + $0.07 |
 | 6 | 1–11 | The guide stopping the application, after chapter 11 | 16 | 8.1 | $1.01 + $0.11 |
 | 7 | 1–11 | The user stopping, after chapter 11 | 14 | 8.8 | $0.95 + $0.09 |
+| 8 | 1–11 | The guide stopping the application, after chapter 11 | 19 | 10.2 | $1.14 + $0.13 |
+| 9 | 1–11, then 8 and 9 again | The guide stopping the application | 24 | 18.3 | $1.36 + $0.53 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
@@ -36,6 +38,9 @@ Run 6 was later the same day, on master after "Make stall replies smaller (0149)
 [below](#run-6-smaller-stall-replies).
 
 Run 7 was on 24 December 2026, on 1.24.0 as released: [below](#run-7-1240).
+
+Runs 8 and 9 were on 25 December 2026, side by side, on master after "Say which action a
+shortcut triggers (0154)" (2026-12-25): [below](#runs-8-and-9-after-1250).
 
 Between the runs the harness changed:
 - **After run 1:** the user agent got the guide's tool calls as one line each, as
@@ -284,6 +289,64 @@ that they aren't part of it.
 
 Reported, and left as it is: the size hints in an input's "Changed:" list, again.
 
+## Runs 8 and 9: after 1.25.0
+
+Both took the chapters in order. No Sonde tool failed, but for a `qml_eval` with a wrong name,
+whose error named the right one. In both, the user pressed Reset dial, so the guide didn't.
+
+What the fixes since run 7 changed:
+- **Chapter 6** worked in both: the `windows` events said who closed the summary. Neither user
+  saw it open and close, which takes a moment.
+- **Chapter 7's hand-over** came back as the user's steps in run 9. In run 8 there was no
+  hand-over (below).
+- **Stall replies are smaller:** `event_wait` on `stalls` gave 6.6 and 6.3 kB, from 11.3 in
+  run 7, and `app_status` 3.3, from 11.8.
+- **Chapter 9 warns first, and that isn't enough:** neither user saw a freeze (below).
+
+What they found, checked in the transcripts, the code or by trying it. All are fixed in "Fix
+what tour runs 8 and 9 found" (2026-12-25), which no run has tried yet:
+- **Spaces typed at the application remove items.** In run 8's chapter 11 the user clicked
+  Remove, then typed a sentence for the guide without clicking the terminal. Remove had the
+  focus, and a space presses the button that has it: 36 more items went, and none was left. The
+  guide blamed the Del shortcut. We tried it: "a b c d" typed after a click on Remove
+  removes three items. The tour said to click the terminal only once, at the start. Now it
+  says so at each turn, and a click on the tour's buttons no longer gives them the focus.
+- **The user's turn is offered, and the window not handed over.** In chapter 2 of run 9 and
+  chapter 7 of run 8 the guide described the panel and asked whether the user wanted a turn.
+  The user took it at once: there was no panel, and nothing was recorded. `TOUR.md` said to
+  hand over the window "if they want to", but not that the steps come after the hand-over.
+- **Nobody can click during chapter 9's freezes.** The guide ends its turn once, before both,
+  and what it writes with the calls arrives after them. The first lasts a second, too short for
+  anyone. Run 9 tried again, with a turn for each: the user missed the second-long one, and
+  clicked before the other, which the guide had made 15 s long, began. Now the guide
+  ends its turn before each, and the second lasts ten seconds, with the clicking begun before
+  it. Part of it is the harness, and stays: a person reads the guide's text as it is written
+  and can click while the guide works; the user agent can do neither.
+- **The chart may be covered.** In run 9 the user's terminal lay over it. The user had said
+  that they were watching, and the guide closed the chart before they saw it climb. In run 8 it
+  lay over a part of Process all.
+- **Chapter 11's check needs the right filter.** The bug shows only when the row's number in the
+  table isn't its number in the model. After run 8's loss, "Da" gave the same row in both.
+- **Run 9's guide explained the user's removal wrongly.** With "Ba" typed, Banana selected and
+  Remove clicked, Apple went. The guide said that Apple had stayed selected, hidden by the
+  filter. The user was right: typing the filter selects Banana, the only row left, and Apple was
+  the model's row 0. We tried it. The details panel says what is selected.
+- **Taking the bug out isn't fixing it.** Run 9's user asked whether `main.cpp` had changed.
+  The action is a switch, which the chapter didn't say.
+- **New items are out of sight,** at the end of the table, and both users asked where they were.
+- **A stall's threads that weren't sampled are listed one by one,** each with the same reason, 25
+  of them here, where Mesa draws in software. With the 15 s freeze, that made `event_wait`'s
+  reply 14.2 kB ([rough edges](../rough-edges.md#fixed)).
+
+Reported, and left as it is:
+- The size hints in an input's "Changed:" list, again, by both guides.
+- An input's "Logged:" lines out of order: warnings come first
+  [on purpose](../design/0131-what-an-input-logged.md).
+- Sonde's instructions after the first result, [as in run 7](#run-7-1240).
+
+Partly the harness: in run 8, `sonde run` couldn't read a script outside the tour's folder, as
+only that folder is in the container.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,
@@ -295,6 +358,10 @@ Reported, and left as it is: the size hints in an input's "Changed:" list, again
   it, `event_read {"limit": 0}`, is one that chapter 6 lists. Since
   "Fix what tour run 6 found" (2026-12-22), the report also counts the calls of a chapter's
   user's turn, and puts that hand-over in chapter 2.
+- The report was wrong twice in runs 8 and 9: it had run 8's hand-over in chapter 3, which was
+  chapter 2's, and said that run 9 left out chapter 10, which it gave. Since "Fix what tour runs
+  8 and 9 found" (2026-12-25), a hand-over's message says its chapter, and so does the call of a
+  chapter that lists only one.
 - The user agent acted on its own as well as at hand-overs: in run 1 it added an item
   before the guide handed it the window, so Sonde didn't record its steps as the user's.
 - A run takes 5 to 10 minutes, not the hour the trial run with a person took, and costs

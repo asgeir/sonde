@@ -29,10 +29,15 @@ instead, and leave this file aside.
   or enough, or turns to something else, stop, and don't offer the tour again in this
   session.
 - **Skip what the user says they know.** Don't explain it anyway.
-- **The user's turns** are offers, not requests. Where a chapter has one, say that they
-  can try it, and hand them the window with `app_handover` if they want to. If they don't,
-  go on. Once they hand it back, the panel stays, saying "Agent working": close it with
+- **The user's turns** are offers, not requests. Where a chapter has one, ask in a sentence
+  whether they want it, without the steps: a user who has the steps starts on them, and
+  nothing is recorded until you hand over. If they do, or have said that they want every
+  turn, call `app_handover` first, and only then tell them what to do. If they don't, go
+  on. Once they hand it back, the panel stays, saying "Agent working": close it with
   `app_handover {"to": "close"}`.
+- **At each of the user's turns, remind them of the keyboard:** it stays with the
+  application once they have clicked there, so they should click the terminal before they
+  type to you again.
 - **When the tour ends,** stop the application with `../../build/sonde stop`, unless the
   user wants to keep using it.
 
@@ -96,6 +101,7 @@ waiting for the result rather than sleeping.
   and the keyboard stays with the user's terminal; the answer says so the first time.
   `action_list` lists every command with its shortcut and menu, closed menus included.
 - Hovering names the object under the pointer, and what reacted to it.
+- New items go at the end of the table, out of sight. Tell the user, who will look for them.
 
 **User's turn:** they can add an item themselves. `app_handover {"to": "show", "message":
 "Add an item of your own, then press Hand to agent."}`, then `event_wait {"sources":
@@ -253,12 +259,14 @@ own.
 - `ui_open {"template": "strip-chart", "objects": {"items": "items"}, "params": {"series":
   ["items.done", "items.count"]}}`
 - End your turn here: tell the user that you will press "Process all" and that the chart
-  then climbs, and ask them to say when they are watching it. Nothing you write reaches
-  them in time if you click in the same turn
+  then climbs. Their terminal or the tour's window may lie over the chart: ask them to move
+  it to where they see all of it, and to say when they are watching it. Nothing you write
+  reaches them in time if you click in the same turn
 - `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
   "items"}, "series": ["items.done"], "durationMs": 3000}`
 - `window_screenshot {"window": W}`, to see the chart yourself
-- `ui_close {"window": W}`, with the window `ui_open` gave, when the user has seen it
+- `ui_close {"window": W}`, with the window `ui_open` gave, in a later turn, once the user
+  says that they saw it climb. If they didn't, offer to do it again, as below
 
 If chapter 9 came first, every item is processed already, and the button says "Nothing new to
 process": before the click, add some, by typing names with a line break after each into
@@ -280,16 +288,19 @@ and [Does it change smoothly?](../../docs/guide/tools.md#does-it-change-smoothly
 another thread.
 
 **Calls:**
-- End your turn here: tell the user that the window will freeze twice, for about a second and
-  then for four, that it is on purpose, and that they can try to click in it meanwhile. Ask
-  them to say when they are watching
+- End your turn here: tell the user that the window will freeze for about a second, on
+  purpose, which is too short to click in. Ask them to say when they are watching
 - `app_stall_arm {}`, add an item (chapter 2), then `input_click {"object":
   "processButton"}`
 - `event_wait {"sources": ["stalls"], "sinceSequence": N, "timeoutMs": 5000}`
 - If the application's own frames in it are addresses (`sonde-tour+0x433f8`):
   `../../build/sonde symbolize --last` in this folder, a command, not a tool
 - `object_inspect {"object": "processor"}`
-- `app_freeze {"ms": 4000}`, then `app_status {}` a second or two later, while it lasts
+- End your turn again: tell the user that the window will now freeze for ten seconds, and
+  ask them to say go, then click one row of the table after another until the window has
+  stopped answering and gone on. What you write with the call may reach them too late
+- `app_freeze {"ms": 10000}` first in the turn, then `app_status {}` a second or two later,
+  while it lasts
 
 **Point out:**
 - "Process all" blocks the main thread for about a second. The `stalls` event says for
@@ -301,6 +312,7 @@ another thread.
   duration still shows.
 - `processor` lives on the thread `tour-worker`. Sonde reads it on that thread, and says
   so.
+- The clicks made during the freeze aren't lost: Qt handles them once it ends.
 - `app_freeze` blocks the main thread on purpose, as a hang would. `app_status` answers
   while it lasts, because this application runs Sonde's protocol on a thread of its own:
   blocked, for how long, that it was asked for, and where the main thread is. It is for
@@ -342,8 +354,8 @@ and run it: `../../build/sonde run add.js`, then `echo $?`.
 **Shows:** the agent using what the tour showed, on a bug it doesn't know the cause of.
 
 **Calls:** `object_invoke {"object": "plantBugAction", "method": "trigger"}` plants the bug
-("Plant the bug" in the Tour menu). Then tell the user it is planted, in a sentence that
-doesn't give it away: removing an item no longer works as it should when the table is
+("Plant the bug" in the Tour menu, a switch: the code has both versions). Then tell the
+user it is planted, in a sentence that doesn't give it away: removing an item no longer works as it should when the table is
 filtered.
 
 **The user's turn:** they can find the symptom themselves, with `app_handover`; or ask
@@ -353,9 +365,11 @@ which tool showed what.
 **Point out,** once it is found: the planted bug is in `removeItem()` in `main.cpp`. With
 a filter typed, the table's row numbers aren't the model's, and the bug skips the
 mapping. Then `object_invoke` the same action again to take the bug out, and show that it
-is gone: with the filter still typed, select a row and remove it, and the item that goes
-is the one selected. In an application of the user's, this is where you would change the
-source.
+is gone: with a filter typed, select a row and remove it, and the item that goes is the one
+selected. That shows something only where the row's number in the table isn't its number in
+`items`: compare them with `model_read` first, and type another filter if they are the same.
+Say that you turned a switch and changed no source; in an application of the user's, this is
+where you would.
 
 **Guide:** [What a typical agent session looks like](../../docs/guide/tools.md#what-a-typical-agent-session-looks-like)
 

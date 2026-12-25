@@ -159,6 +159,32 @@ class ReportTest(unittest.TestCase):
         self.assertIn("- Handed the window to the user: 1 time(s), in chapter(s) 1.\n", text)
         self.assertIn("| 1. Looking | 2 of 2 |", text)
 
+    def test_a_hand_overs_message_says_its_chapter(self):
+        """Though calls of the next chapter came before it, as in tour run 8."""
+        run = self.run_
+        run.call("window_list")
+        run.call("object_inspect", {"object": "addButton"})
+        for _ in range(3):
+            run.call("event_read", {"limit": 0})
+        run.call("app_handover", {"to": "show", "message": "Look."})
+        run.call("event_wait", {"sources": ["handover"]})
+        run.call("app_handover", {"to": "close"})
+        run.call("event_read", {"sources": ["log"], "sinceSequence": 7})
+        self.assertIn("- Handed the window to the user: 1 time(s), in chapter(s) 1.\n",
+                      run.report())
+
+    def test_a_chapter_with_one_call_is_seen(self):
+        """Between chapters whose calls are given again after it, as in tour run 9."""
+        run = self.run_
+        for _ in range(2):
+            run.call("event_read", {"limit": 0})
+            run.call("Bash", {"command": "ls"})
+        run.call("Bash", {"command": "../../build/sonde run add.js; echo $?"})
+        run.call("Bash", {"command": "rm add.js"})
+        run.call("event_read", {"limit": 0})
+        run.call("event_read", {"limit": 0})
+        self.assertIn("| 3. A script | 1 of 1 |", run.report())
+
     def test_the_cause_is_the_sentence_that_says_it(self):
         """Not the first about the filter or its numbers, as in tour run 7."""
         self.whole_tour()

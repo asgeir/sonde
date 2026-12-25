@@ -12,6 +12,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   the same shortcut whether they are enabled and where they apply
   ([which action](docs/guide/tools.md#which-action-does-a-shortcut-trigger), design 0154).
 
+### Changed
+
+- **A stall names the threads it couldn't sample in one line for each reason,** with numbered
+  names folded ("llvmpipe-0 to llvmpipe-11"). It repeated the reason for every thread
+  ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
+- **The tour's text** has the user see each freeze, and take a turn only once the window is
+  theirs ([the tour](examples/tour/README.md)).
+
 ### Fixed
 
 - **A shortcut that several actions share isn't shown as triggered.** Qt triggers none of

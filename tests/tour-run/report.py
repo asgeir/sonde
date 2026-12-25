@@ -25,6 +25,8 @@ SERVER = "mcp__sonde-tour__"
 TELLING = ("object", "root", "template", "method", "keys", "to")
 LARGE_REPLIES = 5
 SWITCH_COST = 1.9  # what moving to another chapter costs, in matching calls
+# What a call that settles its chapter is worth: more than going there and back costs.
+SETTLES = 2 * SWITCH_COST + 1
 SAID_BONUS = 0.5  # what the guide's "Chapter N" is worth, in matching calls
 
 
@@ -86,6 +88,19 @@ class Chapter:
 
     def lists(self, call):
         return any(e.matches(call) for e in self.expected + self.optional)
+
+
+def settles(call, chapters):
+    """The chapter that @p call alone places it in, or None: the only one that lists a
+    hand-over with this message, or the only one that lists the call, if it lists no other."""
+    if call.arguments.get("message"):
+        same = [c for c in chapters if any(
+            e.tool == call.tool and e.given.get("message") == call.arguments["message"]
+            for e in c.expected + c.optional)]
+    else:
+        same = [c for c in chapters if c.lists(call)]
+        same = same if all(len(c.expected) == 1 for c in same) else []
+    return same[0].number if len(same) == 1 else None
 
 
 def listed_calls(text):
@@ -221,7 +236,8 @@ def assign_chapters(calls, chapters):
         listed = [c.number for c in chapters if c.lists(call)]
         matches = chapters[at].number in listed
         # One that only this chapter lists says twice as much.
-        return (matches * (2 if len(listed) == 1 else 1)
+        return (SETTLES * (settles(call, chapters) == chapters[at].number)
+                + matches * (2 if len(listed) == 1 else 1)
                 + SAID_BONUS * (call.said == chapters[at].number))
 
     best = [worth(calls[0], at) for at in numbers]
@@ -241,7 +257,7 @@ def assign_chapters(calls, chapters):
     for i in range(1, len(calls) - 1):
         # One call back in a chapter already given is an aside in the present one.
         before, own, after = (c.chapter for c in calls[i - 1:i + 2])
-        if own not in (before, after) and own in {c.chapter for c in calls[:i]}:
+        if settles(calls[i], chapters) is None and own not in (before, after) and own in {c.chapter for c in calls[:i]}:
             calls[i].chapter = before
     planted = next((i for i, c in enumerate(calls) if plants_bug(c)), len(calls))
     for call in calls[planted:]:

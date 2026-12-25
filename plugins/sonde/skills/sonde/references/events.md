@@ -255,7 +255,7 @@ Other threads, at 2.0 s:
   `StallEventSource::setOngoingAfter()` (0 never).
 - **Limits:** at most 64 threads, 64 frames each, 50 ms each. A thread that
   doesn't answer in time (on Linux, one that blocks the signal) is listed as
-  not sampled. So, under ThreadSanitizer on Linux, is a thread waiting on a
+  not sampled, in a line for each reason. So, under ThreadSanitizer on Linux, is a thread waiting on a
   lock: TSan holds the signal back until the thread wakes. A thread TSan gives
   the signal late has a sample from that later moment, with TSan's own frames
   at its top.
