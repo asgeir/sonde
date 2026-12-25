@@ -286,6 +286,10 @@ def run_crash_during_call(env):
     print("a crash during a call")
     local = LOCAL + "-crashes"
     env = {k: v for k, v in env.items() if k != "SONDE_CRASH_RECORD"}
+    # A sanitizer handles SIGSEGV itself, and the log would rightly say that the application's
+    # own handler takes it next. This application is to have none, as in testsupport.cpp.
+    for variable in ("ASAN_OPTIONS", "TSAN_OPTIONS", "UBSAN_OPTIONS"):
+        env[variable] = ":".join(filter(None, (env.get(variable), "handle_segv=0")))
 
     demo = subprocess.Popen([program(DEMO), "--local", local], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
