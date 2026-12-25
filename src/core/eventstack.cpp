@@ -100,11 +100,19 @@ int deliveryFrames(const QJsonArray &frames, const QJsonArray &modules, bool emi
     return 0;
 }
 
+/// @brief What stacksNamedForTest() gives.
+std::atomic<quint64> &stacksNamed()
+{
+    static std::atomic<quint64> count{ 0 };
+    return count;
+}
+
 /// @brief Names @p raw, the stack of an emission of @p signal or (empty) of an event of an
 ///        object of @p classes.
 std::shared_ptr<const NamedStack> nameStack(const RawStack &raw, const QString &signal,
                                             const QStringList &classes)
 {
+    stacksNamed().fetch_add(1, std::memory_order_relaxed);
     // Not Qt's own symbols: this may be the application's main thread.
     FrameNamer namer(FrameNamer::Tables::Applications);
     QJsonArray frames = namer.frames(raw);
@@ -220,6 +228,11 @@ std::pair<QJsonArray, QJsonArray> withUsedModules(QJsonArray frames, const QJson
 }
 
 } // namespace
+
+quint64 stacksNamedForTest()
+{
+    return stacksNamed().load();
+}
 
 EventCallStack::EventCallStack(std::shared_ptr<const NamedStack> stack, QJsonArray script,
                                QString handler, int handlerFrame)

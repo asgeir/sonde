@@ -103,6 +103,10 @@ private:
     int m_handlerFrame = -1; ///< Where its delivery is in m_raw, or -1.
 };
 
+/// @brief How many stacks have been named in this process, for the tests: one kept from
+///        before isn't named again.
+SONDE_CORE_EXPORT quint64 stacksNamedForTest();
+
 /// @brief Whether an event that the application's code didn't cause names Qt's function.
 enum class QtsFunction {
     Unnamed, ///< It says nothing (design 0150).
