@@ -12,6 +12,15 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-25: a crash while the application starts leaves no record, and the guide doesn't
+  say so.** Sonde puts its crash handlers in on the main thread's first turn of its event
+  loop, so that an application that installs its own as it starts keeps them. With
+  `SONDE_THREADED=1` the server already answers before that, and a crash then gets "There is
+  no record of a crash": a slow macOS CI runner showed it, in the smoke test's crash during a
+  call, which sent the signal after a `ping`. The test waits for the main thread now. Fix:
+  say it in [the guide](guide/agent-loop.md#the-application-crashed); or install at once, and
+  again on that turn, over whatever the application installed, which needs a design.
+
 - **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
   16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
   the bounds [0, 1] of object QByteArray::_empty" (`-Warray-bounds`), an error in Sonde's

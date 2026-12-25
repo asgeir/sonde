@@ -302,8 +302,13 @@ def run_crash_during_call(env):
         bridge.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         bridge.send({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                      "params": {"name": "event_wait", "arguments": {"contains": "never", "timeoutMs": 60000}}})
-        bridge.send({"jsonrpc": "2.0", "id": 3, "method": "ping"})
-        bridge.receive(lambda m: m.get("id") == 3)
+        # The crash handlers go in on the main thread's first turn of its event loop, after the
+        # application's own. With SONDE_THREADED=1 a ping is answered before that; a call that
+        # needs the main thread waits behind it.
+        bridge.send({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                     "params": {"name": "window_list", "arguments": {}}})
+        r, _ = bridge.receive(lambda m: m.get("id") == 3)
+        check(r is not None and "result" in r, "the application's event loop runs")
         demo.send_signal(signal.SIGSEGV)  # nobody waits for it: it stays a zombie
         r, _ = bridge.receive(lambda m: m.get("id") == 2)
         message = (r or {}).get("error", {}).get("message", "")
