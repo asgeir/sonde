@@ -1,12 +1,12 @@
 // The code behind an event (design 0150): focus changes and watched signals say which function
 // of the application's caused them, and event_read gives the whole stack.
 
+#include "eventstack_p.h"
 #include "guifixture.h"
 #include "stackcapture_p.h"
 
 #include <sonde/eventsource.h>
 
-#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
@@ -396,26 +396,17 @@ TEST_F(EventStacksWidgetsTest, APlaceIsNamedOnce)
     emitter.setParent(QCoreApplication::instance());
     const auto unparent = qScopeGuard([&emitter] { emitter.setParent(nullptr); });
     watch(QStringLiteral("emitter"), QStringLiteral("changed"));
-    const auto run = [&emitter](int times) {
-        QElapsedTimer timer;
-        timer.start();
-        for (int i = 0; i < times; ++i)
-            emitter.change();
-        return static_cast<double>(timer.nsecsElapsed()) / times;
-    };
-    run(100); // names it
-    // The best of a few runs, against the same without stacks: a ratio on this machine.
-    double with = run(500);
-    server.setStackSampling(StackSampling::Off);
-    double without = run(500);
-    for (int i = 0; i < 4; ++i) {
-        server.setStackSampling(StackSampling::DuringStalls);
-        with = std::min(with, run(500));
-        server.setStackSampling(StackSampling::Off);
-        without = std::min(without, run(500));
+    quint64 named = Detail::stacksNamedForTest();
+    for (int i = 0; i < 500; ++i) {
+        emitter.change();
+        if (i == 0) {
+            EXPECT_EQ(Detail::stacksNamedForTest(), named + 1);
+            named = Detail::stacksNamedForTest();
+        }
     }
-    RecordProperty("ratio", QString::number(with / without, 'f', 2).toStdString());
-    EXPECT_LT(with, without * 8) << with << " ns against " << without << " ns";
+    EXPECT_EQ(Detail::stacksNamedForTest(), named);
+    emitter.change(); // another place
+    EXPECT_EQ(Detail::stacksNamedForTest(), named + 1);
 }
 
 TEST_F(EventStacksTest, AQmlFunctionIsNamedWithItsLine)
