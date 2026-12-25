@@ -3,7 +3,7 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
-## Unreleased
+## 1.25.0 (2026-12-25)
 
 ### Added
 
@@ -25,7 +25,6 @@ documents in [docs/design/](docs/design/README.md) say why.
   each other recent one the `event_read` call that gives them. `sonde symbolize` still names
   them all; one older than the application's Sonde names that one stall ([stack
   samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples), design 0152).
-
 - **`sonde run` uses QuickJS 0.19.0,** which has security fixes. An installed QuickJS must be
   a 0.19 too ([repro scripts](docs/guide/repro-scripts.md)).
 
