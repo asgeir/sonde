@@ -67,6 +67,11 @@ check(state_wait({ object: "selectedName", property: "text", equals: "Tamarind",
       "3: clicking the cell selects Tamarind");
 input_click({ object: "removeButton" });
 check(model_read({ object: "itemsTable", find: "Tamarind" }).rows.length === 0, "3: Tamarind is gone");
+// A user who types to their agent before clicking the terminal types spaces into the window.
+const itemsLeft = model_read({ object: "items", rows: 1 }).rowCount;
+input_text({ text: "  " });
+check(model_read({ object: "items", rows: 1 }).rowCount === itemsLeft,
+      "3: a space after a click on Remove removes nothing");
 
 // 4. What changed --------------------------------------------------------------------
 

@@ -2882,6 +2882,55 @@ QString threadLabel(const QJsonObject &thread)
                           : QStringLiteral("%1 (thread %2)").arg(name).arg(id);
 }
 
+/// @brief Adds @p thread's name, or its id if it has none, to those that @p names has under
+///        @p key.
+void addName(QMap<QString, QStringList> &names, const QString &key, const QJsonObject &thread)
+{
+    const QString name = thread.value(QStringLiteral("name")).toString();
+    auto list = names.find(key);
+    if (list == names.end())
+        list = names.insert(key, { });
+    list->append(name.isEmpty() ? threadLabel(thread) : name);
+}
+
+/// @brief @p names with neighbours folded: the same name as "name (12 threads)", and names
+///        numbered one after the other as "name-0 to name-11".
+QString foldedNames(const QStringList &names)
+{
+    // A name's number at its end, and where it begins; -1 without one.
+    const auto numbered = [](const QString &name) {
+        qsizetype at = name.size();
+        while (at > 0 && name.at(at - 1).isDigit())
+            --at;
+        bool ok = false;
+        const int number = name.mid(at).toInt(&ok);
+        return std::pair(at, ok && at > 0 ? number : -1);
+    };
+    QStringList out;
+    for (qsizetype first = 0; first < names.size();) {
+        const QString &name = names.at(first);
+        const auto [at, number] = numbered(name);
+        qsizetype same = first + 1;
+        while (same < names.size() && names.at(same) == name)
+            ++same;
+        qsizetype run = first + 1;
+        while (number >= 0 && run < names.size()
+               && names.at(run) == name.left(at) + QString::number(number + run - first)) {
+            ++run;
+        }
+        if (same - first > 1) {
+            out << QStringLiteral("%1 (%2 threads)").arg(name).arg(same - first);
+        } else if (run - first > 2) {
+            out << QStringLiteral("%1 to %2").arg(name, names.at(run - 1));
+        } else {
+            out << name;
+            run = first + 1;
+        }
+        first = std::max(same, run);
+    }
+    return out.join(QStringLiteral(", "));
+}
+
 } // namespace
 
 QString idleIn(const QJsonArray &frames)
@@ -2930,20 +2979,16 @@ QString formatThreads(const QJsonArray &threads, const QJsonArray &modules, int 
 {
     QStringList lines;
     QMap<QString, QStringList> idle; // by what they are idle in
-    QStringList notSampled;
+    QMap<QString, QStringList> notSampled; // by why
     for (const auto &v : threads) {
         const QJsonObject thread = v.toObject();
         if (thread.contains(QStringLiteral("notSampled"))) {
-            notSampled << QStringLiteral("%1 (%2)").arg(
-                    threadLabel(thread), thread.value(QStringLiteral("notSampled")).toString());
+            const QString why = thread.value(QStringLiteral("notSampled")).toString();
+            addName(notSampled, why, thread);
             continue;
         }
         if (const QString in = thread.value(QStringLiteral("idle")).toString(); !in.isEmpty()) {
-            const QString name = thread.value(QStringLiteral("name")).toString();
-            auto list = idle.find(in);
-            if (list == idle.end())
-                list = idle.insert(in, { });
-            list->append(name.isEmpty() ? threadLabel(thread) : name);
+            addName(idle, in, thread);
             continue;
         }
         lines << QStringLiteral("  %1:").arg(threadLabel(thread));
@@ -2968,8 +3013,11 @@ QString formatThreads(const QJsonArray &threads, const QJsonArray &modules, int 
                          .arg(it.value().size())
                          .arg(where, it.value().join(QStringLiteral(", ")));
     }
-    if (!notSampled.isEmpty())
-        lines << QStringLiteral("  not sampled: ") + notSampled.join(QStringLiteral(", "));
+    for (auto it = notSampled.cbegin(); it != notSampled.cend(); ++it) {
+        lines << QStringLiteral("  %1 thread(s) not sampled, as %2: %3")
+                         .arg(it.value().size())
+                         .arg(it.key(), foldedNames(it.value()));
+    }
     return lines.join(QLatin1Char('\n'));
 }
 

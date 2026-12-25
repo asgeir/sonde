@@ -101,6 +101,16 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-25: a stall names each thread it couldn't sample, with the same reason every time.**
+  In [tour run 9](field-tests/tour-runs.md#runs-8-and-9-after-1250), `event_wait {"sources":
+  ["stalls"], "limit": 1}` during `app_freeze {"ms": 15000}` answered with 14.2 kB: 25
+  threads, `llvmpipe-0` and on, each with "the thread didn't take the signal in time (it may
+  block it)", in `data` and again in `message`. Fix: in the message, give the reason once with
+  the names after it, as for the idle threads (`formatThreads()` in
+  `src/core/stackcapture.cpp`), and number runs of like names: `llvmpipe-0` to `-11`.
+  Fixed by "Fix what tour runs 8 and 9 found" (2026-12-25), in the message; `data` still has
+  the reason for each thread.
+
 - **2026-12-25: nothing says which of several actions a shortcut would trigger now.** In a
   field test, a text editor had an action for Ctrl+F in each split view, and the agent
   suspected that two were active at once, in which case Qt triggers neither. `input_keys`

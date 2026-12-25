@@ -472,6 +472,29 @@ QJsonArray framesNamed(const QStringList &names)
 
 } // namespace
 
+TEST(StackSampleThreads, ThoseNotSampledAreFoldedByWhy)
+{
+    QJsonArray threads;
+    const auto add = [&threads](const QString &called, const QString &why) {
+        threads.append(QJsonObject{ { QStringLiteral("id"), 100 + threads.size() },
+                                    { QStringLiteral("name"), called },
+                                    { QStringLiteral("notSampled"), why } });
+    };
+    const QString blocked = QStringLiteral("the thread didn't take the signal");
+    for (int i = 8; i < 12; ++i)
+        add(QStringLiteral("llvmpipe-%1").arg(i), blocked);
+    for (int i = 0; i < 3; ++i)
+        add(QStringLiteral("app"), blocked);
+    add(QStringLiteral("disk$0"), blocked);
+    add(QStringLiteral("disk$1"), blocked);
+    add({ }, blocked);
+    add(QStringLiteral("gone"), QStringLiteral("it ended"));
+    EXPECT_EQ(Detail::formatThreads(threads, { }).toStdString(),
+              "  1 thread(s) not sampled, as it ended: gone\n"
+              "  10 thread(s) not sampled, as the thread didn't take the signal: "
+              "llvmpipe-8 to llvmpipe-11, app (3 threads), disk$0, disk$1, thread 109");
+}
+
 TEST(StackSampleKind, AGuiMainThreadWaitingOnMacOSIsWaiting)
 {
     // As sampled from a QGuiApplication's main thread, idle, on macOS 26 with Qt 6.10
