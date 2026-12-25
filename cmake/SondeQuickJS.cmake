@@ -8,11 +8,11 @@ include(FetchContent)
 enable_language(C)
 
 # The pinned release; an installed QuickJS must have its major and minor version.
-set(SONDE_QUICKJS_VERSION 0.18.0)
+set(SONDE_QUICKJS_VERSION 0.19.0)
 
 FetchContent_Declare(qjs
     URL      https://github.com/quickjs-ng/quickjs/archive/refs/tags/v${SONDE_QUICKJS_VERSION}.tar.gz
-    URL_HASH SHA256=28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
+    URL_HASH SHA256=99e20b45dc75293abad3a795957de1a5302e16bdbc707c93550aaf20c9891baf
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     # A directory the release doesn't have: fetched, its CMake project isn't added, and so
     # doesn't probe the compiler for each of its flags (design 0115).
