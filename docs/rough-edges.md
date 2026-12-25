@@ -12,6 +12,15 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-25: nothing says which of several actions a shortcut would trigger now.** In a
+  field test, a text editor had an action for Ctrl+F in each split view, and the agent
+  suspected that two were active at once, in which case Qt triggers neither. `input_keys`
+  names the action that fired, afterwards; `action_list` gives shortcuts and whether an
+  action is enabled, but not which widgets an action answers in, whether the focus is in one
+  of them, or that two clash. It read the source instead, and the suspicion stayed unproven.
+  Fix: given a shortcut, `action_list` could say for each action where it answers and whether
+  it would fire now, which needs a design.
+
 - **2026-12-25: a crash while the application starts leaves no record, and the guide doesn't
   say so.** Sonde puts its crash handlers in on the main thread's first turn of its event
   loop, so that an application that installs its own as it starts keeps them. With
@@ -100,6 +109,14 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-25: a crash reply names `_start` when no function of the application's is on the
+  stack.** A SIGSEGV sent to an application idle in its event loop, during an `event_wait`:
+  "Where: __syscall_cancel_arch (libc.so.6), ..., in _start (the application)". `_start` is in the
+  application's file, so it counts as the application's, and says nothing. Fix: leave out
+  the C runtime's start-up functions when choosing the application's frame.
+  Fixed by "Leave the program's start out of a crash message (0153)"
+  (2026-12-25).
 
 - **2026-12-24: when the application crashes during a call, Sonde says only that the connection
   closed.** In a field test, two of four agents crashed the application with their first fix,

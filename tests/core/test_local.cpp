@@ -35,6 +35,10 @@
 #  include <sys/wait.h>
 #  include <unistd.h>
 #endif
+#if defined(Q_OS_LINUX)
+#  include <dlfcn.h>
+#  include <sys/auxv.h>
+#endif
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -962,6 +966,33 @@ TEST(CrashRecord, ShowsTheApplicationsFunctionBelowTheLibraries)
     r.frameModules.insert(8, 2);
     EXPECT_EQ(CrashReport::whereText(r, QStringLiteral("/tmp/x.crash")), text);
     EXPECT_TRUE(text.contains(QStringLiteral("`sonde symbolize /tmp/x.crash`")))
+            << text.toStdString();
+}
+
+// An idle application has only library code on its stack, and what started the program: _start()
+// is in the application's file, but isn't its own code.
+TEST(CrashRecord, DoesNotTakeTheProgramsStartForItsOwnFunction)
+{
+    const quint64 entry = ::getauxval(AT_ENTRY); // _start(), in this test program
+    Dl_info info = { };
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): the kernel gives it as a number
+    ASSERT_NE(::dladdr(reinterpret_cast<const void *>(entry), &info), 0);
+    const QString program = QCoreApplication::applicationFilePath();
+    struct stat status = { };
+    ASSERT_EQ(::stat(QFile::encodeName(program).constData(), &status), 0);
+    CrashReport::Report r;
+    r.time = QDateTime::currentDateTimeUtc();
+    r.modules = { { QStringLiteral("/usr/lib64/libQt6Core.so.6"), 0x10000, 1 },
+                  { program, reinterpret_cast<quint64>(info.dli_fbase), status.st_ino } };
+    for (int i = 0; i < 8; ++i) {
+        r.frames << 0x10010U + static_cast<quint64>(i);
+        r.frameModules << 0;
+    }
+    r.frames << entry + 8;
+    r.frameModules << 1;
+    ASSERT_EQ(CrashReport::FrameNames(r).function(8), QStringLiteral("_start"));
+    const QString text = CrashReport::whereText(r, QStringLiteral("/tmp/x.crash"));
+    EXPECT_TRUE(text.contains(QStringLiteral("libQt6Core.so.6+0x14, and on.")))
             << text.toStdString();
 }
 #    endif

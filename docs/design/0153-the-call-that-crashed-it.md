@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-24 |
-| **Updated** | 2026-12-24 |
+| **Updated** | 2026-12-25 |
 | **Updates** | [0139](0139-saying-that-the-application-crashed.md) (where a crash is said, and with what) |
 | **Implemented in** | "End the application on a fault's signal that is sent, on macOS", "Say that a call crashed the application, and where (0153)" (2026-12-24) |
 | **Related** | [0147](0147-unwinding-a-crash-afterwards.md) (the record's stack), [0150](0150-the-code-behind-an-event.md) (function names from ELF files), [rough edges](../rough-edges.md#open) (2026-12-24) |
@@ -232,6 +232,11 @@ exception. The bridge's and `sonde`'s texts are the only output that changes.
   file's own headers say where it starts now.
 - **No record isn't no crash.** The answer said that the application was stopped. It may also
   have crashed where Sonde couldn't record it, as with the record turned off, and says so.
+
+"Leave the program's start out of a crash message (0153)" (2026-12-25):
+
+- **`_start()` doesn't count as the application's either.** It is linked into the program, so an
+  application idle in its event loop got it as its nearest function, which says nothing.
 
 ## Open questions
 

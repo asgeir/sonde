@@ -480,6 +480,13 @@ inline bool isIn(const QString &name, QLatin1StringView scope)
     return name.startsWith(scope) || name.startsWith(QStringLiteral("void ") + scope);
 }
 
+/// @brief Whether the function @p name is under everything a program's main thread does, and so
+///        says nothing of a crash: main(), and the C runtime's _start() that is linked into it.
+inline bool isProgramStart(const QString &name)
+{
+    return name == QLatin1StringView("main") || name == QLatin1StringView("_start");
+}
+
 /// @brief Where @p r crashed, as sentences after a space: the first frames, then the
 ///        application's own function nearest to them, and how to learn more from the record at
 ///        @p file. Empty if the record has no frames.
@@ -511,9 +518,9 @@ inline QString whereText(const Report &r, const QString &file)
             continue;
         const QString name = names.function(i);
         // Qt's templates that call a slot are in the application's code, and say nothing; nor
-        // does main(), which is under everything. Sonde may be linked into the application.
+        // do main() and what called it. Sonde may be linked into the application.
         const bool plumbing = i > 0 && isIn(name, QLatin1StringView("QtPrivate::"));
-        const bool isOwn = !plumbing && name != QLatin1StringView("main")
+        const bool isOwn = !plumbing && !isProgramStart(name)
                 && !isIn(name, QLatin1StringView("Sonde::")) && names.isOwn(i);
         if (plumbing || (shown >= kFramesShown && !isOwn)) {
             skipped = true;

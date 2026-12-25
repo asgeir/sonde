@@ -3,6 +3,14 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **A crash message doesn't name `_start` as the application's function.** On Linux it did when
+  the application was idle in its event loop, with only library code on its stack
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed), design 0153).
+
 ## 1.25.0 (2026-12-25)
 
 ### Added
