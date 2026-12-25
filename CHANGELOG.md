@@ -34,6 +34,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **A crashed application whose parent hasn't collected it isn't taken for a running one,** so a
   later call says at once that it crashed
   ([the application crashed](docs/guide/agent-loop.md#the-application-crashed)).
+- **`sonde symbolize` names the right functions of a crash in a library linked with lld,** on
+  Linux. In a small one, whose code starts in the file's first page, it named the functions a
+  page before
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed)).
 - **Sonde builds with GCC 16 when optimising.** A false warning stopped the build
   ([the compilers](docs/guide/developing.md#before-you-ask-for-review)).
 - **`kill -SEGV` ends the application on a Mac** with Apple silicon. With Sonde's crash record

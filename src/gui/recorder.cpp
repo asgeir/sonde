@@ -35,6 +35,8 @@
 #include <QtGui/QWheelEvent>
 #include <QtGui/QWindow>
 
+#include <algorithm>
+#include <initializer_list>
 #include <optional>
 
 namespace Sonde {
@@ -321,7 +323,7 @@ private:
         flushPending();
         m_doubleClick = false;
         m_press = Press{ window, e->position(), e->button(), e->modifiers(), target, 0, { } };
-        addTarget(m_press->args, target, window, e->position());
+        addTarget(m_press->args, buttonOf(target), window, e->position());
     }
 
     /// @brief A move: how far a press has travelled, to tell a drag from a click.
@@ -512,8 +514,23 @@ private:
         return false;
     }
 
-    /// @brief The Qt Quick button that @p object is a part of, or @p object: Qt calls every
-    ///        button's text "label", which names none of them.
+    /// @brief Whether the Qt Quick item @p item takes the mouse or the keyboard itself, as a
+    ///        text field in a delegate does.
+    static bool takesInput(const QObject *item)
+    {
+        const auto is = [](const QObject *object, std::initializer_list<const char *> classes) {
+            return std::any_of(classes.begin(), classes.end(),
+                               [object](const char *name) { return object->inherits(name); });
+        };
+        const QObjectList &children = item->children();
+        return is(item, { "QQuickControl", "QQuickTextInput", "QQuickTextEdit", "QQuickMouseArea" })
+                || std::any_of(children.cbegin(), children.cend(), [&is](const QObject *child) {
+                       return is(child, { "QQuickPointerHandler" });
+                   });
+    }
+
+    /// @brief The Qt Quick button that a press on @p object presses, if that is only a part of
+    ///        one, or @p object: Qt calls every button's text "label", which names none of them.
     static QObject *buttonOf(QObject *object)
     {
         constexpr int kMostParts = 4; // text, its row, the content
@@ -521,6 +538,9 @@ private:
         for (int up = 0; part && up < kMostParts; ++up) {
             if (part->inherits("QQuickAbstractButton"))
                 return part;
+            // A delegate is a button too, and may have controls in it.
+            if (takesInput(part))
+                break;
             part = ObjectTree::treeParent(part);
         }
         return object;
@@ -531,7 +551,6 @@ private:
     ///        it was pressed: a press near the object's middle is recorded at the object.
     void addTarget(QJsonObject &args, QObject *target, QWindow *window, std::optional<QPointF> pos)
     {
-        target = buttonOf(target);
         QObject *anchor = target;
         QString spec;
         for (; anchor; anchor = ObjectTree::treeParent(anchor)) {

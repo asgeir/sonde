@@ -224,6 +224,15 @@ exception. The bridge's and `sonde`'s texts are the only output that changes.
 - **GCC 16's false warning** in the reader of the symbol table went with the reader's move to
   a header that `sonde` and the bridge share.
 
+"Fix what the review of 1.25.0 found" (2026-12-25):
+
+- **A name could be a guess after all.** The linker lld doesn't pad segments, so the first page
+  of a small library may be mapped twice, for its headers and for its code. The library was
+  taken to start at the second, and each address in it named the function a page before. The
+  file's own headers say where it starts now.
+- **No record isn't no crash.** The answer said that the application was stopped. It may also
+  have crashed where Sonde couldn't record it, as with the record turned off, and says so.
+
 ## Open questions
 
 - Whether agents then leave gdb alone. Only another field test can say.

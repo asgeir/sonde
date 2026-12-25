@@ -15,6 +15,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QProcess>
+#include <QtCore/QTemporaryFile>
 #include <QtNetwork/QLocalServer>
 #include <QtNetwork/QLocalSocket>
 
@@ -30,6 +31,7 @@
 #include <gtest/gtest.h>
 
 #if !defined(Q_OS_WIN)
+#  include <sys/stat.h>
 #  include <sys/wait.h>
 #  include <unistd.h>
 #endif
@@ -748,6 +750,56 @@ TEST(CrashRecord, NamesTheMappingTheCrashWasIn)
     EXPECT_FALSE(CrashReport::parse("something else"));
 }
 
+#  if defined(SONDE_EH_UNWIND)
+// The review of 1.25.0: lld doesn't pad segments, so a file's first page may be mapped twice.
+TEST(CrashRecord, AFileWhoseCodeStartsInItsFirstPageIsLoadedWhereItsHeadersAre)
+{
+    Elf64_Ehdr header = { };
+    std::memcpy(&header.e_ident, ELFMAG, SELFMAG);
+    header.e_ident[EI_CLASS] = ELFCLASS64;
+    header.e_ident[EI_DATA] = ELFDATA2LSB;
+    header.e_phoff = sizeof header;
+    header.e_phentsize = sizeof(Elf64_Phdr);
+    header.e_phnum = 2;
+    Elf64_Phdr readable = { };
+    readable.p_type = PT_LOAD;
+    readable.p_flags = PF_R;
+    readable.p_filesz = 0xdd0;
+    Elf64_Phdr code = readable;
+    code.p_flags = PF_R | PF_X;
+    code.p_offset = 0xdd0;
+    code.p_vaddr = 0x1dd0;
+    code.p_filesz = 0x2000;
+    QTemporaryFile file;
+    ASSERT_TRUE(file.open());
+    for (const QByteArray &part :
+         { QByteArray(reinterpret_cast<const char *>(&header), sizeof header),
+           QByteArray(reinterpret_cast<const char *>(&readable), sizeof readable),
+           QByteArray(reinterpret_cast<const char *>(&code), sizeof code) }) {
+        ASSERT_EQ(file.write(part), part.size());
+    }
+    ASSERT_TRUE(file.flush());
+    // Asked for first: Linux gives the file its name only then, which changes its ctime.
+    const QByteArray name = QFile::encodeName(file.fileName());
+    struct stat facts = { };
+    ASSERT_EQ(::fstat(file.handle(), &facts), 0);
+    const auto recordAt = [&](qint64 time) {
+        const QByteArray inode = QByteArray::number(static_cast<qulonglong>(facts.st_ino));
+        return "sonde-crash 1\npid 7\nsignal 11\ntime " + QByteArray::number(time)
+                + "\nframe 0x103450\nmaps\n100000-101000 r--p 00000000 08:01 " + inode + ' ' + name
+                + "\n101000-104000 r-xp 00000000 08:01 " + inode + ' ' + name + '\n';
+    };
+    const auto report = CrashReport::parse(recordAt(facts.st_ctime + 1));
+    ASSERT_TRUE(report);
+    ASSERT_EQ(report->modules.size(), 1);
+    EXPECT_EQ(report->modules.first().base, 0x100000U);
+    // Changed since: the file says nothing about the one that was mapped.
+    const auto changed = CrashReport::parse(recordAt(facts.st_ctime - 1));
+    ASSERT_TRUE(changed);
+    EXPECT_EQ(changed->modules.first().base, 0x101000U);
+}
+#  endif
+
 // Design 0153: the call that a crash cuts off is answered from the record.
 TEST(CrashRecord, SaysWhyACallWasCutOff)
 {
@@ -767,6 +819,9 @@ TEST(CrashRecord, SaysWhyACallWasCutOff)
     const CrashReport::CutOff ended = CrashReport::cutOff(n, pid);
     EXPECT_FALSE(ended.crashed);
     EXPECT_TRUE(ended.text.contains(QStringLiteral("no record of a crash")))
+            << ended.text.toStdString();
+    // It may have crashed all the same, as here.
+    EXPECT_TRUE(ended.text.contains(QStringLiteral("or it crashed where Sonde couldn't record")))
             << ended.text.toStdString();
     removeLeftovers(n);
 }

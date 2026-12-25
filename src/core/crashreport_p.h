@@ -130,10 +130,49 @@ inline std::optional<Mapping> parseMapping(const QString &line)
 
 namespace Detail {
 
+/// @brief Where the module that is mapped by @p m was loaded, by its file's own headers; @p pc
+///        is an address in @p m. Nothing if the file isn't here, or changed since the process
+///        crashed at @p crashed, in seconds since 1970.
+inline std::optional<quint64> loadedAt(const Mapping &m, quint64 pc, qint64 crashed)
+{
+#if defined(SONDE_EH_UNWIND)
+    namespace Table = Sonde::Detail::ElfTable;
+    QFile file(m.path);
+    if (!openAsMapped(file, m.inode, crashed))
+        return std::nullopt;
+    const auto header = Table::headerOf(file);
+    if (!header)
+        return std::nullopt;
+    const quint64 offset = pc - m.start + m.offset;
+    quint64 low = ~quint64{ 0 };
+    std::optional<quint64> linked; // pc's address, as the file has it
+    for (const Table::Segment &s : Table::table<Table::Segment>(
+                 file, header->e_phoff, header->e_phnum, header->e_phentsize)) {
+        if (s.p_type != PT_LOAD)
+            continue;
+        low = std::min(low, static_cast<quint64>(s.p_vaddr));
+        if ((s.p_flags & PF_X) != 0 && offset >= s.p_offset && offset - s.p_offset < s.p_filesz)
+            linked = s.p_vaddr + (offset - s.p_offset);
+    }
+    if (!linked)
+        return std::nullopt;
+    constexpr quint64 kInPage = 0xfff;
+    return pc - (*linked - (low & ~kInPage));
+#else
+    Q_UNUSED(m);
+    Q_UNUSED(pc);
+    Q_UNUSED(crashed);
+    return std::nullopt;
+#endif
+}
+
 /// @brief The index in @p modules of the Linux module mapped at @p pc in @p maps, adding it
 ///        if needed; -1 if no file is mapped there. A module is loaded where its offset 0 is,
-///        the nearest at or below: the file may be mapped again elsewhere, to be read.
-inline int linuxModule(quint64 pc, const QList<Mapping> &maps, QList<Module> &modules)
+///        the nearest at or below: the file may be mapped again elsewhere, to be read. But lld
+///        doesn't pad segments, so that the first page of a file may be mapped twice, for its
+///        headers and for its code: the file itself then says (@p crashed as in loadedAt()).
+inline int linuxModule(quint64 pc, const QList<Mapping> &maps, qint64 crashed,
+                       QList<Module> &modules)
 {
     for (const Mapping &m : maps) {
         if (pc < m.start || pc >= m.end)
@@ -142,13 +181,17 @@ inline int linuxModule(quint64 pc, const QList<Mapping> &maps, QList<Module> &mo
             return -1;
         quint64 base = m.start - m.offset;
         quint64 nearest = 0;
+        int starts = 0;
         for (const Mapping &other : maps) {
             if (other.path == m.path && other.offset == 0 && other.start <= m.start
                 && other.start >= nearest) {
                 nearest = other.start;
                 base = other.start;
+                ++starts;
             }
         }
+        if (starts > 1)
+            base = loadedAt(m, pc, crashed).value_or(base);
         for (qsizetype i = 0; i < modules.size(); ++i) {
             if (modules.at(i).path == m.path && modules.at(i).base == base)
                 return static_cast<int>(i);
@@ -247,9 +290,10 @@ inline std::optional<Report> parse(const QByteArray &data)
     }
     if (r.frames.isEmpty() && r.at != 0)
         r.frames << r.at; // no stack, or none that this program can unwind
+    const qint64 crashed = r.time.isValid() ? r.time.toSecsSinceEpoch() : 0;
     for (const quint64 pc : std::as_const(r.frames)) {
         r.frameModules << (maps.isEmpty() ? Detail::macModule(pc, r.modules)
-                                          : Detail::linuxModule(pc, maps, r.modules));
+                                          : Detail::linuxModule(pc, maps, crashed, r.modules));
     }
     return r;
 }
@@ -555,9 +599,9 @@ inline CutOff cutOff(const QString &name, qint64 listener, int waitMs = 250)
         }
         if (!LocalName::isAlive(pid)) {
             return { QStringLiteral("The application (pid %1) closed the connection before "
-                                    "answering: it was stopped, as a restart does, or ended "
-                                    "without closing Sonde's server. There is no record of a "
-                                    "crash.")
+                                    "answering, and there is no record of a crash: it was "
+                                    "stopped, as a restart does, was killed, or exited; or it "
+                                    "crashed where Sonde couldn't record it.")
                              .arg(pid),
                      false };
         }

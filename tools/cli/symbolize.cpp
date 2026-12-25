@@ -222,7 +222,7 @@ std::optional<QList<Named>> nameInElf(const QString &path, const QStringList &ad
     return std::nullopt;
 }
 
-/// @brief The names in @p named, or none if no tool gave any, with those that the ELF file
+/// @brief The names in @p named, which no tool may have given, with those that the ELF file
 ///        @p path, linked at @p linkedBase, exports for @p addresses (as hex) in place of the
 ///        guesses of a tool that has no symbol table to go by (design 0153).
 std::optional<QList<Named>> withExportedNames(std::optional<QList<Named>> named,
@@ -547,15 +547,20 @@ QJsonObject nameFrames(QJsonObject stall, QStringList &notes)
         auto named = elf
                 ? nameInElf(path, addresses)
                 : nameInMachO(path, QStringLiteral("0x") + QString::number(base, 16), addresses);
+        const bool noTool = !named;
         if (elf && !(named && facts.symbolTable))
             named = withExportedNames(std::move(named), path, facts.linkedBase, addresses);
-        if (!named) {
-            notes << QStringLiteral("%1: no tool to name its frames (%2)")
+        if (noTool) {
+            // The file's own symbols give functions, not files and lines.
+            notes << QStringLiteral("%1: no tool to %2 its frames (%3)")
                              .arg(module.value(QStringLiteral("name")).toString(),
+                                  named ? QStringLiteral("give files and lines for")
+                                        : QStringLiteral("name"),
                                   elf ? QStringLiteral("addr2line or llvm-symbolizer")
                                       : QStringLiteral("atos"));
-            continue;
         }
+        if (!named)
+            continue;
         if (const int guesses = applyNames(samples, spots, *named, facts.symbolTable)) {
             notes << QStringLiteral("%1: %2 is stripped, so %3 of its frames stay as offsets "
                                     "(a name would only be the nearest exported function, "
