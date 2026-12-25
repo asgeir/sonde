@@ -26,6 +26,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   them all; one older than the application's Sonde names that one stall ([stack
   samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples), design 0152).
 
+- **`sonde run` uses QuickJS 0.19.0,** which has security fixes. An installed QuickJS must be
+  a 0.19 too ([repro scripts](docs/guide/repro-scripts.md)).
+
 ### Fixed
 
 - **A crashed application whose parent hasn't collected it isn't taken for a running one,** so a
