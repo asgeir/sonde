@@ -466,7 +466,7 @@ QString requestSample(pid_t tid, Send send, RawStack &out, std::chrono::millisec
     if (!waitForHandler(timeout)) {
         quint64 expected = request(Requested, tid);
         if (g_request.compare_exchange_strong(expected, Idle))
-            return QStringLiteral("the thread didn't take the signal in time (it may block it)");
+            return QStringLiteral("it didn't take the signal in time");
         // The handler claimed it just in time: it finishes quickly, or never.
         if (!waitForHandler(kHandlerGrace)) {
             // Its buffer and the word stay the stuck handler's: nothing is sampled again.

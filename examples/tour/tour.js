@@ -161,6 +161,14 @@ app_freeze({ ms: 1500 });
 check(event_wait({ sources: ["stalls"], contains: "app_freeze", sinceSequence: beforeAsked, timeoutMs: 10000 }),
       "9: the stall says the freeze was asked for");
 expect(app_status({}), "responding", "9: app_status, after it");
+const beforeMenu = event_read({ limit: 0 }).lastSequence;
+object_invoke({ object: "freezeAction", method: "trigger" });
+check(event_wait({ sources: ["stalls"], contains: "freezeOnPurpose", sinceSequence: beforeMenu,
+                   timeoutMs: 20000 }),
+      "9: the Tour menu's freeze stalls the main thread, and the stall names its function");
+// That event may have come while the freeze lasted ("ongoing").
+check(event_wait({ sources: ["log"], contains: "The freeze is over", sinceSequence: beforeMenu, timeoutMs: 20000 }),
+      "9: the Tour menu's freeze ends");
 check(event_wait({ sources: ["log"], regex: "Processed.*Persimmon", sinceSequence: beforeFreeze, timeoutMs: 20000 }),
       "9: the worker gets to the last item");
 

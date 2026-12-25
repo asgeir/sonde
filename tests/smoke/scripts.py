@@ -224,8 +224,10 @@ def run_tour():
             return
         os.makedirs(os.path.join(work, ".sonde"))
         with open(config_file(work), "w") as f:
-            # The worker at 30 ms an item, not 300: chapter 9 waits for it to finish.
-            json.dump({"run": [program("examples/tour/sonde-tour"), "--pace", "30"],
+            # The worker at 30 ms an item, not 300, and the Tour menu's freeze of 1.5 s, not
+            # 10: chapter 9 waits for both to finish.
+            json.dump({"run": [program("examples/tour/sonde-tour"), "--pace", "30",
+                               "--freeze", "1500"],
                        "env": {"QT_QPA_PLATFORM": "offscreen"},
                        "local": f"tour-{os.getpid()}", "http": PORT + 13}, f)
         shutil.copy(os.path.join(example, "tour.js"), work)

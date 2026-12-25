@@ -17,8 +17,9 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **A stall names the threads it couldn't sample in one line for each reason,** with numbered
   names folded ("llvmpipe-0 to llvmpipe-11"). It repeated the reason for every thread
   ([stack samples](docs/guide/tools.md#where-the-main-thread-was-stack-samples)).
-- **The tour's text** has the user see each freeze, and take a turn only once the window is
-  theirs ([the tour](examples/tour/README.md)).
+- **The tour lets the user start its long freeze,** from its Tour menu, and see what became of
+  their clicks. The agent hands the window over before it says what to do there, and says
+  what it will change before it does ([the tour](examples/tour/README.md)).
 
 ### Fixed
 
