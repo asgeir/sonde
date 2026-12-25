@@ -5,7 +5,8 @@
 /// A table of items with a filter, buttons, menus and shortcuts; a details panel whose tags
 /// stick out when the window is narrow; a Qt Quick panel with a binding that breaks; a worker
 /// thread that processes items; and "Process all", which blocks the main thread for a
-/// moment. The Tour menu's "Plant the bug" switches on the last chapter's bug.
+/// moment. The Tour menu's "Freeze for 10 seconds" blocks it for longer, and its "Plant the
+/// bug" switches on the last chapter's bug.
 
 #include <sonde/guitools.h>
 #include <sonde/objecttree.h>
@@ -46,6 +47,16 @@
 
 Q_LOGGING_CATEGORY(lcItems, "tour.items")
 Q_LOGGING_CATEGORY(lcWork, "tour.work")
+
+/// @brief Blocks the main thread for @p ms, as a hang would. Never inlined, so the stalls
+///        event's stack samples name it.
+Q_NEVER_INLINE void freezeOnPurpose(int ms);
+
+void freezeOnPurpose(int ms)
+{
+    QThread::msleep(static_cast<unsigned long>(ms));
+    qCInfo(lcWork) << "The freeze is over";
+}
 
 /// @brief Prepares @p names for processing: slow on purpose, on the main thread, so the
 ///        window freezes for about @p ms and the stalls event's stack samples show this
@@ -260,8 +271,9 @@ class TourWindow : public QMainWindow
 
 public:
     /// @brief The window, over @p items and @p filter, sending work to @p processor.
-    TourWindow(ItemsModel *items, QSortFilterProxyModel *filter, Processor *processor)
-        : m_items(items), m_filter(filter), m_processor(processor)
+    ///        "Freeze" in the Tour menu lasts @p freezeMs.
+    TourWindow(ItemsModel *items, QSortFilterProxyModel *filter, Processor *processor, int freezeMs)
+        : m_items(items), m_filter(filter), m_processor(processor), m_freezeMs(freezeMs)
     {
         setObjectName(QStringLiteral("tourWindow"));
         setWindowTitle(QStringLiteral("Sonde tour"));
@@ -298,6 +310,9 @@ private:
         summary->setObjectName(QStringLiteral("summaryAction"));
         summary->setShortcut(QKeySequence(QStringLiteral("Ctrl+I")));
         connect(summary, &QAction::triggered, this, &TourWindow::showSummary);
+        auto *freeze = new QAction(QStringLiteral("&Freeze for 10 seconds"), this);
+        freeze->setObjectName(QStringLiteral("freezeAction"));
+        connect(freeze, &QAction::triggered, this, &TourWindow::freeze);
         auto *plant = new QAction(QStringLiteral("Plant the &bug"), this);
         plant->setObjectName(QStringLiteral("plantBugAction"));
         plant->setStatusTip(QStringLiteral("For the tour's last chapter: something stops "
@@ -315,6 +330,7 @@ private:
         items->addAction(process);
         items->addAction(summary);
         QMenu *tour = menuBar()->addMenu(QStringLiteral("&Tour"));
+        tour->addAction(freeze);
         tour->addAction(plant);
 
         QToolBar *bar = addToolBar(QStringLiteral("Items"));
@@ -485,6 +501,17 @@ private:
                                   Q_ARG(QStringList, names));
     }
 
+    /// @brief Freezes the window, once it has closed the menu and shown that it is about to:
+    ///        a frozen window looks like any other.
+    void freeze()
+    {
+        statusBar()->showMessage(QStringLiteral("Frozen on purpose: click some rows"));
+        QTimer::singleShot(300, this, [this] {
+            freezeOnPurpose(m_freezeMs);
+            statusBar()->showMessage(QStringLiteral("No longer frozen"), 5000);
+        });
+    }
+
     /// @brief Shows how many items there are, in a dialog beside the window's work.
     void showSummary()
     {
@@ -533,6 +560,7 @@ private:
     ItemsModel *m_items; ///< The items.
     QSortFilterProxyModel *m_filter; ///< What the table shows.
     Processor *m_processor; ///< On the worker thread.
+    int m_freezeMs; ///< How long "Freeze" lasts.
     QTableView *m_table = nullptr; ///< The items.
     QLineEdit *m_nameEdit = nullptr; ///< The new item's name.
     QSpinBox *m_quantity = nullptr; ///< The new item's quantity.
@@ -595,12 +623,14 @@ int main(int argc, char **argv)
 
     // The worker: a thread with an event loop, and its object, which has no parent there.
     // An item every 300 ms, slow enough to watch; --pace MS sets another (the smoke test's
-    // tour runs faster).
-    int paceMs = 300;
-    const QStringList arguments = QApplication::arguments();
-    const qsizetype pace = arguments.indexOf(QStringLiteral("--pace"));
-    if (pace > 0 && pace + 1 < arguments.size())
-        paceMs = std::max(1, arguments.at(pace + 1).toInt());
+    // tour runs faster), and --freeze MS how long the Tour menu's "Freeze" lasts.
+    const auto milliseconds = [arguments = QApplication::arguments()](const QString &option,
+                                                                      int otherwise) {
+        const qsizetype at = arguments.indexOf(option);
+        return at > 0 && at + 1 < arguments.size() ? std::max(1, arguments.at(at + 1).toInt())
+                                                   : otherwise;
+    };
+    const int paceMs = milliseconds(QStringLiteral("--pace"), 300);
     QThread worker;
     worker.setObjectName(QStringLiteral("tour-worker"));
     auto *processor = new Processor(paceMs);
@@ -615,7 +645,7 @@ int main(int argc, char **argv)
     const QString roots = QStringLiteral("sonde-tour");
     Sonde::ObjectTree::addRootsProvider(roots, [processor] { return QObjectList{ processor }; });
 
-    TourWindow window(items, filter, processor);
+    TourWindow window(items, filter, processor, milliseconds(QStringLiteral("--freeze"), 10000));
     window.show();
     const int status = QApplication::exec();
     Sonde::ObjectTree::addRootsProvider(roots, [] { return QObjectList(); }); // it is going

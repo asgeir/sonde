@@ -59,7 +59,8 @@ USERS = {
         "something should have changed. Ask when something is unclear; say so when "
         "something doesn't match what you see. Keep your answers short, as typed in a "
         "terminal. Never claim to have seen what you haven't. If you have had enough, or "
-        "the tour seems stuck, say so and end your message with [stop]."),
+        "the tour seems stuck, say so and end your message with [stop]. That ends the test "
+        "at once: while you still want the agent to do something, leave it out."),
 }
 
 FIRST_USER_PROMPT = ("The test starts now. Write your first message to your agent: ask it for "

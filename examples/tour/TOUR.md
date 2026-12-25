@@ -35,6 +35,9 @@ instead, and leave this file aside.
   turn, call `app_handover` first, and only then tell them what to do. If they don't, go
   on. Once they hand it back, the panel stays, saying "Agent working": close it with
   `app_handover {"to": "close"}`.
+- **Say what you will change before you change it:** the application is the user's while the
+  tour lasts, above all what they set themselves in a turn. A sentence before the call is
+  enough; if they have asked you to ask first, ask.
 - **At each of the user's turns, remind them of the keyboard:** it stays with the
   application once they have clicked there, so they should click the terminal before they
   type to you again.
@@ -229,8 +232,8 @@ and [Who closed that window?](../../docs/guide/tools.md#who-closed-that-window)
   the right. Leave out `x` and `y`: with an `object`, they count from its corner
 - The user's turn, below, if they want it: before Reset dial, as only a restart binds the
   dial again
-- `input_click {"object": "resetDialButton"}`, then `object_set {"object": "levelSlider",
-  "property": "value", "value": 70}`, and `qml_binding {"object": "levelDial"}` again
+- `input_click {"object": "resetDialButton"}`, then say that you will move the slider,
+  `object_set {"object": "levelSlider", "property": "value", "value": 70}`, and `qml_binding {"object": "levelDial"}` again
 
 **Point out:**
 - `qml_eval` runs JavaScript in the item's own QML context.
@@ -244,7 +247,8 @@ and [Who closed that window?](../../docs/guide/tools.md#who-closed-that-window)
 **User's turn:** they can drag the slider before and after Reset dial. `app_handover
 {"to": "show", "message": "Drag the slider, press Reset dial, drag again. Then press Hand
 to agent."}` and wait on `handover` events, which bring what they did as tool calls. If they
-pressed Reset dial, leave out that click.
+pressed Reset dial, leave out that click, and if they moved the slider after it, leave out
+`object_set` too: they have seen that the dial stays.
 
 **Guide:** [QML state](../../docs/guide/tools.md#qml-state-qml_eval) and
 [Is it still bound?](../../docs/guide/tools.md#is-it-still-bound-qml_binding)
@@ -264,7 +268,8 @@ own.
   reaches them in time if you click in the same turn
 - `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
   "items"}, "series": ["items.done"], "durationMs": 3000}`
-- `window_screenshot {"window": W}`, to see the chart yourself
+- `window_screenshot {"window": W}`, to see the chart yourself: once the recording has
+  answered, not alongside it, or it shows the chart before the climb
 - `ui_close {"window": W}`, with the window `ui_open` gave, in a later turn, once the user
   says that they saw it climb. If they didn't, offer to do it again, as below
 
@@ -296,11 +301,10 @@ another thread.
 - If the application's own frames in it are addresses (`sonde-tour+0x433f8`):
   `../../build/sonde symbolize --last` in this folder, a command, not a tool
 - `object_inspect {"object": "processor"}`
-- End your turn again: tell the user that the window will now freeze for ten seconds, and
-  ask them to say go, then click one row of the table after another until the window has
-  stopped answering and gone on. What you write with the call may reach them too late
-- `app_freeze {"ms": 10000}` first in the turn, then `app_status {}` a second or two later,
-  while it lasts
+- The user's turn, below, if they want it. They start this freeze themselves, so they know
+  when to click
+- If they don't want it: say that the window will freeze for four seconds, then
+  `app_freeze {"ms": 4000}`, and `app_status {}` while it lasts
 
 **Point out:**
 - "Process all" blocks the main thread for about a second. The `stalls` event says for
@@ -312,11 +316,26 @@ another thread.
   duration still shows.
 - `processor` lives on the thread `tour-worker`. Sonde reads it on that thread, and says
   so.
-- The clicks made during the freeze aren't lost: Qt handles them once it ends.
+- A stall that lasts gives two events: one after about three seconds with `"ongoing": true`,
+  while the window is still frozen, and one when it ends. Calls that need the main thread
+  wait between them.
+- The clicks made during the freeze aren't lost: Qt handles them once it ends, and the last
+  row clicked is the one selected.
 - `app_freeze` blocks the main thread on purpose, as a hang would. `app_status` answers
   while it lasts, because this application runs Sonde's protocol on a thread of its own:
   blocked, for how long, that it was asked for, and where the main thread is. It is for
   checking what an application, or an agent's own plan, does about a hang.
+
+**User's turn:** they can freeze the window and click in it meanwhile. Take the last sequence
+number first, N. `app_handover {"to": "show", "message": "Choose Freeze for 10 seconds in the
+Tour menu, then click one row after another until the window answers. Then press Hand to
+agent."}`, and tell them the same. Then:
+- `event_wait {"sources": ["stalls"], "sinceSequence": N, "timeoutMs": 600000}` answers while
+  the window is still frozen, with `"ongoing": true`: `freezeOnPurpose` is what the main thread
+  is in. `app_status {}` answers then too
+- `event_wait {"sources": ["handover"], "sinceSequence": N, "timeoutMs": 600000}`, for what
+  they did: with N, as they may have handed it back already
+- `object_inspect {"object": "selectedName", "properties": ["text"]}`: the last row they clicked
 
 **Guide:** [Stack samples](../../docs/guide/tools.md#where-the-main-thread-was-stack-samples),
 [A stall on purpose](../../docs/guide/tools.md#a-stall-on-purpose-app_freeze) and

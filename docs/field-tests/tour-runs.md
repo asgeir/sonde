@@ -26,6 +26,7 @@ and tour)" (2026-12-08) was merged.
 | 7 | 1–11 | The user stopping, after chapter 11 | 14 | 8.8 | $0.95 + $0.09 |
 | 8 | 1–11 | The guide stopping the application, after chapter 11 | 19 | 10.2 | $1.14 + $0.13 |
 | 9 | 1–11, then 8 and 9 again | The guide stopping the application | 24 | 18.3 | $1.36 + $0.53 |
+| 10 | 1–9 | The user stopping, with chapter 10 agreed but not given | 24 | 11.6 | $1.15 + $0.35 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
@@ -41,6 +42,9 @@ Run 7 was on 24 December 2026, on 1.24.0 as released: [below](#run-7-1240).
 
 Runs 8 and 9 were on 25 December 2026, side by side, on master after "Say which action a
 shortcut triggers (0154)" (2026-12-25): [below](#runs-8-and-9-after-1250).
+
+Run 10 was later the same day, on master after "Fix what tour runs 8 and 9 found"
+(2026-12-25): [below](#run-10-the-new-wording).
 
 Between the runs the harness changed:
 - **After run 1:** the user agent got the guide's tool calls as one line each, as
@@ -346,6 +350,49 @@ Reported, and left as it is:
 
 Partly the harness: in run 8, `sonde run` couldn't read a script outside the tour's folder, as
 only that folder is in the container.
+
+## Run 10: the new wording
+
+On master after "Fix what tour runs 8 and 9 found" (2026-12-25), to see whether the guide follows
+the new wording. Chapters 10 and 11 weren't given, so the advice on chapter 11's filter is still
+untried.
+
+What the changes did:
+- **The user's turns worked,** all four, two of them more than the tour asks for: the guide handed
+  the window over, and every step came back. In chapter 5 it gave the steps with its offer, but
+  the user waited for the panel.
+- **No items were lost.** The guide ended nearly every message with a reminder to click the
+  terminal, and the count of items came out right. Only the user's first reply after the start
+  went to the application, into its filter, before the user had clicked the terminal.
+- **The user saw the chart climb,** and the guide closed it only after that.
+- **The guide ended its turn before each freeze, and still nobody clicked during one** (below).
+
+What it found, checked in the transcripts or by trying it. All are fixed in "Fix what tour run
+10 found" (2026-12-25), which no run has tried yet:
+- **The user can't tell when the freeze begins.** After "go" the user clicked three rows, as
+  `TOUR.md` says, but the guide's call came later. For a second freeze, of 20 s, the guide said to
+  wait until the window stopped answering; nothing on the screen shows that, so the user didn't
+  click at all. The user agent can't act while the guide works, but the cue is missing for a person
+  too. Now the user starts the freeze, with "Freeze for 10 seconds" in the Tour menu, and the
+  window says that it is frozen. We tried the turn in the container, with real clicks: the stall
+  came while the freeze lasted, and the last row clicked was selected.
+- **The clicks do wait.** The guide couldn't show it, and took back what `TOUR.md` says. We tried
+  it in the tour's container: of three rows clicked during a 6 s freeze, the last was selected once
+  it ended.
+- **The guide changed what the user had just set.** Chapter 7 has it set the slider to 70 after
+  the user's turn. The user had left it at 17, and objected. The tour didn't say to tell the
+  user before a call that changes something. Now it does, and leaves this one out if the user
+  has moved the slider after Reset dial.
+- **Chapter 8's screenshot was taken too early,** sent together with the click and the recording.
+  `TOUR.md` didn't say that it has to wait for the recording.
+- **`event_wait` answered while the freeze lasted,** with the stall's `ongoing` event, and the guide
+  took it for the end. `TOUR.md` didn't mention that event.
+- **A stall's `data` still has the reason for each thread** that wasn't sampled, 25 times. The
+  message is shorter, and the reply was 12.1 kB, from 14.2. The reason is now half as long. The
+  rest is each thread's id, name and frames, which 1.x keeps.
+
+Partly the harness: the user agreed to chapter 10 and said `[stop]` in the same message, which
+ended the run. Its part now says that `[stop]` ends the test at once.
 
 ## About the harness
 
