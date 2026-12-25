@@ -5,8 +5,19 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **Which action a shortcut would trigger now, without pressing it.** `input_keys` with
+  `"dryRun": true` names the action, or the several that clash, and says of the others with
+  the same shortcut whether they are enabled and where they apply
+  ([which action](docs/guide/tools.md#which-action-does-a-shortcut-trigger), design 0154).
+
 ### Fixed
 
+- **A shortcut that several actions share isn't shown as triggered.** Qt triggers none of
+  them. `input_keys` named the first as if it had been; it now says that nothing was, and names
+  them all ([which action](docs/guide/tools.md#which-action-does-a-shortcut-trigger), design
+  0154).
 - **A crash message doesn't name `_start` as the application's function.** On Linux it did when
   the application was idle in its event loop, with only library code on its stack
   ([the application crashed](docs/guide/agent-loop.md#the-application-crashed), design 0153).

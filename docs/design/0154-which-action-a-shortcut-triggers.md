@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-25 |
 | **Updated** | 2026-12-25 |
+| **Implemented in** | "Say which action a shortcut triggers (0154)" (2026-12-25) |
 | **Updates** | [0008](0008-input-delivery-reports.md) (what a key's delivery report says of a shortcut) |
 | **Related** | [0012](0012-discoverable-actions.md) (`action_list`), [0078](0078-acting-on-an-inactive-window.md) and [0079](0079-activating-a-window-inside-qt.md) (keys and an inactive window), [rough edges](../rough-edges.md#open) (2026-12-25) |
 
@@ -174,6 +175,23 @@ inactive window. On Windows, CI's runner.
   `input_keys`' arguments.
 - **Marking clashes in `action_list`.** Two actions with the same keys clash only while both
   contexts fit, so a mark would be a guess, or a dry run of every shortcut at each call.
+
+## Implementation notes
+
+"Say which action a shortcut triggers (0154)" (2026-12-25), in `src/gui/shortcutmatch.cpp`:
+
+- **A sixth outcome.** A key that isn't the next one of a chord begun is lost: no shortcut
+  matches, and the focused object doesn't get it either. The dry run calls that `ends`, apart
+  from `none`.
+- **Several keys that aren't a chord,** such as "Ctrl+J, Ctrl+K", are tried only up to the first
+  that does something, since that may change what the rest would do. The reply says so.
+- **A `QShortcut` without a name** is given with what it belongs to ("QShortcut of
+  QMainWindow#orderWindow"): the class alone said nothing.
+- **The facts name `QAction` and `QShortcut` directly,** not by name: both are in Qt Gui since
+  Qt 6. Only Qt Quick's classes are read by property.
+- **Room in the tool list** came from shorter words in `input_keys` and `action_list`.
+- **`sonde`** leaves a dry run's fields, and `ambiguousShortcut`, out of what it prints, as its
+  text says them. `--json` has them.
 
 ## Open questions
 

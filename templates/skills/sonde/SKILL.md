@@ -95,6 +95,8 @@ one you need, when you need it:
      lines;
    - `layout_explain` explains a widget that is cut off or covered, `action_list` lists
      the menu commands;
+   - `input_keys` with `"dryRun": true` says which action a shortcut would trigger, or
+     why it does nothing;
    - `signal_watch` before acting, to confirm a signal fired; `signal_trace_start`
      before acting (and `signal_trace_stop` after) to see everything that fired;
    - `event_read {"sources": ["windows"]}` afterwards, to see which code closed a menu,

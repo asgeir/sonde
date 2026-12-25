@@ -249,6 +249,8 @@ QJsonObject fieldsToPrint(QJsonObject fields)
     const QString message = fields.take(QStringLiteral("$message")).toString();
     if (message.isEmpty())
         return fields;
+    // A dry run of keys, and an ambiguous shortcut, are said in full (design 0154).
+    const bool dryRun = fields.value(QStringLiteral("dryRun")).toBool();
     for (auto it = fields.begin(); it != fields.end();) {
         const QJsonValue value = it.value();
         const bool empty = value.isNull() || (value.isArray() && value.toArray().isEmpty())
@@ -273,7 +275,8 @@ QJsonObject fieldsToPrint(QJsonObject fields)
                     || ((it.key() == QLatin1StringView("logged")
                          || it.key() == QLatin1StringView("sinceSequence"))
                         && message.contains(QLatin1StringView("\nLogged:\n"))));
-        if (empty || repeated || counted) {
+        const bool shortcut = dryRun || it.key() == QLatin1StringView("ambiguousShortcut");
+        if (empty || repeated || counted || shortcut) {
             it = fields.erase(it);
         } else {
             ++it;

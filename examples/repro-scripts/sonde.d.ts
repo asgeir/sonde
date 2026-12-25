@@ -147,18 +147,20 @@ interface InputTextArgs {
 declare function input_text(args: InputTextArgs): SondeResult;
 
 interface InputKeysArgs {
+    /** Only say what it would trigger. */
+    dryRun?: boolean;
     /** Key sequence. */
     keys: string;
     /** Object spec to focus first. */
     object?: string;
-    /** Times to press it. */
+    /** Times to press. */
     repeat?: number;
     /** Settle time in ms. */
     settleMs?: number;
     /** Window. */
     window?: string;
 }
-/** Press a key or key combination in QKeySequence syntax: 'Return', 'Tab', 'F5', 'Ctrl+S', or a sequence such as 'Ctrl+K, Ctrl+C'. Fires shortcuts as a real key. */
+/** Press keys in QKeySequence syntax: 'Return', 'Tab', 'F5', 'Ctrl+S', or a sequence: 'Ctrl+K, Ctrl+C'. Fires shortcuts as a real key. */
 declare function input_keys(args: InputKeysArgs): SondeResult;
 
 interface InputScrollArgs {
@@ -324,12 +326,12 @@ interface ModelLocateArgs {
 declare function model_locate(args: ModelLocateArgs): SondeResult;
 
 interface ActionListArgs {
-    /** Only actions whose text contains this. */
+    /** Only those whose text has this. */
     text?: string;
-    /** Only this window's actions. */
+    /** Window. */
     window?: string;
 }
-/** List the application's commands: every QAction and Qt Quick Controls Action, closed menus included, with its id, text, shortcut, menu path (location) and state. Read the text before triggering anything that deletes, quits or overwrites. */
+/** List the application's commands (QAction, Qt Quick Controls Action), closed menus' too, with id, text, shortcut, menu path (location) and state. Read the text before triggering anything that deletes, quits or overwrites. */
 declare function action_list(args?: ActionListArgs): SondeResult;
 
 interface ObjectInvokeArgs {
