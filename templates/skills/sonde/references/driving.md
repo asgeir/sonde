@@ -211,7 +211,9 @@ How to read it:
   or a parent that filters events.
 - For keys, `key x6: ...QLineEdit#couponEdit` means six key presses all went
   to that line edit. A key that triggered a shortcut shows as
-  `(shortcut) ... QShortcut` (or the `QAction`). Modifier keys on their own
+  `(shortcut) ... QShortcut` (or the `QAction`), and one that two or more
+  share as `(ambiguous shortcut, nothing triggered)`, with all of them named
+  ([below](#which-action-does-a-shortcut-trigger)). Modifier keys on their own
   are left out.
 - Keys typed into a field with a completer can go to the completer's popup
   (a `QListView`) while it is open: a Return after `input_text` may show as
@@ -413,7 +415,8 @@ To run a command there are two ways, which test different things:
   directly. It doesn't open the menu, and does nothing if the action is
   disabled.
 - `input_keys` with its shortcut goes through Qt's shortcut handling, as a
-  user's key press would.
+  user's key press would. [To ask what it would
+  trigger](#which-action-does-a-shortcut-trigger), add `"dryRun": true`.
 - `input_click` on the action clicks its entry in an open menu or in the
   menu bar, or its button, such as on a tool bar. An action only in a closed
   menu is shown nowhere, and the error says to use `trigger`.
@@ -431,6 +434,56 @@ search such as `{"className": "QAction"}` looks inside hidden subtrees
 unless you pass `visibleOnly: true`. In such a search, `depth` counts only
 the matching objects, so it finds a match however deep it is, as QML items
 often are.
+
+### Which action does a shortcut trigger?
+
+`input_keys` with `"dryRun": true` asks Qt which action or shortcut some keys
+would trigger now, and presses nothing
+([0154](https://github.com/asgeir/sonde/blob/v1.25.0/docs/design/0154-which-action-a-shortcut-triggers.md)). In an editor
+with two views, each with its own Ctrl+F:
+
+```
+Ctrl+F would trigger @0x... QAction#findLeft. Nothing was pressed.
+Not now: @0x... QAction#findRight (only with the focus in @0x... QPlainTextEdit#right)
+```
+
+"Not now" lists up to five others with the same shortcut, with the facts that
+decide: whether each is enabled, which widgets it was added to, and where it
+applies (Qt calls that its shortcut context). An action "added to no widget"
+never answers to its shortcut.
+
+When several match at once, Qt triggers none of them:
+
+```
+Ctrl+G is ambiguous and would trigger nothing: @0x... QAction#amb2, @0x... QAction#amb3, @0x... QAction#amb1 all match now. Nothing was pressed.
+```
+
+Pressing such a shortcut says so too, in the "Delivered to" lines and as
+`ambiguousShortcut` (the `keys` and the `objects`) in the structured content:
+
+```
+  key: (ambiguous shortcut, nothing triggered) @0x... QAction#amb1; also @0x... QAction#amb2, @0x... QAction#amb3
+```
+
+The structured content of a dry run has `keys`, `objects` (the ids that match),
+`others` ("Not now"), and `result`:
+
+| `result` | What the keys would do |
+|---|---|
+| `triggers` | Trigger the one object |
+| `ambiguous` | Nothing: several objects match |
+| `kept` | The focused object takes the key itself, as a text field does Ctrl+Z, before Qt looks for a shortcut |
+| `begins` | Nothing yet: they begin a longer shortcut, such as `Ctrl+K, Ctrl+C` |
+| `ends` | Nothing: the last key isn't the next one of the longer shortcut, and is lost |
+| `none` | No shortcut matches: the key goes to the focused object |
+
+- **What it touches.** The window is made active, as for a real press. The
+  focused object is asked whether it wants the key (a `ShortcutOverride`
+  event), as Qt asks it about every key. Nothing else reaches the application.
+- **Where the focus is decides,** so give the focus to the right object first,
+  by a click, say. `object` isn't accepted, since it would move the focus.
+- **Several keys** are tried up to the first that does something: what that
+  does may change what the rest would do.
 
 ## Native dialogs
 

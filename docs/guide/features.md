@@ -91,6 +91,9 @@ for [the tour](using.md#the-tour).
   [driving the application](tools.md#driving-the-application))
 - **Keys and text,** with shortcuts that fire (`input_keys`, `input_text`;
   [driving the application](tools.md#driving-the-application))
+- **Which action a shortcut would trigger now,** or that two clash so that
+  neither is, without pressing it (`input_keys`' `dryRun`;
+  [which action](tools.md#which-action-does-a-shortcut-trigger))
 - **Where the input went:** which objects received each press and release,
   events the application sent on itself, and a note when the target didn't
   ([where did the input go?](tools.md#where-did-the-input-go))

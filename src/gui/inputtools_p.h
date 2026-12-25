@@ -21,11 +21,13 @@
 #include <QtCore/QString>
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
+#include <QtGui/QKeyEvent>
 #include <QtGui/QKeySequence>
 #include <QtGui/QMouseEvent>
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 QT_BEGIN_NAMESPACE
 class QWindow;
@@ -169,7 +171,7 @@ public:
     static void mark(QEvent::Type type)
     {
         if (s_current)
-            s_current->m_chains.append({ labelFor(type), { }, false, { }, nullptr, 0 });
+            s_current->m_chains.append({ labelFor(type), { }, false, { }, nullptr, 0, nullptr });
     }
 
     /// @brief What the first recorded chain was: "press", "wheel event", "key" ("press" if none).
@@ -257,6 +259,29 @@ public:
     /// @brief Whether a key became a shortcut while recording.
     bool sawShortcut() const { return m_sawShortcut; }
 
+    /// @brief The keys of the last shortcut that more than one object matched, so that nothing
+    ///        was triggered (design 0154).
+    std::optional<QKeySequence> ambiguousShortcut() const { return m_ambiguous; }
+
+    /// @brief Names @p objects, which all match ambiguousShortcut(), beside the one of them that
+    ///        got each event.
+    void setClashing(const QObjectList &objects)
+    {
+        for (Chain &chain : m_chains) {
+            if (!chain.ambiguous || !objects.contains(chain.ambiguous))
+                continue;
+            QStringList others;
+            for (const QObject *o : objects) {
+                if (o != chain.ambiguous)
+                    others << ObjectTree::describeBrief(o);
+            }
+            if (!others.isEmpty()) {
+                chain.receivers.last() +=
+                        QStringLiteral("; also ") + others.join(QStringLiteral(", "));
+            }
+        }
+    }
+
     /// @brief Records @p receiver if @p event is one of the recorded types.
     bool eventFilter(QObject *receiver, QEvent *event) override
     {
@@ -293,7 +318,14 @@ public:
             chain.namedAs = named;
             chain.suffixLength = suffix.size();
         }
-        if (label != chain.label) {
+        if (const auto *shortcut = event->type() == QEvent::Shortcut
+                    ? static_cast<const QShortcutEvent *>(event)
+                    : nullptr;
+            shortcut && shortcut->isAmbiguous()) {
+            who = QStringLiteral("(ambiguous shortcut, nothing triggered) ") + who;
+            chain.ambiguous = receiver;
+            m_ambiguous = shortcut->key();
+        } else if (label != chain.label) {
             who = QStringLiteral("(%1) ").arg(label)
                     + who; // e.g. a key press that became a shortcut
         } else if (sentOn(chain.last, receiver)) {
@@ -318,6 +350,8 @@ private:
         const QObject *namedAs =
                 nullptr; ///< The ancestor the latest was named with; compared only.
         qsizetype suffixLength = 0; ///< The length of that " in ..." suffix.
+        const QObject *ambiguous =
+                nullptr; ///< The one that got an ambiguous shortcut; compared only.
     };
 
     /// @brief Whether a widget's event went from @p previous to @p receiver some other way
@@ -405,6 +439,7 @@ private:
     QList<Chain> m_chains; ///< One per injected event.
     qsizetype m_count = 0; ///< Deliveries recorded so far.
     bool m_sawShortcut = false; ///< Whether a QEvent::Shortcut was sent.
+    std::optional<QKeySequence> m_ambiguous; ///< ambiguousShortcut().
 };
 
 /// @brief What an inactive window changed in one call: the note for the reply's text,
@@ -614,6 +649,45 @@ QJsonObject focusFields(const QWindow *window, const FocusBefore &before);
 /// @brief The enabled action whose shortcut is @p combination: one shown in @p window
 ///        first, then any other (actiontools.cpp); nullptr if none.
 QObject *actionWithShortcut(QKeyCombination combination, const QWindow *window);
+
+/// @brief Every action and shortcut with the keys @p keys, disabled ones too, that is in the
+///        object tree or shown in its menus and tool bars (actiontools.cpp).
+QObjectList objectsWithShortcut(const QKeySequence &keys);
+
+/// @brief The text a key press produces (empty with Ctrl/Alt/Meta or for non-printing keys).
+QString textForKey(int key, Qt::KeyboardModifiers mods);
+
+/// @brief What Qt's shortcut matching would make of some keys (design 0154).
+struct ShortcutMatch
+{
+    /// @brief What the last key would do.
+    enum class Result {
+        None, ///< No shortcut matches: the key goes to the focused object.
+        Triggers, ///< One object is triggered.
+        Ambiguous, ///< Several match, so that none is triggered.
+        Kept, ///< The focused object takes the key before shortcuts are matched.
+        Begins, ///< It is the start of a longer shortcut.
+        Ends, ///< It isn't the next key of the longer shortcut begun, and is lost.
+    };
+    Result result = Result::None; ///< What the last key would do.
+    QKeySequence keys; ///< The keys tried: fewer than asked for, if the first ones do something.
+    QObjectList objects; ///< The objects that match: one, or several that clash.
+};
+
+/// @brief Has Qt match @p keys in @p window, which should be active, without triggering anything
+///        or pressing a key (shortcutmatch.cpp).
+///
+/// The focused object is offered the keys as a ShortcutOverride event, as a real key's would
+/// be. Runs no event loop.
+ShortcutMatch matchShortcut(QWindow *window, const QKeySequence &keys);
+
+/// @brief input_keys' result for a dry run: what @p keys would do in @p window, and the facts
+///        about the other objects with the same shortcut. @p note ends its text.
+ToolResult dryRunResult(QWindow *window, const QKeySequence &keys, const QString &note);
+
+/// @brief If @p recorder saw an ambiguous shortcut in @p window, has it name all that clash.
+/// @return `ambiguousShortcut` for the structured content, or empty if there was none.
+QJsonObject nameClashes(DeliveryRecorder &recorder, QWindow *window);
 
 /// @brief Registers an asynchronous tool from its parts.
 void addTool(Server &server, const char *name, const char *title, const QString &description,

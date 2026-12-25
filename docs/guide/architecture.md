@@ -114,6 +114,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/gui/inputtools.cpp` | The mouse tools, the shared parts (targets, schemas, waiting for the application to settle), and `installInputTools()` |
 | `src/gui/dragguard.cpp`, `dragguard_p.h` | `DragGuard`: on Windows, ends the wait for the real mouse that Qt begins a drag with (design 0146) |
 | `src/gui/keyboardtools.cpp` | `input_keys` and `input_text` |
+| `src/gui/shortcutmatch.cpp` | Which action a shortcut would trigger: Qt matches the keys, and an event filter takes the event that would have triggered it (design 0154) |
 | `src/gui/bugrecorder.cpp`, `sonde/bugrecorder.h` | `BugRecorder`: a tester records a bug with the hand-over panel, saved with a screenshot of the end (design 0055) |
 | `src/gui/focuseventsource.cpp`, `focuseventsource_p.h` | The `focus` event source: each change of where focus really is, with its reason (design 0053) |
 | `src/gui/windoweventsource.cpp`, `windoweventsource_p.h` | The `windows` event source: each window shown, hidden or deleted, and `signal_watch`'s `visibility` for the widgets inside one (design 0151). An application event filter; Sonde::Widgets answers its questions about widgets |

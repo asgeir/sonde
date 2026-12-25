@@ -49,31 +49,6 @@ namespace {
 
 // --- keyboard ------------------------------------------------------------------
 
-/// @brief The text a key press produces (empty with Ctrl/Alt/Meta or for non-printing keys).
-QString textForKey(int key, Qt::KeyboardModifiers mods)
-{
-    if (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
-        return { };
-    switch (key) {
-    case Qt::Key_Return:
-    case Qt::Key_Enter:
-        return QStringLiteral("\r");
-    case Qt::Key_Tab:
-        return QStringLiteral("\t");
-    case Qt::Key_Space:
-        return QStringLiteral(" ");
-    default:
-        break;
-    }
-    const bool printable = (key >= 0x21 && key < 0x7f) || (key >= 0xa0 && key < 0x01000000);
-    if (!printable)
-        return { };
-    // Qt key codes for letters are upper case; the text follows Shift.
-    const auto ucs = static_cast<char32_t>(key);
-    const QString s = QString::fromUcs4(&ucs, 1);
-    return (mods & Qt::ShiftModifier) ? s.toUpper() : s.toLower();
-}
-
 /// @brief Delivers one key event to @p w (if it still exists).
 void sendKey(QWindow *w, QEvent::Type type, int key, Qt::KeyboardModifiers mods,
              const QString &text)
@@ -226,6 +201,87 @@ void pressSequence(const QPointer<QWindow> &w, const QKeySequence &seq, int repe
     }
 }
 
+/// @brief input_keys with "dryRun": what @p keys would trigger in @p w (design 0154).
+void dryRunKeys(const ToolCall &call, const QPointer<QWindow> &w, const QKeySequence &keys)
+{
+    whenActive(call, w, [call, w, keys](const Activation &activation, const QString &activated) {
+        if (!w) {
+            call.fail(QStringLiteral("The window closed before it was active."));
+        } else {
+            QString note = activated;
+            if (!activation && !w->isActive()) {
+                note += QStringLiteral("\nNote: %1 isn't active, and shortcuts match only in an "
+                                       "active window.")
+                                .arg(windowText(w));
+            }
+            call.finish(dryRunResult(w, keys, note));
+        }
+        if (activation)
+            activation->release();
+    });
+}
+
+/// @brief Presses @p seq in @p w, @p repeat times, and finishes the call after settling; for the
+///        other arguments, see typeText().
+void pressKeys(const ToolCall &call, const QPointer<QWindow> &w, const QKeySequence &seq,
+               int repeat, const Activation &activation, const QString &activated,
+               const std::optional<FocusBefore> &focused)
+{
+    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const ChangesBefore changes = changesBefore(call, w);
+    const FocusBefore before = focused ? *focused : focusBefore(w);
+    QString delivery;
+    bool shortcutFired = false;
+    QJsonObject clash;
+    {
+        DeliveryRecorder recorder;
+        const NestedLoopAnswer early(call, [&] {
+            return QStringLiteral("Pressed %1 in %2.")
+                           .arg(seq.toString(QKeySequence::PortableText), windowText(w))
+                    + recorder.report();
+        });
+        pressSequence(w, seq, repeat);
+        clash = nameClashes(recorder, w);
+        delivery = recorder.report();
+        shortcutFired = recorder.sawShortcut();
+    }
+    if (call.isFinished()) {
+        // Answered while a nested loop ran: finishAfterSettle() won't release it.
+        if (activation)
+            activation->release();
+        return;
+    }
+    QString missed;
+    QJsonObject fields;
+    if (w && !w->isActive() && !shortcutFired) {
+        if (const auto found = missedShortcut(seq, w)) {
+            missed = found->first;
+            fields.insert(QStringLiteral("missedShortcut"), found->second);
+        }
+    }
+    Inactive inactive = activation ? insideQtNote(call, w) : inactiveNote(call, w, missed, fields);
+    inactive.text += activated;
+    finishAfterSettle(
+            call,
+            [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
+             delivery, w = QPointer<QWindow>(w), activation, before] {
+                const QString times = repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
+                const QString reply = QStringLiteral("Pressed %1%2 in %3. %4")
+                                              .arg(pressed, times, where, focusChange(w, before))
+                        + delivery;
+                if (activation)
+                    activation->release();
+                return reply;
+            },
+            inactive, modalBefore, changes,
+            [w = QPointer<QWindow>(w), before, clash] {
+                QJsonObject all = focusFields(w, before);
+                for (auto it = clash.begin(); it != clash.end(); ++it)
+                    all.insert(it.key(), it.value());
+                return all;
+            });
+}
+
 /// @brief The input_keys tool.
 void keyPress(const ToolCall &call)
 {
@@ -236,6 +292,12 @@ void keyPress(const ToolCall &call)
         call.fail(QStringLiteral("Cannot parse key sequence '%1'").arg(keys));
         return;
     }
+    const bool dryRun = args.value(QStringLiteral("dryRun")).toBool();
+    if (dryRun && args.contains(QStringLiteral("object"))) {
+        call.fail(QStringLiteral("dryRun doesn't take 'object': giving it the focus changes the "
+                                 "application. Give it the focus first, or leave it out."));
+        return;
+    }
     QString error;
     std::optional<FocusBefore> focused;
     const QPointer<QWindow> w = keyboardTarget(args, &error, &focused);
@@ -243,60 +305,15 @@ void keyPress(const ToolCall &call)
         call.fail(error);
         return;
     }
+    if (dryRun) {
+        dryRunKeys(call, w, *seq);
+        return;
+    }
     const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
     whenActive(call, w,
                [call, w, seq = *seq, repeat, focused](const Activation &activation,
                                                       const QString &activated) {
-                   const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
-                   const ChangesBefore changes = changesBefore(call, w);
-                   const FocusBefore before = focused ? *focused : focusBefore(w);
-                   QString delivery;
-                   bool shortcutFired = false;
-                   {
-                       const DeliveryRecorder recorder;
-                       const NestedLoopAnswer early(call, [&] {
-                           return QStringLiteral("Pressed %1 in %2.")
-                                          .arg(seq.toString(QKeySequence::PortableText),
-                                               windowText(w))
-                                   + recorder.report();
-                       });
-                       pressSequence(w, seq, repeat);
-                       delivery = recorder.report();
-                       shortcutFired = recorder.sawShortcut();
-                   }
-                   if (call.isFinished()) {
-                       // Answered while a nested loop ran: finishAfterSettle() won't release it.
-                       if (activation)
-                           activation->release();
-                       return;
-                   }
-                   QString missed;
-                   QJsonObject fields;
-                   if (w && !w->isActive() && !shortcutFired) {
-                       if (const auto found = missedShortcut(seq, w)) {
-                           missed = found->first;
-                           fields.insert(QStringLiteral("missedShortcut"), found->second);
-                       }
-                   }
-                   Inactive inactive = activation ? insideQtNote(call, w)
-                                                  : inactiveNote(call, w, missed, fields);
-                   inactive.text += activated;
-                   finishAfterSettle(
-                           call,
-                           [pressed = seq.toString(QKeySequence::PortableText),
-                            where = windowText(w), repeat, delivery, w, activation, before] {
-                               const QString times =
-                                       repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-                               const QString reply =
-                                       QStringLiteral("Pressed %1%2 in %3. %4")
-                                               .arg(pressed, times, where, focusChange(w, before))
-                                       + delivery;
-                               if (activation)
-                                   activation->release();
-                               return reply;
-                           },
-                           inactive, modalBefore, changes,
-                           [w, before] { return focusFields(w, before); });
+                   pressKeys(call, w, seq, repeat, activation, activated, focused);
                });
 }
 
@@ -406,18 +423,44 @@ void typeTextTool(const ToolCall &call)
 
 } // namespace
 
+QString Input::textForKey(int key, Qt::KeyboardModifiers mods)
+{
+    if (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))
+        return { };
+    switch (key) {
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        return QStringLiteral("\r");
+    case Qt::Key_Tab:
+        return QStringLiteral("\t");
+    case Qt::Key_Space:
+        return QStringLiteral(" ");
+    default:
+        break;
+    }
+    const bool printable = (key >= 0x21 && key < 0x7f) || (key >= 0xa0 && key < 0x01000000);
+    if (!printable)
+        return { };
+    // Qt key codes for letters are upper case; the text follows Shift.
+    const auto ucs = static_cast<char32_t>(key);
+    const QString s = QString::fromUcs4(&ucs, 1);
+    return (mods & Qt::ShiftModifier) ? s.toUpper() : s.toLower();
+}
+
 void Input::installKeyboardTools(Server &server)
 {
     addTool(server, "input_keys", "Press keys",
-            QStringLiteral(
-                    "Press a key or key combination in QKeySequence syntax: 'Return', 'Tab', "
-                    "'F5', 'Ctrl+S', or a sequence such as 'Ctrl+K, Ctrl+C'. "
-                    "Fires shortcuts as a real key."),
-            keyboardSchema(QStringLiteral("keys"),
-                           Schema::property(JsonType::String, QStringLiteral("Key sequence.")),
-                           { { QStringLiteral("repeat"),
-                               Schema::property(JsonType::Integer,
-                                                QStringLiteral("Times to press it.")) } }),
+            QStringLiteral("Press keys in QKeySequence syntax: 'Return', 'Tab', "
+                           "'F5', 'Ctrl+S', or a sequence: 'Ctrl+K, Ctrl+C'. "
+                           "Fires shortcuts as a real key."),
+            keyboardSchema(
+                    QStringLiteral("keys"),
+                    Schema::property(JsonType::String, QStringLiteral("Key sequence.")),
+                    { { QStringLiteral("repeat"),
+                        Schema::property(JsonType::Integer, QStringLiteral("Times to press.")) },
+                      { QStringLiteral("dryRun"),
+                        Schema::property(JsonType::Boolean,
+                                         QStringLiteral("Only say what it would trigger.")) } }),
             keyPress);
     addTool(server, "input_text", "Type text",
             QStringLiteral(

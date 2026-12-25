@@ -15,6 +15,7 @@
 #include <QtCore/QThread>
 #include <QtGui/QAction>
 #include <QtGui/QKeySequence>
+#include <QtGui/QShortcut>
 #include <QtGui/QWindow>
 
 #include <algorithm>
@@ -138,27 +139,40 @@ QWindow *windowOf(QObject *o)
     return nullptr;
 }
 
-/// @brief Whether @p o's shortcut, or one of a QAction's shortcuts, is @p combination alone.
-bool hasShortcut(const QObject *o, QKeyCombination combination)
+/// @brief A Qt Quick shortcut property's value, a string or a QKeySequence::StandardKey, as key
+///        sequences.
+QList<QKeySequence> sequencesOf(const QVariant &v)
 {
-    QList<QKeySequence> shortcuts;
-    if (const auto *a = qobject_cast<const QAction *>(o)) {
-        shortcuts = a->shortcuts();
-    } else {
-        // A Qt Quick Controls Action: a string, or a QKeySequence::StandardKey.
-        const QVariant v = o->property("shortcut");
-        if (v.metaType() == QMetaType::fromType<QKeySequence>()) {
-            shortcuts << v.value<QKeySequence>();
-        } else if (v.metaType() == QMetaType::fromType<int>()) {
-            shortcuts << QKeySequence::keyBindings(
-                    static_cast<QKeySequence::StandardKey>(v.toInt()));
-        } else if (!v.toString().isEmpty()) {
-            shortcuts << QKeySequence::fromString(v.toString(), QKeySequence::PortableText);
-        }
-    }
-    return std::any_of(shortcuts.cbegin(), shortcuts.cend(), [combination](const QKeySequence &s) {
-        return s == QKeySequence(combination);
-    });
+    if (v.metaType() == QMetaType::fromType<QKeySequence>())
+        return { v.value<QKeySequence>() };
+    if (v.metaType() == QMetaType::fromType<int>())
+        return QKeySequence::keyBindings(static_cast<QKeySequence::StandardKey>(v.toInt()));
+    if (v.toString().isEmpty())
+        return { };
+    return { QKeySequence::fromString(v.toString(), QKeySequence::PortableText) };
+}
+
+/// @brief The shortcuts of @p o: a QAction, a QShortcut, a Qt Quick Controls Action or a Qt
+///        Quick Shortcut.
+QList<QKeySequence> shortcutsOf(const QObject *o)
+{
+    if (const auto *a = qobject_cast<const QAction *>(o))
+        return a->shortcuts();
+    if (const auto *s = qobject_cast<const QShortcut *>(o))
+        return s->keys();
+    if (!o->inherits("QQuickShortcut"))
+        return sequencesOf(o->property("shortcut"));
+    QList<QKeySequence> out = sequencesOf(o->property("sequence"));
+    const QVariantList more = o->property("sequences").toList();
+    for (const QVariant &v : more)
+        out << sequencesOf(v);
+    return out;
+}
+
+/// @brief Whether @p o is something that a shortcut triggers.
+bool takesShortcut(const QObject *o)
+{
+    return isAction(o) || qobject_cast<const QShortcut *>(o) || o->inherits("QQuickShortcut");
 }
 
 /// @brief The action_list entry for @p o.
@@ -241,7 +255,8 @@ QObject *Input::actionWithShortcut(QKeyCombination combination, const QWindow *w
 {
     QObject *elsewhere = nullptr;
     for (QObject *o : allObjects()) {
-        if (!isAction(o) || !boolProperty(o, "enabled", true) || !hasShortcut(o, combination))
+        if (!isAction(o) || !boolProperty(o, "enabled", true)
+            || !shortcutsOf(o).contains(QKeySequence(combination)))
             continue;
         if (const auto *a = qobject_cast<const QAction *>(o); a && isMenuEntry(a))
             continue;
@@ -251,6 +266,20 @@ QObject *Input::actionWithShortcut(QKeyCombination combination, const QWindow *w
             elsewhere = o;
     }
     return elsewhere;
+}
+
+QObjectList Input::objectsWithShortcut(const QKeySequence &keys)
+{
+    QObjectList out;
+    for (QObject *o : allObjects()) {
+        if (o->thread() != QThread::currentThread() || !takesShortcut(o)
+            || !shortcutsOf(o).contains(keys)) {
+            continue;
+        }
+        if (const auto *a = qobject_cast<const QAction *>(o); !a || !isMenuEntry(a))
+            out << o;
+    }
+    return out;
 }
 
 void installActionTools(Server &server)
@@ -269,16 +298,16 @@ void installActionTools(Server &server)
     def.name = QStringLiteral("action_list");
     def.title = QStringLiteral("List actions");
     def.description = QStringLiteral(
-            "List the application's commands: every QAction and Qt Quick Controls Action, "
-            "closed menus included, with its id, text, shortcut, menu path (location) and "
-            "state. Read the text before triggering anything that deletes, quits or "
+            "List the application's commands (QAction, Qt Quick Controls Action), closed "
+            "menus' too, with id, text, shortcut, menu path (location) and state. Read the text "
+            "before triggering anything that deletes, quits or "
             "overwrites.");
     def.inputSchema = Schema::object({
             { QStringLiteral("text"),
               Schema::property(JsonType::String,
-                               QStringLiteral("Only actions whose text contains this.")) },
+                               QStringLiteral("Only those whose text has this.")) },
             { QStringLiteral("window"),
-              Schema::property(JsonType::String, QStringLiteral("Only this window's actions.")) },
+              Schema::property(JsonType::String, QStringLiteral("Window.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addTool(def, listActions);

@@ -112,6 +112,16 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
     };
     EXPECT_TRUE(fieldsToPrint(keys).isEmpty());
 
+    // So is what a shortcut would trigger, and which actions clash (design 0154).
+    const QJsonObject dryRun{
+        { QStringLiteral("$message"), QStringLiteral("Ctrl+F would trigger @0x1 QAction#find.") },
+        { QStringLiteral("dryRun"), true },
+        { QStringLiteral("result"), QStringLiteral("triggers") },
+        { QStringLiteral("others"),
+          QJsonArray{ QJsonObject{ { QStringLiteral("object"), QStringLiteral("@0x2") } } } },
+    };
+    EXPECT_TRUE(fieldsToPrint(dryRun).isEmpty());
+
     // Empty values say nothing; data the message doesn't give is kept.
     const QJsonObject scroll{
         { QStringLiteral("$message"), QStringLiteral("Nothing scrolled.") },
