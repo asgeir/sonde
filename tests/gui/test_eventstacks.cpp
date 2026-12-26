@@ -16,6 +16,7 @@
 #include <QtQml/QQmlContext>
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -396,17 +397,18 @@ TEST_F(EventStacksWidgetsTest, APlaceIsNamedOnce)
     emitter.setParent(QCoreApplication::instance());
     const auto unparent = qScopeGuard([&emitter] { emitter.setParent(nullptr); });
     watch(QStringLiteral("emitter"), QStringLiteral("changed"));
-    quint64 named = Detail::stacksNamedForTest();
-    for (int i = 0; i < 500; ++i) {
+    const quint64 before = Detail::stacksNamedForTest();
+    // Nothing in the loop depends on the round: an optimiser would take the first one out of
+    // it, and make a place of its own of that.
+    std::array<quint64, 500> named{ };
+    for (quint64 &count : named) {
         emitter.change();
-        if (i == 0) {
-            EXPECT_EQ(Detail::stacksNamedForTest(), named + 1);
-            named = Detail::stacksNamedForTest();
-        }
+        count = Detail::stacksNamedForTest();
     }
-    EXPECT_EQ(Detail::stacksNamedForTest(), named);
+    EXPECT_EQ(named.front(), before + 1);
+    EXPECT_EQ(named.back(), before + 1);
     emitter.change(); // another place
-    EXPECT_EQ(Detail::stacksNamedForTest(), named + 1);
+    EXPECT_EQ(Detail::stacksNamedForTest(), before + 2);
 }
 
 TEST_F(EventStacksTest, AQmlFunctionIsNamedWithItsLine)

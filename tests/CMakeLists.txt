@@ -298,6 +298,9 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         target_sources(sonde_gui_tests PRIVATE gui/test_viewer.cpp)
         target_link_libraries(sonde_gui_tests PRIVATE sonde_viewer_core)
     endif()
+    # test_inputlogged.cpp looks for the file a message was logged in, which Qt leaves out of an
+    # optimised build otherwise.
+    target_compile_definitions(sonde_gui_tests PRIVATE QT_MESSAGELOGCONTEXT)
     # The docs whose tool tables test_catalogue.cpp compares with tools/list.
     target_compile_definitions(sonde_gui_tests PRIVATE SONDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     # A drag the application starts, on the minimal platform: offscreen's drag is a stub that

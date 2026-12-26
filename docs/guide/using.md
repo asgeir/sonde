@@ -40,7 +40,8 @@ Give it [for-agents.md](for-agents.md), the same in one condensed page.
 
 > **Tested with:** Qt 6.12 (macOS, Apple clang), Qt 6.8 (Linux, GCC;
 > Windows, MSVC) and Qt 6.8.2 (Debian 13, GCC, in the container built by
-> `tests/docker_test.py`), in CI. The full test suite passes on each. Versions in between should work but haven't been tested.
+> `tests/docker_test.py`), in CI. The full test suite passes on each. The unit
+> tests also pass in an optimised build with Qt 6.11 (Fedora 44, GCC 16). Versions in between should work but haven't been tested.
 
 ## Step 1: add Sonde to your build
 

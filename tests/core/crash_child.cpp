@@ -489,7 +489,8 @@ int runInOrder(QCoreApplication &app, const QStringList &args)
 /// @brief Where the crash is: its name is looked for in the record's frames.
 Q_NEVER_INLINE void sondeCrashChildFaults()
 {
-    volatile int *nothing = nullptr;
+    // The pointer is volatile too: a compiler that knows it is null may leave the call out.
+    volatile int *volatile nothing = nullptr;
     *nothing = 1; // NOLINT(clang-analyzer-core.NullDereference): the point of the program
 }
 

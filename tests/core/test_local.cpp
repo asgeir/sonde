@@ -483,15 +483,16 @@ bool sondeSees(const QString &where, const QString &earlier, const QString &own,
 
 /// @brief Design 0155: where the later handler is installed, what the earlier does, and when
 ///        the crash comes.
-class CrashOrder : public testing::TestWithParam<std::tuple<std::string, std::string, std::string>>
+class CrashOrder
+    : public testing::TestWithParam<std::tuple<const char *, const char *, const char *>>
 {
 };
 
 TEST_P(CrashOrder, IsTheOneWithoutSondeAndTheCrashIsRecorded)
 {
-    const QString where = QString::fromStdString(std::get<0>(GetParam()));
-    const QString earlier = QString::fromStdString(std::get<1>(GetParam()));
-    const QString when = QString::fromStdString(std::get<2>(GetParam()));
+    const QString where = QString::fromLatin1(std::get<0>(GetParam()));
+    const QString earlier = QString::fromLatin1(std::get<1>(GetParam()));
+    const QString when = QString::fromLatin1(std::get<2>(GetParam()));
     for (const char *const does :
          { "none", "repairs", "restores", "restoresAndRaises", "ends", "calls", "nests", "removed",
            "signalsAndRaises", "signalsAndCalls" }) {
@@ -510,17 +511,14 @@ TEST_P(CrashOrder, IsTheOneWithoutSondeAndTheCrashIsRecorded)
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(
-        All, CrashOrder,
-        testing::Combine(testing::Values(std::string("before"), std::string("after")),
-                         testing::Values(std::string("none"), std::string("ends"),
-                                         std::string("repairs"), std::string("jumps")),
-                         testing::Values(std::string("start"), std::string("loop"),
-                                         std::string("both"))),
-        [](const auto &tested) {
-            return std::get<0>(tested.param) + "_" + std::get<1>(tested.param) + "_"
-                    + std::get<2>(tested.param);
-        });
+INSTANTIATE_TEST_SUITE_P(All, CrashOrder,
+                         testing::Combine(testing::Values("before", "after"),
+                                          testing::Values("none", "ends", "repairs", "jumps"),
+                                          testing::Values("start", "loop", "both")),
+                         [](const auto &tested) {
+                             return std::string(std::get<0>(tested.param)) + "_"
+                                     + std::get<1>(tested.param) + "_" + std::get<2>(tested.param);
+                         });
 
 TEST(CrashRecord, AHandlerInstalledAgainOverSondesEndsTheProcess)
 {

@@ -12,17 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
-  16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
-  the bounds [0, 1] of object QByteArray::_empty" (`-Warray-bounds`), an error in Sonde's
-  build. The copy is made only when there is something to copy, so nothing is wrong at run
-  time. Since 1.23.0; it is the only warning there. CI and `docker-test` build with GCC 14.
-  `cmake --compile-no-warning-as-error` gets past it. Fix: write the copy so that GCC sees
-  its bounds, and build with a newer GCC in CI.
-  The warning is gone since "Say that a call crashed the application, and where (0153)"
-  (2026-12-24), which reads the file straight into the table: the same build there has no
-  warnings. A newer GCC in CI is left.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -91,6 +80,20 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
+  16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
+  the bounds [0, 1] of object QByteArray::_empty" (`-Warray-bounds`), an error in Sonde's
+  build. The copy is made only when there is something to copy, so nothing is wrong at run
+  time. Since 1.23.0; it is the only warning there. CI and `docker-test` build with GCC 14.
+  `cmake --compile-no-warning-as-error` gets past it. Fix: write the copy so that GCC sees
+  its bounds, and build with a newer GCC in CI.
+  The warning is gone since "Say that a call crashed the application, and where (0153)"
+  (2026-12-24), which reads the file straight into the table: the same build there has no
+  warnings.
+  Fixed by "Build with GCC 16, optimised, in CI" (2026-12-26): CI's gcc job builds everything
+  so on Fedora 44 and runs the unit tests. Two more false warnings, in tests, had come since,
+  and some tests relied on an unoptimised build, or on where Debian's Qt logs.
 
 - **2026-12-25: a crash while the application starts leaves no record.** Sonde puts its
   crash handlers in on the main thread's first turn of its event loop, so that an application
