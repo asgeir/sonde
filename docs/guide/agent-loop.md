@@ -569,7 +569,12 @@ down: it crashed, was killed, or exited without closing Sonde's server". That
 is what you see after `kill -9`, on Windows, and with the record turned off.
 `sonde stop` isn't reported: `sonde` knows it stopped the application.
 
-The record is written by a signal handler that Sonde installs once the event
+**A crash while the application starts leaves no record,** and no line in the log: one in
+`main()` before `exec()`, say, or in the main window's constructor. A call in progress then
+says that "there is no record of a crash". To find such a crash, look at the end of the
+application's log, and run it in a debugger, or read its core dump.
+
+That is because the record is written by a signal handler that Sonde installs once the event
 loop has started, after the application's own, such as KCrash's. It writes the
 file and hands the signal on to the handler that was there before, so a crash
 reporter still runs and the process still ends as it would have. A handler that

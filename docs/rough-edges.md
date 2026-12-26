@@ -12,22 +12,18 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-26: `input_drag` doesn't say that its end counts from the window.** With an
-  `object`, `x` and `y` count from the object's corner, but `toX` and `toY` from the window's,
-  unless there is a `toObject`. Their descriptions are only "End X." and "End Y.". A guide agent
-  in the tour sent `{"object": "levelSlider", "x": 167, "y": 21.5, "toX": 247, "toY": 21.5}`,
-  all four counted from the slider, and the drag missed it. The answer said so, and gave both points in
-  the window. Fix: "End X in 'toObject' or window.", as `x` has it, with as many bytes cut
-  elsewhere: the tool list's budget is used up.
-
-- **2026-12-25: a crash while the application starts leaves no record, and the guide doesn't
-  say so.** Sonde puts its crash handlers in on the main thread's first turn of its event
-  loop, so that an application that installs its own as it starts keeps them. With
+- **2026-12-25: a crash while the application starts leaves no record.** Sonde puts its
+  crash handlers in on the main thread's first turn of its event loop, so that an application
+  that installs its own as it starts keeps them. With
   `SONDE_THREADED=1` the server already answers before that, and a crash then gets "There is
   no record of a crash": a slow macOS CI runner showed it, in the smoke test's crash during a
-  call, which sent the signal after a `ping`. The test waits for the main thread now. Fix:
-  say it in [the guide](guide/agent-loop.md#the-application-crashed); or install at once, and
-  again on that turn, over whatever the application installed, which needs a design.
+  call, which sent the signal after a `ping`. The test waits for the main thread now.
+  Without `SONDE_THREADED=1` it is the same: a widgets application that crashed 2.5 s after it began
+  to listen, just before `exec()`, gave the call in progress "there is no record of a crash" either
+  way (macOS). [The guide](guide/agent-loop.md#the-application-crashed) says it since "Say what a
+  drag's end counts from, and that a start-up crash leaves no record" (2026-12-26). Left: a record
+  of such a crash. Install at once, and again on that turn, over whatever the application
+  installed, which needs a design.
 
 - **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
   16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
@@ -108,6 +104,16 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-26: `input_drag` doesn't say that its end counts from the window.** With an
+  `object`, `x` and `y` count from the object's corner, but `toX` and `toY` from the window's,
+  unless there is a `toObject`. Their descriptions are only "End X." and "End Y.". A guide agent
+  in the tour sent `{"object": "levelSlider", "x": 167, "y": 21.5, "toX": 247, "toY": 21.5}`,
+  all four counted from the slider, and the drag missed it. The answer said so, and gave both
+  points in the window.
+  Fixed by "Say what a drag's end counts from, and that a start-up crash leaves no record"
+  (2026-12-26): the descriptions say it, with as many bytes cut from the tool's own, and so does
+  [the guide](guide/tools.md#driving-the-application).
 
 - **2026-12-25: a stall names each thread it couldn't sample, with the same reason every time.**
   In [tour run 9](field-tests/tour-runs.md#runs-8-and-9-after-1250), `event_wait {"sources":

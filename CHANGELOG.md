@@ -3,6 +3,16 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **`input_drag` says what its end counts from:** `toX` and `toY` from `toObject`, or from the
+  window without one, also when `x` and `y` are within `object`
+  ([driving the application](docs/guide/tools.md#driving-the-application)).
+- **The guide says that a crash while the application starts leaves no record,** and what to do
+  instead ([the application crashed](docs/guide/agent-loop.md#the-application-crashed)).
+
 ## 1.26.0 (2026-12-26)
 
 ### Added

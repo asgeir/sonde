@@ -419,8 +419,8 @@ what tour run 11 found" (2026-12-26), which no run has tried yet:
   handed the window over for the freeze.
 - **The first drag of chapter 7 missed the slider.** With an `object`, `input_drag` counts `x`
   and `y` from the object's corner, but `toX` and `toY` from the window's. The guide gave all four
-  from the object's. `TOUR.md` now says which is which; the tool's description doesn't
-  ([rough edges](../rough-edges.md)).
+  from the object's. `TOUR.md` now says which is which; the tool's description does since "Say
+  what a drag's end counts from, and that a start-up crash leaves no record" (2026-12-26).
 - **The filter's advice came after the user's first try.** The hand-over's message now names the
   filter.
 
