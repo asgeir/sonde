@@ -434,7 +434,18 @@ struct OrderedRun
     int code = -1; ///< Its exit code, or its signal.
     bool crashed = false; ///< Whether a signal ended it.
     bool recorded = false; ///< Whether it left a crash record.
+    QString status; ///< How it ended, in words, for a failure's message.
+    QByteArray output; ///< What it wrote to its output and error, for a failure's message.
 };
+
+/// @brief What a run did, for a failure's message: how it ended, what it called and what it
+///        wrote.
+std::string describe(const OrderedRun &run)
+{
+    return "status: " + run.status.toStdString() + "\ncalled: " + run.called.toStdString()
+            + "\nrecorded: " + (run.recorded ? "yes" : "no") + "\noutput:\n"
+            + run.output.toStdString();
+}
 
 /// @brief Runs the crashing program with `order` and @p how, with the record or without.
 OrderedRun runOrdered(const QStringList &how, bool record)
@@ -454,11 +465,24 @@ OrderedRun runOrdered(const QStringList &how, bool record)
     child.setProcessEnvironment(env);
     child.start(QStringLiteral(SONDE_CRASH_CHILD),
                 QStringList{ n, QStringLiteral("order") } + how + QStringList{ file });
-    EXPECT_TRUE(child.waitForFinished(30'000));
+    const bool finished = child.waitForFinished(30'000);
+    EXPECT_TRUE(finished);
     OrderedRun run;
+    if (!finished) {
+        // Read what it wrote, then end it: the failure shows where it was.
+        run.output = child.readAll();
+        child.kill();
+        (void)child.waitForFinished(5000);
+        run.status = QStringLiteral("still running after 30 s; killed");
+    } else {
+        run.output = child.readAll();
+        run.status = child.exitStatus() == QProcess::CrashExit
+                ? QStringLiteral("ended by a signal, code %1").arg(child.exitCode())
+                : QStringLiteral("exited with code %1").arg(child.exitCode());
+    }
     run.called = contents(file);
     run.code = child.exitCode();
-    run.crashed = child.exitStatus() == QProcess::CrashExit;
+    run.crashed = finished && child.exitStatus() == QProcess::CrashExit;
     run.recorded = CrashReport::read(CrashReport::path(socketPath(n))).has_value();
     removeLeftovers(n);
     return run;
@@ -500,13 +524,20 @@ TEST_P(CrashOrder, IsTheOneWithoutSondeAndTheCrashIsRecorded)
         SCOPED_TRACE(does);
         const OrderedRun without = runOrdered({ where, earlier, own, when }, false);
         const OrderedRun with = runOrdered({ where, earlier, own, when }, true);
-        EXPECT_EQ(with.called, without.called);
-        EXPECT_EQ(with.code, without.code);
-        EXPECT_EQ(with.crashed, without.crashed);
-        EXPECT_FALSE(without.recorded);
+        EXPECT_EQ(with.called, without.called) << "with:\n"
+                                               << describe(with) << "\nwithout:\n"
+                                               << describe(without);
+        EXPECT_EQ(with.code, without.code) << "with:\n"
+                                           << describe(with) << "\nwithout:\n"
+                                           << describe(without);
+        EXPECT_EQ(with.crashed, without.crashed) << "with:\n"
+                                                 << describe(with) << "\nwithout:\n"
+                                                 << describe(without);
+        EXPECT_FALSE(without.recorded) << describe(without);
         // One that jumps out of a fault doesn't say that the application goes on.
         if (earlier != QLatin1String("jumps")) {
-            EXPECT_EQ(with.recorded, with.crashed && sondeSees(where, earlier, own, when));
+            EXPECT_EQ(with.recorded, with.crashed && sondeSees(where, earlier, own, when))
+                    << describe(with);
         }
     }
 }
