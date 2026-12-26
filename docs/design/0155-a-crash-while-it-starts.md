@@ -5,7 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2026-12-26 |
 | **Updated** | 2026-12-26 |
-| **Implemented in** | "Record a crash while the application starts (0155)" (2026-12-26) |
+| **Implemented in** | "Record a crash while the application starts (0155)" (2026-12-26), "Give each of Sonde's crash handlers a function of its own (0155)" (2026-12-26) |
 | **Updates** | [0139](0139-saying-that-the-application-crashed.md) (when Sonde's crash handler goes in, and how it hands a signal on) |
 | **Related** | [0147](0147-unwinding-a-crash-afterwards.md) (the stack in the record), [0153](0153-the-call-that-crashed-it.md) (the call that a crash cuts off says it), [rough edges](../rough-edges.md#open) (2026-12-25) |
 
@@ -192,6 +192,30 @@ In "Record a crash while the application starts (0155)" (2026-12-26):
   624 bytes while others run, where it kept 912, since what writes the record and the log is no
   longer inlined into it. With Sonde's called twice inside each other that is 1,248 bytes, 336
   more than before.
+
+In "Give each of Sonde's crash handlers a function of its own (0155)" (2026-12-26), after a review for 1.27.0,
+which found that the first version went wrong where the application does more with Sonde's
+handler than put it back once:
+
+- **Each installation has its own handler function,** in place of each thread's place in the
+  order. The application keeps the function it replaced, so the one called says which handler is
+  next, with nothing to count. With one function for both, a handler that the application had
+  removed was still called, and put back when the server closed; and a thread whose handler
+  had jumped out of a fault (`siglongjmp()`) got the default action for its next.
+- **`signal()` puts Sonde's back without `SA_SIGINFO`,** and the system then passes no context,
+  which Sonde read. It now installs itself again and sends the signal once more. Called by the
+  application's handler with the signal alone, it records the signal without a stack.
+- **A handler that calls Sonde's itself is never replaced** meanwhile, as the next may jump out.
+- **A crash dialog's event loop** is no longer taken for the application going on, which removed
+  the record; nor is another signal repaired during a crash.
+- **A handler registered twice,** before Sonde listens and again after, has only Sonde's to hand
+  on to, and would do so for ever. It is called once or twice, and then the process ends.
+- **Left as they are,** each rare: a repairing handler gets a sent signal's `siginfo` after the
+  second sending above; a crash dialog in a handler installed with `SA_NODEFER` still loses the
+  record; and an application that resets a signal to the default action each time it starts the
+  server again has it recorded for the first four times.
+- **The combinations are 240 now,** with those cases. The first version fails at least 15 of their 24
+  groups on Linux. Sonde's handler keeps 752 bytes at `-O2`, measured as above.
 
 KCrash's and Breakpad's own handlers weren't tried, only ones that do what they do.
 

@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <csetjmp>
 #include <csignal>
 #include <cstring>
 #include <iterator>
@@ -296,6 +297,8 @@ struct Order
     QByteArray earlier; ///< What the earlier handler does.
     QByteArray own; ///< What the later one does.
     struct sigaction before = { }; ///< The action there was before the later one.
+    void (*signalBefore)(int) = nullptr; ///< The same, as signal() returned it.
+    sigjmp_buf back = { }; ///< Where the earlier one jumps to.
     std::atomic<int> calls{ 0 }; ///< How often a handler was called.
 };
 /// @brief What runInOrder() was asked for.
@@ -314,12 +317,20 @@ void addLine(const char *line)
         ::_exit(77);
 }
 
-/// @brief The handler that was there first: repairs the fault, or lets it end the program.
+/// @brief The handler that was there first: repairs the fault, jumps out of it, runs an event
+///        loop and exits, or lets the fault end the program.
 void earlierHandler(int sig)
 {
     addLine("earlier\n");
+    if (g_order.earlier == "logs")
+        return;
     if (g_order.earlier == "repairs") {
         repairingHandler(sig);
+    } else if (g_order.earlier == "jumps") {
+        siglongjmp(g_order.back, 1);
+    } else if (g_order.earlier == "spins") {
+        QCoreApplication::processEvents();
+        ::_exit(1);
     } else {
         (void)std::signal(sig, SIG_DFL);
     }
@@ -335,6 +346,14 @@ void laterHandler(int sig, siginfo_t *info, void *context)
     const bool isDefault = before.sa_handler == SIG_DFL;
     // int or unsigned, by platform.
     const bool takesInfo = (static_cast<unsigned>(before.sa_flags) & unsigned{ SA_SIGINFO }) != 0;
+    if (g_order.own == "nests")
+        (void)::raise(SIGFPE);
+    if (g_order.own == "callsAndEnds") {
+        before.sa_sigaction(sig, info, context);
+        (void)std::signal(sig, SIG_DFL);
+        (void)::raise(sig);
+        return;
+    }
     if (g_order.own == "repairs") {
         repairingHandler(sig);
     } else if (g_order.own == "restores") {
@@ -342,7 +361,7 @@ void laterHandler(int sig, siginfo_t *info, void *context)
     } else if (g_order.own == "restoresAndRaises") {
         (void)::sigaction(sig, &before, nullptr);
         (void)::raise(sig);
-    } else if (g_order.own == "ends" || isDefault) {
+    } else if (g_order.own == "ends" || g_order.own == "nests" || isDefault) {
         (void)std::signal(sig, SIG_DFL);
         (void)::raise(sig);
     } else if (takesInfo) {
@@ -353,24 +372,73 @@ void laterHandler(int sig, siginfo_t *info, void *context)
     // NOLINTEND(cppcoreguidelines-pro-type-union-access)
 }
 
-/// @brief Installs the later handler, unless it is "none".
+/// @brief The later one, installed with signal(), which gives only the function before it.
+void plainHandler(int sig)
+{
+    addLine("own\n");
+    if (g_order.own == "signalsAndRaises" || g_order.signalBefore == SIG_DFL) {
+        (void)std::signal(sig, g_order.signalBefore);
+        (void)::raise(sig);
+    } else {
+        g_order.signalBefore(sig);
+    }
+}
+
+/// @brief Installs the later handler, unless it is "none". Installed again, it keeps the one
+///        before it, unless that is itself.
 void installLater()
 {
     if (g_order.own == "none")
         return;
+    if (g_order.own.startsWith("signals")) {
+        for (const int sig : { SIGBUS, SIGSEGV }) {
+            auto *const before = std::signal(sig, plainHandler);
+            if (before != plainHandler)
+                g_order.signalBefore = before;
+        }
+        return;
+    }
+    if (g_order.own == "nests")
+        (void)std::signal(SIGFPE, [](int) { addLine("other\n"); });
     struct sigaction own = { };
     own.sa_sigaction = laterHandler; // NOLINT(cppcoreguidelines-pro-type-union-access)
     own.sa_flags = SA_SIGINFO;
-    for (const int sig : { SIGBUS, SIGSEGV })
-        (void)::sigaction(sig, &own, &g_order.before);
+    for (const int sig : { SIGBUS, SIGSEGV }) {
+        struct sigaction before = { };
+        (void)::sigaction(sig, &own, &before);
+        if (before.sa_handler != own.sa_handler) // NOLINT(cppcoreguidelines-pro-type-union-access)
+            g_order.before = before;
+    }
+}
+
+/// @brief Removes the later handler again if it is "removed", then faults three times, if the
+///        program lives.
+void crashInOrder()
+{
+    if (g_order.own == "removed") {
+        for (const int sig : { SIGBUS, SIGSEGV })
+            (void)::sigaction(sig, &g_order.before, nullptr);
+    }
+    if (g_order.earlier != "jumps") {
+        faultAndGoOn();
+        return;
+    }
+    for (volatile int i = 0; i < 3; i = i + 1) {
+        // NOLINTNEXTLINE(cert-err52-cpp, modernize-avoid-setjmp-longjmp): what is tested
+        if (sigsetjmp(g_order.back, 1) == 0)
+            *static_cast<volatile int *>(g_page) = 1;
+    }
+    QCoreApplication::exit(0);
 }
 
 /// @brief With `order WHERE EARLIER OWN CRASH FILE` as @p args from 2: installs a handler that
-///        EARLIER names (none, ends, repairs), and one that OWN names (none, repairs,
-///        restores, restoresAndRaises, ends, calls: what it does with the one before) before
-///        or after the server listens, as WHERE says; then faults three times, if it lives,
-///        before the event loop or in it, as CRASH says (start, loop), and ends with 0. With
-///        CRASH threads, four threads fault at once.
+///        EARLIER names (none, ends, repairs, jumps, spins, logs, ignored: SIG_IGN), and one that OWN names, before or
+///        after the server listens, or both, as WHERE says (before, after, twice); then crashInOrder() before the event loop,
+///        in it, or both, as CRASH says (start, loop, both), and ends with 0. OWN is none;
+///        repairs; what it does with the one before (restores, restoresAndRaises, calls); ends,
+///        nests (which has another signal repaired meanwhile, and ends); removed (gone before
+///        the crash); or signalsAndRaises or signalsAndCalls, which use signal().
+///        With CRASH threads, four threads fault at once.
 int runInOrder(QCoreApplication &app, const QStringList &args)
 {
     g_order.earlier = args.at(4).toLatin1();
@@ -381,13 +449,16 @@ int runInOrder(QCoreApplication &app, const QStringList &args)
     // Not a sanitizer's own, whose abort() would be a second crash to record.
     for (const int sig : { SIGBUS, SIGSEGV })
         (void)std::signal(sig, g_order.earlier == "none" ? SIG_DFL : earlierHandler);
-    const bool before = args.at(3) == QLatin1String("before");
-    if (before)
+    if (g_order.earlier == "ignored") {
+        for (const int sig : { SIGBUS, SIGSEGV })
+            (void)std::signal(sig, SIG_IGN);
+    }
+    if (args.at(3) != QLatin1String("after"))
         installLater();
     Sonde::Server server;
     if (!server.listenLocal(args.at(1)))
         return 3;
-    if (!before)
+    if (args.at(3) != QLatin1String("before"))
         installLater();
     if (args.at(6) == QLatin1String("threads")) {
         std::atomic<bool> go{ false };
@@ -405,12 +476,12 @@ int runInOrder(QCoreApplication &app, const QStringList &args)
             thread.join();
         return 0;
     }
-    if (args.at(6) == QLatin1String("start")) {
-        faultAndGoOn();
+    if (args.at(6) != QLatin1String("loop"))
+        crashInOrder();
+    if (args.at(6) == QLatin1String("start"))
         return 0;
-    }
     // After the turn on which Sonde's handlers are installed again.
-    QTimer::singleShot(20, &app, faultAndGoOn);
+    QTimer::singleShot(20, &app, crashInOrder);
     return QCoreApplication::exec();
 }
 #endif
