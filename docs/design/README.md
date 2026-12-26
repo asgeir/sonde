@@ -167,7 +167,7 @@ supersedes it.
 | [0152](0152-a-stall-in-fewer-frames.md) | A stall in fewer frames, and once | Implemented | 2026-12-24 |
 | [0153](0153-the-call-that-crashed-it.md) | The call that crashed it | Implemented | 2026-12-24 |
 | [0154](0154-which-action-a-shortcut-triggers.md) | Which action a shortcut triggers | Implemented | 2026-12-25 |
-| [0155](0155-a-crash-while-it-starts.md) | A crash while the application starts | Accepted | |
+| [0155](0155-a-crash-while-it-starts.md) | A crash while the application starts | Implemented | 2026-12-26 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

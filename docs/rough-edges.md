@@ -12,18 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-25: a crash while the application starts leaves no record.** Sonde puts its
-  crash handlers in on the main thread's first turn of its event loop, so that an application
-  that installs its own as it starts keeps them. With
-  `SONDE_THREADED=1` the server already answers before that, and a crash then gets "There is
-  no record of a crash": a slow macOS CI runner showed it, in the smoke test's crash during a
-  call, which sent the signal after a `ping`. The test waits for the main thread now.
-  Without `SONDE_THREADED=1` it is the same: a widgets application that crashed 2.5 s after it began
-  to listen, just before `exec()`, gave the call in progress "there is no record of a crash" either
-  way (macOS). [The guide](guide/agent-loop.md#the-application-crashed) says it since "Say what a
-  drag's end counts from, and that a start-up crash leaves no record" (2026-12-26). Left: a record
-  of such a crash: design [0155](design/0155-a-crash-while-it-starts.md).
-
 - **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
   16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
   the bounds [0, 1] of object QByteArray::_empty" (`-Warray-bounds`), an error in Sonde's
@@ -103,6 +91,19 @@ the entry links to it.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-25: a crash while the application starts leaves no record.** Sonde puts its
+  crash handlers in on the main thread's first turn of its event loop, so that an application
+  that installs its own as it starts keeps them. With
+  `SONDE_THREADED=1` the server already answers before that, and a crash then gets "There is
+  no record of a crash": a slow macOS CI runner showed it, in the smoke test's crash during a
+  call, which sent the signal after a `ping`. The test waits for the main thread now.
+  Without `SONDE_THREADED=1` it is the same: a widgets application that crashed 2.5 s after it began
+  to listen, just before `exec()`, gave the call in progress "there is no record of a crash" either
+  way (macOS). [The guide](guide/agent-loop.md#the-application-crashed) says it since "Say what a
+  drag's end counts from, and that a start-up crash leaves no record" (2026-12-26).
+  Fixed by "Record a crash while the application starts (0155)" (2026-12-26): Sonde
+  records from when it listens (design [0155](design/0155-a-crash-while-it-starts.md)).
 
 - **2026-12-26: `input_drag` doesn't say that its end counts from the window.** With an
   `object`, `x` and `y` count from the object's corner, but `toX` and `toY` from the window's,

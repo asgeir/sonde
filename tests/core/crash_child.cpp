@@ -11,6 +11,8 @@
 ///        sent, it sends itself SIGSEGV instead of faulting, and ends with 0 if it lives; with
 ///        link, RECORD is a link to TARGET when it crashes; with once,
 ///        as chain, with a handler installed for one signal (SA_RESETHAND) that only returns.
+///        `NAME order WHERE EARLIER OWN CRASH FILE` has up to two handlers of its own, which
+///        add their names to FILE (design 0155): see runInOrder().
 ///        On Linux, `NAME (frames | overflow | badstack | smash | null | text) FILE` too, each
 ///        with a handler of its own as with chain (design 0147): frames, whose handler
 ///        writes the stack as libc's backtrace() has it; overflow, which calls itself until
@@ -26,8 +28,12 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <csignal>
 #include <cstring>
+#include <iterator>
+#include <thread>
+#include <vector>
 
 #if !defined(Q_OS_WIN)
 #  include <fcntl.h>
@@ -264,6 +270,151 @@ void installLinuxHandler(const QString &how, const QString &file)
 }
 #endif
 
+#if !defined(Q_OS_WIN)
+/// @brief Installs the application's own handler for the ways chain and once of @p args.
+void installChained(const QStringList &args)
+{
+    const bool once = args.value(2) == QLatin1String("once");
+    if (args.size() == 4 && (once || args.at(2) == QLatin1String("chain"))) {
+        const QByteArray file = QFile::encodeName(args.at(3));
+        std::memcpy(static_cast<char *>(g_chainFile), file.constData(),
+                    std::min<std::size_t>(static_cast<std::size_t>(file.size()),
+                                          sizeof(g_chainFile) - 1));
+        struct sigaction own = { };
+        own.sa_handler = once ? onceHandler : ownHandler;
+        // int or unsigned, by platform.
+        const auto asFlags = [](auto flag) { return static_cast<int>(flag); };
+        own.sa_flags = once ? asFlags(SA_RESETHAND) : 0;
+        for (const int sig : { SIGSEGV, SIGBUS })
+            (void)::sigaction(sig, &own, nullptr);
+    }
+}
+
+/// @brief What the handlers of runInOrder() do, and the action before the later one.
+struct Order
+{
+    QByteArray earlier; ///< What the earlier handler does.
+    QByteArray own; ///< What the later one does.
+    struct sigaction before = { }; ///< The action there was before the later one.
+    std::atomic<int> calls{ 0 }; ///< How often a handler was called.
+};
+/// @brief What runInOrder() was asked for.
+Order g_order; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+/// @brief Adds @p line to g_chainFile. Ends the program with 77 if handlers call each other for
+///        ever.
+void addLine(const char *line)
+{
+    const int fd = ::open(g_chainFile, O_WRONLY | O_CREAT | O_APPEND, 0600);
+    if (fd >= 0) {
+        (void)::write(fd, line, std::strlen(line));
+        ::close(fd);
+    }
+    if (++g_order.calls > 20)
+        ::_exit(77);
+}
+
+/// @brief The handler that was there first: repairs the fault, or lets it end the program.
+void earlierHandler(int sig)
+{
+    addLine("earlier\n");
+    if (g_order.earlier == "repairs") {
+        repairingHandler(sig);
+    } else {
+        (void)std::signal(sig, SIG_DFL);
+    }
+}
+
+/// @brief The later one: does as its name in g_order says.
+// NOLINTNEXTLINE(misc-const-correctness): sa_sigaction's type
+void laterHandler(int sig, siginfo_t *info, void *context)
+{
+    addLine("own\n");
+    const struct sigaction &before = g_order.before;
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-union-access): as sigaction() has it
+    const bool isDefault = before.sa_handler == SIG_DFL;
+    // int or unsigned, by platform.
+    const bool takesInfo = (static_cast<unsigned>(before.sa_flags) & unsigned{ SA_SIGINFO }) != 0;
+    if (g_order.own == "repairs") {
+        repairingHandler(sig);
+    } else if (g_order.own == "restores") {
+        (void)::sigaction(sig, &before, nullptr);
+    } else if (g_order.own == "restoresAndRaises") {
+        (void)::sigaction(sig, &before, nullptr);
+        (void)::raise(sig);
+    } else if (g_order.own == "ends" || isDefault) {
+        (void)std::signal(sig, SIG_DFL);
+        (void)::raise(sig);
+    } else if (takesInfo) {
+        before.sa_sigaction(sig, info, context);
+    } else {
+        before.sa_handler(sig);
+    }
+    // NOLINTEND(cppcoreguidelines-pro-type-union-access)
+}
+
+/// @brief Installs the later handler, unless it is "none".
+void installLater()
+{
+    if (g_order.own == "none")
+        return;
+    struct sigaction own = { };
+    own.sa_sigaction = laterHandler; // NOLINT(cppcoreguidelines-pro-type-union-access)
+    own.sa_flags = SA_SIGINFO;
+    for (const int sig : { SIGBUS, SIGSEGV })
+        (void)::sigaction(sig, &own, &g_order.before);
+}
+
+/// @brief With `order WHERE EARLIER OWN CRASH FILE` as @p args from 2: installs a handler that
+///        EARLIER names (none, ends, repairs), and one that OWN names (none, repairs,
+///        restores, restoresAndRaises, ends, calls: what it does with the one before) before
+///        or after the server listens, as WHERE says; then faults three times, if it lives,
+///        before the event loop or in it, as CRASH says (start, loop), and ends with 0. With
+///        CRASH threads, four threads fault at once.
+int runInOrder(QCoreApplication &app, const QStringList &args)
+{
+    g_order.earlier = args.at(4).toLatin1();
+    g_order.own = args.at(5).toLatin1();
+    qstrncpy(static_cast<char *>(g_chainFile), QFile::encodeName(args.at(7)).constData(),
+             sizeof(g_chainFile));
+    g_page = ::mmap(nullptr, kPageSize, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    // Not a sanitizer's own, whose abort() would be a second crash to record.
+    for (const int sig : { SIGBUS, SIGSEGV })
+        (void)std::signal(sig, g_order.earlier == "none" ? SIG_DFL : earlierHandler);
+    const bool before = args.at(3) == QLatin1String("before");
+    if (before)
+        installLater();
+    Sonde::Server server;
+    if (!server.listenLocal(args.at(1)))
+        return 3;
+    if (!before)
+        installLater();
+    if (args.at(6) == QLatin1String("threads")) {
+        std::atomic<bool> go{ false };
+        std::vector<std::thread> threads;
+        threads.reserve(4);
+        for (int i = 0; i < 4; ++i) {
+            threads.emplace_back([&go, i] {
+                while (!go.load()) { }
+                // Each its own place in the page.
+                *std::next(static_cast<volatile int *>(g_page), i) = 1;
+            });
+        }
+        go.store(true);
+        for (std::thread &thread : threads)
+            thread.join();
+        return 0;
+    }
+    if (args.at(6) == QLatin1String("start")) {
+        faultAndGoOn();
+        return 0;
+    }
+    // After the turn on which Sonde's handlers are installed again.
+    QTimer::singleShot(20, &app, faultAndGoOn);
+    return QCoreApplication::exec();
+}
+#endif
+
 /// @brief Where the crash is: its name is looked for in the record's frames.
 Q_NEVER_INLINE void sondeCrashChildFaults()
 {
@@ -281,20 +432,9 @@ int main(int argc, char **argv)
     if (args.size() < 2)
         return 2;
 #if !defined(Q_OS_WIN)
-    const bool once = args.value(2) == QLatin1String("once");
-    if (args.size() == 4 && (once || args.at(2) == QLatin1String("chain"))) {
-        const QByteArray file = QFile::encodeName(args.at(3));
-        std::memcpy(static_cast<char *>(g_chainFile), file.constData(),
-                    std::min<std::size_t>(static_cast<std::size_t>(file.size()),
-                                          sizeof(g_chainFile) - 1));
-        struct sigaction own = { };
-        own.sa_handler = once ? onceHandler : ownHandler;
-        // int or unsigned, by platform.
-        const auto asFlags = [](auto flag) { return static_cast<int>(flag); };
-        own.sa_flags = once ? asFlags(SA_RESETHAND) : 0;
-        for (const int sig : { SIGSEGV, SIGBUS })
-            (void)::sigaction(sig, &own, nullptr);
-    }
+    if (args.size() == 8 && args.at(2) == QLatin1String("order"))
+        return runInOrder(app, args);
+    installChained(args);
 #  if defined(Q_OS_LINUX)
     if (args.size() == 4 && isLinuxWay(args.at(2)))
         installLinuxHandler(args.at(2), args.at(3));
