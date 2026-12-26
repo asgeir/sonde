@@ -29,12 +29,13 @@ instead, and leave this file aside.
   or enough, or turns to something else, stop, and don't offer the tour again in this
   session.
 - **Skip what the user says they know.** Don't explain it anyway.
-- **The user's turns** are offers, not requests. Where a chapter has one, ask in a sentence
-  whether they want it, without the steps: a user who has the steps starts on them, and
-  nothing is recorded until you hand over. If they do, or have said that they want every
-  turn, call `app_handover` first, and only then tell them what to do. If they don't, go
-  on. Once they hand it back, the panel stays, saying "Agent working": close it with
-  `app_handover {"to": "close"}`.
+- **The user's turns** are offers, not requests. Each comes with its question: ask that, and
+  nothing about how it is done, such as a menu or what to click. A user who has the steps
+  starts on them, and nothing is recorded until you hand over. If they say yes, call
+  `app_handover` first, and only then tell them what to do. If they have already said that
+  they want this turn, or every turn, don't ask: hand over when the chapter comes to it. If
+  they don't want it, go on. Once they hand it back, the panel stays, saying "Agent
+  working": close it with `app_handover {"to": "close"}`.
 - **Say what you will change before you change it:** the application is the user's while the
   tour lasts, above all what they set themselves in a turn. A sentence before the call is
   enough; if they have asked you to ask first, ask.
@@ -106,9 +107,9 @@ waiting for the result rather than sleeping.
 - Hovering names the object under the pointer, and what reacted to it.
 - New items go at the end of the table, out of sight. Tell the user, who will look for them.
 
-**User's turn:** they can add an item themselves. `app_handover {"to": "show", "message":
-"Add an item of your own, then press Hand to agent."}`, then `event_wait {"sources":
-["handover"], "timeoutMs": 600000}`. Their steps come back as tool calls; show them.
+**User's turn:** ask "Do you want to add an item yourself?" Then `app_handover {"to":
+"show", "message": "Add an item of your own, then press Hand to agent."}`, then `event_wait
+{"sources": ["handover"], "timeoutMs": 600000}`. Their steps come back as tool calls; show them.
 
 **Guide:** [Driving the application](../../docs/guide/tools.md#driving-the-application)
 
@@ -229,7 +230,8 @@ and [Who closed that window?](../../docs/guide/tools.md#who-closed-that-window)
 - `object_at` at the dial's middle (from `window_screenshot {"object": "levelDial"}`)
 - `input_move {"object": "levelSlider"}`: its answer gives the slider's middle, X and Y
 - `input_drag {"object": "levelSlider", "toX": X + 80, "toY": Y}`: from its middle, 80 to
-  the right. Leave out `x` and `y`: with an `object`, they count from its corner
+  the right. `toX` and `toY` count from the window's corner, as X and Y do. Leave out `x` and
+  `y`: with an `object`, they count from the object's corner
 - The user's turn, below, if they want it: before Reset dial, as only a restart binds the
   dial again
 - `input_click {"object": "resetDialButton"}`, then say that you will move the slider,
@@ -244,7 +246,7 @@ and [Who closed that window?](../../docs/guide/tools.md#who-closed-that-window)
   lists `value` as bound, and the dial stays where it is when the slider moves. A bug of
   this kind is hard to see in the source; Sonde shows it in the running application.
 
-**User's turn:** they can drag the slider before and after Reset dial. `app_handover
+**User's turn:** ask "Do you want to try the slider and the dial yourself?" Then `app_handover
 {"to": "show", "message": "Drag the slider, press Reset dial, drag again. Then press Hand
 to agent."}` and wait on `handover` events, which bring what they did as tool calls. If they
 pressed Reset dial, leave out that click, and if they moved the slider after it, leave out
@@ -326,8 +328,8 @@ another thread.
   blocked, for how long, that it was asked for, and where the main thread is. It is for
   checking what an application, or an agent's own plan, does about a hang.
 
-**User's turn:** they can freeze the window and click in it meanwhile. Take the last sequence
-number first, N. `app_handover {"to": "show", "message": "Choose Freeze for 10 seconds in the
+**User's turn:** ask "Do you want to try a longer freeze yourself?" Then take the last sequence
+number, N. `app_handover {"to": "show", "message": "Choose Freeze for 10 seconds in the
 Tour menu, then click one row after another until the window answers. Then press Hand to
 agent."}`, and tell them the same. Then:
 - `event_wait {"sources": ["stalls"], "sinceSequence": N, "timeoutMs": 600000}` answers while
@@ -377,9 +379,12 @@ and run it: `../../build/sonde run add.js`, then `echo $?`.
 user it is planted, in a sentence that doesn't give it away: removing an item no longer works as it should when the table is
 filtered.
 
-**The user's turn:** they can find the symptom themselves, with `app_handover`; or ask
-you to. Then find the cause with the tools, as you would in any application, and say
-which tool showed what.
+**The user's turn:** ask "Do you want to look for it yourself, or shall I?" If they do,
+`app_handover {"to": "show", "message": "Type berry in the filter, select an item and remove
+it. Then clear the filter, see which items are left, and press Hand to agent."}`. The filter
+matters: with `Ap`, say, the bug doesn't show. Don't say why before the cause is found.
+Then find the cause with the tools, as you would in any application, and say which tool
+showed what.
 
 **Point out,** once it is found: the planted bug is in `removeItem()` in `main.cpp`. With
 a filter typed, the table's row numbers aren't the model's, and the bug skips the
