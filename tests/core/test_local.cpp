@@ -448,6 +448,9 @@ OrderedRun runOrdered(const QStringList &how, bool record)
     env.remove(QStringLiteral("SONDE_CRASH_RECORD"));
     if (!record)
         env.insert(QStringLiteral("SONDE_CRASH_RECORD"), QStringLiteral("0"));
+    // An event loop in a signal handler isn't safe, as ThreadSanitizer says; it is what is tested.
+    if (how.contains(QStringLiteral("spins")))
+        env.insert(QStringLiteral("TSAN_OPTIONS"), QStringLiteral("report_signal_unsafe=0"));
     child.setProcessEnvironment(env);
     child.start(QStringLiteral(SONDE_CRASH_CHILD),
                 QStringList{ n, QStringLiteral("order") } + how + QStringList{ file });
@@ -459,6 +462,21 @@ OrderedRun runOrdered(const QStringList &how, bool record)
     run.recorded = CrashReport::read(CrashReport::path(socketPath(n))).has_value();
     removeLeftovers(n);
     return run;
+}
+
+/// @brief Whether a crash with these arguments of `order` reaches a handler of Sonde's.
+bool sondeSees(const QString &where, const QString &earlier, const QString &own,
+               const QString &when)
+{
+    const bool after = where == QLatin1String("after");
+    // Hands on to nothing.
+    const bool ends = own == QLatin1String("ends") || own == QLatin1String("nests");
+    if constexpr (!kRecordsHandled) {
+        return !ends && earlier == QLatin1String("none") && (after || own == QLatin1String("none"));
+    }
+    // Over Sonde's until the event loop runs, it hides the crash; one installed before
+    // Sonde's takes that out as it is removed.
+    return after ? !ends || when == QLatin1String("loop") : own != QLatin1String("removed");
 }
 
 } // namespace
@@ -475,7 +493,8 @@ TEST_P(CrashOrder, IsTheOneWithoutSondeAndTheCrashIsRecorded)
     const QString earlier = QString::fromStdString(std::get<1>(GetParam()));
     const QString when = QString::fromStdString(std::get<2>(GetParam()));
     for (const char *const does :
-         { "none", "repairs", "restores", "restoresAndRaises", "ends", "calls" }) {
+         { "none", "repairs", "restores", "restoresAndRaises", "ends", "calls", "nests", "removed",
+           "signalsAndRaises", "signalsAndCalls" }) {
         const QString own = QString::fromLatin1(does);
         SCOPED_TRACE(does);
         const OrderedRun without = runOrdered({ where, earlier, own, when }, false);
@@ -484,14 +503,10 @@ TEST_P(CrashOrder, IsTheOneWithoutSondeAndTheCrashIsRecorded)
         EXPECT_EQ(with.code, without.code);
         EXPECT_EQ(with.crashed, without.crashed);
         EXPECT_FALSE(without.recorded);
-        // A handler that hands on to nothing, over Sonde's before the event loop hides the
-        // crash from it.
-        const bool after = where == QLatin1String("after");
-        const bool ends = own == QLatin1String("ends");
-        const bool seen = kRecordsHandled ? !(after && ends && when == QLatin1String("start"))
-                                          : !ends && earlier == QLatin1String("none")
-                        && (after || own == QLatin1String("none"));
-        EXPECT_EQ(with.recorded, with.crashed && seen);
+        // One that jumps out of a fault doesn't say that the application goes on.
+        if (earlier != QLatin1String("jumps")) {
+            EXPECT_EQ(with.recorded, with.crashed && sondeSees(where, earlier, own, when));
+        }
     }
 }
 
@@ -499,12 +514,75 @@ INSTANTIATE_TEST_SUITE_P(
         All, CrashOrder,
         testing::Combine(testing::Values(std::string("before"), std::string("after")),
                          testing::Values(std::string("none"), std::string("ends"),
-                                         std::string("repairs")),
-                         testing::Values(std::string("start"), std::string("loop"))),
+                                         std::string("repairs"), std::string("jumps")),
+                         testing::Values(std::string("start"), std::string("loop"),
+                                         std::string("both"))),
         [](const auto &tested) {
             return std::get<0>(tested.param) + "_" + std::get<1>(tested.param) + "_"
                     + std::get<2>(tested.param);
         });
+
+TEST(CrashRecord, AHandlerInstalledAgainOverSondesEndsTheProcess)
+{
+    // Installed before Sonde's and again after, it has only Sonde's to hand on to.
+    for (const char *const does : { "restores", "restoresAndRaises", "calls", "signalsAndRaises",
+                                    "signalsAndCalls", "ends", "repairs" }) {
+        for (const char *const when : { "start", "loop" }) {
+            SCOPED_TRACE(does);
+            SCOPED_TRACE(when);
+            const QStringList how{ QStringLiteral("twice"), QStringLiteral("none"),
+                                   QString::fromLatin1(does), QString::fromLatin1(when) };
+            const OrderedRun without = runOrdered(how, false);
+            const OrderedRun with = runOrdered(how, true);
+            EXPECT_EQ(with.code, without.code);
+            EXPECT_EQ(with.crashed, without.crashed);
+            EXPECT_TRUE(with.called.startsWith("own\n"));
+            EXPECT_EQ(with.recorded,
+                      with.crashed && kRecordsHandled
+                              && !(how.contains(QStringLiteral("ends"))
+                                   && how.contains(QStringLiteral("start"))));
+        }
+    }
+}
+
+TEST(CrashRecord, AnIgnoredSignalUnderTheApplicationsHandlerEndsTheProcess)
+{
+    // Its handler calls the one before it: Linux ends a fault that is ignored. macOS repeats it
+    // for ever, without Sonde too.
+    if constexpr (kRecordsHandled) {
+        const OrderedRun run =
+                runOrdered({ QStringLiteral("after"), QStringLiteral("ignored"),
+                             QStringLiteral("signalsAndCalls"), QStringLiteral("loop") },
+                           true);
+        EXPECT_TRUE(run.crashed) << run.code;
+        EXPECT_TRUE(run.recorded);
+    }
+}
+
+TEST(CrashRecord, AHandlerThatOnlyReturnsToItsCallerLeavesTheRecord)
+{
+    // The application's calls the one before it, which logs and returns, and then ends.
+    if constexpr (kRecordsHandled) {
+        const OrderedRun run =
+                runOrdered({ QStringLiteral("after"), QStringLiteral("logs"),
+                             QStringLiteral("callsAndEnds"), QStringLiteral("loop") },
+                           true);
+        EXPECT_EQ(run.called, "own\nearlier\n");
+        EXPECT_TRUE(run.crashed);
+        EXPECT_TRUE(run.recorded);
+    }
+}
+
+TEST(CrashRecord, AHandlerThatRunsAnEventLoopLeavesTheRecord)
+{
+    // A crash dialog: the event loop's turn is no sign that the application goes on.
+    const OrderedRun run = runOrdered({ QStringLiteral("before"), QStringLiteral("spins"),
+                                        QStringLiteral("none"), QStringLiteral("start") },
+                                      true);
+    EXPECT_EQ(run.called, "earlier\n");
+    EXPECT_EQ(run.code, 1);
+    EXPECT_EQ(run.recorded, kRecordsHandled);
+}
 
 TEST(CrashRecord, ThreadsThatCrashTogetherLeaveOneRecordAndTheProcessEnds)
 {
