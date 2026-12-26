@@ -16,7 +16,7 @@ FROM fedora:44
 
 # procps-ng: a test compares with ps
 RUN dnf install -y --setopt=install_weak_deps=False \
-        gcc-c++ cmake ninja-build git-core python3 procps-ng dejavu-sans-fonts \
+        gcc-c++ cmake ninja-build git-core python3 procps-ng gdb dejavu-sans-fonts \
         qt6-qtbase-devel qt6-qtbase-private-devel \
         qt6-qtdeclarative-devel qt6-qtdeclarative-private-devel \
         qt6-qtshadertools-devel qt6-qtsvg-devel \

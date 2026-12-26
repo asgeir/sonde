@@ -11,6 +11,7 @@
 
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
 #include <QtCore/QThread>
 #include <QtNetwork/QLocalSocket>
@@ -152,6 +153,21 @@ protected:
 
 } // namespace
 
+namespace {
+
+/// @brief Every stall event so far, for a failure's message: what the stall said, and its data.
+std::string describeEvents(const QList<Event> &events)
+{
+    std::string text;
+    for (const Event &e : events) {
+        text += e.message.toStdString() + " "
+                + QJsonDocument(e.data).toJson(QJsonDocument::Compact).toStdString() + "\n";
+    }
+    return text.empty() ? "no stall events" : text;
+}
+
+} // namespace
+
 TEST_F(FreezeTest, ItAnswersFirstThenFreezesTheMainThread)
 {
     constexpr int kMs = 1500;
@@ -160,7 +176,8 @@ TEST_F(FreezeTest, ItAnswersFirstThenFreezesTheMainThread)
     ASSERT_TRUE(call.text.startsWith(QStringLiteral("Freezing the main thread for 1500 ms")))
             << call.text.toStdString();
     // The answer came while the main thread was free, not after the freeze.
-    EXPECT_LT(call.answeredAfterMs.load() * 3, kMs) << call.answeredAfterMs.load();
+    EXPECT_LT(call.answeredAfterMs.load() * 3, kMs) << call.answeredAfterMs.load() << "\n"
+                                                    << describeEvents(events);
 
     // The stall that ended is the freeze's: one that lasted about as long.
     const auto ended = [this] {
@@ -177,9 +194,11 @@ TEST_F(FreezeTest, ItAnswersFirstThenFreezesTheMainThread)
     // The event while it lasted comes from the sampler's thread, so this connection may get
     // it after the one that ends the stall.
     ASSERT_TRUE(waitUntil([&] { return ended() != events.cend() && ongoing() != events.cend(); },
-                          10000));
+                          10000))
+            << describeEvents(events);
     const Event stall = *ended();
-    EXPECT_EQ(stall.data.value(QStringLiteral("cause")).toString(), QStringLiteral("app_freeze"));
+    EXPECT_EQ(stall.data.value(QStringLiteral("cause")).toString(), QStringLiteral("app_freeze"))
+            << describeEvents(events);
     EXPECT_TRUE(stall.message.startsWith(QStringLiteral("app_freeze: The main thread was")))
             << stall.message.toStdString();
     // The event while it lasted says so too.
