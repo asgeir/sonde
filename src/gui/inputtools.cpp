@@ -2220,17 +2220,17 @@ void installMouseTools(Server &server)
             QStringLiteral("Move the pointer (hover) to a window coordinate or an object."),
             pointerSchema({ }), mouseMove);
     addTool(server, "input_drag", "Drag",
-            QStringLiteral("Press, move in steps, and release: for sliders, scrollbars, "
-                           "splitters, selections and dragging items. A drag the application "
-                           "starts (QDrag) is carried to the end and released there, "
-                           "except on Windows and macOS."),
+            QStringLiteral("Press, move, release: for sliders, scrollbars, splitters, "
+                           "selections, dragging items. A drag the application starts (QDrag) "
+                           "is dropped at the end, except on Windows and macOS."),
             pointerSchema({
                     { QStringLiteral("toObject"),
                       Schema::property(JsonType::String, QStringLiteral("End spec.")) },
                     { QStringLiteral("toX"),
-                      Schema::property(JsonType::Number, QStringLiteral("End X.")) },
+                      Schema::property(JsonType::Number,
+                                       QStringLiteral("End X in 'toObject' or window.")) },
                     { QStringLiteral("toY"),
-                      Schema::property(JsonType::Number, QStringLiteral("End Y.")) },
+                      Schema::property(JsonType::Number, QStringLiteral("End Y, likewise.")) },
                     { QStringLiteral("button"),
                       Schema::enumProperty({ QStringLiteral("left"), QStringLiteral("right"),
                                              QStringLiteral("middle") },

@@ -1250,7 +1250,9 @@ its centre); see [Coordinates and screenshots](#coordinates-and-screenshots).
 - `input_drag` presses at the start, moves to the end (`toX`, `toY`, or
   `toObject`'s centre) in `steps` moves (10 by default), and releases: for
   sliders, scroll bars, splitters, selections and dragging items within the
-  application. A drag the application starts with `QDrag::exec()` is
+  application. `toX` and `toY` count from the top-left corner of `toObject`, or of
+  the window without one, even when `x` and `y` are within `object`: to end at a point in
+  the same object, name it in both. A drag the application starts with `QDrag::exec()` is
   carried to the end and released there, as a person's is, where Qt runs
   the drag loop itself, as on X11, but not on Windows or macOS ([Limitations](reference.md#limitations)). The reply says which
   it was: "No QDrag started" for a slider or a selection, or "The

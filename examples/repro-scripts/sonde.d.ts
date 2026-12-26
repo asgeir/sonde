@@ -197,9 +197,9 @@ interface InputDragArgs {
     steps?: number;
     /** End spec. */
     toObject?: string;
-    /** End X. */
+    /** End X in 'toObject' or window. */
     toX?: number;
-    /** End Y. */
+    /** End Y, likewise. */
     toY?: number;
     /** Up to 10 points on the way: {object} or {x, y}, holdMs to stay; after one, also in a menu it opens. */
     via?: unknown[];
@@ -210,7 +210,7 @@ interface InputDragArgs {
     /** Y in 'object' or window. */
     y?: number;
 }
-/** Press, move in steps, and release: for sliders, scrollbars, splitters, selections and dragging items. A drag the application starts (QDrag) is carried to the end and released there, except on Windows and macOS. */
+/** Press, move, release: for sliders, scrollbars, splitters, selections, dragging items. A drag the application starts (QDrag) is dropped at the end, except on Windows and macOS. */
 declare function input_drag(args?: InputDragArgs): SondeResult;
 
 interface InputMoveArgs {
