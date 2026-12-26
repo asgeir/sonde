@@ -27,6 +27,7 @@ and tour)" (2026-12-08) was merged.
 | 8 | 1–11 | The guide stopping the application, after chapter 11 | 19 | 10.2 | $1.14 + $0.13 |
 | 9 | 1–11, then 8 and 9 again | The guide stopping the application | 24 | 18.3 | $1.36 + $0.53 |
 | 10 | 1–9 | The user stopping, with chapter 10 agreed but not given | 24 | 11.6 | $1.15 + $0.35 |
+| 11 | 1–11, with 11 before 10 | The guide stopping the application | 18 | 10.4 | $1.07 + $0.26 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
@@ -45,6 +46,9 @@ shortcut triggers (0154)" (2026-12-25): [below](#runs-8-and-9-after-1250).
 
 Run 10 was later the same day, on master after "Fix what tour runs 8 and 9 found"
 (2026-12-25): [below](#run-10-the-new-wording).
+
+Run 11 was on 26 December 2026, on master after "Fix what tour run 10 found" (2026-12-25):
+[below](#run-11-the-users-own-freeze).
 
 Between the runs the harness changed:
 - **After run 1:** the user agent got the guide's tool calls as one line each, as
@@ -394,6 +398,32 @@ What it found, checked in the transcripts or by trying it. All are fixed in "Fix
 Partly the harness: the user agreed to chapter 10 and said `[stop]` in the same message, which
 ended the run. Its part now says that `[stop]` ends the test at once.
 
+## Run 11: the user's own freeze
+
+It gave every chapter, and what run 10's fixes were for mostly worked:
+- **The user clicked during a freeze.** They started it from the Tour menu, and clicked
+  Blackberry while the window was frozen. It was selected afterwards. The `stalls` events gave
+  9.9 s and named `freezeOnPurpose()`.
+- **The guide said what it would change** before nearly every change.
+- **Chapter 8 went as written:** the user saw the whole chart climb, and the guide took its
+  screenshot after the recording.
+- **Chapter 11's advice on the filter helped,** in the first run to need it. The user tried
+  `Ap`, with which the table's row numbers are the model's, and saw nothing wrong. The guide
+  said why, and suggested `berry`, with which the user found the bug.
+
+What it found, checked in the transcripts. All but the drag's description are fixed in "Fix
+what tour run 11 found" (2026-12-26), which no run has tried yet:
+- **The guide gave chapter 9's steps with its offer,** so the user started before the
+  hand-over, and their steps weren't recorded. The tour said to offer a turn without its
+  steps, which wasn't enough. Each turn now comes with the question to ask. No guide has yet
+  handed the window over for the freeze.
+- **The first drag of chapter 7 missed the slider.** With an `object`, `input_drag` counts `x`
+  and `y` from the object's corner, but `toX` and `toY` from the window's. The guide gave all four
+  from the object's. `TOUR.md` now says which is which; the tool's description doesn't
+  ([rough edges](../rough-edges.md)).
+- **The filter's advice came after the user's first try.** The hand-over's message now names the
+  filter.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,
@@ -409,6 +439,11 @@ ended the run. Its part now says that `[stop]` ends the test at once.
   chapter 2's, and said that run 9 left out chapter 10, which it gave. Since "Fix what tour runs
   8 and 9 found" (2026-12-25), a hand-over's message says its chapter, and so does the call of a
   chapter that lists only one.
+- It said that run 11 left out chapter 10, which the guide gave after chapter 11: every call after
+  the bug was planted counted as looking for it. Since "Fix what tour run 11 found"
+  (2026-12-26), a call that says its chapter by itself counts there too.
+  It also had chapter 3's hand-over, which was the guide's own idea, in chapter 9: a call that
+  only follows another chapter's turn now counts for less.
 - The user agent acted on its own as well as at hand-overs: in run 1 it added an item
   before the guide handed it the window, so Sonde didn't record its steps as the user's.
 - A run takes 5 to 10 minutes, not the hour the trial run with a person took, and costs

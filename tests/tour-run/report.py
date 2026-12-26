@@ -224,6 +224,11 @@ def plants_bug(call):
             and "plantBugAction" in str(call.arguments.get("object")))
 
 
+def hands_over(call):
+    """Whether @p call hands the window over, or waits for the user to hand it back."""
+    return call.tool == "app_handover" or call.arguments.get("sources") == ["handover"]
+
+
 def assign_chapters(calls, chapters):
     """Gives each call its chapter: the path through the chapters that matches the most
     listed calls, where moving to another chapter has a cost, and what the guide said last
@@ -235,9 +240,12 @@ def assign_chapters(calls, chapters):
     def worth(call, at):
         listed = [c.number for c in chapters if c.lists(call)]
         matches = chapters[at].number in listed
-        # One that only this chapter lists says twice as much.
+        # One that only this chapter lists says twice as much, unless it only follows a turn:
+        # the guide may hand over on its own in a chapter without one, and check the same.
+        telling = len(listed) == 1 and (hands_over(call) or any(
+            e.matches(call) for e in chapters[at].expected))
         return (SETTLES * (settles(call, chapters) == chapters[at].number)
-                + matches * (2 if len(listed) == 1 else 1)
+                + matches * (2 if telling else 1)
                 + SAID_BONUS * (call.said == chapters[at].number))
 
     best = [worth(calls[0], at) for at in numbers]
@@ -262,8 +270,8 @@ def assign_chapters(calls, chapters):
     planted = next((i for i, c in enumerate(calls) if plants_bug(c)), len(calls))
     for call in calls[planted:]:
         # Looking for the bug takes calls of the other chapters: they are the bug's chapter's,
-        # unless the guide says it went on to another.
-        call.chapter = call.said or next(
+        # unless the call alone says its chapter, or the guide says it went on to another.
+        call.chapter = settles(call, chapters) or call.said or next(
             (c.number for c in chapters if any(e.matches(calls[planted]) for e in c.expected)),
             call.chapter)
     for call in calls:  # reading TOUR.md and starting the application

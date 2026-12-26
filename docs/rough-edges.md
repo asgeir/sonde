@@ -12,6 +12,14 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-26: `input_drag` doesn't say that its end counts from the window.** With an
+  `object`, `x` and `y` count from the object's corner, but `toX` and `toY` from the window's,
+  unless there is a `toObject`. Their descriptions are only "End X." and "End Y.". A guide agent
+  in the tour sent `{"object": "levelSlider", "x": 167, "y": 21.5, "toX": 247, "toY": 21.5}`,
+  all four counted from the slider, and the drag missed it. The answer said so, and gave both points in
+  the window. Fix: "End X in 'toObject' or window.", as `x` has it, with as many bytes cut
+  elsewhere: the tool list's budget is used up.
+
 - **2026-12-25: a crash while the application starts leaves no record, and the guide doesn't
   say so.** Sonde puts its crash handlers in on the main thread's first turn of its event
   loop, so that an application that installs its own as it starts keeps them. With
