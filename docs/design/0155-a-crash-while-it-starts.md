@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-26 |
 | **Updated** | 2026-12-26 |
+| **Implemented in** | "Record a crash while the application starts (0155)" (2026-12-26) |
 | **Updates** | [0139](0139-saying-that-the-application-crashed.md) (when Sonde's crash handler goes in, and how it hands a signal on) |
 | **Related** | [0147](0147-unwinding-a-crash-afterwards.md) (the stack in the record), [0153](0153-the-call-that-crashed-it.md) (the call that a crash cuts off says it), [rough edges](../rough-edges.md#open) (2026-12-25) |
 
@@ -165,11 +166,40 @@ Linux and macOS, and under the sanitizers.
 - **Intercepting `sigaction()`,** as the sanitizers do. It would close the gap, but changes how the
   application's own calls behave, for one rare case.
 
+## Implementation notes
+
+In "Record a crash while the application starts (0155)" (2026-12-26):
+
+- **Sonde's handler stays on top until a fault is dealt with.** D2 leaves the record in place
+  when a handler has put another in its own place. That other one may repair the fault, and an
+  application that lives on would have had a record of a crash. So Sonde's goes over it once
+  more, and calls it next.
+- **Each thread has its own place in the order.** Two threads may crash at once. With one place
+  for all, the second would have got the default action, and ended the process while the first
+  one's crash reporter was at work. Sixteen threads have a place; one more gets the default
+  action.
+- **A handler that calls Sonde's itself stays installed** if the one below repairs the fault,
+  as it would have without Sonde.
+- **What a repaired fault leaves:** at the event loop's first turn, Sonde's goes over that
+  handler once more, so such an application may pay for two records, not one. `uninstall()` can
+  leave Sonde's below a handler of the application's; it then writes nothing, and hands on.
+- **The combinations became 72:** a handler installed before Sonde listens too, and an earlier
+  one that repairs. Each runs with the record and without, and has to call the same handlers in
+  the same order and end the same way. The handler from before this design fails 7 of the 12
+  groups on Linux, and the test of four threads that crash together. On macOS they pass as well,
+  with nothing to change there.
+- **The open question, the stack:** built with GCC's `-O2` on 64-bit Arm, Sonde's handler keeps
+  624 bytes while others run, where it kept 912, since what writes the record and the log is no
+  longer inlined into it. With Sonde's called twice inside each other that is 1,248 bytes, 336
+  more than before.
+
+KCrash's and Breakpad's own handlers weren't tried, only ones that do what they do.
+
 ## Open questions
 
 - Whether the handler's stack is enough when three handlers are called inside each other: on
   an alternate stack of the application's that is small, each adds its frame. To measure when
-  implementing.
+  implementing. *Measured:* see the implementation notes.
 
 ## References
 

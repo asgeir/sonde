@@ -11,8 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Recording a crash while the application starts**
-  ([0155](design/0155-a-crash-while-it-starts.md)): accepted, to be implemented.
+Nothing: the next item is below.
 
 ## Next
 

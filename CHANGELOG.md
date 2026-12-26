@@ -5,13 +5,23 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Changed
+
+- **A crash while the application starts is recorded,** from the moment Sonde listens: before,
+  only from the event loop's first turn. The call in progress, `sonde status` and the
+  application's log then say that it crashed, and where. The handlers that the application has
+  of its own are called as before
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed), design 0155).
+
 ### Fixed
 
 - **`input_drag` says what its end counts from:** `toX` and `toY` from `toObject`, or from the
   window without one, also when `x` and `y` are within `object`
   ([driving the application](docs/guide/tools.md#driving-the-application)).
-- **The guide says that a crash while the application starts leaves no record,** and what to do
-  instead ([the application crashed](docs/guide/agent-loop.md#the-application-crashed)).
+- **A crash that an application's handler passes back to an earlier one is recorded.** With two
+  handlers from before Sonde's, where the later puts the earlier back, as Breakpad's and Qt
+  Test's do, Sonde took the fault for repaired and removed the record
+  ([the application crashed](docs/guide/agent-loop.md#the-application-crashed), design 0155).
 
 ## 1.26.0 (2026-12-26)
 
