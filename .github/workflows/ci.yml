@@ -10,6 +10,8 @@
 #           versions the pre-push hook uses
 #   no-rtti the libraries, programs and tests built as an application without RTTI or
 #           exceptions builds them (-fno-rtti -fno-exceptions), then the unit and smoke tests
+#   gcc     everything built optimised with the newest GCC (Fedora's), then the unit tests, in a
+#           container (tests/gcc/Dockerfile): the other Linux jobs build Debug with an older one
 #   chaos   the chaos test, in a disposable container (design 0029)
 #   fuzz    builds the fuzzers and runs each on its seeds (tests/fuzz/run.py --seeds): that they
 #           build and their checks hold, not a search for new inputs
@@ -463,6 +465,23 @@ jobs:
         if: needs.changes.outputs.code != 'true'
         run: cmake --build build
 
+  # A newer GCC than the runners' and Debian's, and an optimised build: a false warning that
+  # only GCC 16 gives, and only when it optimises, stopped an optimised build on Fedora 44
+  # from 1.23.0 until 1.25.0, and no job here noticed.
+  gcc:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: docker build -t sonde-gcc tests/gcc
+
+      - name: Build optimised with the newest GCC, and run the unit tests
+        run: docker run --rm --init -v "$PWD":/src:ro -v sonde-gcc-build:/build sonde-gcc
+
   chaos:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -578,7 +597,7 @@ jobs:
   # its `if` is never expanded, so its checks (test (Linux, ...) and so on) never report.
   ci-ok:
     if: always()
-    needs: [changes, test, lint, no-rtti, chaos, fuzz, docker, tsan]
+    needs: [changes, test, lint, no-rtti, gcc, chaos, fuzz, docker, tsan]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

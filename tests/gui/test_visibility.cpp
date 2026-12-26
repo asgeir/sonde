@@ -76,8 +76,9 @@ class InTheSamePlace : public Base
 {
 public:
     using Base::Base;
-    /// @brief The place.
-    static void *operator new(std::size_t size)
+    /// @brief The place. Not inlined: GCC 16 warned that it is never allocated, although
+    ///        nothing frees it.
+    SONDE_TEST_NOINLINE static void *operator new(std::size_t size)
     {
         alignas(std::max_align_t) static std::array<std::byte, 256> place;
         return size <= place.size() ? place.data() : nullptr;

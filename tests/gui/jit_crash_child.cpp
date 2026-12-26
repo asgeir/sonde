@@ -21,7 +21,8 @@ public:
     /// @brief Faults.
     Q_INVOKABLE void crash()
     {
-        volatile int *nothing = nullptr;
+        // The pointer is volatile too: a compiler that knows it is null may leave the call out.
+        volatile int *volatile nothing = nullptr;
         *nothing = 1; // NOLINT(clang-analyzer-core.NullDereference): the point of the program
     }
 };

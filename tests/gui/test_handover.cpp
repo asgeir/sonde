@@ -135,6 +135,11 @@ TEST_F(GuiTest, HandoverPanelInAQuickWindow)
     const QString tree = text(QStringLiteral("object_tree"),
                               { { QStringLiteral("root"), QStringLiteral("quickWin") } });
     EXPECT_FALSE(tree.contains(QStringLiteral("sondeHandover"))) << tree.toStdString();
+    // The panel's Column places its children just before a frame: until then the button is
+    // elsewhere, and a press there would miss it.
+    auto *handBack = panel->findChild<QQuickItem *>(QStringLiteral("sondeHandoverButton"));
+    ASSERT_TRUE(handBack);
+    ASSERT_TRUE(waitUntil([handBack] { return handBack->y() > 0; }));
     const QPointF centre = panel->mapToScene(QPointF(panel->width() / 2, panel->height() / 2));
     const QString at = text(QStringLiteral("object_at"),
                             { { QStringLiteral("window"), QStringLiteral("Quick Window") },
@@ -143,8 +148,6 @@ TEST_F(GuiTest, HandoverPanelInAQuickWindow)
     EXPECT_FALSE(at.contains(QStringLiteral("sondeHandover"))) << at.toStdString();
 
     // The user presses "Hand to agent".
-    auto *handBack = panel->findChild<QQuickItem *>(QStringLiteral("sondeHandoverButton"));
-    ASSERT_TRUE(handBack);
     const QPointF press =
             handBack->mapToScene(QPointF(handBack->width() / 2, handBack->height() / 2));
     QTest::mouseClick(quick.get(), Qt::LeftButton, { }, press.toPoint());

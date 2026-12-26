@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-11-30 |
-| **Updated** | 2026-12-01 |
+| **Updated** | 2026-12-26 |
 | **Implemented in** | "Add continuous integration on Linux, macOS and Windows" (2026-11-30), with the fixes in the implementation notes (2026-11-30 to 2026-12-01) |
 | **Updates** | [0014](0014-code-style-and-hooks.md) |
 | **Updated by** | [0032](0032-threadsanitizer-in-ci.md) (ThreadSanitizer, weekly), [0097](0097-faster-checks.md) (faster checks) |
@@ -189,6 +189,15 @@ they fail instead.
   included. `ci.yml` now runs on `pull_request` and on pushes to `master`.
   A branch is checked once it has a pull request; tsan.yml still runs on
   every push, since it has no `pull_request` trigger.
+- **A job with the newest GCC, optimised,** `gcc`, added in "Build with GCC 16,
+  optimised, in CI" (2026-12-26). The Linux jobs built Debug with Ubuntu's and
+  Debian's GCC (13 and 14), so a false warning that GCC 16 gives only when it
+  optimises stopped Fedora 44's builds from 1.23.0 until 1.25.0, unseen here. It
+  uses a Fedora container ([tests/gcc](../../tests/gcc/Dockerfile)), as Fedora
+  has a new GCC first and its own Qt built with it, and runs the unit tests too:
+  no other job runs them optimised on Linux. It found tests that relied on a
+  Debug build, and a race in the hand-over panel's test. It has no compiler
+  cache; the job runs beside longer ones.
 
 ## Decisions
 

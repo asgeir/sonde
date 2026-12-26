@@ -915,6 +915,19 @@ CI ([design 0104](../design/0104-adopting-the-project-workflow.md)):
   clang-tidy finds things in Qt 6.8's headers that it doesn't in 6.12's. The
   volume keeps the build and clang-tidy's cache between runs.
 
+A third kind is rarer: GCC gives some warnings only when it optimises, and a new
+GCC has new ones, a few of them false. Each would stop the build of a user with
+that GCC, so CI's gcc job builds everything optimised with Fedora's GCC 16 and
+runs the unit tests. When it fails, [tests/gcc/Dockerfile](../../tests/gcc/Dockerfile)
+does the same here:
+
+```bash
+docker build -t sonde-gcc tests/gcc
+docker run --rm -v "$PWD":/src:ro -v sonde-gcc-build:/build sonde-gcc
+```
+
+Write the code so that GCC sees what it missed, rather than turning the warning off.
+
 If you touched parsing, number conversion or object lifetimes, also run the
 [sanitizers](#sanitizers). If you touched the HTTP parser, dispatch or JSON
 conversion, run the [fuzzers](#fuzzing) for a few minutes too.
@@ -952,6 +965,7 @@ expand a skipped matrix job, so `test (Linux, ...)` never reports when it is ski
 | test | `tools/check.py test` (build, unit tests, and the smoke test with and without `SONDE_THREADED=1` side by side; on Windows one after the other, with `SONDE_SMOKE_SERIAL=1`, as side by side they starved each other there ([0097](../design/0097-faster-checks.md#implementation-notes))), then the package test (`tests/package_test.py`), again with a shared build on Linux; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
 | packages | the libraries in Debug, Release beside them, and shared, each with the package test | Windows with Qt 6.8 and MSVC |
 | lint | design documents, changelog and secrets, format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
+| gcc | everything built optimised (`RelWithDebInfo`) with the newest GCC, then the unit tests ([the newest GCC](#before-you-ask-for-review)) | Fedora 44 with its Qt 6.11 and GCC 16, in a container |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
 | fuzz | the [fuzzers](#fuzzing) built, and each run on its seeds (`tests/fuzz/run.py --seeds`) | Linux, in a container |
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
