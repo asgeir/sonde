@@ -2,7 +2,7 @@
 
 # Troubleshooting, limitations and environment variables
 
-Read this for a call that fails or isn't answered, something Sonde can't do, or what an environment variable does. Sections of Sonde's guides, as of Sonde 1.25.0.
+Read this for a call that fails or isn't answered, something Sonde can't do, or what an environment variable does. Sections of Sonde's guides, as of Sonde 1.26.0.
 
 ## Troubleshooting
 
@@ -11,7 +11,7 @@ Read this for a call that fails or isn't answered, something Sonde can't do, or 
 Check that the application printed no Sonde warning at startup. If you used
 `listenFromEnvironment()`, check that the variable is set in the application's
 environment, not just in your shell. Test the endpoint with the curl commands
-in [Trying it by hand](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/using.md#trying-it-by-hand).
+in [Trying it by hand](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/using.md#trying-it-by-hand).
 
 ### `listenLocal()` fails with "in use by another process"
 
@@ -26,7 +26,7 @@ The refused copy also leaves a record of it beside the socket, `<socket>.refused
 its user. It holds the two process ids and the time. `sonde-bridge` and `sonde
 status` read it to say which copy couldn't listen, and ignore it once that copy
 has ended; the next copy that listens on the name removes it
-([design 0105](https://github.com/asgeir/sonde/blob/v1.25.0/docs/design/0105-a-name-another-copy-holds.md)).
+([design 0105](https://github.com/asgeir/sonde/blob/v1.26.0/docs/design/0105-a-name-another-copy-holds.md)).
 
 ### HTTP requests get 400 "Missing Mcp-Session-Id header" or 404 "Session not found"
 
@@ -190,17 +190,17 @@ optional.
 
 | Variable | Read by | Effect |
 |----------|---------|--------|
-| `SONDE_HTTP` | `listenFromEnvironment()` | Listen for HTTP on a port, or `host:port`; `{instance}` picks a port for this build ([Step 3](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/using.md#step-3-switch-it-on)) |
-| `SONDE_LOCAL` | `listenFromEnvironment()` | Listen on a local socket with this name; may contain `{instance}` ([Step 3](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/using.md#step-3-switch-it-on)) |
-| `SONDE_TOKEN` | `listenFromEnvironment()` | Require `Authorization: Bearer <token>` on HTTP requests ([Security](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/reference.md#security)) |
-| `SONDE_PROFILE` | `listenFromEnvironment()`, `sonde start` | `full` (the default), `observe` or `monitor`: what the listeners' clients may do ([profiles](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/tools.md#profiles-an-endpoint-that-only-watches)) |
-| `SONDE_THREADED` | every `Server` created without a threading argument | `1`: start in WorkerThread mode, as `Server(ServerThreading::WorkerThread)` does ([Step 3](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/using.md#step-3-switch-it-on)) |
+| `SONDE_HTTP` | `listenFromEnvironment()` | Listen for HTTP on a port, or `host:port`; `{instance}` picks a port for this build ([Step 3](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/using.md#step-3-switch-it-on)) |
+| `SONDE_LOCAL` | `listenFromEnvironment()` | Listen on a local socket with this name; may contain `{instance}` ([Step 3](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/using.md#step-3-switch-it-on)) |
+| `SONDE_TOKEN` | `listenFromEnvironment()` | Require `Authorization: Bearer <token>` on HTTP requests ([Security](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/reference.md#security)) |
+| `SONDE_PROFILE` | `listenFromEnvironment()`, `sonde start` | `full` (the default), `observe` or `monitor`: what the listeners' clients may do ([profiles](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/tools.md#profiles-an-endpoint-that-only-watches)) |
+| `SONDE_THREADED` | every `Server` created without a threading argument | `1`: start in WorkerThread mode, as `Server(ServerThreading::WorkerThread)` does ([Step 3](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/using.md#step-3-switch-it-on)) |
 | `SONDE_NON_NATIVE_DIALOGS` | `installStandardTools()` | `1`: use Qt's own file and colour dialogs, which the tools can reach ([Native dialogs](driving.md#native-dialogs)) |
-| `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](events.md#where-the-main-thread-was-stack-samples)), nor of focus changes, windows and watched signals ([which code did it](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/tools.md#which-code-did-it)); `main`: only the main thread's, none of the other threads ([every thread](events.md#a-stall-that-lasts-and-every-thread)) |
+| `SONDE_STACK_SAMPLES` | `Server` | `off`: take no stack samples of stalls ([stack samples](events.md#where-the-main-thread-was-stack-samples)), nor of focus changes, windows and watched signals ([which code did it](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/tools.md#which-code-did-it)); `main`: only the main thread's, none of the other threads ([every thread](events.md#a-stall-that-lasts-and-every-thread)) |
 | `SONDE_CRASH_RECORD` | `Server` (Linux, macOS) | `0`: don't record a fatal signal beside the local socket ([the application crashed](connecting.md#the-application-crashed)) |
 | `SONDE_STACK_SAMPLES_SIGNAL` | `Server` (Linux) | The signal to sample the main thread with, instead of `SIGURG` (or `SIGRTMIN + 3` when the application handles `SIGURG`); no other is tried ([stack samples](events.md#where-the-main-thread-was-stack-samples)) |
-| `SONDE_ACTIVATE_INSIDE_QT` | `input_keys`, `input_text`, `input_drag` | `0` stops the keyboard tools and `input_drag` making a window active inside Qt when the application is in the background, for an application that misbehaves when its window gains and loses focus. They then act on the inactive window, and say what that changed (designs [0079](https://github.com/asgeir/sonde/blob/v1.25.0/docs/design/0079-activating-a-window-inside-qt.md) and [0141](https://github.com/asgeir/sonde/blob/v1.25.0/docs/design/0141-a-drag-from-the-background.md), [tools.md](driving.md#when-the-window-isnt-active)) |
-| `SONDE_TRACE` | `Server` | A file to write every request the server receives and every reply it sends to, one JSON line each (`ms`, `kind`, `session`, `message`), with images from replies saved in a folder beside it (`session.jsonl` → `session-images/`). An existing trace is added to: each start of the application writes a `start` line with its process id and the time, and `ms` counts from there. For walkthroughs and demonstrations; it holds whatever the tools read, so debug builds only (design [0056](https://github.com/asgeir/sonde/blob/v1.25.0/docs/design/0056-a-website-for-people-and-agents.md)) |
+| `SONDE_ACTIVATE_INSIDE_QT` | `input_keys`, `input_text`, `input_drag` | `0` stops the keyboard tools and `input_drag` making a window active inside Qt when the application is in the background, for an application that misbehaves when its window gains and loses focus. They then act on the inactive window, and say what that changed (designs [0079](https://github.com/asgeir/sonde/blob/v1.26.0/docs/design/0079-activating-a-window-inside-qt.md) and [0141](https://github.com/asgeir/sonde/blob/v1.26.0/docs/design/0141-a-drag-from-the-background.md), [tools.md](driving.md#when-the-window-isnt-active)) |
+| `SONDE_TRACE` | `Server` | A file to write every request the server receives and every reply it sends to, one JSON line each (`ms`, `kind`, `session`, `message`), with images from replies saved in a folder beside it (`session.jsonl` → `session-images/`). An existing trace is added to: each start of the application writes a `start` line with its process id and the time, and `ms` counts from there. For walkthroughs and demonstrations; it holds whatever the tools read, so debug builds only (design [0056](https://github.com/asgeir/sonde/blob/v1.26.0/docs/design/0056-a-website-for-people-and-agents.md)) |
 | `SONDE_QML_DEBUG` | `Sonde::Quick` | `0`, `off`, `false` or `no`: don't start the QML debug service `qml_binding` uses ([qml_binding](qml.md#is-it-still-bound-qml_binding)) |
 | `SONDE_QML_LIBRARY` | `Sonde::Quick` | The project's QML template library, instead of the `.sonde/qml/` found above the executable or working directory ([templates](qml.md#saved-windows-templates)) |
 | `SONDE_TRUST_FILE` | `Sonde::Quick` | The trust file, instead of `~/.config/sonde/trust.json` ([templates](qml.md#saved-windows-templates)) |
@@ -209,16 +209,16 @@ optional.
 
 | Variable | Read by | Effect |
 |----------|---------|--------|
-| `SONDE_URL` | `sonde` calling tools (`call`, `tools`, `describe`) | The HTTP endpoint to call, instead of the one `.sonde/config.json` gives ([Trying it by hand](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/using.md#trying-it-by-hand)) |
+| `SONDE_URL` | `sonde` calling tools (`call`, `tools`, `describe`) | The HTTP endpoint to call, instead of the one `.sonde/config.json` gives ([Trying it by hand](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/using.md#trying-it-by-hand)) |
 | `SONDE_LOCAL` | `sonde` calling tools | The local socket to call, as `--local` does, when neither `--url` nor `SONDE_URL` is given ([agent-loop.md](connecting.md#3-choose-how-the-agent-connects)) |
 | `SONDE_TOKEN` | `sonde` calling tools | The bearer token to send; `--token` takes precedence |
 | `SONDE_QML_LIBRARY`, `SONDE_TRUST_FILE` | `sonde trust` (and the trust file, `sonde migrate`) | As in the application, so `sonde` reads and writes where the application does |
 
 `sonde start` sets `SONDE_HTTP` and `SONDE_LOCAL` for the application from
-`.sonde/config.json` ([agent-loop.md](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/agent-loop.md)). `sonde-bridge` reads
+`.sonde/config.json` ([agent-loop.md](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/agent-loop.md)). `sonde-bridge` reads
 none: it takes the socket name as an argument.
 
-**Developing Sonde itself** (see [developing.md](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/developing.md)):
+**Developing Sonde itself** (see [developing.md](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/developing.md)):
 
 | Variable | Read by | Effect |
 |----------|---------|--------|
@@ -228,5 +228,5 @@ none: it takes the socket name as an argument.
 | `SONDE_SMOKE_PORT_HALF` | the smoke test | `0` or `1`: which half of its port blocks a run takes, so that two runs side by side never share a port (`tools/check.py` sets it) |
 | `SONDE_TEST_SONDE` | `tests/docker_test.py` | The `sonde` program to test, instead of the one in `build/` |
 | `SONDE_THREADED` | the unit and smoke tests | `1`: run them in WorkerThread mode, as the `*.worker` tests do |
-| `SONDE_CHAOS_SEED`, `SONDE_CHAOS_STEPS` | the chaos test | The seed, and how many steps a run takes ([the chaos test](https://github.com/asgeir/sonde/blob/v1.25.0/docs/guide/developing.md#the-chaos-test)) |
+| `SONDE_CHAOS_SEED`, `SONDE_CHAOS_STEPS` | the chaos test | The seed, and how many steps a run takes ([the chaos test](https://github.com/asgeir/sonde/blob/v1.26.0/docs/guide/developing.md#the-chaos-test)) |
 | `SONDE_CHAOS_CONTAINER`, `SONDE_CHAOS_OUT` | the chaos test | Set by its image: the marker that it runs in its container, and where failure logs go |
