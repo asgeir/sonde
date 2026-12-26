@@ -83,7 +83,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/stacksampler_p.h`, `stacksampler.cpp` | `StackSampler`: a thread that watches the stall source's tick and samples the stalled thread's stack; arming (design 0016) |
 | `src/core/ehframe_p.h` | Linux on x86_64 and arm64: unwinding a copy of a stack with `.eh_frame` tables, and by frame pointer through code without them (design 0093). Header-only and QtCore only, as the bridge uses it too |
 | `src/core/ehunwind_p.h`, `ehunwind.cpp` | The same with the tables of the modules loaded in this process, for a stall's samples |
-| `src/core/crashrecord_p.h`, `crashrecord.cpp` | The signal handler that writes a crash's record beside the socket, on Linux and macOS (design 0139): async-signal-safe calls only |
+| `src/core/crashrecord_p.h`, `crashrecord.cpp` | The signal handler that writes a crash's record beside the socket, on Linux and macOS (designs 0139 and 0155): async-signal-safe calls only |
 | `src/core/crashreport_p.h` | Reading that record, for `sonde` and the bridge: what became of the application, and why a call was cut off (design 0153). Header-only and QtCore only |
 | `src/core/crashunwind_p.h` | The same with the tables read from the files that a crashed process had mapped, for a crash's record (design 0147). Header-only and QtCore only |
 | `src/core/stackcapture_p.h`, `stackcapture.cpp` | Taking a sample per platform (a signal on Linux, whose handler copies the registers and stack, or calls `backtrace()` where it can't; suspending the thread on macOS and Windows), naming frames only when certain, build IDs, and the samples as text. Code that runs while the target is suspended, or in the signal handler, must not allocate, lock or be instrumented |

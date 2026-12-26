@@ -569,19 +569,26 @@ down: it crashed, was killed, or exited without closing Sonde's server". That
 is what you see after `kill -9`, on Windows, and with the record turned off.
 `sonde stop` isn't reported: `sonde` knows it stopped the application.
 
-**A crash while the application starts leaves no record,** and no line in the log: one in
-`main()` before `exec()`, say, or in the main window's constructor. A call in progress then
-says that "there is no record of a crash". To find such a crash, look at the end of the
-application's log, and run it in a debugger, or read its core dump.
+**A crash while the application starts is recorded too,** in `main()` before `exec()`, say, or
+in the main window's constructor, from the moment Sonde listens. So start Sonde early, right
+after the `QApplication` is made. A crash before that leaves no record: `sonde start` says that
+the application exited, with the last lines of its log.
 
-That is because the record is written by a signal handler that Sonde installs once the event
-loop has started, after the application's own, such as KCrash's. It writes the
-file and hands the signal on to the handler that was there before, so a crash
-reporter still runs and the process still ends as it would have. A handler that
+The record is written by a signal handler. Sonde installs it when it starts to
+listen, and once more when the event loop has started, over any handler that the application
+installed in between, such as KCrash's. It writes the file and hands the signal on to the
+handlers that were there before, the last installed first, so a crash reporter still runs and
+the process still ends as it would have. A handler that
 repairs the fault, as a language runtime's may, lets the application go on: the
-record is then removed, and Sonde leaves that signal to it from then on. On
-macOS, Sonde records only the signals the application doesn't handle itself, as
-it can't tell there how a handler was installed.
+record is then removed, and Sonde leaves that signal to it from then on.
+
+Two crashes go unrecorded:
+
+- **One that the application's own handler keeps to itself,** if the application installed it
+  after Sonde listened, and crashes before the event loop starts. KCrash's does: it ignores the
+  handlers before it. One that hands the signal on, as most do, reaches Sonde.
+- **On macOS, one that the application handles itself.** Sonde can't tell there how a handler
+  was installed, so it leaves that signal alone, unless the handler hands it on to Sonde's.
 
 The file is readable by your user only. It holds the process's memory map and, on Linux
 until it is first read, addresses from up to 1 MiB of the crashed thread's stack: those of
@@ -592,7 +599,8 @@ debugger sees the signal before any handler, so a crash under a debugger
 stops there as before (design
 [0139](../design/0139-saying-that-the-application-crashed.md);
 [0147](../design/0147-unwinding-a-crash-afterwards.md) for the stack on Linux, and
-[0153](../design/0153-the-call-that-crashed-it.md) for what the message says).
+[0153](../design/0153-the-call-that-crashed-it.md) for what the message says;
+[0155](../design/0155-a-crash-while-it-starts.md) for a crash during start-up).
 
 ## What is tested
 

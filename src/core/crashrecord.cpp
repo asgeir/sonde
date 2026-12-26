@@ -1,6 +1,6 @@
 /// @file crashrecord.cpp
 /// @brief Private: Sonde::Detail::CrashRecord, a fatal signal written down beside the local
-///        socket (design 0139).
+///        socket (designs 0139 and 0155).
 
 #include "crashrecord_p.h"
 
@@ -54,8 +54,16 @@ namespace {
 /// @brief The fatal signals recorded.
 constexpr std::array<int, 5> kSignals = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
 
-/// @brief The handlers install() replaced, by the index of their signal in kSignals.
-std::array<struct sigaction, kSignals.size()> g_previous{ };
+/// @brief How many handlers Sonde keeps for one signal: those it replaced each time it installed
+///        its own. Two in one life of a server (design 0155); more if servers come and go under
+///        handlers that the application installs meanwhile.
+constexpr int kMaxLevels = 4;
+/// @brief The handlers Sonde's replaced, first to last, each by the index of its signal in
+///        kSignals. One that was there before Sonde's comes first; one that the application
+///        installed over Sonde's, next, and it may hand a signal back to Sonde's below it.
+std::array<std::array<struct sigaction, kSignals.size()>, kMaxLevels> g_previous{ };
+/// @brief How many of g_previous are to be called for each signal, the last one first.
+std::array<std::atomic<int>, kSignals.size()> g_levels{ };
 /// @brief Two buffers for the record's path, NUL-terminated: one the handler reads, one to
 ///        write the next path in.
 std::array<std::array<char, 1024>, 2> g_paths{ };
@@ -63,26 +71,43 @@ std::array<std::array<char, 1024>, 2> g_paths{ };
 std::atomic<const char *> g_path{ nullptr };
 /// @brief The thread writing the record, as pthread_self(); 0 if none has.
 std::atomic<quintptr> g_writer{ 0 };
-/// @brief Whether the signal of each index in kSignals was handed to the handler before.
-std::array<std::atomic<bool>, kSignals.size()> g_handedOn{ };
-/// @brief Whether it has written it.
-std::atomic<bool> g_written{ false };
+/// @brief How far a thread's fatal signals have been handed on. Each thread has its own, as two
+///        may crash at once, and the handlers of each are called in turn.
+struct Passage
+{
+    std::atomic<quintptr> thread{ 0 }; ///< Whose it is, as pthread_self(); 0 if free.
+    /// How many of g_previous are left to call, by the signal's index; -1 if none was called.
+    std::array<std::atomic<int>, kSignals.size()> left{ };
+    /// What a handler that Sonde called put in its own place, to be called next: a handler, by
+    /// the signal's index, or the default action if there is none.
+    std::array<struct sigaction, kSignals.size()> handedTo{ };
+};
+/// @brief More threads than these crashing at once get the default action.
+std::array<Passage, 16> g_passages{ };
+/// @brief The path of the record that g_writer has written; nullptr until it has.
+std::atomic<const char *> g_written{ nullptr };
 /// @brief The sockets listened on, the recorded one first, and whether the handlers are
 ///        installed: guarded by installMutex(), and not read by the handler.
 struct Installation
 {
     QStringList sockets; ///< Each as install() was given it.
     bool installed = false; ///< Whether the handlers are installed.
+    /// How many of g_previous are kept for each signal: g_levels, but for those that have
+    /// repaired a fault, and so took Sonde's place.
+    std::array<int, kSignals.size()> kept{ };
 };
 /// @brief What standard error was when the handlers were installed: a file's device and inode,
-///        and whether it was open. Written before the handlers are installed, then only read.
+///        and whether it was open.
 struct LogFile
 {
     dev_t device = 0; ///< Its device.
     ino_t inode = 0; ///< Its inode.
     bool open = false; ///< Whether there was one.
 };
-LogFile g_log;
+/// @brief The one that the handler reads, and one to write the next in.
+std::array<LogFile, 2> g_logs{ };
+/// @brief The one of g_logs in use; nullptr before the first.
+std::atomic<const LogFile *> g_log{ nullptr };
 Installation g_installation; // NOLINT(bugprone-throwing-static-initialization): empty
 
 /// @brief Guards g_installation, and installing and removing the handlers, which happen on
@@ -504,8 +529,10 @@ SONDE_NOT_INSTRUMENTED int indexOf(int sig)
 
 /// @brief Records signal @p sig, once: a thread that crashes while another writes waits for
 ///        it, up to three seconds, or ending the process would cut the record short.
+///        Not inlined, as sayInLog() isn't: their buffers would stay on the stack, perhaps a
+///        small signal stack, while the application's handlers run.
 /// @return The record's path if this call wrote it, else nullptr.
-SONDE_NOT_INSTRUMENTED const char *recordOnce(int sig, const void *context)
+SONDE_NOT_INSTRUMENTED Q_NEVER_INLINE const char *recordOnce(int sig, const void *context)
 {
     const char *path = g_path.load();
     if (path == nullptr)
@@ -516,10 +543,10 @@ SONDE_NOT_INSTRUMENTED const char *recordOnce(int sig, const void *context)
         quintptr writer = 0;
         if (g_writer.compare_exchange_strong(writer, self)) {
             writeRecord(path, sig, context);
-            g_written.store(true);
+            g_written.store(path);
             return path;
         }
-        if (writer == self || g_written.load())
+        if (writer == self || g_written.load() != nullptr)
             break; // this thread crashed again in the handler, or the record is there
         // If the other's fault is repaired, its record goes, and this one is written.
         const timespec wait{ 0, 10'000'000 };
@@ -549,9 +576,10 @@ SONDE_NOT_INSTRUMENTED const char *nameOf(int sig)
 ///        one of the application's that was given its number, and takes a line without waiting.
 SONDE_NOT_INSTRUMENTED bool logTakesALine()
 {
+    const LogFile *log = g_log.load();
     struct stat facts = { };
-    if (!g_log.open || ::fstat(STDERR_FILENO, &facts) != 0 || facts.st_dev != g_log.device
-        || facts.st_ino != g_log.inode) {
+    if (log == nullptr || !log->open || ::fstat(STDERR_FILENO, &facts) != 0
+        || facts.st_dev != log->device || facts.st_ino != log->inode) {
         return false;
     }
     // A pipe that is full would hold the crash up; one that nobody reads would end the
@@ -563,7 +591,7 @@ SONDE_NOT_INSTRUMENTED bool logTakesALine()
 /// @brief Says in the application's log that signal @p sig came, and that the stack is in the
 ///        record at @p path (design 0153); @p handled if a handler of the application's own is
 ///        called next, which may repair the fault.
-SONDE_NOT_INSTRUMENTED void sayInLog(int sig, const char *path, bool handled)
+SONDE_NOT_INSTRUMENTED Q_NEVER_INLINE void sayInLog(int sig, const char *path, bool handled)
 {
     // A pipe that has room for anything has room for this much, and Writer's buffer too.
     constexpr std::size_t kLine = 512;
@@ -579,12 +607,116 @@ SONDE_NOT_INSTRUMENTED void sayInLog(int sig, const char *path, bool handled)
     out.text("\n");
 }
 
-/// @brief Removes the record at @p path, which this thread wrote: the application goes on.
-SONDE_NOT_INSTRUMENTED void forgetRecord(const char *path)
+/// @brief Whether @p action calls Sonde's handler.
+SONDE_NOT_INSTRUMENTED bool isSondes(const struct sigaction &action);
+
+/// @brief The passage of this thread, a free one if it has none yet; nullptr if none is free.
+SONDE_NOT_INSTRUMENTED Passage *passage()
 {
-    ::unlink(path);
-    g_written.store(false);
-    g_writer.store(0);
+    const auto self = thisThread();
+    for (Passage &one : g_passages) {
+        if (one.thread.load() == self)
+            return &one;
+    }
+    for (Passage &one : g_passages) {
+        quintptr none = 0;
+        if (one.thread.compare_exchange_strong(none, self)) {
+            for (std::size_t i = 0; i < kSignals.size(); ++i) {
+                one.left[i].store(-1);
+                one.handedTo[i].sa_handler = SIG_DFL;
+            }
+            return &one;
+        }
+    }
+    return nullptr;
+}
+
+/// @brief What to call next for a signal, and how many of g_previous come after it.
+struct Next
+{
+    struct sigaction action = { }; ///< The default action if no handler is left.
+    int left = 0; ///< How many are left after it.
+};
+
+/// @brief Takes the next handler for the signal of index @p i in this thread, the last
+///        installed first, each once (design 0155, D2).
+SONDE_NOT_INSTRUMENTED Next takeNext(std::size_t i)
+{
+    Next next;
+    Passage *mine = passage();
+    if (mine == nullptr)
+        return next;
+    next.left = mine->left[i].load();
+    if (next.left < 0)
+        next.left = g_levels[i].load();
+    if (callsHandler(mine->handedTo[i])) {
+        next.action = mine->handedTo[i];
+        mine->handedTo[i].sa_handler = SIG_DFL;
+    } else if (next.left > 0) {
+        --next.left;
+        next.action = g_previous[static_cast<std::size_t>(next.left)][i];
+    }
+    mine->left[i].store(next.left);
+    return next;
+}
+
+/// @brief This thread goes on after a fatal signal: the record it wrote, if it did, goes, and
+///        its next signal starts from the last handler again.
+SONDE_NOT_INSTRUMENTED void goOn()
+{
+    const auto self = thisThread();
+    if (g_writer.load() == self) {
+        if (const char *path = g_written.load(); path != nullptr)
+            ::unlink(path);
+        g_written.store(nullptr);
+        g_writer.store(0);
+    }
+    for (Passage &one : g_passages) {
+        if (one.thread.load() == self)
+            one.thread.store(0);
+    }
+}
+
+/// @brief A handler that Sonde called for the signal @p sig, of index @p i, dealt with it: the
+///        application goes on. @p left are the handlers after it, and @p entry the action
+///        there was when Sonde's was called.
+SONDE_NOT_INSTRUMENTED void repaired(int sig, std::size_t i, int left,
+                                     const struct sigaction &entry)
+{
+    if (isSondes(entry)) {
+        // That handler has taken Sonde's place, for good.
+        g_levels[i].store(left);
+    } else {
+        // The application's handler called Sonde's itself, and is still the one installed.
+        sigaction(sig, &entry, nullptr);
+        g_levels[i].store(left + 1);
+    }
+    goOn();
+}
+
+/// @brief Installs Sonde's handler for @p sig.
+SONDE_NOT_INSTRUMENTED void installOne(int sig);
+
+/// @brief Sees what the handler of @p called did with @p sig, of index @p i: it is still in
+///        place if it repaired the fault. @p left and @p entry are as repaired() has them.
+SONDE_NOT_INSTRUMENTED void afterHandler(int sig, std::size_t i, const struct sigaction &called,
+                                         int left, const struct sigaction &entry)
+{
+    struct sigaction now = { };
+    if (sigaction(sig, nullptr, &now) != 0 || !callsHandler(now) || isSondes(now))
+        return;
+    if (now.sa_handler == called.sa_handler) {
+        // abort() ends the process even if its handler returns.
+        if (sig != SIGABRT)
+            repaired(sig, i, left, entry);
+        return;
+    }
+    // It put back one from before it, which is next, and may repair the fault: Sonde's stays
+    // over that, to see.
+    if (Passage *mine = passage(); mine != nullptr) {
+        mine->handedTo[i] = now;
+        installOne(sig);
+    }
 }
 
 /// @brief Whether the thread faulted, so that returning runs the instruction again; else the
@@ -607,35 +739,55 @@ SONDE_NOT_INSTRUMENTED bool isFault(int sig, const siginfo_t *info,
     return sig != SIGABRT && info != nullptr && info->si_code > 0 && info->si_code < 0x10000;
 }
 
+/// @brief Calls the handler of @p previous for @p sig as the kernel would: once only, or with
+///        the signals it asked for blocked.
+// NOLINTNEXTLINE(misc-const-correctness): sa_sigaction's type
+SONDE_NOT_INSTRUMENTED void callHandler(const struct sigaction &previous, int sig, siginfo_t *info,
+                                        void *context)
+{
+    if (hasFlag(previous, SA_RESETHAND))
+        restoreDefault(sig);
+    sigset_t before = { };
+    pthread_sigmask(SIG_BLOCK, &previous.sa_mask, &before);
+    if (hasFlag(previous, SA_NODEFER)) {
+        sigset_t itself = { };
+        sigemptyset(&itself);
+        sigaddset(&itself, sig);
+        pthread_sigmask(SIG_UNBLOCK, &itself, nullptr);
+    }
+    if (takesInfo(previous)) {
+        previous.sa_sigaction(sig, info, context);
+    } else {
+        previous.sa_handler(sig);
+    }
+    const int afterErrno = errno;
+    pthread_sigmask(SIG_SETMASK, &before, nullptr);
+    errno = afterErrno;
+}
+
 /// @brief Sonde's handler: writes the record, then lets happen what would have without it.
 ///
-/// The handler or action there before is put back first, for good: an application that
-/// handles its own faults (a language runtime does) pays for one record, not one each. Its
-/// handler is called with the same arguments. If that returns with itself still in place, it
-/// has dealt with the fault, and the application goes on: the record is removed. If it put
-/// back the default action, or that was there before, the process ends, by the instruction
-/// run again, with the fault's own siginfo, or by the signal sent again.
+/// The handlers that Sonde's replaced are called in turn, the last installed first, each once
+/// (design 0155, D2). The next one is put back before it is called, for good: an application
+/// that handles its own faults (a language runtime does) pays for one record, not one each. It
+/// is called with the same arguments. If it returns with itself still in place, it has dealt
+/// with the fault, and the application goes on: the record is removed. If it put another in
+/// its place, it handed the signal on: Sonde's is called again, by the instruction run again
+/// or the signal sent again, and calls the next. After the last, or where the default action
+/// was, the process ends, with the fault's own siginfo.
 // NOLINTNEXTLINE(misc-const-correctness): sa_sigaction's type
 SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *context)
 {
     const int savedErrno = errno;
+    const int index = indexOf(sig);
+    if (index < 0)
+        return;
+    const auto i = static_cast<std::size_t>(index);
+    struct sigaction entry = { };
+    sigaction(sig, nullptr, &entry);
     const char *record = recordOnce(sig, context);
-    const int i = indexOf(sig);
-    if (i < 0) {
-        errno = savedErrno;
-        return;
-    }
-    std::atomic<bool> &handedOn = g_handedOn[static_cast<std::size_t>(i)];
-    if (record == nullptr && handedOn.load() && g_writer.load() == thisThread()) {
-        // The handler before called this one back, as one installed over an earlier Sonde's
-        // does: only the default action is left.
-        restoreDefault(sig);
-        (void)raise(sig);
-        errno = savedErrno;
-        return;
-    }
-    handedOn.store(true);
-    const struct sigaction &previous = g_previous[static_cast<std::size_t>(i)];
+    const Next next = takeNext(i);
+    const struct sigaction &previous = next.action;
     if (previous.sa_handler == SIG_DFL) {
         restoreDefault(sig);
     } else {
@@ -647,37 +799,14 @@ SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *contex
         sayInLog(sig, record, callsHandler(previous));
     errno = savedErrno;
     if (callsHandler(previous)) {
-        // As the kernel would call it: once only, or with the signals it asked for blocked.
-        if (hasFlag(previous, SA_RESETHAND))
-            restoreDefault(sig);
-        sigset_t before = { };
-        pthread_sigmask(SIG_BLOCK, &previous.sa_mask, &before);
-        if (hasFlag(previous, SA_NODEFER)) {
-            sigset_t itself = { };
-            sigemptyset(&itself);
-            sigaddset(&itself, sig);
-            pthread_sigmask(SIG_UNBLOCK, &itself, nullptr);
-        }
-        if (takesInfo(previous)) {
-            previous.sa_sigaction(sig, info, context);
-        } else {
-            previous.sa_handler(sig);
-        }
+        callHandler(previous, sig, info, context);
         const int afterErrno = errno;
-        pthread_sigmask(SIG_SETMASK, &before, nullptr);
-        struct sigaction now = { };
-        const bool stays = sigaction(sig, nullptr, &now) == 0 && now.sa_handler != SIG_DFL;
-        // abort() ends the process even if its handler returns.
-        if (stays && sig != SIGABRT && record != nullptr)
-            forgetRecord(record);
-        handedOn.store(false);
+        afterHandler(sig, i, previous, next.left, entry);
         errno = afterErrno;
         return;
     }
     if (ignored) {
-        if (record != nullptr)
-            forgetRecord(record);
-        handedOn.store(false);
+        repaired(sig, i, next.left, entry);
         errno = savedErrno;
         return;
     }
@@ -685,6 +814,20 @@ SONDE_NOT_INSTRUMENTED void onFatalSignal(int sig, siginfo_t *info, void *contex
     // has to be sent again. It is blocked until this returns.
     if (!isFault(sig, info, context))
         (void)raise(sig);
+}
+
+bool isSondes(const struct sigaction &action)
+{
+    return takesInfo(action) && action.sa_sigaction == onFatalSignal;
+}
+
+void installOne(int sig)
+{
+    struct sigaction sa = { };
+    sa.sa_sigaction = onFatalSignal;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigemptyset(&sa.sa_mask);
+    sigaction(sig, &sa, nullptr);
 }
 
 /// @brief Records beside @p socketPath from now on, if the path fits. With installMutex().
@@ -700,13 +843,41 @@ bool pointTo(const QString &socketPath)
     return true;
 }
 
-/// @brief Installs the handlers, on the event loop's turn after install() asked.
-void installNow()
+/// @brief Notes what standard error is now, for the line in the log. With installMutex().
+void noteLog()
 {
-    const QMutexLocker lock(&installMutex());
-    // Not if the server went before this turn.
-    if (g_installation.installed || g_path.load() == nullptr)
+    LogFile &log = g_log.load() == g_logs.data() ? g_logs[1] : g_logs[0];
+    struct stat facts = { };
+    log = { };
+    if (::fstat(STDERR_FILENO, &facts) == 0)
+        log = { facts.st_dev, facts.st_ino, true };
+    g_log.store(&log);
+}
+
+/// @brief Installs Sonde's handler for the signal of index @p i over @p before, the action
+///        there is, and keeps that. With installMutex().
+void installOver(const struct sigaction &before, std::size_t i)
+{
+    int &kept = g_installation.kept[i];
+    int level = 0;
+    // One that Sonde's replaced already, and that took its place back as it repaired a fault,
+    // keeps its turn.
+    while (level < kept
+           && g_previous[static_cast<std::size_t>(level)][i].sa_handler != before.sa_handler) {
+        ++level;
+    }
+    if (level == kMaxLevels)
         return;
+    // Kept first: a signal may come as soon as the handler is installed.
+    g_previous[static_cast<std::size_t>(level)][i] = before;
+    kept = level + 1;
+    g_levels[i].store(kept);
+    installOne(kSignals[i]);
+}
+
+/// @brief Installs the handlers where Sonde's isn't the one there is. With installMutex().
+void installHandlers()
+{
 #  if defined(Q_OS_MACOS)
     // Once: dyld tells of every loaded image again for each registration, and has no way
     // to end one.
@@ -717,19 +888,12 @@ void installNow()
     }();
     Q_UNUSED(registered);
 #  endif
-    struct stat facts = { };
-    if (::fstat(STDERR_FILENO, &facts) == 0)
-        g_log = { facts.st_dev, facts.st_ino, true };
-    struct sigaction sa = { };
-    sa.sa_sigaction = onFatalSignal;
-    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    sigemptyset(&sa.sa_mask);
+    noteLog();
     for (std::size_t i = 0; i < kSignals.size(); ++i) {
-        // Read first: a signal may come between installing the handler and saving this.
         struct sigaction before = { };
         sigaction(kSignals[i], nullptr, &before);
-        if (takesInfo(before) && before.sa_sigaction == onFatalSignal)
-            continue; // still Sonde's, put back by a handler that was over it
+        if (isSondes(before))
+            continue;
 #  if defined(Q_OS_MACOS)
         // macOS doesn't say whether a handler was installed for one signal only
         // (SA_RESETHAND). Put back without that, one that only logs would run for ever, on the
@@ -737,11 +901,21 @@ void installNow()
         if (callsHandler(before))
             continue;
 #  endif
-        g_previous[i] = before;
-        g_handedOn[i].store(false);
-        sigaction(kSignals[i], &sa, nullptr);
+        installOver(before, i);
     }
     g_installation.installed = true;
+}
+
+/// @brief On the event loop's turn after install(): puts Sonde's handlers over those that the
+///        application installed as it started (design 0155, D1).
+void installAgain()
+{
+    const QMutexLocker lock(&installMutex());
+    // Not if the server went before this turn.
+    if (!g_installation.installed || g_path.load() == nullptr)
+        return;
+    goOn(); // if this thread had a fatal signal as it started, it survived that
+    installHandlers();
 }
 
 } // namespace
@@ -757,10 +931,12 @@ void install(const QString &socketPath)
     g_installation.sockets << socketPath;
     if (g_installation.installed)
         return;
-    // After the application's own start-up, which may install handlers of its own (KCrash):
-    // Sonde's then runs first, and hands on to theirs.
+    // At once, for a crash while the application starts; the application's thread waits for
+    // the server to listen, so it installs none of its own meanwhile. And again after its
+    // start-up, which may install handlers (KCrash): Sonde's then runs first, and hands on.
+    installHandlers();
     if (QCoreApplication *app = QCoreApplication::instance())
-        QMetaObject::invokeMethod(app, [] { installNow(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(app, [] { installAgain(); }, Qt::QueuedConnection);
 }
 
 void uninstall(const QString &socketPath)
@@ -778,10 +954,13 @@ void uninstall(const QString &socketPath)
     g_installation.installed = false;
     for (std::size_t i = 0; i < kSignals.size(); ++i) {
         struct sigaction current = { };
-        // Only where Sonde's is still the one: what the application installed since stays.
-        if (sigaction(kSignals[i], nullptr, &current) == 0 && takesInfo(current)
-            && current.sa_sigaction == onFatalSignal) {
-            sigaction(kSignals[i], &g_previous[i], nullptr);
+        // Only where Sonde's is still the one: what the application installed since stays, and
+        // may hand a signal on to Sonde's, which then only hands it on.
+        int &kept = g_installation.kept[i];
+        if (sigaction(kSignals[i], nullptr, &current) == 0 && isSondes(current) && kept > 0) {
+            --kept;
+            sigaction(kSignals[i], &g_previous[static_cast<std::size_t>(kept)][i], nullptr);
+            g_levels[i].store(kept);
         }
     }
 }

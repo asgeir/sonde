@@ -26,7 +26,9 @@
 #include <cstring>
 #include <memory>
 #include <random>
+#include <string>
 #include <string_view>
+#include <tuple>
 
 #include <gtest/gtest.h>
 
@@ -421,6 +423,100 @@ TEST(CrashRecord, AHandlerForOneSignalRunsOnceAndTheRecordStays)
     EXPECT_EQ(f.readAll(), "once\n");
     f.remove();
     removeLeftovers(n);
+}
+
+namespace {
+
+/// @brief How a run of the crashing program with handlers of its own ended.
+struct OrderedRun
+{
+    QByteArray called; ///< The handlers called, in turn.
+    int code = -1; ///< Its exit code, or its signal.
+    bool crashed = false; ///< Whether a signal ended it.
+    bool recorded = false; ///< Whether it left a crash record.
+};
+
+/// @brief Runs the crashing program with `order` and @p how, with the record or without.
+OrderedRun runOrdered(const QStringList &how, bool record)
+{
+    const QTemporaryDir dir;
+    const QString n = uniqueName(QStringLiteral("order"));
+    const QString file = dir.filePath(QStringLiteral("called"));
+    QProcess child;
+    child.setProcessChannelMode(QProcess::MergedChannels);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("SONDE_CRASH_RECORD"));
+    if (!record)
+        env.insert(QStringLiteral("SONDE_CRASH_RECORD"), QStringLiteral("0"));
+    child.setProcessEnvironment(env);
+    child.start(QStringLiteral(SONDE_CRASH_CHILD),
+                QStringList{ n, QStringLiteral("order") } + how + QStringList{ file });
+    EXPECT_TRUE(child.waitForFinished(30'000));
+    OrderedRun run;
+    run.called = contents(file);
+    run.code = child.exitCode();
+    run.crashed = child.exitStatus() == QProcess::CrashExit;
+    run.recorded = CrashReport::read(CrashReport::path(socketPath(n))).has_value();
+    removeLeftovers(n);
+    return run;
+}
+
+} // namespace
+
+/// @brief Design 0155: where the later handler is installed, what the earlier does, and when
+///        the crash comes.
+class CrashOrder : public testing::TestWithParam<std::tuple<std::string, std::string, std::string>>
+{
+};
+
+TEST_P(CrashOrder, IsTheOneWithoutSondeAndTheCrashIsRecorded)
+{
+    const QString where = QString::fromStdString(std::get<0>(GetParam()));
+    const QString earlier = QString::fromStdString(std::get<1>(GetParam()));
+    const QString when = QString::fromStdString(std::get<2>(GetParam()));
+    for (const char *const does :
+         { "none", "repairs", "restores", "restoresAndRaises", "ends", "calls" }) {
+        const QString own = QString::fromLatin1(does);
+        SCOPED_TRACE(does);
+        const OrderedRun without = runOrdered({ where, earlier, own, when }, false);
+        const OrderedRun with = runOrdered({ where, earlier, own, when }, true);
+        EXPECT_EQ(with.called, without.called);
+        EXPECT_EQ(with.code, without.code);
+        EXPECT_EQ(with.crashed, without.crashed);
+        EXPECT_FALSE(without.recorded);
+        // A handler that hands on to nothing, over Sonde's before the event loop hides the
+        // crash from it.
+        const bool after = where == QLatin1String("after");
+        const bool ends = own == QLatin1String("ends");
+        const bool seen = kRecordsHandled ? !(after && ends && when == QLatin1String("start"))
+                                          : !ends && earlier == QLatin1String("none")
+                        && (after || own == QLatin1String("none"));
+        EXPECT_EQ(with.recorded, with.crashed && seen);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+        All, CrashOrder,
+        testing::Combine(testing::Values(std::string("before"), std::string("after")),
+                         testing::Values(std::string("none"), std::string("ends"),
+                                         std::string("repairs")),
+                         testing::Values(std::string("start"), std::string("loop"))),
+        [](const auto &tested) {
+            return std::get<0>(tested.param) + "_" + std::get<1>(tested.param) + "_"
+                    + std::get<2>(tested.param);
+        });
+
+TEST(CrashRecord, ThreadsThatCrashTogetherLeaveOneRecordAndTheProcessEnds)
+{
+    // Each thread hands its own signal on, whatever the others' handlers have put in place.
+    for (const char *const does : { "none", "restores", "restoresAndRaises", "calls" }) {
+        SCOPED_TRACE(does);
+        const OrderedRun run = runOrdered({ QStringLiteral("after"), QStringLiteral("none"),
+                                            QString::fromLatin1(does), QStringLiteral("threads") },
+                                          true);
+        EXPECT_TRUE(run.crashed) << run.code;
+        EXPECT_TRUE(run.recorded);
+    }
 }
 
 TEST(CrashRecord, ADefaultActionWithAFlagEndsTheApplication)
