@@ -22,8 +22,7 @@ the entry links to it.
   to listen, just before `exec()`, gave the call in progress "there is no record of a crash" either
   way (macOS). [The guide](guide/agent-loop.md#the-application-crashed) says it since "Say what a
   drag's end counts from, and that a start-up crash leaves no record" (2026-12-26). Left: a record
-  of such a crash. Install at once, and again on that turn, over whatever the application
-  installed, which needs a design.
+  of such a crash: design [0155](design/0155-a-crash-while-it-starts.md).
 
 - **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
   16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
