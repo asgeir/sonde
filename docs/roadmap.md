@@ -11,7 +11,11 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item is below.
+- **Input for an application without Qt GUI**
+  ([0158](design/0158-input-for-an-application-without-qt-gui.md)): a `Sonde::Surface` on a
+  thread port gives Sonde::Embedded and Core-only applications, such as a game engine with
+  SDL, the input and window tools, aimed in pixels, in spaces and at places the
+  application names.
 
 ## Next
 
