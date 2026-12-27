@@ -23,6 +23,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`model_read` says when a port object's rows don't match its headers** in number, such
+  as "1 of the 2 rows read has 3 cell(s) for 2 headers.", rather than give an extra column
+  an empty header without a word
+  ([extending.md](docs/guide/extending.md#removing-tables-and-methods)).
 - **`sonde start` and `sonde status` work with an application that has Sonde::Embedded or
   Sonde::Core without Sonde::Gui.** `app_info` is now in Sonde::Core, without the GUI's
   fields, so `sonde start` learns which port of `{instance}` it took, and writes the

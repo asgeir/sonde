@@ -16,6 +16,26 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-27: `sonde start` runs one application per checkout.** From Mote's list: it has
+  two programs, a sandbox and a roguelike, and `.sonde/config.json` names one `run`. To
+  check the roguelike, its `build` and `run` were edited by hand and put back after.
+  `--config PATH` can name a second configuration, but both keep their pid and log in the
+  same `.sonde/state/`, so starting one stops the other. A fix: several named
+  applications in the configuration, and `sonde start NAME`; it needs a design.
+- **2026-12-27: a port method returns one plain value, so it can't say "false,
+  because…".** From Mote's list: `lua.reload` is to return false and the error, but
+  `PortMethod::call` returns a `Value`, so a failed reload throws, and the agent reads
+  `reload threw: reloading main.lua: main.lua:45: '=' expected near 'is'`. A method with a
+  result and a reason (`{ok, error}`, `{id, warnings}`) can't return both. A fix: a method
+  that returns `Values`, as a property's read does, beside `call`, which keeps 1.x
+  compatible; it needs a design.
+- **2026-12-27: `model_read` has no compact form for a table.** From Mote's list: each cell
+  is `{"display": "…"}` in its row's `"cells"`, and reading `pixel_bodies` took a Python
+  one-liner that cut the JSON out of the output. `--json` already prints only the JSON
+  (the guide now shows it, with `jq`, in [without-qt.md](guide/without-qt.md)), but the
+  cells stay verbose. A fix: a compact form, the headers once and then a list of values a
+  row; it changes the tool, so it needs a design.
+
 - **2026-12-27: `sonde marks` doesn't take `--local` after the command, as `call` and
   `tools` do.** From the Mote session: `sonde marks --local plain-none --for 1` says
   `unrecognized arguments: --local`, while `sonde tools --local plain-none` and `sonde call
@@ -108,6 +128,13 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-27: a table row with more cells than headers was padded with an empty header,
+  without a word.** From Mote's list: `pixel_bodies` gave 10 cells a row for 9 headers, by
+  mistake, and `sonde call model_read '{"object":"pixel_bodies"}'` returned a tenth header,
+  `""`, with no warning. Fixed in "Say when a port's rows don't match their headers"
+  (2026-12-27): `model_read` says how many of the rows read have how many cells, for how
+  many headers.
 
 - **2026-12-27: A surface's modifier keys had names SDL doesn't know.** From the Mote
   session, the first application with a `Sonde::Surface`: `input_keys '{"keys":"Ctrl+R"}'`
