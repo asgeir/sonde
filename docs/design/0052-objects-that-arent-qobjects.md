@@ -6,6 +6,7 @@
 | **Implemented in** | "Show Graphics View items, and things that aren't QObjects, as stand-ins" (2026-12-04) |
 | **Created** | 2026-12-04 |
 | **Updated** | 2026-12-04 |
+| **Updated by** | [0165](0165-a-stand-ins-own-values.md) (a stand-in's own values) |
 | **Related** | [0050](0050-the-nearest-ancestor-in-a-spec.md) (specs), [0048](0048-handing-control-between-user-and-agent.md) (the Graphics View report) |
 
 ## Summary

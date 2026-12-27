@@ -15,6 +15,11 @@ Nothing: the next item is below.
 
 ## Next
 
+- **A stand-in's own values** ([0165](design/0165-a-stand-ins-own-values.md)): a port
+  object, graphics item or integration's stand-in shown as its values, without Qt's
+  `objectName` and "(dynamic)"; `state_diff` comparing them; no Qt signals on them. Not
+  started.
+
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): new runs, now
   that a run has [a report](../tests/tour-run/README.md#the-report). What the first runs
