@@ -7,6 +7,7 @@
 #include "objectspec_p.h"
 #include "server_p.h"
 #include "signalcapture_p.h"
+#include "standin_p.h"
 #include "threadport_p.h"
 #include "valuebudget_p.h"
 #include "visibility_p.h"
@@ -879,6 +880,10 @@ void signalWatch(const ToolCall &call, Server &server, const std::shared_ptr<Wat
         return;
     }
     QObject *o = *found;
+    if (Detail::asStandIn(o)) {
+        call.fail(Detail::hasNoSignals(o)); // design 0165
+        return;
+    }
     NewWatch watch;
     watch.name = args.value(QStringLiteral("signal")).toString();
     const QList<QMetaMethod> matches = matchingSignals(o->metaObject(), watch.name);

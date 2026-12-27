@@ -31,8 +31,8 @@ def properties(client, name):
         head = line.split("=")[0]
         if "=" not in line:
             continue
-        if head.rstrip().endswith("(dynamic)"):  # a stand-in's value: "  name (dynamic) = v"
-            key = head.rstrip()[: -len("(dynamic)")].strip()
+        if ":" not in head and "(" not in head:  # a stand-in's value: "  name = v"
+            key = head.strip()
         elif ":" in line and "(" not in head:
             key = line.split(":")[0].strip()
         else:

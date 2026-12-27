@@ -274,6 +274,13 @@ Sonde::ObjectTree::addChildrenProvider("myapp.label-fields", [](QObject *o) -> s
 - `properties` is read each time the tree is walked; `setProperty` is
   what `object_set` calls; `rect` places it within its parent, so the
   input tools can click it and `object_at` find it.
+- **Only its own properties show** (design
+  [0165](../design/0165-a-stand-ins-own-values.md)): `object_inspect` lists
+  them as `name = value`, and gives a value's type in JSON's words (`text:
+  string, 5 characters`); `state_snapshot` and `state_diff` compare them.
+  QObject's, such as `objectName`, aren't shown or written, and the signal
+  tools refuse a stand-in: what it stands for has no signals, so wait for a
+  value with `state_wait`.
 - A stand-in's children are what every provider gives for it, together:
   you can add your own below Sonde's stand-ins for Graphics View items.
 - Nothing in it needs RTTI or exceptions.
@@ -412,8 +419,11 @@ void DecoderLoop::run()
   Sonde calls the function you give, from another thread, after queuing a
   request; make the thread wake, pump, and wait again.
 - **Its objects** appear in the tree under a `Sonde::Thread` named after the
-  port. `object_inspect` and `object_set` read and write them inside
-  `pump()`; between pumps the tree shows the values of the last one.
+  port, with their values as their properties and nothing of Qt's, such as
+  `objectName`. `object_inspect`, `object_set`, `state_snapshot` and
+  `state_diff` read and write them inside `pump()`; between pumps the tree
+  shows the values of the last one. A snapshot of a thread that doesn't pump
+  in time keeps its values as last read, and says so.
 - **A QObject that lives on that thread** is reached through the port too:
   `object_inspect`, `object_set`, `object_invoke` and `signal_watch` queue
   their work to it.

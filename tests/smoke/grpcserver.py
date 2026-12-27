@@ -39,7 +39,7 @@ def run_grpc_server(env):
 
         # Idle: the loop waits in Next(), and only the port's alarm wakes it.
         status, out = sonde(env, name, "object_inspect", {"object": "stats"})
-        check(status == 0 and "applied (dynamic) = 0" in out,
+        check(status == 0 and "applied = 0" in out,
               f"grpc-server: an idle loop is woken through its queue ({out.strip()[:200]})")
 
         client = subprocess.run([program(CLIENT), "--port", port, "--count", "5"],
@@ -47,13 +47,13 @@ def run_grpc_server(env):
         check(client.returncode == 0 and client.stdout.strip().endswith("update speed 5 c5"),
               f"grpc-server: answers the client's calls ({(client.stdout + client.stderr).strip()[-200:]})")
         status, out = sonde(env, name, "object_inspect", {"object": "stats"})
-        check(status == 0 and "applied (dynamic) = 5" in out, f"grpc-server: counted on its loop ({out.strip()[:200]})")
+        check(status == 0 and "applied = 5" in out, f"grpc-server: counted on its loop ({out.strip()[:200]})")
 
         # Written on the loop's thread, between calls; the next call sees it.
         status, out = sonde(env, name, "object_set", {"object": "settings", "property": "mode", "value": "busy"})
         check(status == 0, f"grpc-server: object_set through the loop's port ({out.strip()[:200]})")
         status, out = sonde(env, name, "object_inspect", {"object": "settings"})
-        check(status == 0 and 'mode (dynamic) = "busy"' in out, f"grpc-server: the setting changed ({out.strip()[:200]})")
+        check(status == 0 and 'mode = "busy"' in out, f"grpc-server: the setting changed ({out.strip()[:200]})")
 
         # Shutting down in <sonde/grpc.h>'s order: the server, the port's alarms, the queue.
         server.send_signal(signal.SIGTERM)

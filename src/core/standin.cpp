@@ -117,6 +117,13 @@ const StandIn *asStandIn(const QObject *object)
     return qobject_cast<const StandIn *>(object);
 }
 
+QString hasNoSignals(const QObject *object)
+{
+    return QStringLiteral("%1 stands for something that isn't a QObject, which has no signals: "
+                          "wait for one of its values with state_wait")
+            .arg(ObjectTree::describeBrief(object));
+}
+
 void forgetStandInsNotIn(const QObject *owner, const QObjectList &children)
 {
     const auto it = registry().find(owner);

@@ -1223,7 +1223,9 @@ for the item, under the view that shows it (design
   `enabled`, `opacity`, `selected`, `hasFocus`, `flags`, `toolTip`,
   `boundingRect`, `sceneBoundingRect`, `type`, `data` and a text item's
   `text`. `object_set` writes `pos` (`{"x": .., "y": ..}`), `zValue`,
-  `visible`, `enabled`, `opacity`, `selected` and `toolTip`.
+  `visible`, `enabled`, `opacity`, `selected` and `toolTip`. They are the
+  item's own, without QObject's `objectName`, and `state_diff` compares them
+  (design [0165](../design/0165-a-stand-ins-own-values.md)).
 - **`object_at`** in a view gives the topmost item under the point, and
   names up to five others: `also under it: ...`.
 - **The input tools and screenshots** take an item by spec, through the

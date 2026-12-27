@@ -8,6 +8,7 @@
 #include "signalcapture_p.h"
 #include "signalspy_p.h"
 #include "stackcapture_p.h"
+#include "standin_p.h"
 
 #include <sonde/eventsource.h>
 #include <sonde/objecttree.h>
@@ -3269,6 +3270,8 @@ ToolResult signalTrace(Server &server, const std::shared_ptr<Traces> &traces,
         const auto root = find(spec);
         if (!root)
             return ToolResult::error(root.error().message);
+        if (Detail::asStandIn(*root))
+            return ToolResult::error(Detail::hasNoSignals(*root)); // design 0165
         options.root = *root;
     }
     if (args.contains(QStringLiteral("depth")))
