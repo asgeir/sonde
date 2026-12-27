@@ -476,6 +476,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # A crash child that hangs is attached to by gdb, for its stack (tests/core/test_local.cpp).
+      # Ubuntu lets a process attach only to its own children, which gdb isn't.
+      - name: Let gdb attach to the tests' processes
+        run: |
+          if [ -e /proc/sys/kernel/yama/ptrace_scope ]; then sudo sysctl -w kernel.yama.ptrace_scope=0; fi
+
       - name: Build the image
         run: docker build -t sonde-gcc tests/gcc
 

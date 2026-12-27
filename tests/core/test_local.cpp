@@ -427,6 +427,25 @@ TEST(CrashRecord, AHandlerForOneSignalRunsOnceAndTheRecordStays)
 
 namespace {
 
+/// @brief Where process @p pid is stuck, from gdb, for a failure's message; says so when
+///        there is no gdb.
+QByteArray stackOf(qint64 pid)
+{
+    QProcess gdb;
+    gdb.start(QStringLiteral("gdb"),
+              { QStringLiteral("-p"), QString::number(pid), QStringLiteral("-batch"),
+                QStringLiteral("-ex"), QStringLiteral("thread apply all bt 40") });
+    if (!gdb.waitForStarted(5000))
+        return "\n(no gdb, so no stack of the process)\n";
+    if (!gdb.waitForFinished(30'000)) {
+        gdb.kill();
+        (void)gdb.waitForFinished(5000);
+        return "\n(gdb didn't finish)\n";
+    }
+    return "\n--- gdb, where it is stuck:\n" + gdb.readAllStandardOutput()
+            + gdb.readAllStandardError();
+}
+
 /// @brief How a run of the crashing program with handlers of its own ended.
 struct OrderedRun
 {
@@ -469,8 +488,8 @@ OrderedRun runOrdered(const QStringList &how, bool record)
     EXPECT_TRUE(finished);
     OrderedRun run;
     if (!finished) {
-        // Read what it wrote, then end it: the failure shows where it was.
-        run.output = child.readAll();
+        // Read what it wrote and where it is, then end it: the failure shows both.
+        run.output = child.readAll() + stackOf(child.processId());
         child.kill();
         (void)child.waitForFinished(5000);
         run.status = QStringLiteral("still running after 30 s; killed");
