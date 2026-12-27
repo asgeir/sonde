@@ -10,6 +10,10 @@ showed it, and a fix if one is clear. When it is fixed, move it to "Fixed" with 
 commit's subject. Something that needs a design goes in a design document instead, and
 the entry links to it.
 
+Projects that use Sonde keep lists of their own, which are worth reading for entries to
+bring here: [Mote](https://github.com/asgeir/mote/blob/main/docs/rough-edges.md), a game
+engine in plain C++ with Sonde::Embedded.
+
 ## Open
 
 - **2026-12-27: `sonde marks` doesn't take `--local` after the command, as `call` and
