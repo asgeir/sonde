@@ -11,7 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item is below.
+- **A shorter wait from commit to green**
+  ([0162](design/0162-a-shorter-wait-from-commit-to-green.md)): the hooks as the check,
+  an incremental GCC check, clang-tidy beside the smoke tests, a smaller Docker job, and
+  ccache and side-by-side smoke tests for TSan. Nothing of it is implemented yet.
 
 ## Next
 
