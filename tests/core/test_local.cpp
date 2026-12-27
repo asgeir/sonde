@@ -40,6 +40,7 @@
 #endif
 #if defined(Q_OS_LINUX)
 #  include <dlfcn.h>
+#  include <poll.h>
 #  include <sys/auxv.h>
 #endif
 
@@ -467,10 +468,6 @@ QByteArray procLines(const QString &path, const QStringList &keys)
     return out.isEmpty() ? QByteArray("(none)") : out;
 }
 
-/// @brief What the test and the system say about @p child when it hasn't ended: Qt's
-///        state, the system's state of its pid (Z is a zombie, no line means gone), the
-///        bytes still unread on its output, on Linux what the child waits in and the signal
-///        masks of the child and of this process.
 /// @brief Whether signal bit @p bit (signal number minus one) is set in the hex mask @p value
 ///        of a /proc status line.
 bool maskHas(const QByteArray &value, int bit)
@@ -500,6 +497,41 @@ QByteArray threadSigchld()
     }
     return out;
 }
+
+#  if defined(Q_OS_LINUX)
+/// @brief How many pidfds this process holds, and whether the one for the child @p pid is
+///        readable: the kernel makes it readable when the child exits, which is what Qt waits on.
+QByteArray pidfdState(qint64 pid)
+{
+    int count = 0;
+    QByteArray forChild = "none for this pid";
+    const QDir fds(QStringLiteral("/proc/self/fd"));
+    for (const QString &entry : fds.entryList(QDir::NoDotAndDotDot)) {
+        const QString link = QFile::symLinkTarget(QStringLiteral("/proc/self/fd/%1").arg(entry));
+        if (!link.contains(QStringLiteral("pidfd"))) {
+            continue;
+        }
+        ++count;
+        QFile info(QStringLiteral("/proc/self/fdinfo/%1").arg(entry));
+        if (!info.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        for (const QByteArray &line : info.readAll().split('\n')) {
+            if (line.startsWith("Pid:") && line.mid(4).trimmed().toLongLong() == pid) {
+                pollfd fd{ };
+                fd.fd = entry.toInt();
+                fd.events = POLLIN;
+                const int ready = ::poll(&fd, 1, 0);
+                forChild = "fd " + entry.toLatin1() + ": poll returned " + QByteArray::number(ready)
+                        + (fd.revents & POLLIN ? ", readable (the exit is reported)"
+                                               : ", not readable");
+            }
+        }
+    }
+    return "  pidfds open in the test process: " + QByteArray::number(count)
+            + "; for the child: " + forChild + "\n";
+}
+#  endif
 
 /// @brief What the test and the system say about @p child when it hasn't ended: Qt's state,
 ///        the system's state of its pid (Z is a zombie, no line means gone), the bytes still
@@ -545,6 +577,9 @@ QByteArray processProbe(const QProcess &child)
     }
     out += "  threads of the test process:\n" + threadSigchld();
 #  ifdef Q_OS_UNIX
+#    if defined(Q_OS_LINUX)
+    out += pidfdState(pid);
+#    endif
     // Last: this may reap the child, which the lines above must not depend on.
     int status = 0;
     const pid_t reaped = ::waitpid(static_cast<pid_t>(pid), &status, WNOHANG);
