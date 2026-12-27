@@ -12,7 +12,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   size, and a function that takes each event into its own input handling. `input_click`,
   `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text` and `window_list`
   then work as in a Qt application, one event a pump of the thread, so a click's press and
-  release land in different frames; `frames` holds a button or key down longer
+  release land in different frames; `frames` holds a button or key down longer. A surface
+  can name spaces to aim in, such as a game's world cells (`"space": "world"`), and places
+  to aim at (`object`), which `window_list` lists
   ([Sonde::Surface](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface),
   design 0158).
 

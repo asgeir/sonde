@@ -144,6 +144,10 @@ public:
         Outcome outcome = Outcome::Removed; ///< What happened.
         std::string error; ///< What it threw.
     };
+    /// @brief Calls @p use with a copy of surface @p name, catching what it throws. On the
+    ///        port's thread.
+    SurfaceCall withSurface(const std::string &name,
+                            const std::function<void(const Surface &)> &use);
     /// @brief The size of surface @p name, into @p size. On the port's thread.
     SurfaceCall surfaceSize(const std::string &name, SurfaceSize &size);
     /// @brief Gives @p event to surface @p name; @p taken says whether it took it. On the

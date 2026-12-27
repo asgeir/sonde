@@ -182,8 +182,9 @@ struct InputEvent
     int clicks = 0; ///< On a Press and its Release: 1 for a click, 2 for a double click.
     double deltaX = 0; ///< Wheel: notches to the right; negative to the left.
     double deltaY = 0; ///< Wheel: notches away from the user (up); negative towards.
-    /// @brief KeyDown, KeyUp: the key's name, as input_keys writes it ("A", "Space",
-    ///        "Return", "Left", "F5"), modifiers too ("Ctrl", "Shift", "Alt", "Meta").
+    /// @brief KeyDown, KeyUp: the key's name, as SDL_GetKeyFromName() takes it ("A",
+    ///        "Space", "Return", "Escape", "F5"), modifiers too ("Left Ctrl", "Left Shift",
+    ///        "Left Alt", "Left GUI").
     std::string key = { };
     std::string text = { }; ///< Text: what was typed, as UTF-8.
     bool shift = false; ///< Whether Shift is held.
@@ -201,6 +202,33 @@ struct SurfaceSize
     double devicePixelRatio = 1; ///< Device pixels per logical pixel.
 };
 
+/// @brief A point of a Surface, in its logical pixels.
+struct SurfacePoint
+{
+    double x = 0; ///< From its left edge.
+    double y = 0; ///< From its top edge.
+};
+
+/// @brief A space an application aims in, other than its surface's pixels: a game's world
+///        cells, say (design 0158). The tools' "space" argument names it.
+struct SurfaceSpace
+{
+    std::string name; ///< Its name, such as "world".
+    /// @brief Where point @p x, @p y of the space is on the surface now, in logical pixels.
+    std::function<SurfacePoint(double x, double y)> toSurface;
+};
+
+/// @brief Something an application names on its surface, such as a button of its own UI or
+///        an entity on screen: the tools' "object" aims at its middle (design 0158).
+struct SurfacePlace
+{
+    std::string name; ///< Its name.
+    double x = 0; ///< Its left edge, in the surface's logical pixels.
+    double y = 0; ///< Its top edge.
+    double width = 0; ///< Its width.
+    double height = 0; ///< Its height.
+};
+
 /// @brief A window an application draws itself, without Qt GUI, such as a game's SDL window
 ///        (design 0158): its size, and a way to take input events. With one, the input tools
 ///        (input_click, input_drag, ...) and window_list work as in a Qt application. Sonde
@@ -213,6 +241,11 @@ struct Surface
     /// @brief Takes @p event into the application's own input handling (an SDL game:
     ///        SDL_PushEvent); returns whether the application took it.
     std::function<bool(const InputEvent &event)> input;
+    /// @brief Optional: spaces the tools aim in with "space", besides the surface's pixels.
+    std::vector<SurfaceSpace> spaces = { };
+    /// @brief Optional: the places on the surface now, which the tools aim at with "object"
+    ///        and window_list lists.
+    std::function<std::vector<SurfacePlace>()> places = { };
 };
 
 /// @brief A way into a thread without an event loop (design 0062). Made on the thread, which

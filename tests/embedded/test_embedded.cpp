@@ -200,6 +200,13 @@ TEST(Embedded, ASurfaceTakesInputOneEventAFrame)
         took.push_back({ frame, e });
         return e.kind != Sonde::InputEvent::Kind::Wheel; // it doesn't scroll
     };
+    // World cells, 4 pixels each, drawn from (8, 4); and a button of the game's own UI.
+    surface.spaces = { { "world", [](double x, double y) {
+                            return Sonde::SurfacePoint{ 8 + x * 4, 4 + y * 4 };
+                        } } };
+    surface.places = [] {
+        return std::vector<Sonde::SurfacePlace>{ { "start", 100, 150, 60, 20 } };
+    };
     port.addSurface(surface);
 
     Sonde::EmbeddedServer server("embedded-test", "1.0");
@@ -208,7 +215,13 @@ TEST(Embedded, ASurfaceTakesInputOneEventAFrame)
     using Kind = Sonde::InputEvent::Kind;
 
     const std::string windows = callWhilePumping(port, frame, name, "window_list");
-    EXPECT_NE(windows.find("'main' (thread game-loop)"), std::string::npos) << windows;
+    EXPECT_NE(windows.find("'main' (thread game-loop): 320 × 200 logical pixels, device pixel "
+                           "ratio 2"),
+              std::string::npos)
+            << windows;
+    EXPECT_NE(windows.find(R"(spaces ("space"): 'world')"), std::string::npos) << windows;
+    EXPECT_NE(windows.find(R"(places ("object"): 'start' (100, 150) 60 × 20)"), std::string::npos)
+            << windows;
 
     // A click held for 3 frames: a move, then the press, then the release 3 frames later.
     std::string out = callWhilePumping(
@@ -265,11 +278,11 @@ TEST(Embedded, ASurfaceTakesInputOneEventAFrame)
             << out;
     ASSERT_EQ(took.size(), 4U) << out;
     EXPECT_EQ(took.at(0).event.kind, Kind::KeyDown);
-    EXPECT_EQ(took.at(0).event.key, "Ctrl");
+    EXPECT_EQ(took.at(0).event.key, "Left Ctrl"); // as SDL names it
     EXPECT_EQ(took.at(1).event.key, "S");
     EXPECT_EQ(took.at(2).event.kind, Kind::KeyUp);
     EXPECT_EQ(took.at(2).event.key, "S");
-    EXPECT_EQ(took.at(3).event.key, "Ctrl");
+    EXPECT_EQ(took.at(3).event.key, "Left Ctrl");
     for (std::size_t i = 0; i < took.size(); ++i) {
         EXPECT_TRUE(took.at(i).event.control) << i;
         if (i > 0) { // braced: EXPECT_EQ is an if-else, and GCC warns
@@ -299,6 +312,58 @@ yo"}')");
     took.clear();
     out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"Hyper+A"}')");
     EXPECT_NE(out.find("Unknown modifier 'Hyper'"), std::string::npos) << out;
+    EXPECT_TRUE(took.empty());
+
+    // A world cell, wherever the world is drawn.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":5,"space":"world"}')");
+    EXPECT_NE(out.find("Clicked at (10, 5) of space 'world', which was (48, 24) in surface"),
+              std::string::npos)
+            << out;
+    ASSERT_EQ(took.size(), 3U) << out;
+    EXPECT_DOUBLE_EQ(took.at(1).event.x, 48);
+    EXPECT_DOUBLE_EQ(took.at(1).event.y, 24);
+
+    // The guide's examples (without-qt.md, "Aiming in the game's own terms"), word for word.
+    EXPECT_EQ(windows,
+              "Surfaces, which input_* aim at in logical pixels, in a space, or at a "
+              "place:\n'main' (thread game-loop): 320 × 200 logical pixels, device pixel "
+              "ratio 2\n  spaces (\"space\"): 'world'\n  places (\"object\"): 'start' "
+              "(100, 150) 60 × 20\n");
+    EXPECT_EQ(out,
+              "Clicked at (10, 5) of space 'world', which was (48, 24) in surface 'main': 3 "
+              "events over 3 pumps of its thread. The application took each. Sonde can't "
+              "see where in the application an event went: check its effect in the "
+              "surface's port objects.\n");
+
+    // A place's middle.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"object":"start"}')");
+    EXPECT_NE(out.find("Clicked at 'start', at (130, 160) in surface"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 3U) << out;
+    EXPECT_DOUBLE_EQ(took.at(2).event.x, 130);
+
+    // From a place to a world cell, in a straight line on the surface.
+    took.clear();
+    out = callWhilePumping(
+            port, frame, name,
+            R"(input_drag '{"object":"start","toX":20,"toY":10,"space":"world","steps":2}')");
+    ASSERT_EQ(took.size(), 5U) << out;
+    EXPECT_DOUBLE_EQ(took.at(1).event.x, 130); // the press
+    EXPECT_DOUBLE_EQ(took.at(2).event.x, 109); // halfway to (88, 44)
+    EXPECT_DOUBLE_EQ(took.at(2).event.y, 102);
+    EXPECT_DOUBLE_EQ(took.at(4).event.x, 88); // the release
+    EXPECT_DOUBLE_EQ(took.at(4).event.y, 44);
+
+    // Names that aren't there, and a cell off the surface, deliver nothing.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"object":"stop"}')");
+    EXPECT_NE(out.find("No place 'stop' on the surface: it names 'start'"), std::string::npos)
+            << out;
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":1,"y":1,"space":"screen"}')");
+    EXPECT_NE(out.find("No space 'screen': the surface has 'world'"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":100,"y":5,"space":"world"}')");
+    EXPECT_NE(out.find("The point (408, 24) is outside the surface"), std::string::npos) << out;
     EXPECT_TRUE(took.empty());
 
     // A point outside the surface delivers nothing.

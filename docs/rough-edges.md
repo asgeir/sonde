@@ -109,6 +109,25 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-27: A surface's modifier keys had names SDL doesn't know.** From the Mote
+  session, the first application with a `Sonde::Surface`: `input_keys '{"keys":"Ctrl+R"}'`
+  gave the key events `Ctrl` and `R`, and `SDL_GetKeyFromName("Ctrl")` is `SDLK_UNKNOWN`:
+  SDL 3.5.2 calls it `Left Ctrl`, so the guide's example pushed an unknown key, though the
+  guide said the names suit `SDL_GetKeyFromName()`. Fixed in "Aim at a surface's spaces and
+  places (0158)" (2026-12-27): the modifiers are `Left Ctrl`, `Left Shift`, `Left Alt` and
+  `Left GUI`.
+- **2026-12-27: The guide's SDL example lost a chord's modifiers on the way to Dear
+  ImGui.** From the Mote session: the example set a key event's `key` only, and ImGui's
+  SDL3 backend reads the modifiers from `key.mod` and the key from `key.scancode` too, so
+  `Ctrl+S` reached ImGui as a bare S. Fixed in the same commit: the example sets the
+  scancode, and `mod` from the event's modifiers.
+- **2026-12-27: `window_list` named a surface but didn't give its size.** From the Mote
+  session: `'world' (thread game-loop)`, when an agent aiming a click wants the width,
+  height and pixel ratio. Fixed in the same commit: `window_list` reads the size, spaces and
+  places on the surface's thread. The session also worked out where an ImGui button was
+  from ImGui's layout and a debug print, which `window_screenshot` for a surface
+  ([0158](design/0158-input-for-an-application-without-qt-gui.md), D5) will spare.
+
 - **2026-12-27: `sonde start` and `sonde status` take a Sonde::Embedded application for
   one that doesn't answer.** Found by a session embedding Sonde in Mote, a game engine in
   plain C++, and reproduced with `examples/plain-server`: with `"local": "plain-{instance}"`
