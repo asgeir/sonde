@@ -7,6 +7,7 @@
 | **Created** | 2026-12-13 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0062](0062-threads-without-an-event-loop.md) (thread ports), [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde in code that isn't Qt), [0101](0101-item-views-without-a-model.md) (rows providers) |
+| **Updated by** | [0164](0164-arguments-by-name.md) (arguments by name) |
 | **Related** | [0052](0052-objects-that-arent-qobjects.md) (stand-ins), [0005](0005-events.md) (events) |
 
 ## Summary
