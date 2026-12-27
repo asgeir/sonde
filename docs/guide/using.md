@@ -58,7 +58,7 @@ Or fetch it at configure time:
 include(FetchContent)
 FetchContent_Declare(sonde
     GIT_REPOSITORY https://github.com/asgeir/sonde.git
-    GIT_TAG        v1.27.0)
+    GIT_TAG        v1.28.0)
 FetchContent_MakeAvailable(sonde)
 ```
 
@@ -156,7 +156,7 @@ cmake --install sonde/build --prefix ~/opt/sonde
 
 ```cmake
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
-find_package(Sonde 1.27 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
+find_package(Sonde 1.28 REQUIRED COMPONENTS Widgets)   # or Core, Gui, Quick
 ```
 
 Configure your application with `-DCMAKE_PREFIX_PATH=~/opt/sonde`. Things to know:
