@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """End-to-end test of Sonde in a Docker container.
 
-    python3 tests/docker_test.py [--no-build]
+    python3 tests/docker_test.py [--no-build | --full]
 
 Needs the sonde program built on the host, in build/ (or SONDE_TEST_SONDE names it): it runs
 `sonde bridge --docker` there, as a user's MCP client would.
 
-Builds examples/docker/Dockerfile (which compiles Sonde against Debian's
-Qt 6.8 and runs the unit tests), then checks the workflows described in
+Builds examples/docker/Dockerfile, which compiles sonde-bridge and the demos against
+Debian's Qt 6.8 (with --full, all of Sonde, and runs the unit tests: the weekly run, design
+0162), then checks the workflows described in
 docs/guide/containers.md against real containers:
 
   * stdio through `sonde bridge --docker` (docker exec + sonde-bridge),
@@ -201,8 +202,12 @@ def main():
               "or set SONDE_TEST_SONDE")
         return 1
     if "--no-build" not in sys.argv:
-        print(f"building {IMAGE} (compiles Sonde and runs the unit tests in the container)...")
-        build = docker("build", "-f", os.path.join(ROOT, "examples/docker/Dockerfile"), "-t", IMAGE, ROOT)
+        # --full: everything, and the unit tests, against Debian's Qt; the weekly run's
+        # (design 0162). Without it, only what this test uses.
+        full = ["--build-arg", "TARGETS=all", "--build-arg", "TESTS=ON"] if "--full" in sys.argv else []
+        print(f"building {IMAGE} (compiles " + ("all of Sonde and runs the unit tests" if full else
+              "sonde-bridge and the demos") + " in the container)...")
+        build = docker("build", *full, "-f", os.path.join(ROOT, "examples/docker/Dockerfile"), "-t", IMAGE, ROOT)
         if build.returncode != 0:
             print(build.stderr[-3000:])
             print("FAILED: image build")

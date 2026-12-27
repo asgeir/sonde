@@ -33,7 +33,7 @@ clang-format version the code is formatted with:
 ```bash
 mise install        # the pinned tools, into mise's own directory
 mise run setup      # configure build/ (Debug, Ninja) and install the git hooks
-mise tasks          # build, test, format, lint, check, fuzz, chaos, package-test, docker-test
+mise tasks          # build, test, format, lint, check, gcc, fuzz, chaos, package-test, docker-test
 ```
 
 mise doesn't install Qt or LLVM. Get those as described below.
@@ -173,7 +173,7 @@ sets `git config core.hooksPath .githooks`.
 | Hook | Checks | Typical time |
 |------|--------|--------------|
 | pre-commit | The commit isn't on `master`, and what is staged has no secrets. The staged C++ files are formatted (their *staged* content); a file that isn't is formatted and staged again, unless it also has unstaged changes, which stops the commit. Staged Python files compile. If Markdown is staged, the documentation links resolve; if a design document is, the design documents are consistent. If code or build files are staged (or `README.md` or `docs/guide/tools.md`, whose tool tables a unit test checks): build and unit tests. | about 45 s; a few seconds for documentation-only commits |
-| pre-push | The design documents are consistent, a branch that changes what ships changes the changelog, and no commit has a secret. Every C++ file is formatted, then build, unit tests (unless a commit already tested this tree), the smoke test with and without `SONDE_THREADED=1` side by side, clang-tidy, Doxygen and the link check. A push that only deletes branches checks nothing. | about 1.5 minutes, 2 when the unit tests run; none for a delete |
+| pre-push | The design documents are consistent, a branch that changes what ships changes the changelog, and no commit has a secret. Every C++ file is formatted, then build, unit tests (unless a commit already tested this tree), the smoke test with and without `SONDE_THREADED=1` side by side, and meanwhile clang-tidy, Doxygen and the link check. A push that only deletes branches checks nothing. | about 1.5 minutes, 2 when the unit tests run; none for a delete |
 
 Both hooks run [tools/check.py](../../tools/check.py), which also runs the
 checks by hand: `mise run test`, `mise run lint`, `mise run format-check`,
@@ -181,6 +181,9 @@ checks by hand: `mise run test`, `mise run lint`, `mise run format-check`,
 
 Things to know:
 
+- **The hooks are the check** ([design 0162](../design/0162-a-shorter-wait-from-commit-to-green.md)).
+  Running `mise run check` by hand before a commit and a push only runs it twice:
+  while you work, run the parts you need, and let the hooks check the rest.
 - **The build and the tests run on your working tree,** including changes
   you haven't staged; the hook says so when there are any. The format check
   looks at exactly what you're committing.
@@ -553,9 +556,11 @@ event queue as well ([design 0032](../design/0032-threadsanitizer-in-ci.md)):
   pointed at, so a change to the image is tried before it replaces the one in
   use. A push to a branch uses the branch's own image if it has one, and
   master's otherwise.
-- **The run** builds `build-tsan/` with `-fsanitize=thread`, then runs the
-  unit tests (each in both threading modes), the smoke test, also with
-  `SONDE_THREADED=1`, and the [chaos test](#the-chaos-test). The smoke test
+- **The run** builds `build-tsan/` with `-fsanitize=thread`, through ccache,
+  whose directory (`build-tsan-ccache/`) CI keeps between runs. Then it runs
+  the unit tests (each in both threading modes), the smoke test with and
+  without `SONDE_THREADED=1`, side by side, and the
+  [chaos test](#the-chaos-test). The smoke test
   calls every tool against the stream-player example, on an object of a
   worker thread among others, so a tool that reads one from the main thread
   is reported (design [0060](../design/0060-every-tool-on-worker-threads.md)).
@@ -880,11 +885,13 @@ Run all of these and make sure they pass:
 
 ```bash
 mise run check                               # formatting, build, tests, smoke test, clang-tidy, Doxygen, links
-mise run docker-test                         # Qt 6.8 build + container workflows (needs Docker)
+mise run gcc                                  # the newest GCC, optimised, and the unit tests (needs Docker)
 cmake --build build-cov --target coverage    # coverage still at or above the bar
 ```
 
-`mise run check` is what the pre-push hook runs. Without mise, run
+`mise run check` is what the pre-push hook runs, so a push runs it for you.
+`mise run docker-test` (Debian's Qt 6.8 and the container workflows) is for a
+change to the containers' code or guide. Without mise, run
 `python3 tools/check.py pre-push`. The individual commands are
 `cmake --build build`, `ctest --test-dir build`, `python3 tests/smoke_test.py build`,
 `cmake --build build --target clang-tidy`, `cmake --build build --target docs`
@@ -899,8 +906,10 @@ A Mac's hooks build with Apple Clang, so two kinds of failure only show up in
 CI ([design 0104](../design/0104-adopting-the-project-workflow.md)):
 - GCC warns about things clang doesn't, such as a test's local named like a
   member of its fixture (`button`, `edit`, `name`; `GuiTest` has many), which
-  `-Wshadow` makes an error. `mise run docker-test` builds everything with GCC
-  in the `sonde-dev` image and runs the unit tests, as CI's docker job does.
+  `-Wshadow` makes an error. `mise run gcc` builds everything with the newest
+  GCC, optimised, in the `sonde-gcc` image, and runs the unit tests, as CI's
+  gcc job does. Its build is kept in a Docker volume, so a run after the first
+  compiles only what changed.
 - Code under `#if Q_OS_LINUX` isn't compiled on a Mac at all. CI's lint job
   builds it with clang 23 and its warnings, and checks it with clang-tidy 23,
   which has checks older ones lack. [tests/lint/Dockerfile](../../tests/lint/Dockerfile)
@@ -918,12 +927,12 @@ CI ([design 0104](../design/0104-adopting-the-project-workflow.md)):
 A third kind is rarer: GCC gives some warnings only when it optimises, and a new
 GCC has new ones, a few of them false. Each would stop the build of a user with
 that GCC, so CI's gcc job builds everything optimised with Fedora's GCC 16 and
-runs the unit tests. When it fails, [tests/gcc/Dockerfile](../../tests/gcc/Dockerfile)
-does the same here:
+runs the unit tests. `mise run gcc` is the same job, from
+[tests/gcc/Dockerfile](../../tests/gcc/Dockerfile); without mise:
 
 ```bash
 docker build -t sonde-gcc tests/gcc
-docker run --rm -v "$PWD":/src:ro -v sonde-gcc-build:/build sonde-gcc
+docker run --rm --init -v "$PWD":/src:ro -v sonde-gcc-build:/build sonde-gcc
 ```
 
 Write the code so that GCC sees what it missed, rather than turning the warning off.
@@ -977,7 +986,7 @@ expand a skipped matrix job, so `test (Linux, ...)` never reports when it is ski
 | gcc | everything built optimised (`RelWithDebInfo`) with the newest GCC, then the unit tests ([the newest GCC](#before-you-ask-for-review)) | Fedora 44 with its Qt 6.11 and GCC 16, in a container |
 | chaos | the chaos test, 3 fixed and 3 random seeds in both threading modes, in its container ([the chaos test](#the-chaos-test)) | Linux |
 | fuzz | the [fuzzers](#fuzzing) built, and each run on its seeds (`tests/fuzz/run.py --seeds`) | Linux, in a container |
-| docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
+| docker | `tests/docker_test.py`: `sonde-bridge` and the demos built against Debian's packaged Qt 6.8, and the container workflows. All of Sonde and the unit tests there run weekly, in the Qt next workflow (`--full`) | Linux |
 | tsan | the unit, smoke and chaos tests under ThreadSanitizer ([below](#threadsanitizer-on-every-pull-request)) | Linux, in a container |
 
 - **The `macos-local` status:** `tools/check.py pre-push`, when its checks pass on

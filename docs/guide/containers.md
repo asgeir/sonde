@@ -38,8 +38,9 @@ support are marked as untested.
 ### 1. Build the container image with what Sonde needs
 
 [examples/docker/Dockerfile](../../examples/docker/Dockerfile) is a complete
-development image. It builds Sonde and the demos against Debian's Qt 6.8, runs
-the unit tests, and starts the `acme-orders` demo. The parts that matter for
+development image. It builds `sonde-bridge` and two demos against Debian's Qt
+6.8, and starts the `acme-orders` demo. `--build-arg TARGETS=all --build-arg
+TESTS=ON` builds all of Sonde and runs the unit tests too. The parts that matter for
 your own image:
 
 ```dockerfile
@@ -325,13 +326,16 @@ Each of these was reproduced in testing.
 ```bash
 python3 tests/docker_test.py            # builds the image first (a few minutes)
 python3 tests/docker_test.py --no-build # reuses an existing sonde-dev image
+python3 tests/docker_test.py --full     # builds all of Sonde, and runs the unit tests there
 ```
 
 It runs `sonde bridge --docker` on the host, so `build/sonde` must be built
 first (`cmake --build build --target sonde-cli`), or `SONDE_TEST_SONDE` must
-name it. The test builds `examples/docker/Dockerfile`, which compiles Sonde
-against Debian's Qt 6.8 and runs all the unit tests inside the container. It
-then checks against real containers:
+name it. The test builds `examples/docker/Dockerfile`, which compiles
+`sonde-bridge` and the demos against Debian's Qt 6.8; with `--full`, all of
+Sonde, and it runs the unit tests inside the container, as a weekly run does
+([design 0162](../design/0162-a-shorter-wait-from-commit-to-green.md)). It then
+checks against real containers:
 
 - stdio through `sonde bridge --docker`, with the client started before the
   container;

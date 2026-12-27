@@ -27,9 +27,15 @@ USER app
 WORKDIR /home/app
 
 COPY --chown=app:app . /home/app/sonde
-RUN cmake -S sonde -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
-    && cmake --build build \
-    && QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+# What to build, and whether to build and run the unit tests. By default, only
+# the bridge and the two demos below; Sonde's weekly run builds everything and
+# runs the tests, with --build-arg TARGETS=all --build-arg TESTS=ON.
+ARG TARGETS="sonde-bridge acme-orders sonde-widgets-demo"
+ARG TESTS=OFF
+RUN cmake -S sonde -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_TESTS=$TESTS \
+    && cmake --build build --target $TARGETS \
+    && if [ "$TESTS" = ON ]; then \
+           QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure; fi
 
 ENV LANG=C.UTF-8 \
     PATH="/home/app/build/tools/bridge:/home/app/build/examples/acme-orders:/home/app/build/examples/widgets:${PATH}" \

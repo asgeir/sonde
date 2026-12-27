@@ -189,6 +189,29 @@ the unit tests, as CI's `gcc` job does. About 5 minutes, against about 20.
 through ccache and runs the smoke tests side by side (about 9 minutes, estimated). The
 Windows job, at 12 minutes, is then the longest.
 
+## Implementation notes
+
+In "Shorten the wait from commit to green (0162)" (2026-12-27):
+
+- **D3, measured:** on the Mac, with clang-tidy checking six changed files again (22 s),
+  the two smoke tests took 104 s alone and 105 s beside it: they didn't slow, and the
+  lint's time disappeared into theirs. With 66 s of clang-tidy, as in the 1.28.0 review's
+  fixes, that is a minute saved. The smoke tests now start, the lint runs and prints, and
+  the smoke tests' result comes after it.
+- **D2, measured:** `mise run gcc` took 139 s the first time, into a new volume, and 43 s
+  after a change to one file, 31 s of it the unit tests (2,305 of them, every one passed).
+  `docker-test` took about 8 minutes each time.
+- **D4:** the Dockerfile takes `TARGETS` and `TESTS` as build arguments;
+  `tests/docker_test.py --full` passes them. The weekly build is a second job in
+  `qt-next.yml`, `debian-qt68`.
+- **D5:** ccache goes in the image's last stage, not the toolchain's, so that the Qt
+  stages come from the registry cache and only that stage is built again; the image takes
+  hours from scratch, not the 40 minutes D5 says. Its directory is `build-tsan-ccache/`
+  in the checkout, which the container already sees, rather than a mount of its own. The
+  run builds through ccache only when the image has it, so CI works the same until the new
+  image is published.
+- **D4 to D6 in CI** are measured on the pull request.
+
 ## References
 
 - `tools/check.py` (`pre_push`), `.githooks/`
