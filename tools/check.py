@@ -65,6 +65,9 @@ Environment:
     SONDE_SMOKE_TIMEOUT  seconds the smoke test may take (default 300), for slow builds
     CI                when "true" (as GitHub sets it), the changelog check fails if there is
                       no master or origin/master to compare with, rather than skipping
+    SONDE_PUSHED      the commits being pushed, as the pre-push hook sets it: on macOS,
+                      once the checks pass, the one that is HEAD, with nothing changed
+                      since, gets the macos-local status (tools/macos_status.py, design 0157)
     CLANG_FORMAT      the clang-format to use (default: the one on PATH, as
                       pinned by mise.toml, or Homebrew's LLVM)
 
@@ -746,7 +749,25 @@ def pre_push():
     ok = ok and (tested or unit_tests()) and smoke_tests_together() and lint()
     if not ok:
         print("\nPush stopped. Fix the problems above, or push with --no-verify to skip the checks.")
+        return ok
+    post_macos_status()
     return ok
+
+
+def post_macos_status():
+    """On macOS, after the checks passed: the macos-local status for the pushed commit, if it
+    is HEAD and the working tree is HEAD's (design 0157)."""
+    import platform
+    import macos_status
+    clean = not git("diff", "HEAD", "--name-only").strip() and not untracked_cpp()
+    head = git("rev-parse", "HEAD").strip()
+    pushed = os.environ.get("SONDE_PUSHED", "").split()
+    commits = macos_status.commits_to_post(platform.system(), clean, head, pushed)
+    if commits:
+        macos_status.start_posting(commits, macos_status.description(build_dir()),
+                                   build_dir() / "macos-local-status.log")
+    elif platform.system() == "Darwin" and pushed:
+        print("    no macos-local status: what is pushed isn't the tree tested here (design 0157)")
 
 
 def install_hooks():

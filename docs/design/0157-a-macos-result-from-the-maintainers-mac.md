@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
+| **Implemented in** | "Take the macOS result from the maintainer's Mac (0157)" (2026-12-27) |
 | **Updates** | [0024](0024-continuous-integration.md) (what runs where), [0097](0097-faster-checks.md) (what the pre-push hook records) |
 
 ## Summary
@@ -132,7 +133,28 @@ D1 B and C, D2 B and C, D3 B and C and D4 B, above.
 
 ## Implementation notes
 
-None yet.
+In "Take the macOS result from the maintainer's Mac (0157)" (2026-12-27):
+
+- **The legs moved into `tools/ci_changes.py`.** GitHub applies a matrix's `exclude`
+  before its `include`, and the test job's matrix is all `include`, so an `exclude` can't
+  take the macOS leg out. `changes` now gives the legs as JSON (`LEGS`, its `legs`
+  output), without the macOS leg unless its `macos` output says so; the matrix is
+  `fromJSON` of that.
+- **Two outputs, not one:** `macos` (the leg runs) and `macos_code` (it runs in full). On
+  `master`, where a merged pull request's tested tree otherwise only builds (0097), the
+  macOS leg runs in full when that pull request had no passed hosted macOS leg. Each leg
+  reads its own as `FULL` in the job's environment.
+- **Release tags:** ci.yml doesn't run on tags. A release is a pull request merged to
+  `master`, whose push runs the macOS leg in full as above, so every release has had it.
+- **Labels:** the pull request workflow runs on `labeled` too, so adding `macos` starts a
+  run with the hosted leg. Any other label starts one as well, which cancels the run in
+  progress.
+- **What the hook knows:** `.githooks/pre-push` passes the pushed commits to `check.py` as
+  `SONDE_PUSHED`. The status is posted only for the one that is `HEAD`, when `git diff
+  HEAD` is empty and no C++ file is untracked: the build saw what is pushed.
+- **Tests:** `tests/tools/test_macos_local.py` (ctest's `Tools.MacosLocal`) covers which
+  commits get the status, the post with `gh` stubbed, the description, the legs and a pull
+  request's decision. The workflow itself is tested by this pull request's own runs.
 
 ## Open questions
 

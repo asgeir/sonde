@@ -174,6 +174,8 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `.clang-format` | The Qt project's clang-format settings |
 | `mise.toml` | The development environment (pinned CMake, Ninja, Python for the tests, clang-format) and its tasks |
 | `.githooks/`, `tools/check.py` | The pre-commit and pre-push hooks, and the checks they run |
+| `tools/macos_status.py`, `tests/tools/test_macos_local.py` | The `macos-local` commit status that the pre-push hook posts on macOS, and its test (design 0157) |
+| `tools/ci_changes.py` | CI's first job: what a change needs to run, and the test job's legs (designs 0097, 0157) |
 | `tools/tidy_cache.py` | The cache in front of clang-tidy: skips a file whose last check was clean and whose preprocessed input is unchanged |
 | `tests/check_links.py` | Checks the relative links in the Markdown documentation |
 | `tests/check_coverage.py` | Checks that every public header, `sonde` command, environment variable and CMake option is in a user guide, and that new changelog entries link to one (design 0054) |

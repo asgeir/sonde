@@ -955,14 +955,23 @@ Its first job, changes ([tools/ci_changes.py](../../tools/ci_changes.py),
   the pull request was up to date with `master`. The build keeps the caches fresh: a pull
   request can read the caches `master` saved, but not another pull request's. Otherwise,
   and when run by hand, everything runs.
+- **The hosted macOS leg** of test runs on `master`, and on a pull request only from a
+  fork or with the label `macos`. GitHub's macOS runners are scarce, and the
+  maintainer's pre-push hook has already built and tested the commit on a Mac: it posts
+  a commit status, `macos-local`, which ci-ok takes in place of the hosted leg (below,
+  [design 0157](../design/0157-a-macos-result-from-the-maintainers-mac.md)). On `master`
+  the leg runs in full when the merged pull request had `macos-local` rather than the
+  hosted leg, so every release has had a clean macOS run.
 
 The last job, ci-ok, needs all the others, and passes when each passed or was skipped:
-it is the one check `master` requires. (A job's own check can't be: GitHub doesn't
+it is the one check `master` requires. On a pull request without the hosted macOS leg,
+it also needs a `success` status called `macos-local` on the pull request's head commit,
+and says which macOS result it took. (A job's own check can't be: GitHub doesn't
 expand a skipped matrix job, so `test (Linux, ...)` never reports when it is skipped.)
 
 | Job | Runs | Where |
 |-----|------|-------|
-| test | `tools/check.py test` (build, unit tests, and the smoke test with and without `SONDE_THREADED=1` side by side; on Windows one after the other, with `SONDE_SMOKE_SERIAL=1`, as side by side they starved each other there ([0097](../design/0097-faster-checks.md#implementation-notes))), then the package test (`tests/package_test.py`), again with a shared build on Linux; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
+| test (its legs are `LEGS` in `tools/ci_changes.py`) | `tools/check.py test` (build, unit tests, and the smoke test with and without `SONDE_THREADED=1` side by side; on Windows one after the other, with `SONDE_SMOKE_SERIAL=1`, as side by side they starved each other there ([0097](../design/0097-faster-checks.md#implementation-notes))), then the package test (`tests/package_test.py`), again with a shared build on Linux; on Linux, MCP's conformance suite ([below](#mcps-conformance-suite)) | Linux with Qt 6.8 and GCC, macOS with Qt 6.12 and Apple Clang, Windows with Qt 6.8 and MSVC |
 | packages | the libraries in Debug, Release beside them, and shared, each with the package test | Windows with Qt 6.8 and MSVC |
 | lint | design documents, changelog and secrets, format check, link check, clang-tidy and Doxygen, with the versions the hooks use (clang-format 23.1.5, LLVM 23, Doxygen 1.17.0) | Linux with Qt 6.12 and Clang 23 |
 | gcc | everything built optimised (`RelWithDebInfo`) with the newest GCC, then the unit tests ([the newest GCC](#before-you-ask-for-review)) | Fedora 44 with its Qt 6.11 and GCC 16, in a container |
@@ -971,6 +980,15 @@ expand a skipped matrix job, so `test (Linux, ...)` never reports when it is ski
 | docker | `tests/docker_test.py`: Debian's packaged Qt 6.8, and the container workflows | Linux |
 | tsan | the unit, smoke and chaos tests under ThreadSanitizer ([below](#threadsanitizer-on-every-pull-request)) | Linux, in a container |
 
+- **The `macos-local` status:** `tools/check.py pre-push`, when its checks pass on
+  macOS, posts it for the commit being pushed, if that is `HEAD` and nothing tracked has
+  changed since (`tools/macos_status.py`). A process of its own waits up to two minutes
+  for GitHub to have the commit, then posts it with `gh`'s token, so it needs `gh`
+  signed in with push access; it logs to `build/macos-local-status.log`. The status's
+  description names the macOS, Qt and compiler versions. It vouches for that Mac as it
+  is, not for a clean one. A push with `--no-verify`, or from Linux or Windows, posts
+  nothing: add the label `macos` instead. A status that comes after ci-ok ran needs
+  ci-ok run again; with code changes it rarely does, as ci-ok waits for the other jobs.
 - **Rules on `master`:** a change reaches `master` only through a pull
   request, merged with "Squash and merge" or "Rebase and merge" (no merge
   commits: the history stays linear), once ci-ok passes (every job passed, or was

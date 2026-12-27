@@ -2,7 +2,8 @@
 # for what runs where, and why.
 #
 #   test    build, unit tests and the smoke test (with and without SONDE_THREADED=1, side by side) on
-#           Linux, macOS and Windows; then install, and build an application against
+#           Linux, macOS and Windows (macOS on a pull request only from a fork or with the label
+#           macos: otherwise the macos-local status from the maintainer's Mac, design 0157); then install, and build an application against
 #           the install (tests/package_test.py); on Linux, MCP's conformance suite
 #           (tests/conformance/run.py, design 0089)
 #   lint    the design documents, the changelog and secrets (design 0104), formatting,
@@ -36,6 +37,8 @@ on:
   push:
     branches: [master]
   pull_request:
+    # labeled too: the label "macos" asks for the hosted macOS leg (design 0157).
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 permissions:
@@ -70,6 +73,9 @@ jobs:
       code: ${{ steps.decide.outputs.code }}
       build: ${{ steps.decide.outputs.build }}
       lint: ${{ steps.decide.outputs.lint }}
+      macos: ${{ steps.decide.outputs.macos }}
+      macos_code: ${{ steps.decide.outputs.macos_code }}
+      legs: ${{ steps.decide.outputs.legs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -87,36 +93,17 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      # Whether this leg runs in full, or only builds: the macOS leg as macos_code says, the
+      # others as code says (design 0157).
+      FULL: ${{ (matrix.os == 'macos-15' && needs.changes.outputs.macos_code == 'true') || (matrix.os != 'macos-15' && needs.changes.outputs.code == 'true') }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # second: another build of the libraries for the package test (design 0025).
-          # Linux checks a shared build on its own, with hidden visibility, so a library
-          # that uses another's unexported function fails to link there as on Windows;
-          # Windows installs a Release build beside the Debug one, which the Debug
-          # postfix allows.
-          # shared (Windows): a shared build on its own, the only one with the DLL exports
-          # and Sonde::Embedded, which Windows builds only as a DLL.
-          - name: Linux, Qt 6.8, GCC
-            os: ubuntu-24.04
-            qt: "6.8.*"
-            second: -DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS=ON -DCMAKE_CXX_VISIBILITY_PRESET=hidden -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON
-          - name: macOS, Qt 6.12, Apple Clang
-            os: macos-15
-            qt: "6.12.*"
-          - name: Windows, Qt 6.8, MSVC
-            os: windows-2025
-            qt: "6.8.*"
-          # Windows' Release and shared builds, in a job beside its tests rather than after
-          # them (design 0097): the Debug libraries, a Release build installed beside them,
-          # and a shared build.
-          - name: Windows, Qt 6.8, MSVC
-            os: windows-2025
-            qt: "6.8.*"
-            packages: true
-            second: -DCMAKE_BUILD_TYPE=Release
-            shared: -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON
+        # The legs, from changes: LEGS in tools/ci_changes.py says what each is. The hosted
+        # macOS leg is among them only where changes says; elsewhere the maintainer's
+        # pre-push run stands in for it, as the macos-local status ci-ok checks (design 0157).
+        include: ${{ fromJSON(needs.changes.outputs.legs) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -218,7 +205,7 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSONDE_BUILD_GRPC_EXAMPLE=ON
 
       - name: Build, unit tests and smoke tests
-        if: ${{ !matrix.packages && needs.changes.outputs.code == 'true' }}
+        if: ${{ !matrix.packages && env.FULL == 'true' }}
         # On Windows one smoke test after the other: side by side on a slower 4-core runner
         # they starved each other's main threads, and calls took up to 23 s (0097).
         env:
@@ -228,7 +215,7 @@ jobs:
       # On master, when its tree already passed as a pull request: only the build, which keeps
       # the compiler cache that pull requests start from fresh (design 0097).
       - name: Build only, to keep the cache fresh
-        if: ${{ !matrix.packages && needs.changes.outputs.code != 'true' }}
+        if: ${{ !matrix.packages && env.FULL != 'true' }}
         shell: bash
         run: |
           [ -f build/CMakeCache.txt ] || cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
@@ -238,18 +225,18 @@ jobs:
       # only: the protocol code is the same everywhere. The suite is the version pinned in
       # tests/conformance/package-lock.json.
       - uses: actions/setup-node@v7
-        if: runner.os == 'Linux' && needs.changes.outputs.code == 'true'
+        if: runner.os == 'Linux' && env.FULL == 'true'
         with:
           node-version: 26
           cache: npm
           cache-dependency-path: tests/conformance/package-lock.json
 
       - name: MCP conformance suite
-        if: runner.os == 'Linux' && needs.changes.outputs.code == 'true'
+        if: runner.os == 'Linux' && env.FULL == 'true'
         run: python tests/conformance/run.py build
 
       - name: Install, and build an application against the install
-        if: ${{ !matrix.packages && needs.changes.outputs.code == 'true' }}
+        if: ${{ !matrix.packages && env.FULL == 'true' }}
         run: python tests/package_test.py build
 
       - name: Build the libraries again (${{ matrix.second }})
@@ -260,7 +247,7 @@ jobs:
           && cmake --build build-second
 
       - name: Install the second build, and build an application against it
-        if: matrix.second && needs.changes.outputs.code == 'true'
+        if: matrix.second && env.FULL == 'true'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Windows ]; then
@@ -277,7 +264,7 @@ jobs:
           && cmake --build build-shared
 
       - name: Install the shared build, and build an application against it
-        if: matrix.shared && needs.changes.outputs.code == 'true'
+        if: matrix.shared && env.FULL == 'true'
         run: python tests/package_test.py build-shared
 
       # How much sccache found in its cache: the saving design 0097 expects.
@@ -615,6 +602,9 @@ jobs:
     needs: [changes, test, lint, no-rtti, gcc, chaos, fuzz, docker, tsan]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      statuses: read   # the macos-local status (design 0157)
     steps:
       - name: Every job passed or was skipped
         env:
@@ -629,3 +619,26 @@ jobs:
                  if result not in ("success", "skipped") or (job == "changes" and result != "success")]
           sys.exit(f"not passed: {', '.join(bad)}" if bad else 0)
           PY
+
+      # Which macOS result this pull request has (design 0157): the hosted leg's, among the
+      # results above, or, where that leg didn't run, the macos-local status that the
+      # maintainer's pre-push hook posts after its checks pass on a Mac.
+      - name: macOS passed, hosted or on the maintainer's Mac
+        if: github.event_name == 'pull_request' && needs.changes.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOSTED: ${{ needs.changes.outputs.macos }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$HOSTED" = true ]; then
+            echo "macOS: the hosted leg (its result is above)"
+            exit 0
+          fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" \
+            --jq '.statuses[] | select(.context == "macos-local") | "\(.state): \(.description)"')
+          echo "macOS: macos-local on $SHA: ${status:-none}"
+          case $status in
+            success:*) exit 0 ;;
+          esac
+          echo "::error::no passed macos-local status on $SHA. Push from a Mac with the hooks installed (python3 tools/check.py hooks), then re-run ci-ok; or add the label macos for the hosted macOS leg."
+          exit 1

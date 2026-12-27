@@ -389,6 +389,11 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME TourRun.Report
     COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tour-run/test_report.py)
 
+# The macos-local status (design 0157): what tools/macos_status.py posts, with `gh` stubbed,
+# and the legs tools/ci_changes.py gives CI's test job.
+add_test(NAME Tools.MacosLocal
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_macos_local.py)
+
 # Sonde injected into applications that don't embed it (design 0117): a widgets and a Qt
 # Quick application with no Sonde in them, driven through the injected server.
 if(TARGET SondeInject AND TARGET SondeInjectWidgets AND TARGET SondeInjectQuick

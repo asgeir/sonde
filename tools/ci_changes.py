@@ -3,13 +3,21 @@
 
     python3 tools/ci_changes.py
 
-Writes three outputs to $GITHUB_OUTPUT (or prints them, outside GitHub Actions):
+Writes six outputs to $GITHUB_OUTPUT (or prints them, outside GitHub Actions):
 
     code   "true" if the build-and-test jobs run in full: test, packages, no-rtti, gcc,
            chaos, fuzz, docker, tsan
     build  "true" if the jobs with a compiler cache (test, packages, no-rtti) at least
            build, so that the cache on master, which pull requests start from, stays fresh
     lint   "true" if lint runs
+    macos       "true" if test's macOS leg runs at all (design 0157)
+    macos_code  "true" if it runs in full, as code says for the other legs
+    legs   the test job's matrix, as JSON: LEGS, without the macOS leg unless macos
+
+  - The hosted macOS leg runs on master, and on a pull request only from a fork or with the
+    label "macos". The maintainer's other pull requests get the macos-local status from
+    their pre-push hook instead, which ci-ok accepts. On master it runs in full unless the
+    merged pull request's hosted macOS leg passed on master's tree.
 
   - A pull request runs everything, unless every file it changes is documentation:
     then only lint, which checks the links, the guide coverage, the skills and the site.
@@ -64,7 +72,46 @@ def pull_request(event):
     print(f"{len(changed)} files changed; {'documentation only' if docs_only else 'code too'}")
     for path in changed:
         print(f"  {path}")
-    return {"code": not docs_only, "build": not docs_only, "lint": True}
+    pr = event.get("pull_request", {})
+    fork = pr.get("head", {}).get("repo", {}).get("full_name") != event.get("repository", {}).get("full_name")
+    label = any(l.get("name") == "macos" for l in pr.get("labels", []))
+    macos = not docs_only and (fork or label)
+    print(f"hosted macOS: {'yes' if macos else 'no'} ({'a fork' if fork else 'the label macos' if label else 'macos-local instead'})"
+          if not docs_only else "hosted macOS: no (documentation only)")
+    return {"code": not docs_only, "build": not docs_only, "lint": True, "macos": macos, "macos_code": macos}
+
+
+# The test job's legs (ci.yml). second: another build of the libraries for the package test
+# (design 0025). Linux checks a shared build on its own, with hidden visibility, so a library
+# that uses another's unexported function fails to link there as on Windows; Windows installs
+# a Release build beside the Debug one, which the Debug postfix allows. shared (Windows): a
+# shared build on its own, the only one with the DLL exports and Sonde::Embedded, which
+# Windows builds only as a DLL.
+LEGS = [
+    {"name": "Linux, Qt 6.8, GCC", "os": "ubuntu-24.04", "qt": "6.8.*",
+     "second": "-DCMAKE_BUILD_TYPE=Debug -DBUILD_SHARED_LIBS=ON -DCMAKE_CXX_VISIBILITY_PRESET=hidden "
+               "-DCMAKE_VISIBILITY_INLINES_HIDDEN=ON"},
+    {"name": "macOS, Qt 6.12, Apple Clang", "os": "macos-15", "qt": "6.12.*"},
+    {"name": "Windows, Qt 6.8, MSVC", "os": "windows-2025", "qt": "6.8.*"},
+    # Windows' Release and shared builds, in a job beside its tests rather than after them
+    # (design 0097): the Debug libraries, a Release build installed beside them, and a shared
+    # build.
+    {"name": "Windows, Qt 6.8, MSVC", "os": "windows-2025", "qt": "6.8.*", "packages": True,
+     "second": "-DCMAKE_BUILD_TYPE=Release", "shared": "-DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON"},
+]
+MACOS_OS = "macos-15"
+MACOS_LEG = "test (macOS"  # the start of the macOS leg's check run's name
+
+
+def legs(macos):
+    """LEGS, without the macOS leg unless macos."""
+    return [leg for leg in LEGS if macos or leg["os"] != MACOS_OS]
+
+
+def hosted_macos_passed(sha):
+    """Whether the hosted macOS leg ran and passed on sha (not skipped for macos-local)."""
+    runs = api(f"commits/{sha}/check-runs?per_page=100").get("check_runs", [])
+    return any(run["name"].startswith(MACOS_LEG) and run["conclusion"] == "success" for run in runs)
 
 
 def checks_passed(sha):
@@ -87,20 +134,27 @@ def master_push(event):
     merged = [pr for pr in api(f"commits/{sha}/pulls") if pr.get("merged_at")]
     if not merged:
         print(f"{sha}: no merged pull request has it; running everything")
-        return {"code": True, "build": True, "lint": True}
+        return everything()
     pr = merged[0]
     head = pr["head"]["sha"]
     git("fetch", "--quiet", "--depth=1", "origin", head)
     ours, theirs = git("rev-parse", "HEAD^{tree}").strip(), git("rev-parse", f"{head}^{{tree}}").strip()
     if ours != theirs:
         print(f"master's tree isn't #{pr['number']}'s at {head[:12]} (master moved on); running everything")
-        return {"code": True, "build": True, "lint": True}
+        return everything()
     if not checks_passed(head):
         print(f"#{pr['number']}'s checks didn't all pass at {head[:12]}; running everything")
-        return {"code": True, "build": True, "lint": True}
+        return everything()
     print(f"master's tree is #{pr['number']}'s at {head[:12]}, whose checks passed: building only, to keep "
           f"the caches fresh")
-    return {"code": False, "build": True, "lint": True}
+    macos_code = not hosted_macos_passed(head)
+    if macos_code:
+        print(f"#{pr['number']} had macos-local, not the hosted macOS leg: running that leg in full")
+    return {"code": False, "build": True, "lint": True, "macos": True, "macos_code": macos_code}
+
+
+def everything():
+    return {"code": True, "build": True, "lint": True, "macos": True, "macos_code": True}
 
 
 def main():
@@ -116,11 +170,12 @@ def main():
             decision = master_push(event)
         except Exception as e:  # anything unexpected: run everything, as before 0097
             print(f"couldn't tell ({e}); running everything")
-            decision = {"code": True, "build": True, "lint": True}
+            decision = everything()
     else:
         print(f"{name or 'not on GitHub Actions'}: running everything")
-        decision = {"code": True, "build": True, "lint": True}
+        decision = everything()
     lines = [f"{key}={'true' if value else 'false'}" for key, value in decision.items()]
+    lines.append("legs=" + json.dumps(legs(decision["macos"]), separators=(",", ":")))
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a") as f:
