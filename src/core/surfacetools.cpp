@@ -2,6 +2,7 @@
 /// @brief The input and window tools for a Surface, a window an application draws without
 ///        Qt GUI (design 0158): events delivered on the surface's thread, one per pump().
 
+#include "inputchanges_p.h"
 #include "pngwriter_p.h"
 #include "server_p.h"
 #include "surfacetools_p.h"
@@ -17,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -171,6 +173,10 @@ struct Delivery
     std::optional<SurfacePoint> end; ///< Where a drag's end was, in pixels.
     std::optional<Values> firstNow; ///< The surface's now() at the first event.
     std::optional<Values> lastNow; ///< Its now() at the last.
+    /// @brief The port's objects before the first event and after the last (design 0130's
+    ///        "Changed:", for a port).
+    std::optional<std::vector<std::pair<std::string, Values>>> before;
+    std::optional<std::vector<std::pair<std::string, Values>>> after; ///< Likewise.
     bool abandoned = false; ///< The call gave up on it: no further step runs.
     std::size_t started = 0; ///< Steps started on the port's thread.
     std::vector<StepDone> done; ///< Steps finished, with their events.
@@ -681,6 +687,56 @@ QString valuesText(const Values &values)
     return parts.join(QStringLiteral(", "));
 }
 
+/// @brief What changed in a port's objects from @p before to @p after, for a reply: a
+///        "Changed in thread T's objects:" block, or that nothing did. Starts with a line break.
+QString changesText(const std::vector<std::pair<std::string, Values>> &before,
+                    const std::vector<std::pair<std::string, Values>> &after, const QString &thread)
+{
+    constexpr int kShown = 10; // as 0130's
+    QStringList lines;
+    int count = 0;
+    const auto add = [&](const QString &line) {
+        if (++count <= kShown)
+            lines << QStringLiteral("  ") + line;
+    };
+    std::map<std::string, const Values *> was;
+    for (const auto &[name, values] : before)
+        was[name] = &values;
+    for (const auto &[name, values] : after) {
+        const auto it = was.find(name);
+        const QString object = QString::fromStdString(name);
+        if (it == was.end()) {
+            add(QStringLiteral("%1: added").arg(object));
+            continue;
+        }
+        const Values &old = *it->second;
+        was.erase(it);
+        for (const auto &[key, value] : values) {
+            const auto o = old.find(key);
+            const QVariant now = toVariant(value);
+            if (o == old.end()) {
+                add(QStringLiteral("%1.%2: %3 (new)")
+                            .arg(object, QString::fromStdString(key), now.toString()));
+            } else if (const QVariant then = toVariant(o->second); then != now) {
+                add(QStringLiteral("%1.%2: %3 → %4")
+                            .arg(object, QString::fromStdString(key), then.toString(),
+                                 now.toString()));
+            }
+        }
+    }
+    for (const auto &[name, values] : was) {
+        (void)values;
+        add(QStringLiteral("%1: removed").arg(QString::fromStdString(name)));
+    }
+    if (count == 0)
+        return QStringLiteral("\nNothing changed in thread %1's port objects.").arg(thread);
+    QString text = QStringLiteral("\nChanged in thread %1's port objects:\n").arg(thread)
+            + lines.join(QLatin1Char('\n'));
+    if (count > kShown)
+        text += QStringLiteral("\n  and %1 more").arg(count - kShown);
+    return text;
+}
+
 /// @brief Runs step @p index of @p delivery on @p port's thread, then queues the next, which
 ///        runs in the next pump(); after the last, or a failure, calls @p finished on the
 ///        server's thread. The first step of a mouse tool finds where it aims (placeSteps()).
@@ -712,6 +768,11 @@ void runStep(const std::shared_ptr<PortState> &port, const std::string &surface,
                                     return;
                                 }
                             }
+                            if (index == 0) {
+                                auto read = port->readAll();
+                                const std::scoped_lock lock(delivery->mutex);
+                                delivery->before = std::move(read);
+                            }
                             const Step &step = delivery->steps.at(index);
                             if (step) {
                                 StepDone done;
@@ -732,6 +793,11 @@ void runStep(const std::shared_ptr<PortState> &port, const std::string &surface,
                                 delivery->done.push_back(std::move(done));
                             }
                             if (index + 1 == delivery->steps.size()) {
+                                auto read = port->readAll();
+                                {
+                                    const std::scoped_lock lock(delivery->mutex);
+                                    delivery->after = std::move(read);
+                                }
                                 home->post(finished);
                                 return;
                             }
@@ -761,7 +827,8 @@ QString whereText(const Aim &aim, SurfacePoint point)
 }
 
 /// @brief The reply to a delivery of @p tool that finished.
-ToolResult reply(const QString &surface, const Planned &planned, const Delivery &delivery)
+ToolResult reply(const QString &surface, const QString &thread, const Planned &planned,
+                 const Delivery &delivery, const InputEvents &events)
 {
     QStringList taken;
     QStringList refused;
@@ -808,6 +875,10 @@ ToolResult reply(const QString &surface, const Planned &planned, const Delivery 
     }
     text += QStringLiteral(" Sonde can't see where in the application an event went: check "
                            "its effect in the surface's port objects.");
+    // A port with no objects has nothing to say changed or didn't.
+    if (delivery.before && delivery.after && !(delivery.before->empty() && delivery.after->empty()))
+        text += changesText(*delivery.before, *delivery.after, thread);
+    text += events.report().text;
     return ToolResult::text(text);
 }
 
@@ -836,7 +907,9 @@ AsyncToolHandler inputHandler(Server &server, Planner planner)
         delivery->steps = planned->steps; // before the first post: the port's thread's after
         const auto plan = std::make_shared<const Planned>(std::move(*planned));
         const QString surface = QString::fromStdString(found->name);
-        const auto finished = [call, surface, plan, delivery] {
+        const InputEvents events = InputEvents::record(call);
+        const QString thread = QString::fromStdString(found->port->name);
+        const auto finished = [call, surface, thread, plan, delivery, events] {
             if (call.isFinished())
                 return;
             const std::scoped_lock lock(delivery->mutex);
@@ -844,7 +917,7 @@ AsyncToolHandler inputHandler(Server &server, Planner planner)
                 call.finish(ToolResult::error(*delivery->failed));
                 return;
             }
-            call.finish(reply(surface, *plan, *delivery));
+            call.finish(reply(surface, thread, *plan, *delivery, events));
         };
         const auto home = ServerPrivate::get(&server)->homeLink;
         runStep(found->port, found->name, plan, 0, delivery, home, finished);

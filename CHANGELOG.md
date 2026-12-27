@@ -16,7 +16,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   can name spaces to aim in, such as a game's world cells (`"space": "world"`), and places
   to aim at (`object`), which `window_list` lists. It can give its frames to
   `window_screenshot`, and its own clock, such as its frame and tick, which an input's
-  reply gives at the first event and the last
+  reply gives at the first event and the last, with what changed in the port's objects and
+  what the application logged meanwhile
   ([Sonde::Surface](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface),
   design 0158).
 

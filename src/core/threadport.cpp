@@ -435,6 +435,19 @@ void PortState::end()
     }
 }
 
+std::vector<std::pair<std::string, Values>> PortState::readAll()
+{
+    std::vector<std::pair<std::string, Values>> out;
+    for (const std::uint64_t id : ids()) {
+        if (!readObject(id))
+            continue; // removed meanwhile
+        const std::scoped_lock lock(mutex);
+        if (const auto at = find(id))
+            out.emplace_back(entries.at(*at).object.name, entries.at(*at).cache);
+    }
+    return out;
+}
+
 bool PortState::readObject(std::uint64_t id)
 {
     std::function<Values()> read;

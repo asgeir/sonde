@@ -170,7 +170,7 @@ supersedes it.
 | [0155](0155-a-crash-while-it-starts.md) | A crash while the application starts | Implemented | 2026-12-26 |
 | [0156](0156-app-info-without-a-gui.md) | app_info without a GUI | Implemented | 2026-12-27 |
 | [0157](0157-a-macos-result-from-the-maintainers-mac.md) | A macOS result from the maintainer's Mac | Implemented | 2026-12-27 |
-| [0158](0158-input-for-an-application-without-qt-gui.md) | Input for an application without Qt GUI | Accepted | |
+| [0158](0158-input-for-an-application-without-qt-gui.md) | Input for an application without Qt GUI | Implemented | 2026-12-27 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

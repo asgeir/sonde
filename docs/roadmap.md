@@ -11,13 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Input for an application without Qt GUI**
-  ([0158](design/0158-input-for-an-application-without-qt-gui.md)): a `Sonde::Surface` on a
-  thread port gives Sonde::Embedded and Core-only applications, such as a game engine with
-  SDL, the input and window tools, aimed in pixels, in spaces and at places the
-  application names. Done: the input tools, spaces, places, `window_list`,
-  `window_screenshot` and the application's clock in the reply. Left: what changed in the
-  port's objects, and what was logged, in the reply.
+Nothing: the next item is below.
 
 ## Next
 

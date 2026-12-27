@@ -322,11 +322,21 @@ writes a PNG, without the frame's alpha:
 Surface 'main', 320x200 px, from a frame of 640x400 device pixels. Image pixels are the surface's logical pixels, which input_* takes.
 ```
 
-An input's reply can say when it landed, by the application's own clock. Give the surface
-a `now` function, such as `[&] { return Sonde::Values{ { "frame", frame }, { "tick", tick } }; }`,
-and the reply ends with `The application's clock: frame=120, tick=300 at the first event,
-frame=122, tick=304 at the last.` A paused game can then be stepped from there, and its
-port objects read as of that tick.
+An input's reply says when it landed, by the application's own clock, if the surface has
+a `now` function, such as `[&] { return Sonde::Values{ { "frame", frame }, { "tick", tick } }; }`.
+It also says what changed in the port's objects, which the loop's thread reads just before
+the first event and just after the last, and what the application logged meanwhile. From
+the test, whose `stats` object counts presses and whose input function logs each one:
+
+```text
+Clicked at (1, 1) in surface 'main': 3 events over 3 pumps of its thread. The application took each. The application's clock: frame=337 at the first event, frame=339 at the last. Sonde can't see where in the application an event went: check its effect in the surface's port objects.
+Changed in thread game-loop's port objects:
+  stats.presses: 7 → 8
+Logged:
+  #1 16:13:00.115 warning log[game]: pressed {"thread":"game-loop"}
+```
+
+A paused game can then be stepped from that tick, and its port objects read as of it.
 
 Three things to know:
 
