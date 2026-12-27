@@ -237,6 +237,17 @@ std::optional<std::string> guarded(F &&f)
 
 } // namespace
 
+std::vector<std::shared_ptr<PortState>> portsWithSurfaces()
+{
+    std::vector<std::shared_ptr<PortState>> out;
+    for (const auto &port : livePorts()) {
+        const std::scoped_lock lock(port->mutex);
+        if (!port->surfaces.empty())
+            out.push_back(port);
+    }
+    return out;
+}
+
 quintptr PortState::keyFor(std::uint64_t id)
 {
     if constexpr (sizeof(quintptr) >= sizeof(std::uint64_t)) {
@@ -568,6 +579,89 @@ Values PortState::cachedValues(std::uint64_t id)
     return at ? entries.at(*at).cache : Values();
 }
 
+void PortState::addSurface(Surface surface)
+{
+    {
+        const std::scoped_lock lock(mutex);
+        const auto same = std::find_if(surfaces.begin(), surfaces.end(),
+                                       [&](const Surface &s) { return s.name == surface.name; });
+        if (same != surfaces.end()) {
+            std::swap(*same, surface); // the old one is destroyed below, outside the lock
+        } else {
+            surfaces.push_back(std::move(surface));
+        }
+    }
+    portHasSurface();
+}
+
+void PortState::removeSurface(const std::string &surfaceName)
+{
+    Surface removed; // destroyed outside the lock: its captures' destructors may take locks
+    const std::scoped_lock lock(mutex);
+    const auto at = std::find_if(surfaces.begin(), surfaces.end(),
+                                 [&](const Surface &s) { return s.name == surfaceName; });
+    if (at == surfaces.end())
+        return;
+    removed = std::move(*at);
+    surfaces.erase(at);
+}
+
+std::vector<std::string> PortState::surfaceNames()
+{
+    const std::scoped_lock lock(mutex);
+    std::vector<std::string> names;
+    names.reserve(surfaces.size());
+    for (const Surface &s : surfaces)
+        names.push_back(s.name);
+    return names;
+}
+
+PortState::SurfaceCall PortState::surfaceSize(const std::string &surfaceName, SurfaceSize &size)
+{
+    std::function<SurfaceSize()> read;
+    {
+        const std::scoped_lock lock(mutex);
+        for (const Surface &s : surfaces) {
+            if (s.name == surfaceName)
+                read = s.size;
+        }
+    }
+    SurfaceCall out;
+    if (!read)
+        return out;
+    if (const auto thrown = guarded([&] { size = read(); })) {
+        out.outcome = SurfaceCall::Outcome::Threw;
+        out.error = *thrown;
+        return out;
+    }
+    out.outcome = SurfaceCall::Outcome::Called;
+    return out;
+}
+
+PortState::SurfaceCall PortState::deliver(const std::string &surfaceName, const InputEvent &event,
+                                          bool &taken)
+{
+    std::function<bool(const InputEvent &)> input;
+    {
+        const std::scoped_lock lock(mutex);
+        for (const Surface &s : surfaces) {
+            if (s.name == surfaceName)
+                input = s.input;
+        }
+    }
+    SurfaceCall out;
+    taken = false;
+    if (!input)
+        return out;
+    if (const auto thrown = guarded([&] { taken = input(event); })) {
+        out.outcome = SurfaceCall::Outcome::Threw;
+        out.error = *thrown;
+        return out;
+    }
+    out.outcome = SurfaceCall::Outcome::Called;
+    return out;
+}
+
 void PortState::refreshSoon()
 {
     {
@@ -786,6 +880,16 @@ PortObjectId ThreadPort::addObject(PortObject object)
 void ThreadPort::removeObject(PortObjectId id)
 {
     d->remove(id);
+}
+
+void ThreadPort::addSurface(Surface surface)
+{
+    d->addSurface(std::move(surface));
+}
+
+void ThreadPort::removeSurface(const std::string &name)
+{
+    d->removeSurface(name);
 }
 
 void ThreadPort::pump()

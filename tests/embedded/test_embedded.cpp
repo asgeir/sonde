@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace {
 
@@ -156,6 +157,158 @@ TEST(Embedded, RunsOnAThreadOfItsOwnAndStops)
     EXPECT_FALSE(again.start());
     EXPECT_NE(again.lastError().find("starts once per process"), std::string::npos)
             << again.lastError();
+}
+
+/// @brief An event a Surface took, and the frame (pump) it came in.
+struct Took
+{
+    int frame = 0; ///< The pump it came in.
+    Sonde::InputEvent event; ///< The event.
+};
+
+/// @brief Runs `sonde --local NAME ARGS` on another thread while this one pumps @p port once
+///        a frame, counting frames in @p frame, as a game loop would; returns what it prints.
+std::string callWhilePumping(Sonde::ThreadPort &port, int &frame, const std::string &name,
+                             const std::string &args)
+{
+    std::atomic<bool> done{ false };
+    std::string out;
+    std::thread call([&] {
+        out = sondeOutput(name, args);
+        done.store(true);
+    });
+    while (!done.load()) {
+        ++frame;
+        port.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    call.join();
+    return out;
+}
+
+TEST(Embedded, ASurfaceTakesInputOneEventAFrame)
+{
+    // Design 0158: a window the application draws itself, such as a game's SDL window.
+    const std::string name = socketName("surface");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    std::vector<Took> took;
+    Sonde::Surface surface;
+    surface.name = "main";
+    surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 2 }; };
+    surface.input = [&](const Sonde::InputEvent &e) {
+        took.push_back({ frame, e });
+        return e.kind != Sonde::InputEvent::Kind::Wheel; // it doesn't scroll
+    };
+    port.addSurface(surface);
+
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+    using Kind = Sonde::InputEvent::Kind;
+
+    const std::string windows = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(windows.find("'main' (thread game-loop)"), std::string::npos) << windows;
+
+    // A click held for 3 frames: a move, then the press, then the release 3 frames later.
+    std::string out = callWhilePumping(
+            port, frame, name, R"(input_click '{"x":10,"y":20,"frames":3,"modifiers":["shift"]}')");
+    EXPECT_NE(out.find("The application took each"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 3U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::Move);
+    EXPECT_EQ(took.at(1).event.kind, Kind::Press);
+    EXPECT_EQ(took.at(2).event.kind, Kind::Release);
+    EXPECT_EQ(took.at(1).frame, took.at(0).frame + 1);
+    EXPECT_EQ(took.at(2).frame, took.at(1).frame + 3);
+    EXPECT_EQ(took.at(1).event.button, 1);
+    EXPECT_EQ(took.at(1).event.clicks, 1);
+    EXPECT_DOUBLE_EQ(took.at(2).event.x, 10);
+    EXPECT_DOUBLE_EQ(took.at(2).event.y, 20);
+    EXPECT_TRUE(took.at(1).event.shift);
+
+    // A drag: the button stays down through the moves, one a frame.
+    took.clear();
+    out = callWhilePumping(
+            port, frame, name,
+            R"(input_drag '{"x":10,"y":20,"toX":30,"toY":40,"steps":2,"button":"right"}')");
+    ASSERT_EQ(took.size(), 5U) << out;
+    EXPECT_EQ(took.at(1).event.kind, Kind::Press);
+    EXPECT_EQ(took.at(2).event.kind, Kind::Move);
+    EXPECT_EQ(took.at(2).event.button, 3);
+    EXPECT_DOUBLE_EQ(took.at(2).event.x, 20);
+    EXPECT_EQ(took.at(4).event.kind, Kind::Release);
+    EXPECT_DOUBLE_EQ(took.at(4).event.y, 40);
+    for (std::size_t i = 1; i < took.size(); ++i)
+        EXPECT_EQ(took.at(i).frame, took.at(i - 1).frame + 1) << i;
+
+    // The guide's example (without-qt.md, "Input for a window you draw"), word for word.
+    out = callWhilePumping(
+            port, frame, name,
+            R"(input_drag '{"x":100,"y":80,"toX":300,"toY":80,"steps":20,"frames":5}')");
+    EXPECT_EQ(out,
+              "Dragged at (100, 80) to (300, 80) in surface 'main': 23 events over 27 pumps of "
+              "its thread. The application took each. Sonde can't see where in the "
+              "application an event went: check its effect in the surface's port objects.\n");
+
+    // A wheel the application doesn't take is said, and turns away for a scroll up.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_scroll '{"x":5,"y":5,"deltaY":-2}')");
+    EXPECT_NE(out.find("didn't take: wheel"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_DOUBLE_EQ(took.at(1).event.deltaY, 2);
+
+    // A point outside the surface delivers nothing.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":320,"y":20}')");
+    EXPECT_NE(out.find("outside the surface, which is 320 × 200"), std::string::npos) << out;
+    EXPECT_TRUE(took.empty());
+
+    // A surface removed is gone from the tools.
+    port.removeSurface("main");
+    out = callWhilePumping(port, frame, name, R"(input_move '{"x":1,"y":1}')");
+    EXPECT_NE(out.find("shows no surface"), std::string::npos) << out;
+    EXPECT_TRUE(took.empty());
+    server.stop();
+}
+
+TEST(Embedded, ASurfaceWhoseThreadStopsGetsNoMoreEvents)
+{
+    // A loop that stops pumping halfway through a click: the call fails after the time
+    // limit, saying so, and the rest of the click never arrives, even when it pumps again.
+    const std::string name = socketName("stalled");
+    Sonde::ThreadPort port("game-loop");
+    std::vector<Sonde::InputEvent> took;
+    Sonde::Surface surface;
+    surface.name = "main";
+    surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    surface.input = [&](const Sonde::InputEvent &e) {
+        took.push_back(e);
+        return true;
+    };
+    port.addSurface(surface);
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    std::atomic<bool> done{ false };
+    std::string out;
+    std::thread call([&] {
+        out = sondeOutput(name, R"(input_click '{"x":10,"y":20}')");
+        done.store(true);
+    });
+    while (took.empty()) {
+        port.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    call.join(); // without a pump: the call gives up
+    EXPECT_TRUE(done.load());
+    EXPECT_NE(out.find("didn't pump its port within 5.0 s, after 1 of the events"),
+              std::string::npos)
+            << out;
+    for (int i = 0; i < 10; ++i)
+        port.pump();
+    EXPECT_EQ(took.size(), 1U);
+    server.stop();
 }
 
 TEST(Embedded, DoesNothingWithoutAPlaceToListen)

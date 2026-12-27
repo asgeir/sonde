@@ -125,6 +125,31 @@ public:
     /// @brief Queues a read of every object, unless one is queued. Any thread.
     void refreshSoon();
 
+    // --- surfaces (design 0158)
+    /// @brief Adds @p surface, replacing one of the same name (ThreadPort::addSurface()).
+    void addSurface(Surface surface);
+    /// @brief Removes the surface called @p name (ThreadPort::removeSurface()).
+    void removeSurface(const std::string &name);
+    /// @brief The names of its surfaces, in the order added. Any thread.
+    std::vector<std::string> surfaceNames();
+    /// @brief How a call of a surface's function went.
+    struct SurfaceCall
+    {
+        /// @brief What happened.
+        enum class Outcome {
+            Removed, ///< No surface of that name, or it has no such function.
+            Called, ///< It was called.
+            Threw, ///< It threw: error says what.
+        };
+        Outcome outcome = Outcome::Removed; ///< What happened.
+        std::string error; ///< What it threw.
+    };
+    /// @brief The size of surface @p name, into @p size. On the port's thread.
+    SurfaceCall surfaceSize(const std::string &name, SurfaceSize &size);
+    /// @brief Gives @p event to surface @p name; @p taken says whether it took it. On the
+    ///        port's thread.
+    SurfaceCall deliver(const std::string &name, const InputEvent &event, bool &taken);
+
     std::string name; ///< The port's name.
     /// @brief The thread that made it, as Qt knows it. Looked up only once a
     ///        QCoreApplication exists (design 0068): asking Qt sooner, on a thread of a
@@ -175,6 +200,7 @@ public:
     ///        their key, so they wait for the next walk before they are free.
     std::vector<std::uint32_t> resting;
     bool refreshQueued = false; ///< A refreshSoon() read is waiting.
+    std::vector<Surface> surfaces; ///< Its surfaces, in the order added (design 0158).
 
     /// @brief The stand-in key of id @p id: the whole id where a quintptr holds 64 bits;
     ///        else the slot's low 16 bits and the generation's.
@@ -236,6 +262,11 @@ void failIfNotPumped(const ToolCall &call, const Server &server, const QObject *
 /// @brief Notes that a port object has rows: model_read appears where only port objects
 ///        give it rows (design 0102). Any thread.
 void portObjectHasRows();
+/// @brief Notes that a port has a surface: the input tools appear where Qt GUI's don't
+///        (design 0158). Any thread.
+void portHasSurface();
+/// @brief The live ports that have a surface, in the order made (design 0158). Any thread.
+std::vector<std::shared_ptr<PortState>> portsWithSurfaces();
 
 /// @brief For a stand-in of a port, or of one of its objects: the port. For a snapshot's:
 ///        nullptr, with @p isSnapshot set. Otherwise nullptr. Main thread.

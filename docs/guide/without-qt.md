@@ -165,6 +165,71 @@ with the rows in the structured result: `"headers": ["Peer", "Commands"]`, and a
 whose cells are `127.0.0.1:51282` and `62`. `object_invoke` with `"method": "drop"` and
 `"args": ["127.0.0.1:51282"]` closes that client, on the loop's thread.
 
+### Input for a window you draw: Sonde::Surface
+
+A game, or anything else that draws its own window without Qt GUI, can take Sonde's mouse
+tools (`input_click`, `input_move`, `input_drag`, `input_scroll`) and `window_list`, as a
+Qt application does. Give its thread port a surface: a name, its size in logical pixels,
+and a function that takes an input event into the application's own input handling
+(design 0158). An SDL game pushes it onto SDL's queue, so it reaches the game, and Dear
+ImGui, as a real mouse's would:
+
+```cpp
+Sonde::Surface surface;
+surface.name = "main";
+surface.size = [&] { return Sonde::SurfaceSize{ widthInPoints, heightInPoints, density }; };
+surface.input = [&](const Sonde::InputEvent &e) {
+    SDL_Event ev{};
+    switch (e.kind) {
+    case Sonde::InputEvent::Kind::Move:
+        ev.type = SDL_EVENT_MOUSE_MOTION;
+        ev.motion.windowID = SDL_GetWindowID(window);
+        ev.motion.x = float(e.x);
+        ev.motion.y = float(e.y);
+        break;
+    case Sonde::InputEvent::Kind::Press:
+    case Sonde::InputEvent::Kind::Release:
+        ev.type = e.kind == Sonde::InputEvent::Kind::Press ? SDL_EVENT_MOUSE_BUTTON_DOWN
+                                                           : SDL_EVENT_MOUSE_BUTTON_UP;
+        ev.button.windowID = SDL_GetWindowID(window);
+        ev.button.button = Uint8(e.button);   // numbered as SDL numbers them
+        ev.button.down = e.kind == Sonde::InputEvent::Kind::Press;
+        ev.button.clicks = Uint8(e.clicks);
+        ev.button.x = float(e.x);
+        ev.button.y = float(e.y);
+        break;
+    default:
+        return false;   // not taken: the reply says so
+    }
+    return SDL_PushEvent(&ev);
+};
+loop.addSurface(surface);   // on the loop's thread
+```
+
+Sonde calls these functions only in `pump()`, on the loop's thread, and gives the surface
+one event a pump. Pumped once a frame, just before the game polls its events, a click's
+press and release land in different frames, as a real mouse's do. `frames` holds the
+button down for more:
+
+```bash
+sonde --local mote input_drag '{"x":100,"y":80,"toX":300,"toY":80,"steps":20,"frames":5}'
+```
+
+```text
+Dragged at (100, 80) to (300, 80) in surface 'main': 23 events over 27 pumps of its thread. The application took each. Sonde can't see where in the application an event went: check its effect in the surface's port objects.
+```
+
+The reply waits for the last event, and says which events the application didn't take.
+Sonde can't see what an event did inside the application, so check its effect in the
+port's objects. A loop that stops pumping makes the call fail after the time limit, and the
+rest of its events are dropped, never delivered late.
+
+Two things to know:
+
+- Events pushed onto SDL's queue don't change SDL's device state, as SDL's documentation
+  says: a game that reads `SDL_GetMouseState()` instead of events won't see them.
+- With Qt GUI in the process, Qt's own input tools stay, and don't reach a surface.
+
 ### Logging: Sonde::log()
 
 ```cpp
