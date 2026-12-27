@@ -333,8 +333,8 @@ for [the tour](using.md#the-tour).
   listed and read from the shell with `sonde resources` and `sonde read`
   ([trying it by hand](using.md#trying-it-by-hand))
 - **Event sources of your own** ([event sources](extending.md#adding-your-own-event-sources))
-- **Stand-ins** for what isn't a QObject
-  ([stand-ins](extending.md#showing-things-that-arent-qobjects))
+- **Stand-ins** for what isn't a QObject, shown and compared by their own
+  values ([stand-ins](extending.md#showing-things-that-arent-qobjects))
 - **Sonde's helpers** in your own tools, and results that are a value or an
   error ([helpers](extending.md#using-sondes-helpers-and-toolkits-of-your-own))
 - **A toolkit of your own** the built-in tools understand

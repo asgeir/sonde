@@ -59,6 +59,10 @@ SONDE_CORE_EXPORT void applicationMayHaveRun();
 /// @brief The stand-in @p object is, or nullptr.
 const StandIn *asStandIn(const QObject *object);
 
+/// @brief Why the signal tools refuse stand-in @p object: what it stands for has no
+///        signals, and a change shows in its values (design 0165).
+QString hasNoSignals(const QObject *object);
+
 /// @brief Deletes the stand-ins below @p owner that aren't in @p children: what the children
 ///        providers no longer give.
 void forgetStandInsNotIn(const QObject *owner, const QObjectList &children);

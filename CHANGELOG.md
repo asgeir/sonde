@@ -21,6 +21,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **A stand-in shows its own values,** a port object's, a Graphics View item's or one of
+  the application's own: `object_inspect` lists them as `name = value`, without QObject's
+  `objectName` or "(dynamic)", and gives a value's type in JSON's words. `state_snapshot`
+  and `state_diff` compare them, reading a port's objects on its thread first: before, a
+  diff missed every change to them. `object_set` doesn't write `objectName` on one, and
+  `signal_watch` and `signal_trace_start` refuse one, which has no signals
+  ([extending.md](docs/guide/extending.md#showing-things-that-arent-qobjects)).
+
 - `input_keys` no longer requires `keys` (`release` without keys lets go of all), and the
   descriptions of `input_keys`, `input_drag` and `state_wait` are shorter, to keep the tool
   list within its budget.

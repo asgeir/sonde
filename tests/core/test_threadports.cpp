@@ -330,8 +330,7 @@ TEST_F(ThreadPortTest, APumpedThreadsObjectIsReadAndWrittenOnItsThread)
     const QString inspected =
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
-    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 7")))
-            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("count = 7"))) << inspected.toStdString();
 
     const QString set =
             resultText(call(QStringLiteral("object_set"),
@@ -374,8 +373,7 @@ TEST_F(ThreadPortTest, AThreadWaitingForWorkIsWokenToPump)
     const QString inspected =
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
-    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 3")))
-            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("count = 3"))) << inspected.toStdString();
     EXPECT_FALSE(thread.touchedElsewhere.load());
 }
 
@@ -417,8 +415,97 @@ TEST_F(ThreadPortTest, ARequestTheCallGaveUpOnNeverRuns)
     const QString inspected =
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
-    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 2")))
-            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("count = 2"))) << inspected.toStdString();
+}
+
+TEST_F(ThreadPortTest, APortObjectShowsItsOwnValuesAndNothingOfQObject)
+{
+    // Design 0165: what Sonde holds it in isn't shown, nor taken.
+    installSignalTools(server);
+    PumpedThread thread(false);
+    thread.count = 7;
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral("\n  count = 7"))) << inspected.toStdString();
+    EXPECT_FALSE(inspected.contains(QStringLiteral("objectName"))) << inspected.toStdString();
+    EXPECT_FALSE(inspected.contains(QStringLiteral("(dynamic)"))) << inspected.toStdString();
+
+    const QString one =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("counter-loop") },
+                              { QStringLiteral("property"), QStringLiteral("count") } }));
+    EXPECT_TRUE(one.startsWith(QStringLiteral("count: number"))) << one.toStdString();
+
+    const QString notOne = QStringLiteral("has no property 'objectName': its properties are count");
+    // QObject's objectName, and a name the object's write function doesn't take.
+    for (const QJsonObject &args :
+         { QJsonObject{ { QStringLiteral("property"), QStringLiteral("objectName") } },
+           QJsonObject{ { QStringLiteral("property"), QStringLiteral("objectName") },
+                        { QStringLiteral("value"), QStringLiteral("x") } },
+           QJsonObject{ { QStringLiteral("property"), QStringLiteral("size") },
+                        { QStringLiteral("value"), 3 } } }) {
+        QJsonObject withObject = args;
+        withObject.insert(QStringLiteral("object"), QStringLiteral("counter-loop"));
+        const QJsonObject r =
+                call(args.contains(QStringLiteral("value")) ? QStringLiteral("object_set")
+                                                            : QStringLiteral("object_inspect"),
+                     withObject);
+        EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+        EXPECT_TRUE(resultText(r).contains(args.value(QStringLiteral("property")).toString()
+                                                           == QStringLiteral("size")
+                                                   ? QStringLiteral("has no property 'size': its "
+                                                                    "properties are count")
+                                                   : notOne))
+                << resultText(r).toStdString();
+    }
+
+    const QJsonObject watched =
+            call(QStringLiteral("signal_watch"),
+                 { { QStringLiteral("object"), QStringLiteral("counter-loop") },
+                   { QStringLiteral("signal"), QStringLiteral("objectNameChanged") } });
+    EXPECT_TRUE(watched.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(watched).contains(QStringLiteral("which has no signals: wait for one of "
+                                                            "its values with state_wait")))
+            << resultText(watched).toStdString();
+}
+
+TEST_F(ThreadPortTest, ADiffReadsAPortObjectOnItsThreadFirst)
+{
+    // Design 0165: a value changed on the thread, which nothing told Sonde of, is compared
+    // as it is now, not as a walk last found it.
+    installStateTools(server);
+    PumpedThread thread(true);
+    thread.count = 1;
+    const QJsonObject snapshot =
+            call(QStringLiteral("state_snapshot"),
+                 { { QStringLiteral("root"), QStringLiteral("counter-loop") } });
+    ASSERT_FALSE(snapshot.value(QStringLiteral("isError")).toBool())
+            << resultText(snapshot).toStdString();
+    EXPECT_EQ(snapshot.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("values"))
+                      .toInt(),
+              1);
+    thread.count = 4;
+    const QString diff = resultText(call(QStringLiteral("state_diff"),
+                                         { { QStringLiteral("from"), QStringLiteral("s1") } }));
+    EXPECT_TRUE(diff.contains(QStringLiteral("count 1 -> 4"))) << diff.toStdString();
+    EXPECT_FALSE(thread.touchedElsewhere.load());
+}
+
+TEST_F(ThreadPortTest, ASnapshotOfAThreadThatDoesntPumpSaysSo)
+{
+    installStateTools(server);
+    limitTo(300ms);
+    const PumpedThread thread(false, false);
+    const QJsonObject r = call(QStringLiteral("state_snapshot"),
+                               { { QStringLiteral("root"), QStringLiteral("counter-loop") } });
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral(
+            "Thread pumper didn't pump within the response time: its port objects are as last "
+            "read.")))
+            << resultText(r).toStdString();
 }
 
 TEST_F(ThreadPortTest, ARequestWaitingWhenThePortEndsFails)
@@ -477,7 +564,7 @@ TEST_F(ThreadPortTest, RemovingAnObjectLeavesTheOthersAndTheirIds)
     const QString inspected =
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("d") } }));
-    EXPECT_TRUE(inspected.contains(QStringLiteral("n (dynamic) = 4"))) << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("n = 4"))) << inspected.toStdString();
 
     // An id that isn't the port's, or names nothing, is ignored.
     thread.onThread([b](ThreadPort &port) {
@@ -553,7 +640,7 @@ TEST_F(ThreadPortTest, WhatAPortObjectsFunctionsThrowDoesntReachTheThread)
     const QString after =
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("after") } }));
-    EXPECT_TRUE(after.contains(QStringLiteral("n (dynamic) = 5"))) << after.toStdString();
+    EXPECT_TRUE(after.contains(QStringLiteral("n = 5"))) << after.toStdString();
 #endif
 }
 
@@ -597,8 +684,7 @@ TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
     const QString inspected =
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("peer") } }));
-    EXPECT_TRUE(inspected.contains(QStringLiteral("limit (dynamic) = 64")))
-            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("limit = 64"))) << inspected.toStdString();
     // One a line (design 0164).
     EXPECT_TRUE(inspected.contains(
             QStringLiteral("methods (object_invoke):\n  setLimit(kbps)\n  fail()")))
@@ -952,7 +1038,7 @@ TEST(ThreadPorts, ASnapshotShowsItsValuesAndTheirAge)
         return client
                 .callToolText(QStringLiteral("object_inspect"),
                               { { QStringLiteral("object"), QStringLiteral("test-device") } })
-                .contains(QStringLiteral("running (dynamic) = true"));
+                .contains(QStringLiteral("running = true"));
     }));
     const auto age = [&] {
         const QString t = client.callToolText(
@@ -1082,8 +1168,7 @@ TEST_F(ThreadPortTest, APumpedThreadIsFrozenAtItsNextPump)
     const QString inspected =
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
-    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 0")))
-            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("count = 0"))) << inspected.toStdString();
     EXPECT_GE(timer.elapsed() * 2, kMs) << timer.elapsed();
 }
 

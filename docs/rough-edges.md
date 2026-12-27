@@ -109,6 +109,15 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-27: `state_diff` misses every change to a port object.** Checking Mote's report
+  that Qt shows through a port object (`objectName: QString`, values marked "(dynamic)"),
+  on plain-server: `state_snapshot {"root":"#settings"}`, then `object_set` of `mode` from
+  "busy" to "idle", then `state_diff {"from":"s4"}` said "No changes". The snapshot read only
+  the meta-object's properties, and a stand-in's values are dynamic ones. Fixed in "Show a
+  stand-in's own values (0165)" (2026-12-27,
+  [0165](design/0165-a-stand-ins-own-values.md)), with Mote's report: a stand-in shows and
+  compares its own values, read on a port's thread first.
+
 - **2026-12-27: `model_read` has no compact form for a table.** From Mote's list: each cell
   is `{"display": "…"}` in its row's `"cells"`, and reading `pixel_bodies` took a Python
   one-liner that cut the JSON out of the output. `--json` already prints only the JSON

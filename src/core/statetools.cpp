@@ -10,6 +10,7 @@
 #include "objectspec_p.h"
 #include "marks_p.h"
 #include "server_p.h"
+#include "standin_p.h"
 #include "staterecord_p.h"
 #include "threadport_p.h"
 
@@ -294,6 +295,8 @@ struct Snapshot
     bool shownOnly = false;
     QSet<QString> stoppedAt; ///< With shownOnly: the hidden objects it didn't go below.
     bool overBudget = false; ///< Whether it stopped at its deadline (design 0138, D2).
+    /// The stand-ins of port objects it read, by id: read again on their threads (0165).
+    QList<std::pair<QString, QPointer<QObject>>> ported;
 };
 
 } // namespace Detail
@@ -453,6 +456,27 @@ QMap<QString, Detail::Value> propertyValues(const QObject *o, SnapshotProperties
     QMap<QString, Detail::Value> values;
     if (!threadOf(o).isEmpty())
         return values;
+    const auto record = [&](const QString &name, QVariant v) {
+        Detail::Value value;
+        if (asRead && keepsAsRead(v)) {
+            value.raw = std::move(v);
+        } else {
+            value.text = textOf(v);
+        }
+        values.insert(name, value);
+    };
+    if (qobject_cast<const Detail::StandIn *>(o)) {
+        // Its own values, not QObject's (design 0165). After an input, a port's objects are
+        // compared on its surface's thread (design 0158), not here.
+        if (which == SnapshotProperties::QtAndQml && Detail::portObjectOf(o))
+            return values;
+        const auto names = o->dynamicPropertyNames();
+        for (const QByteArray &name : names) {
+            if (!name.startsWith("_q_"))
+                record(QString::fromLatin1(name), o->property(name.constData()));
+        }
+        return values;
+    }
     const QMetaObject *mo = o->metaObject();
     for (int i = 0; i < mo->propertyCount(); ++i) {
         const QMetaProperty p = mo->property(i);
@@ -460,14 +484,7 @@ QMap<QString, Detail::Value> propertyValues(const QObject *o, SnapshotProperties
             continue;
         if (which == SnapshotProperties::QtAndQml && !readByInputs(p.enclosingMetaObject()))
             continue;
-        QVariant v = JsValues::readProperty(o, p);
-        Detail::Value value;
-        if (asRead && keepsAsRead(v)) {
-            value.raw = std::move(v);
-        } else {
-            value.text = textOf(v);
-        }
-        values.insert(QString::fromLatin1(p.name()), value);
+        record(QString::fromLatin1(p.name()), JsValues::readProperty(o, p));
     }
     if (const Detail::ExtraValues &extra = extraValues()) {
         for (const auto &[name, text] : extra(o))
@@ -538,6 +555,8 @@ Snapshot takeSnapshot(const QObjectList &start, int maxObjects,
                          { describeBrief(o), o->metaObject()->className(),
                            propertyValues(o, which, shownOnly), queue.at(i).second,
                            QString::fromLatin1(o->metaObject()->userProperty().name()) });
+        if (which == SnapshotProperties::All && Detail::portObjectOf(o))
+            s.ported.append({ id, o });
         if (shownOnly && (isHidden(o) || stopAt.contains(id))) {
             s.stoppedAt.insert(id);
             continue;
@@ -643,29 +662,35 @@ QObjectList startObjects(const Snapshot &s)
     return objects;
 }
 
-/// @brief The state_snapshot tool.
-ToolResult stateSnapshot(Snapshots *snapshots, const QJsonObject &args)
+/// @brief " Thread T didn't pump …" for the threads in @p late, whose port objects a
+///        snapshot or diff took as last read (design 0165); or "".
+QString lateNote(const QStringList &late)
 {
-    QString error;
-    const QString root = args.value(QStringLiteral("root")).toString();
-    const auto start = snapshotStart(root, &error);
-    if (!start)
-        return ToolResult::error(error);
-    const int maxObjects =
-            qBound(1, args.value(QStringLiteral("maxObjects")).toInt(kDefaultSnapshotObjects),
-                   kMaxSnapshotObjects);
-    Snapshot s = takeSnapshot(*start, maxObjects);
+    if (late.isEmpty())
+        return { };
+    return QStringLiteral(" Thread %1 didn't pump within the response time: its port objects "
+                          "are as last read.")
+            .arg(late.join(QStringLiteral(", ")));
+}
+
+/// @brief Keeps snapshot @p s, taken from @p root, among @p snapshots, and says so; @p late
+///        names the threads whose port objects it has as last read.
+ToolResult keepSnapshot(Snapshots *snapshots, Snapshot s, const QString &root,
+                        const QStringList &late)
+{
     const QString name = QStringLiteral("s%1").arg(snapshots->next++);
     s.name = name;
     s.root = root;
-    s.maxObjects = maxObjects;
     qsizetype values = 0;
     for (const ObjectState &o : std::as_const(s.objects))
         values += o.values.size();
     QString text =
             QStringLiteral("Compare with state_diff {\"from\": \"%1\"} after acting.").arg(name);
-    if (s.truncated)
-        text += QStringLiteral(" Stopped at %1 objects; use 'root' to narrow it.").arg(maxObjects);
+    if (s.truncated) {
+        text += QStringLiteral(" Stopped at %1 objects; use 'root' to narrow it.")
+                        .arg(s.maxObjects);
+    }
+    text += lateNote(late);
     const QJsonObject result{ { QStringLiteral("snapshot"), name },
                               { QStringLiteral("objects"), s.order.size() },
                               { QStringLiteral("values"), values },
@@ -674,6 +699,38 @@ ToolResult stateSnapshot(Snapshots *snapshots, const QJsonObject &args)
     if (snapshots->list.size() > kMaxSnapshots)
         snapshots->list.removeFirst();
     return ToolResult::structured(result).setMessage(text);
+}
+
+/// @brief The state_snapshot tool: walks, then reads the port objects it met on their
+///        threads (design 0165), as object_inspect does (0062), and keeps it.
+void stateSnapshot(const std::shared_ptr<Snapshots> &snapshots, const ToolCall &call,
+                   const Server &server)
+{
+    const QJsonObject args = call.arguments();
+    QString error;
+    const QString root = args.value(QStringLiteral("root")).toString();
+    const auto start = snapshotStart(root, &error);
+    if (!start) {
+        call.finish(ToolResult::error(error));
+        return;
+    }
+    const int maxObjects =
+            qBound(1, args.value(QStringLiteral("maxObjects")).toInt(kDefaultSnapshotObjects),
+                   kMaxSnapshotObjects);
+    const auto s = std::make_shared<Snapshot>(takeSnapshot(*start, maxObjects));
+    s->maxObjects = maxObjects;
+    QList<QPointer<QObject>> ported;
+    for (const auto &entry : std::as_const(s->ported))
+        ported << entry.second;
+    Detail::readPortObjects(
+            ported, server, call.context(), [snapshots, s, root, call](const QStringList &late) {
+                for (const auto &[id, o] : std::as_const(s->ported)) {
+                    const auto at = s->objects.find(id);
+                    if (o && at != s->objects.end())
+                        at->values = propertyValues(o, s->properties);
+                }
+                call.finish(keepSnapshot(snapshots.get(), std::move(*s), root, late));
+            });
 }
 
 /// @brief Whether the object @p id is in @p from and @p to as the same object.
@@ -869,7 +926,8 @@ const Snapshot *namedSnapshot(const Snapshots *snapshots, const QJsonObject &arg
 }
 
 /// @brief The state_diff tool.
-ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
+ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args,
+                     const QStringList &late = { })
 {
     QString error;
     const Snapshot *from = namedSnapshot(snapshots, args, QStringLiteral("from"), &error);
@@ -927,6 +985,7 @@ ToolResult stateDiff(const Snapshots *snapshots, const QJsonObject &args)
                                "properties).")
                         .arg(lines.size() - maxChanges);
     }
+    text += lateNote(late);
     if (from->truncated || to->truncated) {
         text += QStringLiteral(" Snapshots stop at %1 objects, so objects near that limit may "
                                "show as new or gone only because the tree grew or shrank; "
@@ -1220,8 +1279,8 @@ void installSnapshots(Server &server)
               Schema::property(JsonType::Integer, QStringLiteral("Most objects to record.")) },
     });
     snap.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    server.addTool(snap, [snapshots](const QJsonObject &args) {
-        return stateSnapshot(snapshots.get(), args);
+    server.addAsyncTool(snap, [snapshots, &server](const ToolCall &call) {
+        stateSnapshot(snapshots, call, server);
     });
 
     ToolDefinition diff;
@@ -1249,8 +1308,21 @@ void installSnapshots(Server &server)
             },
             { QStringLiteral("from") });
     diff.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    server.addTool(diff, [snapshots](const QJsonObject &args) {
-        return stateDiff(snapshots.get(), args);
+    server.addAsyncTool(diff, [snapshots, &server](const ToolCall &call) {
+        // Compared with now: the port objects it has are read on their threads first (0165).
+        const QJsonObject args = call.arguments();
+        QList<QPointer<QObject>> ported;
+        const Snapshot *from = args.contains(QStringLiteral("to"))
+                ? nullptr
+                : snapshots->byName(args.value(QStringLiteral("from")).toString());
+        if (from) {
+            for (const auto &entry : from->ported)
+                ported << entry.second;
+        }
+        Detail::readPortObjects(ported, server, call.context(),
+                                [snapshots, args, call](const QStringList &late) {
+                                    call.finish(stateDiff(snapshots.get(), args, late));
+                                });
     });
 }
 

@@ -157,8 +157,7 @@ TEST(GrpcPort, AnIdleLoopIsWokenThroughItsQueue)
     const QString inspected = resultText(
             client.callTool(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("idle-queue-count") } }));
-    EXPECT_TRUE(inspected.contains(QStringLiteral("count (dynamic) = 7")))
-            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("count = 7"))) << inspected.toStdString();
 
     const QString set = resultText(
             client.callTool(QStringLiteral("object_set"),

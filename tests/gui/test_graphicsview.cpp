@@ -152,8 +152,14 @@ TEST_F(GraphicsViewTest, ItemsAreInTheTreeUnderTheirView)
                  { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]") } });
     EXPECT_TRUE(inspected.contains(QStringLiteral("inherits: Buoy > QGraphicsItem")))
             << inspected.toStdString();
-    EXPECT_TRUE(inspected.contains(QStringLiteral("pos (dynamic) = {\"x\":100,\"y\":100}")))
+    EXPECT_TRUE(inspected.contains(QStringLiteral("pos = {\"x\":100,\"y\":100}")))
             << inspected.toStdString();
+    // Its own values, in JSON's words (design 0165).
+    EXPECT_FALSE(inspected.contains(QStringLiteral("objectName"))) << inspected.toStdString();
+    const QString pos = text(QStringLiteral("object_inspect"),
+                             { { QStringLiteral("object"), QStringLiteral("Buoy[toolTip=north]") },
+                               { QStringLiteral("property"), QStringLiteral("pos") } });
+    EXPECT_TRUE(pos.startsWith(QStringLiteral("pos: object"))) << pos.toStdString();
     // The same stand-in each time, and '^' up to its view.
     EXPECT_EQ(found(QStringLiteral("Buoy[toolTip=north]")), north);
     EXPECT_EQ(found(ObjectTree::idFor(north) + QStringLiteral("/^QGraphicsView")), view.get());

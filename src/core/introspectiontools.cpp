@@ -508,6 +508,48 @@ QString shortValue(const QVariant &v, ValueBudget &budget, bool *cut)
     return value;
 }
 
+/// @brief The names of stand-in @p o's values, in order.
+QStringList standInNames(const QObject *o)
+{
+    QStringList names;
+    const auto dynamicNames = o->dynamicPropertyNames();
+    for (const QByteArray &name : dynamicNames) {
+        if (!name.startsWith("_q_"))
+            names << QString::fromLatin1(name);
+    }
+    return names;
+}
+
+/// @brief "Settings#settings has no property 'x': its properties are mode, speed".
+QString notAStandInsProperty(const QObject *o, const QString &name)
+{
+    const QStringList names = standInNames(o);
+    return QStringLiteral("%1 has no property '%2': %3")
+            .arg(describeBrief(o), name,
+                 names.isEmpty() ? QStringLiteral("it has none")
+                                 : QStringLiteral("its properties are ")
+                                 + names.join(QStringLiteral(", ")));
+}
+
+/// @brief @p value's kind in JSON's words, as it is shown: string, number, bool, array,
+///        object or null. A QPointF is shown as an object.
+QString jsonKind(const QVariant &value)
+{
+    ValueBudget budget;
+    const QJsonValue j = variantToJson(value, budget);
+    if (j.isDouble())
+        return QStringLiteral("number");
+    if (j.isString())
+        return QStringLiteral("string");
+    if (j.isBool())
+        return QStringLiteral("bool");
+    if (j.isArray())
+        return QStringLiteral("array");
+    if (j.isObject())
+        return QStringLiteral("object");
+    return QStringLiteral("null");
+}
+
 /// @brief "  name: Type = value (read-only) (bound)" for property @p p of @p o.
 QString propertyLine(QObject *o, const QMetaProperty &p, const QString &value)
 {
@@ -531,7 +573,9 @@ QStringList propertyLines(QObject *o, const QString &filter, ValueBudget &budget
     const auto wanted = [&filter](const char *name) {
         return QLatin1StringView(name).contains(filter, Qt::CaseInsensitive);
     };
-    for (int i = 0; i < mo->propertyCount(); ++i) {
+    // A stand-in's own values only, as "name = value" (design 0165).
+    const bool standIn = isStandIn(o);
+    for (int i = 0; i < (standIn ? 0 : mo->propertyCount()); ++i) {
         const QMetaProperty p = mo->property(i);
         if (!wanted(p.name()))
             continue;
@@ -541,7 +585,7 @@ QStringList propertyLines(QObject *o, const QString &filter, ValueBudget &budget
     for (const QByteArray &name : dynamicNames) {
         if (name.startsWith("_q_") || !wanted(name.constData()))
             continue;
-        out << QStringLiteral("  %1 (dynamic) = %2")
+        out << (standIn ? QStringLiteral("  %1 = %2") : QStringLiteral("  %1 (dynamic) = %2"))
                         .arg(QString::fromLatin1(name),
                              shortValue(o->property(name.constData()), budget, cut));
     }
@@ -1016,7 +1060,14 @@ QJsonObject partStructure(const QString &shown, const QString &type, const Value
 ToolResult inspectPart(const QObject *o, const QJsonObject &args, bool structured)
 {
     QString shown;
-    auto found = valueAt(o, args.value(QStringLiteral("property")).toString(), &shown);
+    const QString path = args.value(QStringLiteral("property")).toString();
+    if (isStandIn(o)) {
+        // Only its own values (design 0165): the first step of the path names one.
+        const QString first = path.section(QLatin1Char('/'), 0, 0);
+        if (!standInNames(o).contains(first))
+            return ToolResult::error(notAStandInsProperty(o, first));
+    }
+    auto found = valueAt(o, path, &shown);
     if (const auto *error = std::get_if<ToolResult>(&found))
         return *error;
     const QVariant value = std::get<QVariant>(found);
@@ -1035,7 +1086,7 @@ ToolResult inspectPart(const QObject *o, const QJsonObject &args, bool structure
     QStringList cut;
     for (const QString &key : part.cutInside)
         cut << shown + QLatin1Char('/') + pathStep(key);
-    const QString type = partType(value);
+    const QString type = isStandIn(o) ? jsonKind(value) : partType(value);
     if (structured)
         return ToolResult::structured(partStructure(shown, type, part, cut));
     return ToolResult::text(partText(shown, type, part, cut));
@@ -1050,6 +1101,18 @@ struct InspectedObject
     QString brief; ///< describeBrief() it.
     QString thread; ///< threadOf() it: empty for an object of the server's thread.
 };
+
+/// @brief What inspectList() says after a name @p o hasn't got, @p latin: a stand-in's own
+///        names (design 0165), or what Sonde reads of a QObject.
+QString missingHint(const QObject *o, const QByteArray &latin, bool standIn)
+{
+    if (!standIn)
+        return notAPropertyHint(o, latin).trimmed();
+    const QStringList own = standInNames(o);
+    return own.isEmpty()
+            ? QStringLiteral("It has no properties.")
+            : QStringLiteral("Its properties are %1.").arg(own.join(QStringLiteral(", ")));
+}
 
 /// @brief object_inspect's reply for "properties": just those, one line each, and a line
 ///        for a name that isn't one (design 0100). Read on @p o's thread; @p who was
@@ -1066,9 +1129,11 @@ ToolResult inspectList(QObject *o, const InspectedObject &who, const QStringList
     QJsonArray missing;
     QString hint;
     const QMetaObject *mo = o->metaObject();
+    const bool standIn = isStandIn(o); // its own values only (design 0165)
     for (const QString &name : names) {
         const QByteArray latin = name.toLatin1();
-        const int index = latin.startsWith("_q_") ? -1 : mo->indexOfProperty(latin.constData());
+        const int index =
+                latin.startsWith("_q_") || standIn ? -1 : mo->indexOfProperty(latin.constData());
         if (index >= 0) {
             const QMetaProperty p = mo->property(index);
             const QVariant value = JsValues::readProperty(o, p);
@@ -1082,10 +1147,12 @@ ToolResult inspectList(QObject *o, const InspectedObject &who, const QStringList
                                  { QStringLiteral("dynamic"), false } });
         } else if (!latin.startsWith("_q_") && o->dynamicPropertyNames().contains(latin)) {
             const QVariant value = o->property(latin.constData());
-            out << QStringLiteral("  %1 (dynamic) = %2").arg(name, shortValue(value, budget, &cut));
+            out << (standIn ? QStringLiteral("  %1 = %2") : QStringLiteral("  %1 (dynamic) = %2"))
+                            .arg(name, shortValue(value, budget, &cut));
             properties.append(QJsonObject{
                     { QStringLiteral("name"), name },
-                    { QStringLiteral("type"), QString::fromLatin1(value.metaType().name()) },
+                    { QStringLiteral("type"),
+                      standIn ? jsonKind(value) : QString::fromLatin1(value.metaType().name()) },
                     { QStringLiteral("class"), who.className },
                     { QStringLiteral("value"), variantToJson(value, budget) },
                     { QStringLiteral("writable"), true },
@@ -1094,7 +1161,7 @@ ToolResult inspectList(QObject *o, const InspectedObject &who, const QStringList
             out << QStringLiteral("  %1: (no such property)").arg(name);
             missing.append(name);
             if (hint.isEmpty())
-                hint = notAPropertyHint(o, latin).trimmed();
+                hint = missingHint(o, latin, standIn);
         }
     }
     if (cut) {
@@ -1284,6 +1351,11 @@ void objectSetProperty(const ToolCall &call, const Server &server)
     const QByteArray name = args.value(QStringLiteral("property")).toString().toLatin1();
     const QJsonValue value = args.value(QStringLiteral("value"));
     Detail::applicationMayHaveRun(); // a setter may change what Sonde has learnt (0052)
+    if (isStandIn(o) && o->metaObject()->indexOfProperty(name.constData()) >= 0) {
+        // QObject's objectName isn't the thing's: the thing decides only its own (0165).
+        call.fail(notAStandInsProperty(o, QString::fromLatin1(name)));
+        return;
+    }
     if (const auto portObject = Detail::portObjectOf(o)) {
         // Shown by a thread's port (design 0062): written there, then read back.
         const auto v = Detail::fromVariant(value.toVariant());
@@ -1295,8 +1367,11 @@ void objectSetProperty(const ToolCall &call, const Server &server)
         onPortObject(call, server, o, portObject->first, portObject->second,
                      QString::fromLatin1(name), v, [call, o, name](bool written) {
                          if (!written) {
-                             call.fail(QStringLiteral("%1 couldn't set '%2'")
-                                               .arg(describeBrief(o), QString::fromLatin1(name)));
+                             const QString n = QString::fromLatin1(name);
+                             call.fail(standInNames(o).contains(n)
+                                               ? QStringLiteral("%1 couldn't set '%2'")
+                                                         .arg(describeBrief(o), n)
+                                               : notAStandInsProperty(o, n));
                              return;
                          }
                          call.finish(ToolResult::text(
@@ -1704,6 +1779,120 @@ void Detail::failIfNotPumped(const ToolCall &call, const Server &server, const Q
                                                               "but hasn't finished within %3 s.")
                                                        .arg(who, thread, seconds));
             });
+}
+
+namespace {
+
+/// @brief One port's part of a readPortObjects(): what it reads, and whether it has.
+struct PortRead
+{
+    std::shared_ptr<Detail::PortState> port; ///< The port.
+    std::vector<std::uint64_t> ids; ///< Its objects to read.
+    QList<QPointer<QObject>> standIns; ///< Their stand-ins, refreshed when read.
+    std::shared_ptr<Detail::PortRequestState> request; ///< Given up if it doesn't pump.
+    bool done = false; ///< Read, or its thread ended.
+};
+
+/// @brief What a readPortObjects() waits for. Only on the server's thread.
+struct PortReads
+{
+    std::vector<PortRead> reads; ///< One for each port.
+    std::size_t pending = 0; ///< Reads not done.
+    bool finished = false; ///< Whether `then` has run.
+    std::function<void(const QStringList &late)> then; ///< What to run after.
+
+    /// @brief Marks read @p i done, and runs `then` after the last one.
+    void doneWith(std::size_t i)
+    {
+        PortRead &r = reads.at(i);
+        if (finished || r.done)
+            return;
+        r.done = true;
+        for (const QPointer<QObject> &o : std::as_const(r.standIns)) {
+            if (auto *s = qobject_cast<Detail::StandIn *>(o.data()))
+                s->reread();
+        }
+        if (--pending == 0) {
+            finished = true;
+            then({ });
+        }
+    }
+};
+
+} // namespace
+
+namespace {
+
+/// @brief The port objects that @p standIns show, one read for each port.
+std::vector<PortRead> readsByPort(const QList<QPointer<QObject>> &standIns)
+{
+    std::vector<PortRead> reads;
+    for (const QPointer<QObject> &o : standIns) {
+        const auto portObject = o ? Detail::portObjectOf(o) : std::nullopt;
+        if (!portObject)
+            continue;
+        auto read = std::find_if(reads.begin(), reads.end(),
+                                 [&](const PortRead &r) { return r.port == portObject->first; });
+        if (read == reads.end()) {
+            reads.push_back({ portObject->first,
+                              { },
+                              { },
+                              std::make_shared<Detail::PortRequestState>(),
+                              false });
+            read = std::prev(reads.end());
+        }
+        read->ids.push_back(portObject->second);
+        read->standIns << o;
+    }
+    return reads;
+}
+
+} // namespace
+
+void Detail::readPortObjects(const QList<QPointer<QObject>> &standIns, const Server &server,
+                             const QObject *context,
+                             std::function<void(const QStringList &late)> then)
+{
+    const auto state = std::make_shared<PortReads>();
+    state->reads = readsByPort(standIns);
+    if (state->reads.empty()) {
+        then({ });
+        return;
+    }
+    state->pending = state->reads.size();
+    state->then = std::move(then);
+    const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
+    for (std::size_t i = 0; i < state->reads.size(); ++i) {
+        const PortRead &r = state->reads.at(i);
+        // Each runs on its port's thread, and comes back here through the server's link.
+        const bool posted = r.port->post(
+                { [port = r.port, ids = r.ids, request = r.request, home, state, i] {
+                     if (!request->start())
+                         return; // given up
+                     for (const std::uint64_t id : ids)
+                         port->readObject(id);
+                     home->post([state, i] { state->doneWith(i); });
+                 },
+                  [home, state, i] { home->post([state, i] { state->doneWith(i); }); } });
+        if (!posted)
+            state->doneWith(i); // the thread has ended: its stand-ins go with it
+    }
+    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
+    if (limit <= std::chrono::milliseconds::zero() || state->finished)
+        return;
+    QTimer::singleShot(limit, context, [state] {
+        if (state->finished)
+            return;
+        state->finished = true;
+        QStringList late;
+        for (const PortRead &r : state->reads) {
+            if (r.done)
+                continue;
+            r.request->abandon(); // if it hasn't started, it never will
+            late << QString::fromStdString(r.port->name);
+        }
+        state->then(late);
+    });
 }
 
 void installIntrospectionTools(Server &server)

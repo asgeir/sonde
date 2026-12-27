@@ -7,11 +7,14 @@
 #include <sonde/threadport.h>
 
 #include <QtCore/QObject>
+#include <QtCore/QPointer>
+#include <QtCore/QStringList>
 #include <QtCore/QVariant>
 
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -269,6 +272,13 @@ private:
 void failIfNotPumped(const ToolCall &call, const Server &server, const QObject *context,
                      const QObject *o, const PortState &port,
                      const std::shared_ptr<PortRequestState> &request);
+/// @brief Reads the port objects that stand-ins @p standIns show, each on its port's thread,
+///        and refreshes the stand-ins; then runs @p then here, with the names of the threads
+///        that didn't pump within @p server's guiResponseTimeout, whose objects stay as last
+///        read (design 0165). @p then runs at once if none is a port object's; never if
+///        @p context goes first. Main thread.
+void readPortObjects(const QList<QPointer<QObject>> &standIns, const Server &server,
+                     const QObject *context, std::function<void(const QStringList &late)> then);
 /// @brief Notes that a port object has rows: model_read appears where only port objects
 ///        give it rows (design 0102). Any thread.
 void portObjectHasRows();

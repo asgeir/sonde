@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Show a stand-in's own values (0165)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Updates** | [0052](0052-objects-that-arent-qobjects.md) (stand-ins' properties are dynamic properties), [0062](0062-threads-without-an-event-loop.md) (a port's objects show the values of the last pump) |
@@ -164,6 +165,25 @@ widget's properties; port objects stay with 0158's comparison on the surface's t
 
 **`signal_watch` and `signal_trace_start`** refuse a stand-in: "Settings#settings stands
 for something that isn't a QObject and has no signals: wait for a value with state_wait".
+
+## Implementation notes
+
+All of it is in "Show a stand-in's own values (0165)" (2026-12-27).
+
+- **`object_set` refuses only QObject's own properties,** such as `objectName`, on a
+  stand-in. The design had it refuse any name the stand-in doesn't show, but a port
+  object whose read threw shows only `readError`, and its write function may still take
+  a value: the thing decides. When its write fails and the name isn't one it shows, the
+  error names those it has.
+- **The values are read after the walk,** not before. A snapshot notes each port object
+  it meets, has every port read them on its thread, then reads their stand-ins again. A
+  diff with no `to` has the port objects of its `from` snapshot read first, then walks:
+  one that is new since shows as new, with no values to compare.
+- **`signal_trace_start` refuses a stand-in as its root;** a trace of a subtree with
+  stand-ins in it still runs, and finds nothing on them.
+- **`Detail::readPortObjects()`** (`introspectiontools.cpp`) does the reading: one
+  request a port, all waited for together, given up together at `guiResponseTimeout`,
+  as `object_inspect`'s are (0062).
 
 ## References
 

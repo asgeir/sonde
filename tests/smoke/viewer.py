@@ -93,7 +93,7 @@ def run_viewer(env):
         check(wait_until(counts, 20), f"sonde view: the window follows the server's count ({sorted(seen)})")
 
         r = viewer.call("object_inspect", {"object": "settings"}) or {}
-        check('mode (dynamic) = "viewer"' in text_of(r),
+        check('mode = "viewer"' in text_of(r),
               f"sonde view: the window's write reached the server ({text_of(r)[-120:]})")
 
         r = viewer.call("window_screenshot", {"window": chart}) or {}
