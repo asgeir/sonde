@@ -58,11 +58,13 @@ def description(build_dir, system_version=None, machine=None):
 
 
 def post(sha, text, gh=None, wait=WAIT_SECONDS, poll=POLL_SECONDS, sleep=time.sleep):
-    """Waits for GitHub to have sha, then posts the status. Whether it was posted."""
+    """Waits for GitHub to have sha, then posts the status. Whether it was posted. gh is the
+    command, a path or a list of words."""
     gh = gh or os.environ.get("GH", "gh")
+    gh = list(gh) if isinstance(gh, (list, tuple)) else [gh]
     deadline = time.monotonic() + wait
     while True:
-        found = subprocess.run([gh, "api", f"repos/{{owner}}/{{repo}}/commits/{sha}", "--silent"],
+        found = subprocess.run([*gh, "api", f"repos/{{owner}}/{{repo}}/commits/{sha}", "--silent"],
                                capture_output=True, text=True)
         if found.returncode == 0:
             break
@@ -70,7 +72,7 @@ def post(sha, text, gh=None, wait=WAIT_SECONDS, poll=POLL_SECONDS, sleep=time.sl
             print(f"{sha}: GitHub doesn't have it after {wait} s; no status posted")
             return False
         sleep(poll)
-    posted = subprocess.run([gh, "api", "--method", "POST", f"repos/{{owner}}/{{repo}}/statuses/{sha}",
+    posted = subprocess.run([*gh, "api", "--method", "POST", f"repos/{{owner}}/{{repo}}/statuses/{sha}",
                              "-f", "state=success", "-f", f"context={CONTEXT}", "-f", f"description={text}",
                              "--silent"], capture_output=True, text=True)
     if posted.returncode != 0:
