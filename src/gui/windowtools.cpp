@@ -1,6 +1,6 @@
 /// @file windowtools.cpp
-/// @brief The app_info, window_list, window_resize, screenshot, object_at and layout_explain
-///        tools, and installStandardTools().
+/// @brief The window_list, window_resize, screenshot, object_at and layout_explain
+///        tools, app_info's GUI fields, and installStandardTools().
 
 #include "focuseventsource_p.h"
 #include "windoweventsource_p.h"
@@ -108,30 +108,9 @@ QJsonObject windowJson(QWindow *w)
 
 // --- app_info ------------------------------------------------------------
 
-/// @brief The endpoints @p server listens on, so a client can tell which copy it reached.
-QJsonObject endpointsJson(const Server &server, ToolProfile profile)
-{
-    // The full listeners as "local" and "http", as before profiles; the others under their
-    // profile's name. A session learns only of those that can do no more than it can.
-    const auto listeners = [&server](ToolProfile p) {
-        QJsonObject endpoints;
-        if (server.isListeningLocal(p))
-            endpoints.insert(QStringLiteral("local"), server.localServerName(p));
-        if (server.isListeningHttp(p))
-            endpoints.insert(QStringLiteral("http"), server.httpUrl(p).toString());
-        return endpoints;
-    };
-    QJsonObject endpoints =
-            profile == ToolProfile::Full ? listeners(ToolProfile::Full) : QJsonObject();
-    for (const ToolProfile p : { ToolProfile::Monitor, ToolProfile::Observe }) {
-        if (const QJsonObject those = listeners(p); p <= profile && !those.isEmpty())
-            endpoints.insert(toolProfileName(p), those);
-    }
-    return endpoints;
-}
-
-/// @brief The app_info tool, for a session of @p profile.
-ToolResult appInfo(const Server &server, ToolProfile profile)
+/// @brief Adds app_info's fields that need Qt GUI to @p info (design 0156): Core's app_info
+///        has the rest.
+void moreAppInfo(QJsonObject &info)
 {
     QJsonArray screens;
     for (const QScreen *s : QGuiApplication::screens()) {
@@ -140,29 +119,11 @@ ToolResult appInfo(const Server &server, ToolProfile profile)
                              { QStringLiteral("geometry"), rectJson(s->geometry()) },
                              { QStringLiteral("devicePixelRatio"), s->devicePixelRatio() } });
     }
-    QJsonObject info{
-        { QStringLiteral("applicationName"), QCoreApplication::applicationName() },
-        { QStringLiteral("applicationVersion"), QCoreApplication::applicationVersion() },
-        { QStringLiteral("organizationName"), QCoreApplication::organizationName() },
-        { QStringLiteral("pid"), QCoreApplication::applicationPid() },
-        { QStringLiteral("qtVersion"), QString::fromLatin1(qVersion()) },
-        { QStringLiteral("platform"), QGuiApplication::platformName() },
-        { QStringLiteral("applicationState"), enumKey(QGuiApplication::applicationState()) },
-        // Whether the keyboard tools can act in the background as in an active window (0079).
-        { QStringLiteral("activateInsideQt"), Input::activateInsideQtState() },
-        { QStringLiteral("arguments"), QJsonArray::fromStringList(QCoreApplication::arguments()) },
-        // Which build this is, for telling the copies of several checkouts apart (design 0018).
-        { QStringLiteral("executable"), Instance::executablePath() },
-        { QStringLiteral("workingDirectory"), QDir::currentPath() },
-        { QStringLiteral("instance"), instanceKey() },
-        // Which tool names to expect (design 0027): 2 since the 0.5 renames.
-        { QStringLiteral("toolCatalogue"), 2 },
-        { QStringLiteral("sondeVersion"), QStringLiteral(SONDE_VERSION_STRING) },
-        { QStringLiteral("endpoints"), endpointsJson(server, profile) },
-        // What this session may do (design 0081).
-        { QStringLiteral("profile"), toolProfileName(profile) },
-        { QStringLiteral("screens"), screens },
-    };
+    info.insert(QStringLiteral("platform"), QGuiApplication::platformName());
+    info.insert(QStringLiteral("applicationState"), enumKey(QGuiApplication::applicationState()));
+    // Whether the keyboard tools can act in the background as in an active window (0079).
+    info.insert(QStringLiteral("activateInsideQt"), Input::activateInsideQtState());
+    info.insert(QStringLiteral("screens"), screens);
     if (QWindow *w = QGuiApplication::focusWindow())
         info.insert(QStringLiteral("focusWindow"), Gui::describeWindow(w));
     if (const QObject *f = QGuiApplication::focusObject())
@@ -180,23 +141,6 @@ ToolResult appInfo(const Server &server, ToolProfile profile)
     const QJsonObject extra = Gui::appInfo();
     for (auto it = extra.begin(); it != extra.end(); ++it)
         info.insert(it.key(), it.value());
-    return ToolResult::structured(info);
-}
-
-/// @brief Registers app_info.
-void installAppInfo(Server &server)
-{
-    ToolDefinition def;
-    def.name = QStringLiteral("app_info");
-    def.profile = ToolProfile::Monitor;
-    def.title = QStringLiteral("Application info");
-    def.description = QStringLiteral(
-            "Application name/version, process id, Qt version, platform, screens, focus window "
-            "and focused object.");
-    def.inputSchema = Schema::object({ });
-    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    server.addAsyncTool(
-            def, [&server](const ToolCall &call) { call.finish(appInfo(server, call.profile())); });
 }
 
 // --- window_list --------------------------------------------------------
@@ -824,7 +768,7 @@ void installWindowTools(Server &server)
                            "Coordinates are "
                            "logical pixels from the top-left corner of the window's content."),
             ToolProfile::Observe);
-    installAppInfo(server);
+    ServerPrivate::get(&server)->moreAppInfo = moreAppInfo;
     installListWindows(server);
     installWindowResize(server);
     installScreenshot(server);

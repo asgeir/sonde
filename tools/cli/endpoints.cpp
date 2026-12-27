@@ -216,7 +216,7 @@ bool httpReady(quint16 port)
     return socket.waitForConnected(kConnectTimeoutMs) && socket.peerPort() == port;
 }
 
-std::optional<QJsonObject> appInfoOverHttp(quint16 port)
+AppInfoReply askAppInfoOverHttp(quint16 port)
 {
     Http http;
     const QUrl url(QStringLiteral("http://127.0.0.1:%1/mcp").arg(port));
@@ -225,23 +225,26 @@ std::optional<QJsonObject> appInfoOverHttp(quint16 port)
     const HttpReply init =
             http.send("POST", url, headers, compact(initializeRequest()), kAppInfoTimeoutMs);
     if (init.status != 200 || init.sessionId.isEmpty())
-        return std::nullopt;
+        return { };
     headers.append({ "Mcp-Session-Id", init.sessionId });
     const HttpReply call =
             http.send("POST", url, headers, compact(appInfoRequest()), kAppInfoTimeoutMs);
     http.send("DELETE", url, { { "Mcp-Session-Id", init.sessionId } }, { }, kAppInfoTimeoutMs);
     if (call.status != 200)
-        return std::nullopt;
-    return structured(QJsonDocument::fromJson(call.body).object());
+        return { };
+    const QJsonObject reply = QJsonDocument::fromJson(call.body).object();
+    if (reply.value(QStringLiteral("id")) != QJsonValue(2))
+        return { };
+    return { true, structured(reply) };
 }
 
-std::optional<QJsonObject> appInfoOverSocket(const QString &name)
+AppInfoReply askAppInfoOverSocket(const QString &name)
 {
     QLocalSocket socket;
     const QDeadlineTimer deadline(kAppInfoTimeoutMs);
     socket.connectToServer(name);
     if (!socket.waitForConnected(static_cast<int>(deadline.remainingTime())))
-        return std::nullopt;
+        return { };
     const QJsonObject initialized{ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
                                    { QStringLiteral("method"),
                                      QStringLiteral("notifications/initialized") } };
@@ -251,17 +254,27 @@ std::optional<QJsonObject> appInfoOverSocket(const QString &name)
     while (!deadline.hasExpired()) {
         if (!socket.canReadLine()) {
             if (!socket.waitForReadyRead(static_cast<int>(deadline.remainingTime())))
-                return std::nullopt;
+                return { };
             continue;
         }
         QJsonParseError error{ };
         const QJsonObject reply = QJsonDocument::fromJson(socket.readLine(), &error).object();
         if (error.error != QJsonParseError::NoError)
-            return std::nullopt;
+            return { };
         if (reply.value(QStringLiteral("id")) == QJsonValue(2))
-            return structured(reply);
+            return { true, structured(reply) };
     }
-    return std::nullopt;
+    return { };
+}
+
+std::optional<QJsonObject> appInfoOverHttp(quint16 port)
+{
+    return askAppInfoOverHttp(port).info;
+}
+
+std::optional<QJsonObject> appInfoOverSocket(const QString &name)
+{
+    return askAppInfoOverSocket(name).info;
 }
 
 // --- Endpoints ------------------------------------------------------------------
@@ -337,11 +350,13 @@ QList<quint16> Endpoints::candidatePorts() const
 
 bool Endpoints::learnPort(std::optional<qint64> pid)
 {
+    m_withoutAppInfo = false;
     if (!m_range)
         return httpReady(m_port);
     if (!m_local.isEmpty()) {
-        const auto info = appInfoOverSocket(m_local);
-        const QString url = info.value_or(QJsonObject())
+        const AppInfoReply reply = askAppInfoOverSocket(m_local);
+        m_withoutAppInfo = reply.answered && !reply.info;
+        const QString url = reply.info.value_or(QJsonObject())
                                     .value(QStringLiteral("endpoints"))
                                     .toObject()
                                     .value(QStringLiteral("http"))
@@ -355,7 +370,10 @@ bool Endpoints::learnPort(std::optional<qint64> pid)
     for (const quint16 port : candidatePorts()) {
         if (!httpReady(port))
             continue;
-        const auto info = appInfoOverHttp(port);
+        const AppInfoReply reply = askAppInfoOverHttp(port);
+        if (reply.answered && !reply.info)
+            m_withoutAppInfo = true;
+        const std::optional<QJsonObject> &info = reply.info;
         if (!info)
             continue;
         const QJsonValue executable = info->value(QStringLiteral("executable"));

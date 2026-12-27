@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
+| **Implemented in** | "Answer app_info without a GUI (0156)" (2026-12-27) |
 | **Related** | [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde::Embedded), [0018](0018-endpoints-per-checkout.md) (endpoints per checkout, the instance key), [0105](0105-a-name-another-copy-holds.md) (who holds a name), [0027](0027-tool-names-and-token-cost.md) (the tool list's cost), [rough edges](../rough-edges.md#open) (2026-12-27) |
 
 ## Summary
@@ -146,7 +147,24 @@ D1 B and C, and D2 B, above.
 
 ## Implementation notes
 
-None yet.
+In "Answer app_info without a GUI (0156)" (2026-12-27):
+
+- The hook is `ServerPrivate::moreAppInfo`, which Sonde::Gui's `installWindowTools()` sets.
+  Core's `app_info` is installed with Core's state tools (`installStateTools()`), so
+  Sonde::Gui no longer registers it.
+- `sonde` asks with `askAppInfoOverSocket()` and `askAppInfoOverHttp()`, which say whether
+  the server answered the call at all. With a local name and no `app_info`, `sonde start`
+  is ready on the socket alone, and writes the endpoint file without a URL. With an
+  `{instance}` port and no local name it doesn't stop at once, because an older copy of
+  another checkout may answer on the range first: it waits, as before, and says at the
+  timeout that a server answered without `app_info`.
+- The description says "pid" rather than D3's "process id": the tool list was one byte over
+  its budget (`test_catalogue.cpp`).
+- `endpoints.local` is the socket's server name, its full path on Unix, as it was for a
+  GUI application.
+- The smoke test drives `plain-server` through `sonde start`, `status` and `app_info` from
+  the endpoint file (`run_plain_server_project()` in `tests/smoke/plainserver.py`).
+  `examples/repro-scripts/sonde.d.ts` changes with `app_info`'s description.
 
 ## Open questions
 

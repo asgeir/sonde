@@ -1,9 +1,11 @@
 /// @file statetools.cpp
-/// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application state.
+/// @brief state_wait, state_snapshot and state_diff: waiting for and comparing application
+///        state; app_info and app_status.
 
 #include "extravalues_p.h"
 #include "jsvalues_p.h"
 #include "freeze_p.h"
+#include "instance_p.h"
 #include "inputchanges_p.h"
 #include "objectspec_p.h"
 #include "marks_p.h"
@@ -11,12 +13,15 @@
 #include "staterecord_p.h"
 #include "threadport_p.h"
 
+#include <sonde/instance.h>
 #include <sonde/introspectiontools.h>
 #include <sonde/objecttree.h>
 #include <sonde/schema.h>
+#include <sonde/version.h>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDeadlineTimer>
+#include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
@@ -952,6 +957,71 @@ void installAppStatus(Server &server)
     d->addThreadSafeTool(def, [d](const ToolCall &call) { call.finish(d->appStatus()); });
 }
 
+/// @brief The endpoints @p server listens on, so a client can tell which copy it reached.
+QJsonObject endpointsJson(const Server &server, ToolProfile profile)
+{
+    // The full listeners as "local" and "http", as before profiles; the others under their
+    // profile's name. A session learns only of those that can do no more than it can.
+    const auto listeners = [&server](ToolProfile p) {
+        QJsonObject endpoints;
+        if (server.isListeningLocal(p))
+            endpoints.insert(QStringLiteral("local"), server.localServerName(p));
+        if (server.isListeningHttp(p))
+            endpoints.insert(QStringLiteral("http"), server.httpUrl(p).toString());
+        return endpoints;
+    };
+    QJsonObject endpoints =
+            profile == ToolProfile::Full ? listeners(ToolProfile::Full) : QJsonObject();
+    for (const ToolProfile p : { ToolProfile::Monitor, ToolProfile::Observe }) {
+        if (const QJsonObject those = listeners(p); p <= profile && !those.isEmpty())
+            endpoints.insert(toolProfileName(p), those);
+    }
+    return endpoints;
+}
+
+/// @brief The app_info tool, for a session of @p profile: what needs only Qt Core, and what
+///        Sonde::Gui adds (design 0156).
+ToolResult appInfo(const Server &server, ToolProfile profile)
+{
+    QJsonObject info{
+        { QStringLiteral("applicationName"), QCoreApplication::applicationName() },
+        { QStringLiteral("applicationVersion"), QCoreApplication::applicationVersion() },
+        { QStringLiteral("organizationName"), QCoreApplication::organizationName() },
+        { QStringLiteral("pid"), QCoreApplication::applicationPid() },
+        { QStringLiteral("qtVersion"), QString::fromLatin1(qVersion()) },
+        { QStringLiteral("arguments"), QJsonArray::fromStringList(QCoreApplication::arguments()) },
+        // Which build this is, for telling the copies of several checkouts apart (design 0018).
+        { QStringLiteral("executable"), Instance::executablePath() },
+        { QStringLiteral("workingDirectory"), QDir::currentPath() },
+        { QStringLiteral("instance"), instanceKey() },
+        // Which tool names to expect (design 0027): 2 since the 0.5 renames.
+        { QStringLiteral("toolCatalogue"), 2 },
+        { QStringLiteral("sondeVersion"), QString::fromLatin1(version()) },
+        { QStringLiteral("endpoints"), endpointsJson(server, profile) },
+        // What this session may do (design 0081).
+        { QStringLiteral("profile"), toolProfileName(profile) },
+    };
+    if (const auto &more = ServerPrivate::get(&server)->moreAppInfo)
+        more(info);
+    return ToolResult::structured(info);
+}
+
+/// @brief Registers app_info.
+void installAppInfo(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("app_info");
+    def.profile = ToolProfile::Monitor;
+    def.title = QStringLiteral("Application info");
+    def.description =
+            QStringLiteral("Application name/version, pid, Qt version, endpoints; with a GUI, also "
+                           "platform, screens and focus.");
+    def.inputSchema = Schema::object({ });
+    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
+    server.addAsyncTool(
+            def, [&server](const ToolCall &call) { call.finish(appInfo(server, call.profile())); });
+}
+
 /// @brief Registers app_stall_arm, which runs on the sessions' thread (design 0016).
 void installStallArm(Server &server)
 {
@@ -1476,6 +1546,7 @@ void installStateTools(Server &server)
     installWaitUntil(server);
     installStateRecord(server);
     installSnapshots(server);
+    installAppInfo(server);
     installAppStatus(server);
     installStallArm(server);
     installFreeze(server);

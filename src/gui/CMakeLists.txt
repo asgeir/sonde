@@ -47,4 +47,3 @@ target_include_directories(SondeGui PUBLIC
 
 target_link_libraries(SondeGui PUBLIC Sonde::Core Qt6::Gui)
 # For app_info's sondeVersion.
-target_compile_definitions(SondeGui PRIVATE SONDE_VERSION_STRING="${PROJECT_VERSION}")

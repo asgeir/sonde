@@ -12,17 +12,6 @@ the entry links to it.
 
 ## Open
 
-- **2026-12-27: `sonde start` and `sonde status` take a Sonde::Embedded application for
-  one that doesn't answer.** Found by a session embedding Sonde in Mote, a game engine in
-  plain C++, and reproduced with `examples/plain-server`: with `"local": "plain-{instance}"`
-  and `"http": "{instance}"` in `.sonde/config.json`, `sonde start` waited out its timeout
-  and said `not listening on local socket plain-cabin-remember-leaf, … (does it call
-  listenFromEnvironment()?)`; `sonde status` said the socket's holder `doesn't answer`; and
-  `sonde tools` without `--local` found no endpoint file. `sonde --local
-  plain-cabin-remember-leaf call app_info` said `Unknown tool: app_info`: only Sonde::Gui
-  registers `app_info`, and `sonde` asks it to learn that an application answers and which
-  port it took. Design [0156](design/0156-app-info-without-a-gui.md) proposes `app_info` in
-  Sonde::Core.
 - **2026-12-27: `sonde marks` doesn't take `--local` after the command, as `call` and
   `tools` do.** From the Mote session: `sonde marks --local plain-none --for 1` says
   `unrecognized arguments: --local`, while `sonde tools --local plain-none` and `sonde call
@@ -116,6 +105,17 @@ the entry links to it.
 
 ## Fixed
 
+- **2026-12-27: `sonde start` and `sonde status` take a Sonde::Embedded application for
+  one that doesn't answer.** Found by a session embedding Sonde in Mote, a game engine in
+  plain C++, and reproduced with `examples/plain-server`: with `"local": "plain-{instance}"`
+  and `"http": "{instance}"` in `.sonde/config.json`, `sonde start` waited out its timeout
+  and said `not listening on local socket plain-cabin-remember-leaf, … (does it call
+  listenFromEnvironment()?)`; `sonde status` said the socket's holder `doesn't answer`; and
+  `sonde tools` without `--local` found no endpoint file. `sonde --local
+  plain-cabin-remember-leaf call app_info` said `Unknown tool: app_info`: only Sonde::Gui
+  registers `app_info`, and `sonde` asks it to learn that an application answers and which
+  port it took. Fixed by design [0156](design/0156-app-info-without-a-gui.md): `app_info` in
+  Sonde::Core, in "Answer app_info without a GUI (0156)" (2026-12-27).
 - **2026-12-24: an optimised build with GCC 16 fails on a false warning.** On Fedora 44 (GCC
   16.2, `RelWithDebInfo`): `src/core/elfsymbols.cpp:69`, "memcpy forming offset [1, 7] is out of
   the bounds [0, 1] of object QByteArray::_empty" (`-Warray-bounds`), an error in Sonde's

@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from mcptest import EXE, check, line_reader, local_listening
-from smoke.common import BUILD, LOCAL, program
+from smoke.common import BUILD, INSTANCE_PORTS, LOCAL, config_file, program, sonde
 
 SERVER = "examples/plain-server/plain-server"
 CLIENT = "examples/plain-server/plain-client"
@@ -87,3 +87,36 @@ def run_plain_server(env):
             if p is not None:
                 p.terminate()
                 p.wait(5)
+
+
+def run_plain_server_project(env):
+    """Design 0156: `sonde start`, `status` and a tool without --local, on a project whose
+    application has Sonde::Embedded and no Sonde::Gui, with {instance} in its local name and
+    port. Its app_info, now in Sonde::Core, says which port it took."""
+    if not os.path.isfile(os.path.join(BUILD, SERVER) + EXE):
+        check(os.name == "nt", "plain-server project: built (Sonde::Embedded)")
+        return
+    env = {k: v for k, v in env.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
+    with tempfile.TemporaryDirectory() as work:
+        config = {"run": [program(SERVER), "--port", "0"], "local": f"{LOCAL}-plain-{{instance}}",
+                  "http": f"{{instance:{INSTANCE_PORTS}-{INSTANCE_PORTS + 499}}}", "readyTimeout": 30}
+        with open(config_file(work), "w") as f:
+            json.dump(config, f)
+        try:
+            status, out, err = sonde(work, env, "start")
+            check(status == 0 and "ready: local socket " in out and "/mcp" in out,
+                  f"plain-server project: sonde start is ready, with the port it took ({(out + err).strip()[:400]})")
+            status, out, err = sonde(work, env, "status")
+            check(status == 0 and out.startswith("running, pid ") and "answer" not in out,
+                  f"plain-server project: sonde status says it runs, and nothing more ({(out + err).strip()[:400]})")
+            status, out, err = sonde(work, env, "call", "app_info", "--json")
+            try:
+                info = json.loads(out)
+            except ValueError:
+                info = {}
+            check(status == 0 and info.get("applicationName") == "plain-server"
+                  and "http" in info.get("endpoints", {}) and "screens" not in info,
+                  f"plain-server project: app_info from the endpoint file, without the GUI's fields "
+                  f"({(out + err).strip()[:400]})")
+        finally:
+            sonde(work, env, "stop")
