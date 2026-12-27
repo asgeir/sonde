@@ -308,3 +308,12 @@ TEST_F(GuiTest, EveryToolHasTheProfileItsDesignGives)
         }
     }
 }
+
+TEST_F(GuiTest, WindowToolsAloneStillGiveAppInfo)
+{
+    // app_info came from installWindowTools() before design 0156: an application that
+    // installs the tool sets it wants, without the introspection tools, keeps it.
+    Server alone;
+    installWindowTools(alone);
+    EXPECT_TRUE(alone.hasTool(QStringLiteral("app_info")));
+}

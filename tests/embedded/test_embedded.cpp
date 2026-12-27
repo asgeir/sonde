@@ -517,6 +517,14 @@ yo"}')");
     EXPECT_TRUE(took.empty());
 
     // A surface removed is gone from the tools.
+    // A call's events are capped, before any is delivered.
+    std::string chords = "A";
+    for (int i = 0; i < 199; ++i)
+        chords += ", A";
+    out = sondeOutput(name,
+                      R"(input_keys '{"keys":")" + chords + R"(","repeat":100,"frames":600}')");
+    EXPECT_NE(out.find("more than 100000 events and pumps"), std::string::npos) << out;
+
     port.removeSurface("main");
     out = callWhilePumping(port, frame, name, R"(input_move '{"x":1,"y":1}')");
     EXPECT_NE(out.find("shows no surface"), std::string::npos) << out;
@@ -527,7 +535,8 @@ yo"}')");
 TEST(Embedded, ASurfaceWhoseThreadStopsGetsNoMoreEvents)
 {
     // A loop that stops pumping halfway through a click: the call fails after the time
-    // limit, saying so, and the rest of the click never arrives, even when it pumps again.
+    // limit, saying so, and the rest of the click never arrives, even when it pumps again,
+    // but for the button it left down, let up at the next pump.
     const std::string name = socketName("stalled");
     Sonde::ThreadPort port("game-loop");
     std::vector<Sonde::InputEvent> took;
@@ -546,21 +555,32 @@ TEST(Embedded, ASurfaceWhoseThreadStopsGetsNoMoreEvents)
     std::atomic<bool> done{ false };
     std::string out;
     std::thread call([&] {
-        out = sondeOutput(name, R"(input_click '{"x":10,"y":20}')");
+        out = sondeOutput(name, R"(input_click '{"x":10,"y":20,"frames":50}')");
         done.store(true);
     });
-    while (took.empty()) {
+    while (took.size() < 2) { // the move, and the press
         port.pump();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
+    // Another tool waits its turn, rather than mix its events with the click's.
+    const std::string second = sondeOutput(name, R"(input_move '{"x":1,"y":1}')");
+    EXPECT_NE(second.find("Surface 'main' is still taking input_click's events"), std::string::npos)
+            << second;
     call.join(); // without a pump: the call gives up
     EXPECT_TRUE(done.load());
-    EXPECT_NE(out.find("didn't pump its port within 5.0 s, after 1 of the events"),
+    EXPECT_NE(out.find("didn't pump its port within 5.0 s, after 2 of the events"),
               std::string::npos)
             << out;
     for (int i = 0; i < 10; ++i)
         port.pump();
-    EXPECT_EQ(took.size(), 1U);
+    ASSERT_EQ(took.size(), 3U);
+    EXPECT_EQ(took.at(2).kind, Sonde::InputEvent::Kind::Release);
+    EXPECT_EQ(took.at(2).button, 1);
+
+    // The surface is free again.
+    int frame = 0;
+    const std::string after = callWhilePumping(port, frame, name, R"(input_move '{"x":1,"y":1}')");
+    EXPECT_NE(after.find("The application took each"), std::string::npos) << after;
     server.stop();
 }
 

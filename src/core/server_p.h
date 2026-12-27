@@ -708,6 +708,9 @@ public:
     ///        focus, to @p info; set by Sonde::Gui (design 0156). Called on the server's
     ///        thread.
     std::function<void(QJsonObject &info)> moreAppInfo;
+    /// @brief Registers app_info, unless @p server has it: installStateTools() does, and so
+    ///        does Sonde::Gui's installWindowTools(), which registered it before design 0156.
+    SONDE_CORE_EXPORT static void installAppInfo(Server &server);
     /// @brief Sets @p result's "instructions" to those of @p profile, or removes it if
     ///        there are none.
     void putInstructions(QJsonObject &result, ToolProfile profile) const;

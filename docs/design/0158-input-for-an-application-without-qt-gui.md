@@ -311,6 +311,13 @@ D1 B and C, D2 B and C, D3 B and C, D4 B and C, D5 B and C, D6 B, above.
   point outside it delivers nothing.
 - **A thread that stops pumping fails the call when a whole time limit passes with no event
   started,** so between one and two limits after it stopped, and drops the rest.
+- **The 1.28.0 review** found three things, fixed in "Fix what the 1.28.0 review found"
+  (2026-12-27). A delivery given up after the time limit left a pressed key or button down
+  in the application: the presses and key downs not yet released are now let up, all in
+  the loop's next pump. Two tools called at once on one surface mixed their events, two a
+  pump: a surface now takes one tool's events at a time, and a second call fails at once,
+  naming the first. And `input_keys` had no limit on a sequence's length: a call now
+  delivers at most 100,000 events and pumps.
 
 ## Open questions
 

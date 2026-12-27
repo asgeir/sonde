@@ -16,13 +16,17 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Sonde::Detail {
@@ -101,6 +105,51 @@ std::optional<Found> findSurface(const QString &window, QString *error)
     return std::nullopt;
 }
 
+/// @brief The surfaces taking a tool's events now, so that a second tool waits its turn
+///        rather than mixing its events with the first's; process-wide.
+struct Busy
+{
+    std::mutex mutex; ///< Guards what follows.
+    /// @brief Each busy surface, by port and name: the tool, and the claim's number.
+    std::map<std::pair<const PortState *, std::string>, std::pair<QString, std::uint64_t>> tools;
+    std::uint64_t next = 0; ///< The number of the next claim.
+};
+
+/// @brief The process's Busy. Never destroyed, as surfacesSeen().
+Busy &busy()
+{
+    static auto *b = new Busy;
+    return *b;
+}
+
+/// @brief Claims surface @p name of @p port for @p tool's events. @return the claim, or
+///        nothing, with the tool that has it in @p holder.
+std::optional<std::uint64_t> claimSurface(const PortState *port, const std::string &name,
+                                          const QString &tool, QString *holder)
+{
+    Busy &b = busy();
+    const std::scoped_lock lock(b.mutex);
+    const auto [at, added] = b.tools.try_emplace({ port, name }, tool, b.next + 1);
+    if (!added) {
+        *holder = at->second.first;
+        return std::nullopt;
+    }
+    return ++b.next;
+}
+
+/// @brief Ends claim @p claim of surface @p name of @p port, if it still has it.
+void releaseSurface(const PortState *port, const std::string &name, std::uint64_t claim)
+{
+    Busy &b = busy();
+    const std::scoped_lock lock(b.mutex);
+    if (const auto at = b.tools.find({ port, name });
+        at != b.tools.end() && at->second.second == claim)
+        b.tools.erase(at);
+}
+
+/// @brief The most events and empty pumps one call delivers.
+constexpr std::size_t kMaxSteps = 100000;
+
 /// @brief SDL's number of the button @p name; 0 if it isn't one.
 int buttonNumber(const QString &name)
 {
@@ -178,6 +227,10 @@ struct Delivery
     std::optional<std::vector<std::pair<std::string, Values>>> before;
     std::optional<std::vector<std::pair<std::string, Values>>> after; ///< Likewise.
     bool abandoned = false; ///< The call gave up on it: no further step runs.
+    bool over = false; ///< It finished, failed or was given up: the timeout check stops.
+    /// @brief The presses and key downs delivered without their release yet, which a
+    ///        delivery given up releases (on the port's thread).
+    std::vector<InputEvent> held;
     std::size_t started = 0; ///< Steps started on the port's thread.
     std::vector<StepDone> done; ///< Steps finished, with their events.
     std::optional<QString> failed; ///< Why it stopped before the last step.
@@ -554,6 +607,12 @@ std::optional<Planned> planKeys(const QJsonObject &args, QString *error)
         for (const QString &chord : keys.split(QLatin1String(", "))) {
             if (!planChord(chord.trimmed(), frames, p.steps, error))
                 return std::nullopt;
+            if (p.steps.size() > kMaxSteps) {
+                *error = QStringLiteral("That is more than %1 events and pumps: press fewer "
+                                        "keys, fewer times, or for fewer frames")
+                                 .arg(kMaxSteps);
+                return std::nullopt;
+            }
         }
     }
     p.heading = repeat == 1 ? QStringLiteral("Pressed '%1'").arg(keys)
@@ -737,6 +796,77 @@ QString changesText(const std::vector<std::pair<std::string, Values>> &before,
     return text;
 }
 
+/// @brief Notes in @p held that @p event put a key or a button down, or let one up.
+void noteHeld(std::vector<InputEvent> &held, const InputEvent &event)
+{
+    using Kind = InputEvent::Kind;
+    if (event.kind == Kind::Press || event.kind == Kind::KeyDown) {
+        held.push_back(event);
+        return;
+    }
+    if (event.kind != Kind::Release && event.kind != Kind::KeyUp)
+        return;
+    const Kind down = event.kind == Kind::Release ? Kind::Press : Kind::KeyDown;
+    const auto same = std::find_if(held.rbegin(), held.rend(), [&](const InputEvent &h) {
+        return h.kind == down && h.button == event.button && h.key == event.key;
+    });
+    if (same != held.rend())
+        held.erase(std::next(same).base());
+}
+
+/// @brief Lets up, in this pump, what @p held still has down, last first: a delivery given
+///        up mustn't leave the application holding a key or a button.
+void letGo(PortState &port, const std::string &surface, const std::vector<InputEvent> &held)
+{
+    for (auto e = held.rbegin(); e != held.rend(); ++e) {
+        InputEvent up = *e;
+        up.kind = up.kind == InputEvent::Kind::KeyDown ? InputEvent::Kind::KeyUp
+                                                       : InputEvent::Kind::Release;
+        bool taken = false;
+        (void)port.deliver(surface, up, taken);
+    }
+}
+
+/// @brief Counts a step of @p delivery as started, on its port's thread; or, for a delivery
+///        given up, lets go of what it holds down. @return whether the step is to run.
+bool startStep(PortState &port, const std::string &surface, Delivery &delivery)
+{
+    std::vector<InputEvent> givenUp;
+    {
+        const std::scoped_lock lock(delivery.mutex);
+        if (!delivery.abandoned) {
+            ++delivery.started;
+            return true;
+        }
+        givenUp = std::exchange(delivery.held, { });
+    }
+    letGo(port, surface, givenUp);
+    return false;
+}
+
+/// @brief Gives @p step to @p surface, noting in @p delivery how it went and the
+///        application's clock. @return false if the surface was removed.
+bool deliverStep(PortState &port, const std::string &surface, const InputEvent &step,
+                 Delivery &delivery)
+{
+    StepDone done;
+    done.kind = step.kind;
+    const auto delivered = port.deliver(surface, step, done.taken);
+    using Outcome = PortState::SurfaceCall::Outcome;
+    if (delivered.outcome == Outcome::Removed)
+        return false;
+    if (delivered.outcome == Outcome::Threw)
+        done.error = delivered.error;
+    const std::optional<Values> now = nowOf(port, surface);
+    const std::scoped_lock lock(delivery.mutex);
+    noteHeld(delivery.held, step);
+    if (delivery.done.empty())
+        delivery.firstNow = now;
+    delivery.lastNow = now;
+    delivery.done.push_back(std::move(done));
+    return true;
+}
+
 /// @brief Runs step @p index of @p delivery on @p port's thread, then queues the next, which
 ///        runs in the next pump(); after the last, or a failure, calls @p finished on the
 ///        server's thread. The first step of a mouse tool finds where it aims (placeSteps()).
@@ -756,12 +886,8 @@ void runStep(const std::shared_ptr<PortState> &port, const std::string &surface,
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): as object_invoke's post()
     const auto post =
             port->post({ [=] {
-                            {
-                                const std::scoped_lock lock(delivery->mutex);
-                                if (delivery->abandoned)
-                                    return;
-                                ++delivery->started;
-                            }
+                            if (!startStep(*port, surface, *delivery))
+                                return;
                             if (index == 0 && planned->start) {
                                 if (auto why = placeSteps(*port, surface, *planned, *delivery)) {
                                     fail(std::move(*why));
@@ -774,23 +900,9 @@ void runStep(const std::shared_ptr<PortState> &port, const std::string &surface,
                                 delivery->before = std::move(read);
                             }
                             const Step &step = delivery->steps.at(index);
-                            if (step) {
-                                StepDone done;
-                                done.kind = step->kind;
-                                const auto delivered = port->deliver(surface, *step, done.taken);
-                                using Outcome = PortState::SurfaceCall::Outcome;
-                                if (delivered.outcome == Outcome::Removed) {
-                                    fail(QStringLiteral("The surface was removed"));
-                                    return;
-                                }
-                                if (delivered.outcome == Outcome::Threw)
-                                    done.error = delivered.error;
-                                const std::optional<Values> now = nowOf(*port, surface);
-                                const std::scoped_lock lock(delivery->mutex);
-                                if (delivery->done.empty())
-                                    delivery->firstNow = now;
-                                delivery->lastNow = now;
-                                delivery->done.push_back(std::move(done));
+                            if (step && !deliverStep(*port, surface, *step, *delivery)) {
+                                fail(QStringLiteral("The surface was removed"));
+                                return;
                             }
                             if (index + 1 == delivery->steps.size()) {
                                 auto read = port->readAll();
@@ -882,15 +994,60 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
     return ToolResult::text(text);
 }
 
+/// @brief Gives up @p delivery for @p call when a whole @p limit passes with no step of it
+///        started, as for a thread that stops pumping; then @p unclaim. Server's thread.
+void watchDelivery(const ToolCall &call, const std::shared_ptr<Delivery> &delivery,
+                   std::chrono::milliseconds limit, const QString &surface, const QString &thread,
+                   const std::function<void()> &unclaim)
+{
+    if (limit <= std::chrono::milliseconds::zero())
+        return;
+    const auto check = std::make_shared<std::function<void(std::size_t)>>();
+    // It goes on after a call that was cancelled, which still holds the surface.
+    *check = [call, delivery, limit, surface, thread, unclaim, weak = std::weak_ptr(check),
+              context = QPointer<const QObject>(call.context())](std::size_t before) {
+        if (!context)
+            return;
+        std::size_t now = 0;
+        {
+            const std::scoped_lock lock(delivery->mutex);
+            if (delivery->over)
+                return;
+            now = delivery->started;
+            if (now == before) {
+                delivery->abandoned = true;
+                delivery->over = true;
+            }
+        }
+        if (now != before) {
+            // The timer holds the check until it fires: the check holds only itself weakly.
+            QTimer::singleShot(limit, context, [c = weak.lock(), now] { (*c)(now); });
+            return;
+        }
+        unclaim();
+        if (call.isFinished())
+            return;
+        call.fail(QStringLiteral("Thread %1, which shows surface '%2', didn't pump its port "
+                                 "within %3 s, after %4 of the events: it may be busy, or "
+                                 "waiting with no wake set. The rest were dropped and won't be "
+                                 "delivered later; a key or button still down is let up at its "
+                                 "next pump.")
+                          .arg(thread, surface)
+                          .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1)
+                          .arg(now));
+    };
+    QTimer::singleShot(limit, call.context(), [check] { (*check)(0); });
+}
+
 /// @brief What makes a tool's steps from its arguments; std::nullopt, with the error, if they
 ///        aren't valid.
 using Planner = std::function<std::optional<Planned>(const QJsonObject &args, QString *error)>;
 
 /// @brief The handler of a tool whose steps @p planner makes.
-AsyncToolHandler inputHandler(Server &server, Planner planner)
+AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
 {
     // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): the handler is the server's
-    return [&server, planner = std::move(planner)](const ToolCall &call) {
+    return [&server, tool = std::move(tool), planner = std::move(planner)](const ToolCall &call) {
         QString error;
         const QJsonObject args = call.arguments();
         const auto found = findSurface(args.value(QStringLiteral("window")).toString(), &error);
@@ -903,16 +1060,36 @@ AsyncToolHandler inputHandler(Server &server, Planner planner)
             call.finish(ToolResult::error(error));
             return;
         }
+        if (planned->steps.size() > kMaxSteps) {
+            call.finish(ToolResult::error(
+                    QStringLiteral("That is more than %1 events and pumps").arg(kMaxSteps)));
+            return;
+        }
+        // One tool's events at a time: two at once would mix theirs in each pump.
+        QString holder;
+        const auto claim = claimSurface(found->port.get(), found->name, tool, &holder);
+        if (!claim) {
+            call.finish(ToolResult::error(
+                    QStringLiteral("Surface '%1' is still taking %2's events, one a pump: wait "
+                                   "for its answer, then try again")
+                            .arg(QString::fromStdString(found->name), holder)));
+            return;
+        }
+        const auto unclaim = [port = found->port, name = found->name, claim = *claim] {
+            releaseSurface(port.get(), name, claim);
+        };
         const auto delivery = std::make_shared<Delivery>();
         delivery->steps = planned->steps; // before the first post: the port's thread's after
         const auto plan = std::make_shared<const Planned>(std::move(*planned));
         const QString surface = QString::fromStdString(found->name);
         const InputEvents events = InputEvents::record(call);
         const QString thread = QString::fromStdString(found->port->name);
-        const auto finished = [call, surface, thread, plan, delivery, events] {
+        const auto finished = [call, surface, thread, plan, delivery, events, unclaim] {
+            unclaim();
+            const std::scoped_lock lock(delivery->mutex);
+            delivery->over = true;
             if (call.isFinished())
                 return;
-            const std::scoped_lock lock(delivery->mutex);
             if (delivery->failed) {
                 call.finish(ToolResult::error(*delivery->failed));
                 return;
@@ -921,37 +1098,7 @@ AsyncToolHandler inputHandler(Server &server, Planner planner)
         };
         const auto home = ServerPrivate::get(&server)->homeLink;
         runStep(found->port, found->name, plan, 0, delivery, home, finished);
-        // A thread that stops pumping: each limit with no step started gives up the rest.
-        const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
-        if (limit <= std::chrono::milliseconds::zero())
-            return;
-        const auto check = std::make_shared<std::function<void(std::size_t)>>();
-        *check = [call, delivery, limit, surface, weak = std::weak_ptr(check),
-                  context = QPointer<const QObject>(call.context()),
-                  thread = QString::fromStdString(found->port->name)](std::size_t before) {
-            if (call.isFinished() || !context)
-                return;
-            std::size_t now = 0;
-            {
-                const std::scoped_lock lock(delivery->mutex);
-                now = delivery->started;
-                if (now == before)
-                    delivery->abandoned = true;
-            }
-            if (now == before) {
-                call.fail(QStringLiteral("Thread %1, which shows surface '%2', didn't pump its "
-                                         "port within %3 s, after %4 of the events: it may be "
-                                         "busy, or waiting with no wake set. The rest were "
-                                         "dropped and won't be delivered later.")
-                                  .arg(thread, surface)
-                                  .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1)
-                                  .arg(now));
-                return;
-            }
-            // The timer holds the check until it fires: the check holds only itself weakly.
-            QTimer::singleShot(limit, context, [c = weak.lock(), now] { (*c)(now); });
-        };
-        QTimer::singleShot(limit, call.context(), [check] { (*check)(0); });
+        watchDelivery(call, delivery, server.limits().guiResponseTimeout, surface, thread, unclaim);
     };
 }
 
@@ -993,10 +1140,11 @@ void addMouseTool(Server &server, const char *name, const char *title, const QSt
     def.title = QString::fromLatin1(title);
     def.description = description;
     def.inputSchema = mouseSchema(extra);
-    server.addAsyncTool(
-            def, inputHandler(server, [tool = def.name](const QJsonObject &args, QString *error) {
-                return plan(tool, args, error);
-            }));
+    server.addAsyncTool(def,
+                        inputHandler(server, def.name,
+                                     [tool = def.name](const QJsonObject &args, QString *error) {
+                                         return plan(tool, args, error);
+                                     }));
 }
 
 /// @brief What window_list says of @p surface: its size, spaces and places. On its thread.
@@ -1389,7 +1537,7 @@ void addKeyboardTools(Server &server)
                      Schema::property(JsonType::Integer,
                                       QStringLiteral("Pumps each key stays down; default 1.")));
         keys.inputSchema = Schema::object(props, { QStringLiteral("keys") });
-        server.addAsyncTool(keys, inputHandler(server, planKeys));
+        server.addAsyncTool(keys, inputHandler(server, keys.name, planKeys));
     }
     ToolDefinition text;
     text.name = QStringLiteral("input_text");
@@ -1401,7 +1549,7 @@ void addKeyboardTools(Server &server)
         props.insert(QStringLiteral("text"),
                      Schema::property(JsonType::String, QStringLiteral("Text to type.")));
         text.inputSchema = Schema::object(props, { QStringLiteral("text") });
-        server.addAsyncTool(text, inputHandler(server, planText));
+        server.addAsyncTool(text, inputHandler(server, text.name, planText));
     }
 }
 

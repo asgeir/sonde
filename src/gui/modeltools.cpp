@@ -188,6 +188,23 @@ std::optional<QModelIndex> parentIndex(const QAbstractItemModel *model, const QJ
     return parent;
 }
 
+/// @brief A cell's display value as text, for a compact row (design 0161): a number or a
+///        bool as it reads, 42 as "42", and a list or a map as its JSON.
+QJsonValue compactCell(const QVariant &display, ValueBudget &budget)
+{
+    QJsonValue v = cellJson(display, Qt::DisplayRole, budget);
+    if (v.isString())
+        return v;
+    if (v.isNull() || v.isUndefined())
+        return QString();
+    if (v.isArray())
+        return QString::fromUtf8(QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact));
+    if (v.isObject())
+        return QString::fromUtf8(QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact));
+    const QString text = display.toString();
+    return text.isEmpty() ? QString::number(v.toDouble()) : text;
+}
+
 /// @brief The cells of one row as JSON objects {role: value}, or with @p compact as their
 ///        display text alone (design 0161).
 QJsonArray rowCells(const QAbstractItemModel *model, int row, const QList<int> &columns,
@@ -198,9 +215,7 @@ QJsonArray rowCells(const QAbstractItemModel *model, int row, const QList<int> &
     for (const int c : columns) {
         const QModelIndex index = model->index(row, c, parent);
         if (compact) {
-            const QJsonValue v =
-                    cellJson(model->data(index, Qt::DisplayRole), Qt::DisplayRole, budget);
-            cells.append(v.isNull() ? QJsonValue(QString()) : v);
+            cells.append(compactCell(model->data(index, Qt::DisplayRole), budget));
             continue;
         }
         QJsonObject cell;

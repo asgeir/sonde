@@ -479,6 +479,47 @@ QStringList runCommand(const QJsonObject &config, const QString &root)
     return command;
 }
 
+namespace {
+
+/// @brief Fails if another application of @p project's "apps" would listen where @p ends
+///        does: on its local socket, or on its fixed port. {instance} comes from the
+///        executable alone, which two applications may share (design 0159).
+void refuseSharedEndpoint(const Project &project, const Endpoints &ends)
+{
+    if (project.app.isEmpty())
+        return;
+    for (const QString &name : appNames(project)) {
+        if (name == project.app)
+            continue;
+        Project other = project;
+        other.app = name;
+        std::optional<Endpoints> theirs;
+        try {
+            theirs.emplace(loadConfig(other), project.root);
+        } catch (const Exit &) {
+            continue; // one that can't be set up yet, such as one not built, takes nothing
+        }
+        QString shared;
+        if (!ends.local().isEmpty() && ends.local() == theirs->local()) {
+            shared = QStringLiteral("the local socket ") + ends.local();
+        } else if (ends.port() != 0 && !ends.portRange() && !theirs->portRange()
+                   && ends.port() == theirs->port()) {
+            shared = QStringLiteral("port %1").arg(ends.port());
+        }
+        if (shared.isEmpty())
+            continue;
+        const bool sameExecutable = ends.executable() && ends.executable() == theirs->executable();
+        fail(QStringLiteral("applications '%1' and '%2' would both listen on %3%4: give each its "
+                            "own \"local\" or \"http\" under \"apps\"")
+                     .arg(project.app, name, shared,
+                          sameExecutable ? QStringLiteral(" ({instance} comes from the "
+                                                          "executable, which they share)")
+                                         : QString()));
+    }
+}
+
+} // namespace
+
 void start(const QJsonObject &config, const Project &project, bool build)
 {
     project.makeState();
@@ -486,6 +527,8 @@ void start(const QJsonObject &config, const Project &project, bool build)
     removeDirectory(project.images());
     if (build)
         Cli::build(config, project);
+    // After the build, which may have made the executable {instance} comes from.
+    refuseSharedEndpoint(project, Endpoints(config, project.root));
     // Replacing a running copy is what start is for (a script's start(), --bisect), but say
     // so: an agent that started it earlier may still be using it.
     if (const std::optional<qint64> earlier = stop(project, true))
