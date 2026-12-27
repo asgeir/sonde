@@ -163,7 +163,7 @@ build/sonde --local ps-server model_read '{"object":"clients"}'
 
 with the rows in the structured result: `"headers": ["Peer", "Commands"]`, and a row
 whose cells are `127.0.0.1:51282` and `62`. `object_invoke` with `"method": "drop"` and
-`"args": ["127.0.0.1:51282"]` closes that client, on the loop's thread, and says whether it
+`"args": ["127.0.0.1:51282"]`, or `"args": {"peer": "127.0.0.1:51282"}`, closes that client, on the loop's thread, and says whether it
 did, and why not:
 
 ```text

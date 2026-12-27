@@ -84,6 +84,16 @@ QString typeOf(const QJsonObject &schema)
         }
         return literals.join(QStringLiteral(" | "));
     }
+    // One of several types, as object_invoke's args (design 0164).
+    if (const QJsonArray types = schema.value(QStringLiteral("type")).toArray(); !types.isEmpty()) {
+        QStringList each;
+        for (const auto &t : types) {
+            QJsonObject one = schema;
+            one.insert(QStringLiteral("type"), t);
+            each << typeOf(one);
+        }
+        return each.join(QStringLiteral(" | "));
+    }
     const QString type = schema.value(QStringLiteral("type")).toString();
     if (type == QLatin1StringView("string"))
         return QStringLiteral("string");

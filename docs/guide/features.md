@@ -83,6 +83,8 @@ for [the tour](using.md#the-tour).
 - **Setting properties and calling slots,** with enums by name, geometry,
   colours, object pointers and gadgets (`object_set`, `object_invoke`;
   [driving the application](tools.md#driving-the-application))
+- **A method's arguments by name,** for a Qt method and a port's (`object_invoke`'s
+  `args` as an object; [arguments by name](tools.md#arguments-by-name))
 - **Pointer input:** click, double click, move, drag and scroll, at a point
   or on an object, with modifiers (`input_click`, `input_move`,
   `input_drag`, `input_scroll`; [driving the application](tools.md#driving-the-application))

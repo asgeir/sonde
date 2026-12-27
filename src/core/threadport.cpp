@@ -501,10 +501,38 @@ std::string signatureOf(const PortMethod &m)
     return out + ')';
 }
 
+/// @brief What is wrong with the names @p given for method @p m: "spawn_circle takes x, y:
+///        'y' is missing, 'z' isn't one"; empty if they are exactly its arguments (design
+///        0164).
+std::string wrongNames(const PortMethod &m, const Values &given)
+{
+    std::vector<std::string> problems;
+    for (const std::string &name : m.arguments) {
+        if (given.count(name) == 0)
+            problems.push_back('\'' + name + "' is missing");
+    }
+    for (const auto &entry : given) {
+        if (std::find(m.arguments.begin(), m.arguments.end(), entry.first) == m.arguments.end())
+            problems.push_back('\'' + entry.first + "' isn't one");
+    }
+    if (problems.empty())
+        return { };
+    std::string out = m.name + " takes ";
+    if (m.arguments.empty())
+        out += "no arguments";
+    for (std::size_t i = 0; i < m.arguments.size(); ++i)
+        out += (i == 0 ? "" : ", ") + m.arguments.at(i);
+    out += ": ";
+    for (std::size_t i = 0; i < problems.size(); ++i)
+        out += (i == 0 ? "" : ", ") + problems.at(i);
+    return out;
+}
+
 } // namespace
 
 PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &method,
-                                           const std::vector<Value> &arguments)
+                                           const std::vector<Value> &arguments,
+                                           const std::optional<Values> &byName)
 {
     Invoked out;
     std::optional<PortMethod> found;
@@ -523,13 +551,22 @@ PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &
         out.outcome = Invoked::Outcome::NoMethod;
         return out;
     }
-    if (found->arguments.size() != arguments.size()) {
-        out.outcome = Invoked::Outcome::WrongCount;
-        return out;
-    }
     Values named;
-    for (std::size_t i = 0; i < arguments.size(); ++i)
-        named[found->arguments.at(i)] = arguments.at(i);
+    if (byName) {
+        out.error = wrongNames(*found, *byName);
+        if (!out.error.empty()) {
+            out.outcome = Invoked::Outcome::WrongNames;
+            return out;
+        }
+        named = *byName;
+    } else {
+        if (found->arguments.size() != arguments.size()) {
+            out.outcome = Invoked::Outcome::WrongCount;
+            return out;
+        }
+        for (std::size_t i = 0; i < arguments.size(); ++i)
+            named[found->arguments.at(i)] = arguments.at(i);
+    }
     if (!found->call && !found->callForValues) {
         out.outcome = Invoked::Outcome::Called;
         return out;
@@ -812,13 +849,12 @@ void installThreadPortTree()
         if (!portObject)
             return lines;
         const auto &[port, id] = *portObject;
-        QStringList signatures;
-        for (const std::string &signature : port->methodSignatures(id))
-            signatures << QString::fromStdString(signature);
-        if (!signatures.isEmpty()) {
-            lines << QStringLiteral("methods (object_invoke): ")
-                            + signatures.join(QStringLiteral(", "));
-        }
+        // One a line: a method's arguments are parted by commas too (design 0164).
+        const std::vector<std::string> signatures = port->methodSignatures(id);
+        if (!signatures.empty())
+            lines << QStringLiteral("methods (object_invoke):");
+        for (const std::string &signature : signatures)
+            lines << QStringLiteral("  ") + QString::fromStdString(signature);
         if (port->hasRows(id))
             lines << QStringLiteral("rows: a table, read with model_read");
         return lines;

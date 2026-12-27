@@ -612,6 +612,24 @@ QStringList connectionLines(const SignalConnections &c)
     return lines;
 }
 
+/// @brief @p m as "name(type name, ...)", with each parameter's name where moc has one
+///        (design 0164).
+QString signatureWithNames(const QMetaMethod &m)
+{
+    const QList<QByteArray> types = m.parameterTypes();
+    const QList<QByteArray> names = m.parameterNames();
+    QStringList parameters;
+    for (qsizetype i = 0; i < types.size(); ++i) {
+        const QByteArray name = i < names.size() ? names.at(i) : QByteArray();
+        parameters << (name.isEmpty()
+                               ? QString::fromLatin1(types.at(i))
+                               : QStringLiteral("%1 %2").arg(QString::fromLatin1(types.at(i)),
+                                                             QString::fromLatin1(name)));
+    }
+    return QStringLiteral("%1(%2)").arg(QString::fromLatin1(m.name()),
+                                        parameters.join(QStringLiteral(", ")));
+}
+
 /// @brief The "signals:", "slots:" and "invokables:" sections for @p mo (QObject's own
 ///        methods omitted), with only the methods whose names contain @p filter; with each
 ///        signal's connections under it if @p connectionsOf is the object (design 0125).
@@ -626,8 +644,9 @@ QStringList methodLines(const QMetaObject *mo, const QString &filter,
         if (m.access() == QMetaMethod::Private || m.name().startsWith("_q_")
             || !QLatin1StringView(m.name()).contains(filter, Qt::CaseInsensitive))
             continue;
-        const QString sig = QString::fromLatin1(m.typeName()) + QLatin1Char(' ')
-                + QString::fromLatin1(m.methodSignature());
+        // With the parameters' names, for object_invoke by name (design 0164).
+        const QString sig =
+                QString::fromLatin1(m.typeName()) + QLatin1Char(' ') + signatureWithNames(m);
         switch (m.methodType()) {
         case QMetaMethod::Signal:
             if (connectionsOfObject && !isClone(m)) {
@@ -1431,6 +1450,8 @@ ToolResult invokedText(const QObject *o, const QString &method,
     case Outcome::WrongCount:
         return ToolResult::error(
                 QStringLiteral("'%1' takes other arguments: %2").arg(method, known));
+    case Outcome::WrongNames:
+        return ToolResult::error(QString::fromStdString(invoked.error));
     case Outcome::Threw:
         return ToolResult::error(
                 QStringLiteral("%1 threw: %2").arg(method, QString::fromStdString(invoked.error)));
@@ -1454,14 +1475,30 @@ ToolResult invokedText(const QObject *o, const QString &method,
 ///        runs on the port's thread, at its next pump (design 0102).
 void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
                   const std::shared_ptr<Detail::PortState> &port, std::uint64_t id,
-                  const QString &method, const QJsonArray &callArgs, bool qmlEval)
+                  const QString &method, const QJsonValue &callArgs, bool qmlEval)
 {
     std::vector<Value> values;
-    for (const auto &a : callArgs) {
+    std::optional<Values> byName; // design 0164
+    const auto refuse = [&call] {
+        call.finish(ToolResult::error(
+                QStringLiteral("A port object's method takes bools, numbers, strings or null")));
+    };
+    if (callArgs.isObject()) {
+        byName.emplace();
+        const QJsonObject named = callArgs.toObject();
+        for (auto it = named.begin(); it != named.end(); ++it) {
+            const auto v = Detail::fromVariant(it.value().toVariant());
+            if (!v) {
+                refuse();
+                return;
+            }
+            byName->emplace(it.key().toStdString(), *v);
+        }
+    }
+    for (const auto &a : callArgs.toArray()) {
         const auto v = Detail::fromVariant(a.toVariant());
         if (!v) {
-            call.finish(ToolResult::error(QStringLiteral(
-                    "A port object's method takes bools, numbers, strings or null")));
+            refuse();
             return;
         }
         values.push_back(*v);
@@ -1471,11 +1508,11 @@ void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
     const auto request = std::make_shared<Detail::PortRequestState>();
     const bool posted = port->post(
-            { [port, id, name = method.toStdString(), values, home, call,
+            { [port, id, name = method.toStdString(), values, byName, home, call,
                standIn = QPointer<QObject>(o), method, qmlEval, request] {
                  if (!request->start())
                      return; // the call gave up on it: a method runs once at most
-                 const auto invoked = port->invokeObject(id, name, values);
+                 const auto invoked = port->invokeObject(id, name, values, byName);
                  port->readObject(id); // a method may change its values
                  home->post([call, standIn, invoked, method, qmlEval] {
                      if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
@@ -1509,6 +1546,23 @@ void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
     Detail::failIfNotPumped(call, server, context, o, *port, request);
 }
 
+/// @brief @p named in @p m's order, if its keys are exactly @p m's parameter names, all
+///        named; std::nullopt otherwise (design 0164).
+std::optional<QJsonArray> inOrder(const QMetaMethod &m, const QJsonObject &named)
+{
+    const QList<QByteArray> names = m.parameterNames();
+    if (names.size() != m.parameterCount() || names.size() != named.size())
+        return std::nullopt;
+    QJsonArray ordered;
+    for (const QByteArray &name : names) {
+        const QString key = QString::fromLatin1(name);
+        if (name.isEmpty() || !named.contains(key))
+            return std::nullopt;
+        ordered.append(named.value(key));
+    }
+    return ordered;
+}
+
 /// @brief The object_invoke tool: tries each overload with a matching argument count. The
 ///        arguments are converted here; an object of another thread is called on its thread
 ///        (design 0059).
@@ -1523,9 +1577,14 @@ void objectInvoke(const ToolCall &call, const Server &server)
         return;
     }
     const QByteArray name = args.value(QStringLiteral("method")).toString().toLatin1();
-    const QJsonArray callArgs = args.value(QStringLiteral("args")).toArray();
+    // A list or an object, as the schema says, which the server has checked.
+    const QJsonValue given = args.value(QStringLiteral("args"));
+    // By name (design 0164): an object, put in each overload's order below.
+    const bool byName = given.isObject();
+    const QJsonObject named = given.toObject();
+    const qsizetype count = byName ? named.size() : given.toArray().size();
     Detail::applicationMayHaveRun(); // the method may change what Sonde has learnt (0052)
-    if (callArgs.size() > kMaxInvokeArguments) {
+    if (count > kMaxInvokeArguments) {
         call.finish(ToolResult::error(
                 QStringLiteral("At most %1 arguments are supported").arg(kMaxInvokeArguments)));
         return;
@@ -1533,20 +1592,28 @@ void objectInvoke(const ToolCall &call, const Server &server)
 
     if (const auto portObject = Detail::portObjectOf(o)) {
         invokeOnPort(call, server, o, portObject->first, portObject->second,
-                     QString::fromLatin1(name), callArgs, qmlEval);
+                     QString::fromLatin1(name), given, qmlEval);
         return;
     }
     const bool here = threadOf(o).isEmpty();
     const QMetaObject *mo = o->metaObject();
     QStringList candidates;
     QString lastError;
+    bool anyUnnamed = false; // a candidate with a parameter that has no name (design 0164)
     for (int i = 0; i < mo->methodCount(); ++i) {
         const QMetaMethod m = mo->method(i);
         if (m.name() != name || m.access() == QMetaMethod::Private)
             continue;
-        candidates << QString::fromLatin1(m.methodSignature());
-        if (m.parameterCount() != callArgs.size())
+        candidates << signatureWithNames(m);
+        const QList<QByteArray> parameterNames = m.parameterNames();
+        anyUnnamed = anyUnnamed
+                || std::any_of(parameterNames.begin(), parameterNames.end(),
+                               [](const QByteArray &n) { return n.isEmpty(); });
+        const std::optional<QJsonArray> ordered =
+                byName ? inOrder(m, named) : std::optional<QJsonArray>(given.toArray());
+        if (!ordered || m.parameterCount() != ordered->size())
             continue;
+        const QJsonArray &callArgs = *ordered;
         if (auto values = convertArguments(o, m, callArgs, here, &lastError)) {
             if (here) {
                 // What the call changed in its window, and what it logged (designs 0130,
@@ -1569,10 +1636,17 @@ void objectInvoke(const ToolCall &call, const Server &server)
     }
     const QString reason =
             lastError.isEmpty() ? QString() : QStringLiteral(" (") + lastError + QLatin1Char(')');
-    call.finish(ToolResult::error(
-            QStringLiteral("No overload of '%1' accepts these arguments%2. Candidates: %3")
-                    .arg(QString::fromLatin1(name), reason,
-                         candidates.join(QStringLiteral(", ")))));
+    const QString which = byName
+            ? QStringLiteral("takes these names (%1)").arg(named.keys().join(QStringLiteral(", ")))
+            : QStringLiteral("accepts these arguments");
+    // A parameter without a name shows only its type: such a method is called in order.
+    const QString unnamed = byName && anyUnnamed
+            ? QStringLiteral(". A method whose parameters have no names takes its arguments in "
+                             "order, as a list")
+            : QString();
+    call.finish(ToolResult::error(QStringLiteral("No overload of '%1' %2%3. Candidates: %4%5")
+                                          .arg(QString::fromLatin1(name), which, reason,
+                                               candidates.join(QStringLiteral("; ")), unnamed)));
 }
 
 /// @brief Registers object_invoke.
@@ -1583,15 +1657,20 @@ void installObjectInvoke(Server &server)
     def.title = QStringLiteral("Invoke method");
     def.description = QStringLiteral(
             "Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or "
-            "'setCurrentIndex', with up to 10 arguments converted from JSON.");
+            "'setCurrentIndex', with up to 10 arguments from JSON.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
                       Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
                     { QStringLiteral("method"),
                       Schema::property(JsonType::String, QStringLiteral("Method name.")) },
+                    // A list in order, or an object by name (design 0164).
                     { QStringLiteral("args"),
-                      Schema::arrayProperty({ }, QStringLiteral("Arguments.")) },
+                      QJsonObject{
+                              { QStringLiteral("type"),
+                                QJsonArray{ QStringLiteral("array"), QStringLiteral("object") } },
+                              { QStringLiteral("description"),
+                                QStringLiteral("A list, or by name.") } } },
             },
             { QStringLiteral("object"), QStringLiteral("method") });
     server.addAsyncTool(def, [&server](const ToolCall &call) { objectInvoke(call, server); });

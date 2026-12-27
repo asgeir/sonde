@@ -7,6 +7,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`object_invoke` takes arguments by name,** `"args": {"min": 0, "max": 11}`, as well as
+  in order, for a Qt method and a port object's, and `object_inspect` shows each method's
+  parameters with their names, a port object's methods one a line
+  ([tools.md](docs/guide/tools.md#arguments-by-name)).
+
 - **`input_keys` holds keys down,** with `"hold": true`, until a later call lets go with
   `"release": true`, and a chord may have several keys, `"W+D"`: to steer a player
   character, in a Qt window or a `Sonde::Surface`. Every input tool's reply says which keys
