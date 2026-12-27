@@ -6,6 +6,7 @@
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Implemented in** | "Give a surface the mouse tools (0158)", "Give a surface the keyboard tools (0158)", "Aim at a surface's spaces and places (0158)", "Give a surface's frames and clock (0158)" and "Say what a surface's input changed and logged (0158)" (2026-12-27) |
+| **Updated by** | [0163](0163-keys-held-down.md) (keys held down) |
 | **Related** | [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde::Embedded), [0062](0062-threads-without-an-event-loop.md) (thread ports), [0004](0004-gui-integrations-and-input.md) (how input reaches a Qt application), [0099](0099-what-input-did.md) and [0130](0130-what-an-input-changed.md) (what an input's reply says), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`), [0156](0156-app-info-without-a-gui.md) (`app_info` without a GUI) |
 
 ## Summary
