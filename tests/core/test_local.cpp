@@ -522,9 +522,10 @@ QByteArray pidfdState(qint64 pid)
                 fd.fd = entry.toInt();
                 fd.events = POLLIN;
                 const int ready = ::poll(&fd, 1, 0);
+                const bool readable =
+                        (static_cast<unsigned>(fd.revents) & static_cast<unsigned>(POLLIN)) != 0;
                 forChild = "fd " + entry.toLatin1() + ": poll returned " + QByteArray::number(ready)
-                        + (fd.revents & POLLIN ? ", readable (the exit is reported)"
-                                               : ", not readable");
+                        + (readable ? ", readable (the exit is reported)" : ", not readable");
             }
         }
     }
