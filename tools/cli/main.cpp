@@ -54,6 +54,20 @@ int runExternal(const QString &command, const QStringList &rest)
     return process.exitStatus() == QProcess::NormalExit ? process.exitCode() : 1;
 }
 
+/// @brief Takes `--app NAME` out of @p rest, anywhere in it, into @p options.
+void takeAppOption(QStringList &rest, Options &options)
+{
+    for (qsizetype i = 0; i < rest.size(); ++i) {
+        if (rest.at(i) != QLatin1StringView("--app"))
+            continue;
+        if (i + 1 >= rest.size())
+            fail(QStringLiteral("--app needs a value"));
+        options.app = rest.at(i + 1);
+        rest.remove(i, 2);
+        --i;
+    }
+}
+
 /// @brief Whether @p command runs or watches the application, or says its endpoints.
 bool isApplicationCommand(const QString &command)
 {
@@ -70,7 +84,20 @@ void applicationCommand(const Options &options, const QString &command, const QS
     const bool starts =
             command == QLatin1StringView("start") || command == QLatin1StringView("restart");
     const Arguments arguments = parseArguments(Sonde::Cli::command(command)->spec, rest);
-    const Project project = findProject(options.config);
+    if (command == QLatin1StringView("status") && options.app.isEmpty()) {
+        // Every application, the default first (design 0159).
+        const Project here = findProject(options.config);
+        const QStringList names = appNames(here);
+        if (names.size() > 1) {
+            for (const QString &name : names) {
+                Project project = here;
+                project.app = name;
+                status(loadConfig(project), project, name);
+            }
+            return;
+        }
+    }
+    const Project project = findProject(options.config, options.app);
     const QJsonObject config = loadConfig(project);
     if (starts) {
         start(config, project, !arguments.flags.contains(QStringLiteral("--no-build")));
@@ -131,7 +158,7 @@ void hiddenCommand(const Options &options, const QString &command, const QString
 /// @brief Runs the command in @p args (the arguments after the program's name).
 int run(QStringList args)
 {
-    const Options options = takeOptions(args);
+    Options options = takeOptions(args);
     if (args.isEmpty() || args.first() == QLatin1StringView("-h")
         || args.first() == QLatin1StringView("--help")
         || args.first() == QLatin1StringView("help")) {
@@ -143,7 +170,14 @@ int run(QStringList args)
         return 0;
     }
     const QString command = args.first();
-    const QStringList rest = args.mid(1);
+    QStringList rest = args.mid(1);
+    // The commands that act on one application take --app after them too, as `sonde
+    // bridge --app NAME` reads in .mcp.json (design 0159); the tool commands take every
+    // option anywhere already.
+    if (isApplicationCommand(command) || command == QLatin1StringView("bridge")
+        || command == QLatin1StringView("record")) {
+        takeAppOption(rest, options);
+    }
     static const QStringList toolCommands{ QStringLiteral("tools"), QStringLiteral("describe"),
                                            QStringLiteral("call"), QStringLiteral("session") };
     if (command.startsWith(QLatin1StringView("__"))) {

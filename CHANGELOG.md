@@ -7,6 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **Several applications in a project.** `.sonde/config.json` can name them under
+  `"apps"`, sharing its other keys; each keeps its state in `.sonde/state/NAME/`, so they
+  run side by side. `--app NAME` picks one for every command and for `sonde bridge`, and
+  `sonde status` lists them all. A configuration without `"apps"` works as before
+  ([agent-loop.md](docs/guide/agent-loop.md#several-applications)).
+
 - **The input tools for a window that an application draws without Qt GUI,** such as a
   game's SDL window. The application gives its thread port a `Sonde::Surface`: a name, a
   size, and a function that takes each event into its own input handling. `input_click`,

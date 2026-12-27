@@ -247,6 +247,63 @@ TEST(Cli, FindProjectLooksUpwards)
     QDir::setCurrent(before);
 }
 
+TEST(Cli, ApplicationsAreNamedUnderAppsInTheFilesOrder)
+{
+    // QJsonObject sorts its keys; the default is the first in the file (design 0159).
+    EXPECT_EQ(orderedKeys(R"({"env": {"z": "\"}"}, "apps": {"zeta": {"run": ["a", "}"]},
+                             "alpha": {}, "m\u0069d": [1, {"x": 2}]}, "after": 1})",
+                          QLatin1StringView("apps")),
+              QStringList(
+                      { QStringLiteral("zeta"), QStringLiteral("alpha"), QStringLiteral("mid") }));
+    EXPECT_TRUE(orderedKeys(R"({"run": ["a"]})", QLatin1StringView("apps")).isEmpty());
+
+    const QTemporaryDir tmp;
+    const QString root = Sonde::Instance::canonicalPath(tmp.path());
+    writeFile(root + QStringLiteral("/.sonde/config.json"),
+              R"({"build": ["make"], "env": {"A": "1"}, "readyTimeout": 5,
+                  "apps": {"server": {"run": ["srv"], "local": "s", "env": {"B": "2"}},
+                           "client": {"run": ["cli"], "http": 9000, "build": ["make", "cli"]}}})");
+    writeFile(root + QStringLiteral("/.sonde/local.json"),
+              R"({"env": {"C": "3"}, "apps": {"client": {"http": 9001}}})");
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(root);
+
+    const Project server = findProject(QString());
+    EXPECT_EQ(server.app, QStringLiteral("server")); // the first, not the first sorted
+    EXPECT_EQ(server.state(), root + QStringLiteral("/.sonde/state/server"));
+    EXPECT_EQ(appNames(server),
+              QStringList({ QStringLiteral("server"), QStringLiteral("client") }));
+    const QJsonObject s = loadConfig(server);
+    EXPECT_EQ(s.value(QStringLiteral("run")).toArray(), QJsonArray({ QStringLiteral("srv") }));
+    EXPECT_EQ(s.value(QStringLiteral("build")).toArray(), QJsonArray({ QStringLiteral("make") }));
+    EXPECT_EQ(s.value(QStringLiteral("env")).toObject(),
+              (QJsonObject{ { QStringLiteral("A"), QStringLiteral("1") },
+                            { QStringLiteral("B"), QStringLiteral("2") },
+                            { QStringLiteral("C"), QStringLiteral("3") } }));
+    EXPECT_EQ(s.value(QStringLiteral("readyTimeout")).toInt(), 5);
+    EXPECT_FALSE(s.contains(QStringLiteral("apps")));
+
+    const QJsonObject c = loadConfig(findProject(QString(), QStringLiteral("client")));
+    EXPECT_EQ(c.value(QStringLiteral("build")).toArray().size(), 2); // its own over the shared
+    EXPECT_EQ(c.value(QStringLiteral("http")).toInt(), 9001); // local.json's, by name
+
+    EXPECT_EQ(failure([] { findProject(QString(), QStringLiteral("nope")); }),
+              QStringLiteral("--app nope: %1 names server, client")
+                      .arg(nativePath(root + QStringLiteral("/.sonde/config.json"))));
+
+    writeFile(root + QStringLiteral("/.sonde/config.json"), R"({"run": ["a"], "local": "x"})");
+    EXPECT_TRUE(findProject(QString()).app.isEmpty());
+    EXPECT_EQ(findProject(QString()).state(), root + QStringLiteral("/.sonde/state"));
+    EXPECT_TRUE(failure([] {
+                    findProject(QString(), QStringLiteral("a"));
+                }).contains(QStringLiteral("names no applications")));
+    writeFile(root + QStringLiteral("/.sonde/config.json"), R"({"apps": {"../up": {}}})");
+    EXPECT_TRUE(failure([] {
+                    findProject(QString());
+                }).contains(QStringLiteral("can't name an application")));
+    QDir::setCurrent(before);
+}
+
 TEST(Cli, LibraryFilesAreNamedAsTheApplicationNamesThem)
 {
     EXPECT_EQ(libraryRelativePath(QStringLiteral("frame-times")),

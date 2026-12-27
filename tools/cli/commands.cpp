@@ -506,6 +506,10 @@ const QList<GlobalOptionDoc> &globalOptions()
           QStringLiteral("the configuration (default: .sonde/config.json in this directory or "
                          "above)"),
           Completion::Path },
+        { QStringLiteral("--app"), QStringLiteral("NAME"),
+          QStringLiteral("the application, of those the configuration names under \"apps\" "
+                         "(default: the first)"),
+          Completion::None },
         { QStringLiteral("--url"), QStringLiteral("URL"),
           QStringLiteral("server for tools/describe/call (default: $SONDE_URL, else "
                          "$SONDE_LOCAL as --local, else this checkout's endpoint, its URL "
@@ -592,7 +596,21 @@ application's path (an .app bundle is run and hashed as the binary inside it).
 With {instance}, a port that is taken is skipped: the application takes the
 next free one in the range (default 28600-29599), and sonde asks it which.
 "bridge" is the path of a bridge program for `sonde bridge` to run instead of
-its own (optional: by default sonde runs the bridge itself).)") },
+its own (optional: by default sonde runs the bridge itself).
+
+Several applications (design 0159): name them under "apps", each with the keys
+above; the keys outside "apps" are shared, and an application's replace them
+("env" is added to). The first is the default; --app NAME picks another, for
+every command and the bridge. Each keeps its state in .sonde/state/NAME/, so
+they run side by side, and `sonde status` lists them all:
+
+      "build": ["cmake", "--build", "build"],
+      "apps": {
+        "server": {"run": ["build/server"], "local": "myapp-server"},
+        "client": {"run": ["build/client"], "local": "myapp-client"}
+      }
+
+local.json may have "apps" too, by the same names.)") },
         { QStringLiteral("OUTPUT"),
           QStringLiteral(
                   R"(Output is kept short, for agents: one line per step, and the end of the build

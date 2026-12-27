@@ -22,6 +22,7 @@ namespace Sonde::Cli {
 struct Options
 {
     QString config; ///< `--config`, or empty.
+    QString app; ///< `--app`, or empty for the configuration's default (design 0159).
     std::optional<QString> url; ///< `--url`, if given.
     std::optional<QString> token; ///< `--token`, if given.
     QString image; ///< `--image`, or empty.

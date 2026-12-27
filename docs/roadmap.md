@@ -11,11 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Several applications in a project**
-  ([0159](design/0159-several-applications-in-a-project.md)): `.sonde/config.json` names
-  several applications under `"apps"`, each with its own state, so they run side by side;
-  `--app NAME` picks one for every command and the bridge, and `sonde status` lists them
-  all.
+Nothing: the next item is below.
 
 ## Next
 
