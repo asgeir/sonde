@@ -11,7 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item is below.
+- **`app_info` without a GUI** ([0156](design/0156-app-info-without-a-gui.md)): `app_info`
+  in Sonde::Core, so `sonde start` and `sonde status` work with Sonde::Core and
+  Sonde::Embedded applications, and `sonde` telling an application without `app_info` from
+  one that doesn't answer.
 
 ## Next
 

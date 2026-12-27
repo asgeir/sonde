@@ -12,6 +12,41 @@ the entry links to it.
 
 ## Open
 
+- **2026-12-27: `sonde start` and `sonde status` take a Sonde::Embedded application for
+  one that doesn't answer.** Found by a session embedding Sonde in Mote, a game engine in
+  plain C++, and reproduced with `examples/plain-server`: with `"local": "plain-{instance}"`
+  and `"http": "{instance}"` in `.sonde/config.json`, `sonde start` waited out its timeout
+  and said `not listening on local socket plain-cabin-remember-leaf, … (does it call
+  listenFromEnvironment()?)`; `sonde status` said the socket's holder `doesn't answer`; and
+  `sonde tools` without `--local` found no endpoint file. `sonde --local
+  plain-cabin-remember-leaf call app_info` said `Unknown tool: app_info`: only Sonde::Gui
+  registers `app_info`, and `sonde` asks it to learn that an application answers and which
+  port it took. Design [0156](design/0156-app-info-without-a-gui.md) proposes `app_info` in
+  Sonde::Core.
+- **2026-12-27: `sonde marks` doesn't take `--local` after the command, as `call` and
+  `tools` do.** From the Mote session: `sonde marks --local plain-none --for 1` says
+  `unrecognized arguments: --local`, while `sonde tools --local plain-none` and `sonde call
+  app_info --local plain-none` take it, and `sonde --local plain-none marks` works. A fix:
+  accept `--local` and `--url` after `marks` as the other commands do; adding the option
+  keeps 1.x compatible.
+- **2026-12-27: the mark buffer overflows within seconds in a game loop.** From the Mote
+  session, whose loop marks four times a frame at 120 Hz and twice a tick: in three
+  seconds `sonde marks` said `lost 13136 marks before they were read: raise
+  Sonde::setMarkCapacity()`. A fix: a capacity in `.sonde/config.json` (or the
+  environment) rather than a larger default for every application, and a line in `sonde
+  marks`' help that a run without `--for` sees only what is still in the buffer.
+- **2026-12-27: a port object of Sonde::Embedded shows Qt in `object_inspect`.** From the
+  Mote session, and in `examples/plain-server`: `object_inspect` on `#settings` lists
+  `objectName: QString = "settings"`, and the port's own values as `mode (dynamic) =
+  "idle"`. Harmless, but noise for an application with no Qt in its API. A fix: list a
+  port's values as the object's own, without "(dynamic)", and leave Qt's `objectName` out
+  for port objects. What `object_inspect` returns must stay compatible.
+- **2026-12-27: `object_invoke` takes arguments only by position.** From the Mote session,
+  and in `examples/plain-server`: `object_inspect` shows `drop(peer)`, but `object_invoke`
+  with `"args": {"peer": "nobody"}` says `argument 'args' must be of type array`; with
+  `"args": ["nobody"]` it works. A fix: accept an object of named arguments as well as an
+  array. (The names are shown: the Mote session saw none on `step_once()` because it has
+  no arguments.)
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
