@@ -11,11 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A shorter wait from commit to green**
-  ([0162](design/0162-a-shorter-wait-from-commit-to-green.md)): the hooks as the check,
-  an incremental GCC check, clang-tidy beside the smoke tests, a smaller Docker job, and
-  ccache and side-by-side smoke tests for TSan. Done; what is left is to publish the TSan
-  image with ccache, and to measure the CI parts (D4 to D6) on their pull request.
+Nothing: the next item is below.
 
 ## Next
 

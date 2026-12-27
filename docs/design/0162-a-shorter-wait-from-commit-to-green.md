@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Shorten the wait from commit to green (0162)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Updates** | [0097](0097-faster-checks.md) (what the hooks and CI run) |
@@ -210,7 +211,23 @@ In "Shorten the wait from commit to green (0162)" (2026-12-27):
   in the checkout, which the container already sees, rather than a mount of its own. The
   run builds through ccache only when the image has it, so CI works the same until the new
   image is published.
-- **D4 to D6 in CI** are measured on the pull request.
+- **D4 to D6 in CI,** measured on the pull request (2026-12-27):
+  - D4: the Docker job took 3.8 minutes, against 18.8 on "Fix what the 1.28.0 review
+    found" (2026-12-27).
+  - D5 and D6: the TSan job took 23 minutes on the pull request's first run, before the
+    branch's image with ccache was published (the image took 72 minutes to build, the Qt
+    stages from the registry cache), and 16.5 minutes on "Fix what the 1.28.0
+    review found". With the image, after a rebase onto master that changed some files,
+    ccache hit 223 of 299 compiles and the job took 11.9 minutes: 3 minutes to pull the
+    image and build, 6.7 for the unit and smoke tests, 1.9 for the chaos test. Run again
+    on the same commit, ccache hit 291 of 299 and the build took 1.9 minutes, but the job
+    took 14.6: the tests took 10.7 minutes, the stream player's smoke section 67 s rather
+    than 23 s. A shared runner's speed varies that much from run to run; the build's
+    saving, about 9 minutes against a build without ccache, holds.
+  - CI was green 13 minutes after the push: the Windows test job, at 12.9 minutes, was
+    the last to finish, TSan at 11.9 just before it. On #208 it took about 19.
+- **The image for master** is built by `tsan-image.yml` when this change reaches master,
+  as its Dockerfile changed; until then master's runs use the image without ccache.
 
 ## References
 
