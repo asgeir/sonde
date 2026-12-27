@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A macOS result from the maintainer's Mac**
-  ([0157](design/0157-a-macos-result-from-the-maintainers-mac.md)): the pre-push hook posts
-  a `macos-local` commit status, and `ci-ok` takes it in place of the hosted macOS job on
-  the maintainer's pull requests.
+Nothing: the next item is below.
 
 ## Next
 

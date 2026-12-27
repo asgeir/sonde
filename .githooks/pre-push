@@ -5,9 +5,13 @@
 # Git gives one line per ref: local ref, local object, remote ref, remote object. A push that
 # only deletes branches has an all-zero local object on every line: nothing to check.
 pushes=no
+pushed=
 while read -r _ local_object _ _; do
-    case $local_object in *[!0]*) pushes=yes ;; esac
+    case $local_object in *[!0]*) pushes=yes; pushed="$pushed $local_object" ;; esac
 done
+# The commits pushed: on macOS, check.py posts the macos-local status for them (design 0157).
+SONDE_PUSHED=$pushed
+export SONDE_PUSHED
 if [ "$pushes" = no ]; then
     echo "pre-push: only deleting, nothing to check"
     exit 0
