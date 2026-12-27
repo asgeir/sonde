@@ -478,7 +478,8 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
   headers: `model_read` says when one gives more or fewer, such as "1 of the 2 rows read has
   3 cell(s) for 2 headers.", because the extra column has an empty header.
 - **`methods`** are what `object_invoke` calls, with the arguments in
-  order, on the thread; `object_inspect` lists them. A method returns a
+  order or by the names in `arguments`, on the thread; `object_inspect` lists them, one
+  a line, with their arguments' names. A method returns a
   `Value`, or an empty one for nothing. One with more to say, such as a result and a
   reason, sets `callForValues` instead of `call`, and returns `Values`, which
   `object_invoke` shows as it shows a Qt method's `QVariantMap` (design 0160). Throw for a

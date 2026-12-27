@@ -599,8 +599,9 @@ TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
                             { { QStringLiteral("object"), QStringLiteral("peer") } }));
     EXPECT_TRUE(inspected.contains(QStringLiteral("limit (dynamic) = 64")))
             << inspected.toStdString();
-    EXPECT_TRUE(
-            inspected.contains(QStringLiteral("methods (object_invoke): setLimit(kbps), fail()")))
+    // One a line (design 0164).
+    EXPECT_TRUE(inspected.contains(
+            QStringLiteral("methods (object_invoke):\n  setLimit(kbps)\n  fail()")))
             << inspected.toStdString();
 
 #if SONDE_TEST_EXCEPTIONS
@@ -614,6 +615,24 @@ TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
     const QJsonObject count = invoke(QStringLiteral("setLimit"), { });
     EXPECT_TRUE(resultText(count).startsWith(QStringLiteral("'setLimit' takes other arguments")))
             << resultText(count).toStdString();
+
+    // By name (design 0164): exactly its arguments' names.
+    const auto byName = [this](const QString &method, const QJsonObject &args) {
+        return call(QStringLiteral("object_invoke"),
+                    { { QStringLiteral("object"), QStringLiteral("peer") },
+                      { QStringLiteral("method"), method },
+                      { QStringLiteral("args"), args } });
+    };
+    EXPECT_EQ(resultText(byName(QStringLiteral("setLimit"), { { QStringLiteral("kbps"), 8 } })),
+              QStringLiteral("Invoked setLimit -> 16"));
+    EXPECT_EQ(*limit, 8);
+    const QJsonObject wrong = byName(QStringLiteral("setLimit"), { { QStringLiteral("kpbs"), 8 } });
+    EXPECT_TRUE(wrong.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(wrong),
+              QStringLiteral("setLimit takes kbps: 'kbps' is missing, 'kpbs' isn't one"));
+    EXPECT_EQ(resultText(byName(QStringLiteral("fail"), { { QStringLiteral("x"), 1 } })),
+              QStringLiteral("fail takes no arguments: 'x' isn't one"));
+    EXPECT_EQ(*limit, 8);
 }
 
 TEST_F(ThreadPortTest, APortMethodCanReturnValues)

@@ -219,7 +219,7 @@ TEST_F(IntrospectionTest, Inspect)
     EXPECT_TRUE(t.contains(QStringLiteral("void poked()")));
     EXPECT_TRUE(t.contains(QStringLiteral("slots:")));
     EXPECT_TRUE(t.contains(QStringLiteral("invokables:")));
-    EXPECT_TRUE(t.contains(QStringLiteral("int add(int,int)")));
+    EXPECT_TRUE(t.contains(QStringLiteral("int add(int a, int b)")));
 
     const QString noMethods = text(QStringLiteral("object_inspect"),
                                    { { QStringLiteral("object"), QStringLiteral("iroot") },
@@ -495,7 +495,40 @@ TEST_F(IntrospectionTest, Invoke)
 
     QJsonObject r = invoke("add", { 1 });
     EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
-    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Candidates: add(int,int)")));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Candidates: add(int a, int b)")))
+            << resultText(r).toStdString();
+
+    // By name, in any order (design 0164); every name, exactly.
+    const auto byName = [&](const char *method, const QJsonObject &args) {
+        return client->callTool(QStringLiteral("object_invoke"),
+                                { { QStringLiteral("object"), QStringLiteral("target") },
+                                  { QStringLiteral("method"), QString::fromLatin1(method) },
+                                  { QStringLiteral("args"), args } });
+    };
+    EXPECT_TRUE(
+            resultText(byName("add", { { QStringLiteral("b"), 3 }, { QStringLiteral("a"), 2 } }))
+                    .endsWith(QStringLiteral("-> 5")));
+    r = byName("add", { { QStringLiteral("a"), 2 } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(r).contains(
+            QStringLiteral("No overload of 'add' takes these names (a). Candidates: add(int a, "
+                           "int b)")))
+            << resultText(r).toStdString();
+    r = byName("add", { { QStringLiteral("a"), 2 }, { QStringLiteral("bb"), 3 } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    // A parameter declared without a name can't be given by name.
+    r = byName("takeOpaque", { { QStringLiteral("x"), 1 } });
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("takes its arguments in order")))
+            << resultText(r).toStdString();
+    EXPECT_FALSE(
+            resultText(byName("add", { { QStringLiteral("a"), 1 }, { QStringLiteral("b"), 1 } }))
+                    .contains(QStringLiteral("in order")));
+    r = client->callTool(QStringLiteral("object_invoke"),
+                         { { QStringLiteral("object"), QStringLiteral("target") },
+                           { QStringLiteral("method"), QStringLiteral("add") },
+                           { QStringLiteral("args"), QStringLiteral("2, 3") } });
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("must be of type array or object")))
+            << resultText(r).toStdString();
     r = invoke("add", { QJsonObject(), 1 });
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("Cannot convert")));
     r = invoke("takeOpaque", { 1 });

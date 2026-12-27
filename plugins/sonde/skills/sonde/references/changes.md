@@ -198,7 +198,7 @@ answers "what does this button do?" without pressing it:
 
 ```text
 signals:
-  void clicked(bool)
+  void clicked(bool checked)
     -> @0x16eed94a0 QMainWindow#mainWindow  MainWindow::MainWindow()::'lambda'()  auto
   void clicked()
 ```

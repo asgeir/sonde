@@ -84,18 +84,20 @@ public:
             Removed, ///< There is no such object (it was removed).
             NoMethod, ///< It has no method of that name.
             WrongCount, ///< It has, with another number of arguments.
+            WrongNames, ///< It has, with other names; error says which (design 0164).
             Threw, ///< The method threw; error holds what.
         };
         Outcome outcome = Outcome::Removed; ///< How it went.
         Value result; ///< What it returned.
         std::optional<Values> results; ///< What callForValues() returned, if it was called.
-        std::string error; ///< What it threw.
+        std::string error; ///< What it threw, or which names were wrong.
         std::vector<std::string> signatures; ///< Its methods, for the errors.
     };
-    /// @brief Calls method @p method of object @p id with @p arguments, in order, on the
-    ///        thread. Thread only.
+    /// @brief Calls method @p method of object @p id with @p arguments, in order, or with
+    ///        @p byName, if given, on the thread. Thread only.
     Invoked invokeObject(std::uint64_t id, const std::string &method,
-                         const std::vector<Value> &arguments);
+                         const std::vector<Value> &arguments,
+                         const std::optional<Values> &byName = std::nullopt);
     /// @brief Object @p id's methods, as "name(argument, ...)"; empty if it has none or
     ///        isn't there. Any thread: copies names only.
     std::vector<std::string> methodSignatures(std::uint64_t id);

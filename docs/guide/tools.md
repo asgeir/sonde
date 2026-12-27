@@ -539,6 +539,23 @@ of [`object_inspect` as data](#object_inspect-as-data), with only those
 properties, and `missing` listing the names that aren't. `properties` goes
 alone: not with `property` or `filter`.
 
+### Arguments by name
+
+`object_invoke` takes a method's arguments as a list, in order, or as an object, by name,
+in any order:
+
+```json
+{"object": "volumeSlider", "method": "setRange", "args": [0, 11]}
+{"object": "volumeSlider", "method": "setRange", "args": {"min": 0, "max": 11}}
+```
+
+`object_inspect` shows each method with its parameters' names, `void setRange(int min,
+int max)`, where the method's declaration names them; one that doesn't,
+`void setValue(int)`, takes its arguments in order only. By name, every argument must be
+given, by its exact name, and no other: the error lists the names the method takes. Of a
+method's overloads, the one whose names are exactly those given is called
+([design 0164](../design/0164-arguments-by-name.md)).
+
 ### When it isn't a property
 
 Sonde reads what Qt's meta-object knows: properties, and the slots and
@@ -1639,7 +1656,7 @@ answers "what does this button do?" without pressing it:
 
 ```text
 signals:
-  void clicked(bool)
+  void clicked(bool checked)
     -> @0x16eed94a0 QMainWindow#mainWindow  MainWindow::MainWindow()::'lambda'()  auto
   void clicked()
 ```

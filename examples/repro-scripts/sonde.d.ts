@@ -341,14 +341,14 @@ interface ActionListArgs {
 declare function action_list(args?: ActionListArgs): SondeResult;
 
 interface ObjectInvokeArgs {
-    /** Arguments. */
-    args?: unknown[];
+    /** A list, or by name. */
+    args?: unknown[] | { [key: string]: unknown };
     /** Method name. */
     method: string;
     /** Object spec. */
     object: string;
 }
-/** Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or 'setCurrentIndex', with up to 10 arguments converted from JSON. */
+/** Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or 'setCurrentIndex', with up to 10 arguments from JSON. */
 declare function object_invoke(args: ObjectInvokeArgs): SondeResult;
 
 interface ObjectSetArgs {

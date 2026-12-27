@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Take a method's arguments by name (0164)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Updates** | [0102](0102-what-the-non-qt-api-lacks.md) (port methods, called in order only) |
@@ -157,6 +158,24 @@ script may use either.
 **The tool list's budget:** the longer description of `args` costs about 30 bytes, and
 the list was within 6 of its budget after 0163; the implementation shortens another
 description to pay for it.
+
+## Implementation notes
+
+All in "Take a method's arguments by name (0164)" (2026-12-27).
+
+- **A parameter without a name** gives an empty name from `parameterNames()`, as the
+  tests confirm with a `Q_INVOKABLE` whose parameter's name is commented out. Qt's own
+  methods have names where Qt's headers declare them: `setRange(int min, int max)`, but
+  `setValue(int)`.
+- **`args`' schema** is `"type": ["array", "object"]` rather than no type: the server's
+  check already takes a list of types, so a string is refused before the call with
+  "argument 'args' must be of type array or object", and `sonde types` writes
+  `unknown[] | { [key: string]: unknown }`, having learnt to write a list of types as a
+  union.
+- **Candidates in an error** are now parted by "; ", as a signature with names has commas
+  in it.
+- **The budget:** `args`' type and description cost 19 bytes over; "converted" left
+  `object_invoke`'s description, and `args`' description is "A list, or by name."
 
 ## References
 

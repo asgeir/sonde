@@ -15,10 +15,6 @@ Nothing: the next item is below.
 
 ## Next
 
-- **Arguments by name** ([0164](design/0164-arguments-by-name.md)): `object_invoke`'s
-  `args` as an object by name, for port and Qt methods, and `object_inspect` showing
-  each method's argument names. Not started.
-
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): new runs, now
   that a run has [a report](../tests/tour-run/README.md#the-report). What the first runs
