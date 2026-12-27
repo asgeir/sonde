@@ -20,9 +20,9 @@ engine in plain C++ with Sonde::Embedded.
   because…".** From Mote's list: `lua.reload` is to return false and the error, but
   `PortMethod::call` returns a `Value`, so a failed reload throws, and the agent reads
   `reload threw: reloading main.lua: main.lua:45: '=' expected near 'is'`. A method with a
-  result and a reason (`{ok, error}`, `{id, warnings}`) can't return both. A fix: a method
-  that returns `Values`, as a property's read does, beside `call`, which keeps 1.x
-  compatible; it needs a design.
+  result and a reason (`{ok, error}`, `{id, warnings}`) can't return both. To be fixed by
+  [0160](design/0160-a-port-method-that-returns-values.md): `callForValues`, beside `call`,
+  returns `Values`.
 - **2026-12-27: `model_read` has no compact form for a table.** From Mote's list: each cell
   is `{"display": "…"}` in its row's `"cells"`, and reading `pixel_bodies` took a Python
   one-liner that cut the JSON out of the output. `--json` already prints only the JSON
