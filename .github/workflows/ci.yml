@@ -482,6 +482,15 @@ jobs:
         run: |
           if [ -e /proc/sys/kernel/yama/ptrace_scope ]; then sudo sysctl -w kernel.yama.ptrace_scope=0; fi
 
+      # The tests crash programs on purpose. The kernel's core_pattern is the host's, also in the
+      # container, and on these runners it may pipe each core to a helper, which keeps the dying
+      # process in do_coredump for as long as the helper takes: CrashOrder's children outlived
+      # its 30 s that way. A plain file name, with the container's ulimit -c 0, writes no core.
+      - name: Dump no core through a helper
+        run: |
+          echo "core_pattern was: $(cat /proc/sys/kernel/core_pattern)"
+          sudo sysctl -w kernel.core_pattern=core
+
       - name: Build the image
         run: docker build -t sonde-gcc tests/gcc
 
