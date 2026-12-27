@@ -188,13 +188,21 @@ std::optional<QModelIndex> parentIndex(const QAbstractItemModel *model, const QJ
     return parent;
 }
 
-/// @brief The cells of one row as JSON objects {role: value}.
+/// @brief The cells of one row as JSON objects {role: value}, or with @p compact as their
+///        display text alone (design 0161).
 QJsonArray rowCells(const QAbstractItemModel *model, int row, const QList<int> &columns,
-                    const QModelIndex &parent, const QList<Role> &roles, ValueBudget &budget)
+                    const QModelIndex &parent, const QList<Role> &roles, ValueBudget &budget,
+                    bool compact)
 {
     QJsonArray cells;
     for (const int c : columns) {
         const QModelIndex index = model->index(row, c, parent);
+        if (compact) {
+            const QJsonValue v =
+                    cellJson(model->data(index, Qt::DisplayRole), Qt::DisplayRole, budget);
+            cells.append(v.isNull() ? QJsonValue(QString()) : v);
+            continue;
+        }
         QJsonObject cell;
         for (const Role &r : roles) {
             const QJsonValue v = cellJson(model->data(index, r.role), r.role, budget);
@@ -287,6 +295,7 @@ struct RowShape
     const QList<int> &columns; ///< The columns shown.
     const QList<Role> &roles; ///< The roles read from each cell.
     bool flat; ///< The model ignores parents (see mirrorsItsLevel()): no children.
+    bool compact; ///< Each cell as its display text (design 0161).
     ValueBudget &budget; ///< The reply's budget for values (design 0092).
 };
 
@@ -294,7 +303,8 @@ struct RowShape
 QJsonObject readRow(const QAbstractItemModel *model, QObject *view, int r,
                     const QModelIndex &parent, const RowShape &shape)
 {
-    const QJsonArray cells = rowCells(model, r, shape.columns, parent, shape.roles, shape.budget);
+    const QJsonArray cells =
+            rowCells(model, r, shape.columns, parent, shape.roles, shape.budget, shape.compact);
     const QModelIndex first = model->index(r, 0, parent);
     const int children = !shape.flat && model->hasChildren(first) ? model->rowCount(first) : 0;
     // Only a tree view knows whether a row is open (design 0037).
@@ -389,6 +399,10 @@ ToolResult modelRead(const QJsonObject &args)
         return *result;
     if (!model)
         return ToolResult::error(noRowsError(target, error));
+    if (auto compactError = Detail::compactArgumentError(args)) {
+        return *compactError;
+    }
+    const bool compact = args.value(QStringLiteral("compact")).toBool();
     const auto parent = parentIndex(model, args.value(QStringLiteral("parent")).toArray(), &error);
     const auto roles = parent
             ? rolesFor(model, args.value(QStringLiteral("roles")).toArray(), &error)
@@ -422,8 +436,10 @@ ToolResult modelRead(const QJsonObject &args)
     QJsonArray rowsJson;
     const bool flat = mirrorsItsLevel(model, *parent, rowCount);
     ValueBudget budget;
-    for (const int r : rows)
-        rowsJson.append(readRow(model, view, r, *parent, { *columns, *roles, flat, budget }));
+    for (const int r : rows) {
+        rowsJson.append(
+                readRow(model, view, r, *parent, { *columns, *roles, flat, compact, budget }));
+    }
     if (rows.isEmpty()) {
         lines << (args.contains(QStringLiteral("find")) ? QStringLiteral("No row matches.")
                                                         : QStringLiteral("No rows."));

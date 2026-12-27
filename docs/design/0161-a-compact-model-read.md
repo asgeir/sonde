@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Read a table compactly with model_read (0161)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Related** | [0040](0040-what-the-model-sees.md) (what the model sees of a structured result), [0087](0087-roles-a-row-repeats.md) (roles a row repeats), [0101](0101-item-views-without-a-model.md) (rows without a model), [0027](0027-tool-names-and-token-cost.md) (the tool list's cost), [rough edges](../rough-edges.md#open) (2026-12-27) |
@@ -116,7 +117,22 @@ helps a script, but not the agent, which reads the tool's result, not `sonde`'s 
 
 ## Implementation notes
 
-None yet.
+All in "Read a table compactly with model_read (0161)" (2026-12-27).
+
+- **The tool list grew past its budget.** D2 expected `compact` to fit within it. With
+  the description cut to "Each cell as its display text.", the list was 23,970 bytes, 70
+  over its 23,900: the property's name, type and description alone are about that. Rather
+  than reword descriptions earlier designs measured, `test_catalogue.cpp`'s limit is
+  24,000, with the reason beside it, as 0134 raised it.
+- An item model's cell with no display text is `""` when compact, where the full form
+  leaves the role out of the cell's object.
+- Tried on plain-server, running: `model_read '{"object":"clients","compact":true}'
+  --json | jq -c '.rows[].cells'` gives `["127.0.0.1:51968","83"]`, as without-qt.md now
+  shows; with `"roles": ["toolTip"]` it fails, saying why.
+- Checked by `ModelTest.CompactCellsAreTheirDisplayText` (an item model, with `find`, and
+  the error with `roles`), `ItemViewTest.AViewWithoutAModelIsReadThroughAccessibility` (a
+  row keeps `centre` and `selected`) and `ThreadPortTest`'s rows test (a port row keeps
+  its `data`).
 
 ## Open questions
 

@@ -28,11 +28,17 @@ using namespace ObjectTree;
 namespace {
 
 /// @brief A row as model_read's rows give it.
-QJsonObject rowJson(const TableRow &r, int index, const QList<int> &columns)
+QJsonObject rowJson(const TableRow &r, int index, const QList<int> &columns, bool compact)
 {
     QJsonArray cells;
-    for (const int c : columns)
-        cells.append(QJsonObject{ { QStringLiteral("display"), r.cells.value(c) } });
+    for (const int c : columns) {
+        // Compact: the text alone, without {"display": } around it (design 0161).
+        if (compact) {
+            cells.append(r.cells.value(c));
+        } else {
+            cells.append(QJsonObject{ { QStringLiteral("display"), r.cells.value(c) } });
+        }
+    }
     QJsonObject row{ { QStringLiteral("row"), index }, { QStringLiteral("cells"), cells } };
     if (r.rect) {
         const QRectF &rect = *r.rect;
@@ -329,8 +335,21 @@ std::optional<PickedRows> pickTableRows(const QJsonObject &args, const FetchTabl
     return picked;
 }
 
+std::optional<ToolResult> compactArgumentError(const QJsonObject &args)
+{
+    const QJsonArray roles = args.value(QStringLiteral("roles")).toArray();
+    if (!args.value(QStringLiteral("compact")).toBool() || roles.isEmpty()
+        || roles == QJsonArray{ QStringLiteral("display") }) {
+        return std::nullopt;
+    }
+    return ToolResult::error(QStringLiteral("'compact' reads only the display text: leave out "
+                                            "'roles', or 'compact'"));
+}
+
 std::optional<ToolResult> tableRowsArgumentError(const QObject *view, const QJsonObject &args)
 {
+    if (auto error = compactArgumentError(args))
+        return error;
     if (!args.contains(QStringLiteral("parent")))
         return std::nullopt;
     return ToolResult::error(QStringLiteral("%1 has no item model, and its rows are read as a "
@@ -352,8 +371,9 @@ ToolResult tableRowsResult(const QObject *view, const QJsonObject &args,
         return ToolResult::error(error);
 
     QJsonArray rowsJson;
+    const bool compact = args.value(QStringLiteral("compact")).toBool();
     for (const auto &[index, row] : std::as_const(picked->rows))
-        rowsJson.append(rowJson(row, index, *columns));
+        rowsJson.append(rowJson(row, index, *columns, compact));
     QJsonArray headerJson;
     if (!headers.isEmpty()) {
         for (const int c : std::as_const(*columns))
@@ -399,6 +419,8 @@ ToolDefinition modelReadDefinition()
         { QStringLiteral("find"),
           Schema::property(JsonType::String,
                            QStringLiteral("Only rows with this in some column's display text.")) },
+        { QStringLiteral("compact"),
+          Schema::property(JsonType::Boolean, QStringLiteral("Each cell as its display text.")) },
     };
     read.inputSchema = Schema::object(props, { QStringLiteral("object") });
     read.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };

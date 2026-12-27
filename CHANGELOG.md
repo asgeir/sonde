@@ -7,6 +7,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`model_read` takes `"compact": true`,** which gives each cell as its display text,
+  `"cells": ["Pump 3", "42"]`, rather than `{"display": "Pump 3"}`: a third to half of a
+  row's JSON was the wrapping ([tools.md](docs/guide/tools.md#tables-lists-and-trees)).
+
 - **A port method can return values,** such as a result and a reason, rather than one
   value: `PortMethod::callForValues`, beside `call`, returns `Values`, which `object_invoke`
   shows as it shows a Qt method's `QVariantMap`

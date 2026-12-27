@@ -23,8 +23,9 @@ namespace {
 // 23,100 before app_freeze (design 0063); 23,400 before model_read's "roles" said when to
 // give ["display"], measured to fix a misreading (design 0087); 23,600 before
 // object_inspect's "connections" (design 0125); 23,700 before input_drag said where a QDrag
-// is dropped, and took "via" (design 0134).
-constexpr qsizetype kMaxListBytes = 23900;
+// is dropped, and took "via" (design 0134); 23,900 before model_read took "compact" (design
+// 0161).
+constexpr qsizetype kMaxListBytes = 24000;
 /// @brief No one tool larger than this.
 constexpr qsizetype kMaxToolBytes = 1700;
 /// @brief The server's instructions, at most this many bytes (about 700 tokens): every

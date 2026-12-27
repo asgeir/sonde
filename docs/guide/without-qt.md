@@ -171,14 +171,15 @@ Invoked drop -> {"dropped":false,"why":"no client is connected from 10.0.0.1:1"}
 ```
 
 For a script, `--json` prints the structured result alone, as one line of JSON with the
-message in `"$message"`, so `jq` can take the cells of each row:
+message in `"$message"`, and `"compact": true` gives each cell as its text alone, so `jq`
+can take the cells of each row:
 
 ```bash
-build/sonde --local ps-server model_read '{"object":"clients"}' --json | jq -c '.rows[].cells | map(.display)'
+build/sonde --local ps-server model_read '{"object":"clients","compact":true}' --json | jq -c '.rows[].cells'
 ```
 
 ```text
-["127.0.0.1:55749","81"]
+["127.0.0.1:51968","83"]
 ```
 
 ### Input for a window you draw: Sonde::Surface

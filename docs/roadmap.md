@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A compact model_read** ([0161](design/0161-a-compact-model-read.md)): `"compact": true`
-  gives each cell as its display text, rather than `{"display": "…"}`, for agents and
-  scripts reading a table.
+Nothing: the next item is below.
 
 ## Next
 

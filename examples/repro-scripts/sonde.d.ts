@@ -292,6 +292,8 @@ declare function event_wait(args?: EventWaitArgs): SondeResult;
 interface ModelReadArgs {
     /** Only these columns, by number or header text. */
     columns?: unknown[];
+    /** Each cell as its display text. */
+    compact?: boolean;
     /** Only rows with this in some column's display text. */
     find?: string;
     /** Object spec of a view. */

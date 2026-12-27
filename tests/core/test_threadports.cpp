@@ -730,6 +730,17 @@ TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
     EXPECT_FALSE(resultText(first).contains(QStringLiteral("for 2 headers")))
             << resultText(first).toStdString();
 
+    // Compact: each cell its text, the row's other fields kept (design 0161).
+    const QJsonObject compact =
+            read({ { QStringLiteral("rows"), 3 }, { QStringLiteral("compact"), true } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    const QJsonObject third2 = compact.value(QStringLiteral("rows")).toArray().at(2).toObject();
+    EXPECT_EQ(third2.value(QStringLiteral("cells")).toArray(),
+              (QJsonArray{ QStringLiteral("/api/2"), QStringLiteral("6") }));
+    EXPECT_TRUE(third2.value(QStringLiteral("selected")).toBool());
+    EXPECT_EQ(third2.value(QStringLiteral("id")).toInt(), 2);
+
     // A row with a cell more than the headers is a mistake in the rows function: said.
     const QJsonObject wide = read({ { QStringLiteral("row"), 5 }, { QStringLiteral("rows"), 2 } });
     EXPECT_TRUE(resultText(wide).contains(

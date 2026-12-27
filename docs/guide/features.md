@@ -52,7 +52,8 @@ for [the tour](using.md#the-tour).
   resolution, of a window or one object, PNG or JPEG, small by default
   (`window_screenshot`; [coordinates and screenshots](tools.md#coordinates-and-screenshots))
 - **The data in item models:** tables, lists, trees and combo boxes, by
-  column, with expanded rows, and where a cell or header is on screen
+  column, with expanded rows, each cell's text alone if asked (`compact`), and where a
+  cell or header is on screen
   (`model_read`, `model_locate`; [tables](tools.md#tables-lists-and-trees))
 - **Cells in values:** a `QModelIndex` in a signal, property or result is written as a
   cell with its model, and selections as ranges ([tables](tools.md#tables-lists-and-trees))
