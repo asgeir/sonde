@@ -1438,8 +1438,15 @@ ToolResult invokedText(const QObject *o, const QString &method,
         break;
     }
     QString text = QStringLiteral("Invoked %1").arg(method);
-    if (const QVariant result = Detail::toVariant(invoked.result); result.isValid())
+    if (invoked.results) {
+        // As a Qt method's QVariantMap is shown (design 0160).
+        QVariantMap map;
+        for (const auto &[name, value] : *invoked.results)
+            map.insert(QString::fromStdString(name), Detail::toVariant(value));
+        text += QStringLiteral(" -> ") + echoText(map, Echoed::ReturnValue, qmlEval);
+    } else if (const QVariant result = Detail::toVariant(invoked.result); result.isValid()) {
         text += QStringLiteral(" -> ") + echoText(result, Echoed::ReturnValue, qmlEval);
+    }
     return ToolResult::text(text);
 }
 

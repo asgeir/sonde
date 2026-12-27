@@ -16,13 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-27: a port method returns one plain value, so it can't say "false,
-  because…".** From Mote's list: `lua.reload` is to return false and the error, but
-  `PortMethod::call` returns a `Value`, so a failed reload throws, and the agent reads
-  `reload threw: reloading main.lua: main.lua:45: '=' expected near 'is'`. A method with a
-  result and a reason (`{ok, error}`, `{id, warnings}`) can't return both. To be fixed by
-  [0160](design/0160-a-port-method-that-returns-values.md): `callForValues`, beside `call`,
-  returns `Values`.
 - **2026-12-27: `model_read` has no compact form for a table.** From Mote's list: each cell
   is `{"display": "…"}` in its row's `"cells"`, and reading `pixel_bodies` took a Python
   one-liner that cut the JSON out of the output. `--json` already prints only the JSON
@@ -123,6 +116,13 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-27: a port method returns one plain value, so it can't say "false,
+  because…".** From Mote's list: `lua.reload` is to return false and the error, but
+  `PortMethod::call` returns a `Value`, so a failed reload throws, and the agent reads
+  `reload threw: reloading main.lua: main.lua:45: '=' expected near 'is'`. A method with a
+  result and a reason (`{ok, error}`, `{id, warnings}`) can't return both. Fixed in
+  "Let a port method return values (0160)" (2026-12-27, [0160](design/0160-a-port-method-that-returns-values.md)):
+  `callForValues`, beside `call`, returns `Values`.
 - **2026-12-27: `sonde start` runs one application per checkout.** From Mote's list: it has
   two programs, a sandbox and a roguelike, and `.sonde/config.json` names one `run`. To
   check the roguelike, its `build` and `run` were edited by hand and put back after.

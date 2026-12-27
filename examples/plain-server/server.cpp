@@ -173,9 +173,12 @@ public:
                                       return Sonde::Values{ { "count", m_clients.size() } };
                                   } };
         clients.rows = [this](int first, int count) { return clientRows(first, count); };
-        clients.methods = { { "drop", { "peer" }, [this](const Sonde::Values &arguments) {
-                                 return drop(arguments.at("peer"));
-                             } } };
+        // drop() says whether it closed one, and why not: values, not a throw (design 0160).
+        Sonde::PortMethod dropMethod{ "drop", { "peer" } };
+        dropMethod.callForValues = [this](const Sonde::Values &arguments) {
+            return drop(arguments.at("peer"));
+        };
+        clients.methods = { std::move(dropMethod) };
         m_loop.addObject(std::move(clients));
     }
 
@@ -267,18 +270,20 @@ private:
         return rows;
     }
 
-    /// @brief Closes the client at @p peer, from Sonde; returns whether there was one. (It
-    ///        could throw instead, but this example builds without exceptions too.)
-    Sonde::Value drop(const Sonde::Value &peer)
+    /// @brief Closes the client at @p peer, from Sonde; returns whether it did, and why not.
+    ///        (It could throw instead, but this example builds without exceptions too.)
+    Sonde::Values drop(const Sonde::Value &peer)
     {
         const auto *text = std::get_if<std::string>(&peer.variant());
+        if (text == nullptr)
+            return { { "dropped", false }, { "why", "peer is an address and port, as a string" } };
         for (Client &c : m_clients) {
-            if (text != nullptr && c.peer == *text && c.socket != kNoSocket) {
+            if (c.peer == *text && c.socket != kNoSocket) {
                 close(c, "dropped through Sonde");
-                return true;
+                return { { "dropped", true } };
             }
         }
-        return false;
+        return { { "dropped", false }, { "why", "no client is connected from " + *text } };
     }
 
     /// @brief Closes @p c, and logs why: @p why.

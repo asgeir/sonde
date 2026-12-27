@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A port method that returns values**
-  ([0160](design/0160-a-port-method-that-returns-values.md)): `PortMethod::callForValues`
-  returns `Values`, such as a result and a reason, which `object_invoke` shows as it shows
-  a Qt method's `QVariantMap`.
+Nothing: the next item is below.
 
 ## Next
 

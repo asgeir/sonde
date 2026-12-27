@@ -172,7 +172,8 @@ for [the tour](using.md#the-tour).
   ([extending.md](extending.md#threads-without-an-event-loop))
 - **A port's objects removed, with tables and methods:** `removeObject()`,
   rows that `model_read` reads and methods that `object_invoke` calls, on the
-  thread ([removing, tables and methods](extending.md#removing-tables-and-methods))
+  thread, which may return values such as a result and a reason
+  ([removing, tables and methods](extending.md#removing-tables-and-methods))
 - **Input for a window drawn without Qt GUI,** such as a game's SDL window: a
   `Surface` on a thread port takes the input tools, one event a pump, aimed in pixels,
   in its own spaces such as world cells, or at places it names; with its frames for

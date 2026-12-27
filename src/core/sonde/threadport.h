@@ -113,6 +113,11 @@ struct PortMethod
     /// @brief Calls it with the arguments by name; returns its result, or nothing. To fail,
     ///        throw a std::exception: its what() is the tool's error.
     std::function<Value(const Values &arguments)> call = { };
+    /// @brief Instead of call(), for a method with more than one thing to say, such as a
+    ///        result and a reason (`{ { "ok", false }, { "error", why } }`): returns them by
+    ///        name, which object_invoke shows as a map (design 0160). A throw still fails
+    ///        the call, for a method that couldn't run. If both are set, Sonde calls this.
+    std::function<Values(const Values &arguments)> callForValues = { };
 };
 
 /// @brief Something a ThreadPort shows: its class, its name, and how to read and write its

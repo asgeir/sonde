@@ -616,6 +616,61 @@ TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
             << resultText(count).toStdString();
 }
 
+TEST_F(ThreadPortTest, APortMethodCanReturnValues)
+{
+    // A result and a reason, which one Value can't hold (design 0160).
+    ScriptedThread thread;
+    const auto calls = std::make_shared<int>(0);
+    thread.onThread([calls](ThreadPort &port) {
+        PortMethod reload{ "reload", { "file" } };
+        reload.callForValues = [](const Values &a) {
+            return Values{ { "ok", false },
+                           { "error",
+                             std::get<std::string>(a.at("file").variant())
+                                     + ":45: '=' expected near 'is'" } };
+        };
+        PortMethod both{ "both", { } };
+        both.call = [calls](const Values &) {
+            ++*calls;
+            return Value("call");
+        };
+        both.callForValues = [](const Values &) { return Values{ { "from", "callForValues" } }; };
+        PortMethod fail{ "fail", { } };
+        fail.callForValues = [](const Values &) -> Values {
+#if SONDE_TEST_EXCEPTIONS
+            throw std::runtime_error("cannot");
+#else
+            return { };
+#endif
+        };
+        port.addObject({ "LuaState",
+                         "lua",
+                         [] { return Values{ }; },
+                         { },
+                         { },
+                         { std::move(reload), std::move(both), std::move(fail) } });
+    });
+    const auto invoke = [this](const QString &method, const QJsonArray &args) {
+        return call(QStringLiteral("object_invoke"),
+                    { { QStringLiteral("object"), QStringLiteral("lua") },
+                      { QStringLiteral("method"), method },
+                      { QStringLiteral("args"), args } });
+    };
+    const QJsonObject reloaded = invoke(QStringLiteral("reload"), { QStringLiteral("main.lua") });
+    EXPECT_FALSE(reloaded.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(reloaded),
+              QStringLiteral("Invoked reload -> {\"error\":\"main.lua:45: '=' expected near "
+                             "'is'\",\"ok\":false}"));
+    EXPECT_EQ(resultText(invoke(QStringLiteral("both"), { })),
+              QStringLiteral("Invoked both -> {\"from\":\"callForValues\"}"));
+    EXPECT_EQ(*calls, 0);
+#if SONDE_TEST_EXCEPTIONS
+    const QJsonObject threw = invoke(QStringLiteral("fail"), { });
+    EXPECT_TRUE(threw.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(threw), QStringLiteral("fail threw: cannot"));
+#endif
+}
+
 TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
 {
     EXPECT_FALSE(server.hasTool(QStringLiteral("model_read"))); // no rows yet
