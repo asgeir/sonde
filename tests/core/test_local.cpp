@@ -455,9 +455,9 @@ QByteArray procLines(const QString &path, const QStringList &keys)
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return "(none)";
     }
+    // A /proc file has no size, so it is read whole rather than line by line.
     QByteArray out;
-    while (!file.atEnd()) {
-        const QByteArray line = file.readLine();
+    for (const QByteArray &line : file.readAll().split('\n')) {
         for (const QString &k : keys) {
             if (line.startsWith(k.toLatin1())) {
                 out += "  " + line.trimmed() + "\n";
