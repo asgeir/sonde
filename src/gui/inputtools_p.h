@@ -453,9 +453,10 @@ struct Inactive
     bool isEmpty() const { return text.isEmpty(); }
 };
 
-/// @brief The argument schema of a keyboard tool: @p main (required), window, object, settleMs, plus @p extra.
+/// @brief The argument schema of a keyboard tool: @p main (required unless @p mainOptional),
+///        window, object, settleMs, plus @p extra.
 QJsonObject keyboardSchema(const QString &main, const QJsonObject &mainProperty,
-                           const QJsonObject &extra = { });
+                           const QJsonObject &extra = { }, bool mainOptional = false);
 
 /// @brief What an input's window was before it, to say what the input changed
 ///        (design 0130).
@@ -656,6 +657,30 @@ QObjectList objectsWithShortcut(const QKeySequence &keys);
 
 /// @brief The text a key press produces (empty with Ctrl/Alt/Meta or for non-printing keys).
 QString textForKey(int key, Qt::KeyboardModifiers mods);
+
+/// @brief A key input_keys holds down in a window (design 0163).
+struct HeldKey
+{
+    int key = 0; ///< Its Qt::Key.
+    QString name; ///< As QKeySequence writes it: "W", "Shift".
+};
+
+/// @brief The keys held down in @p window, in the order they went down.
+QList<HeldKey> heldKeys(const QWindow *window);
+
+/// @brief Sets the keys held down in @p window.
+void setHeldKeys(QWindow *window, const QList<HeldKey> &keys);
+
+/// @brief The windows with keys held down.
+QList<QWindow *> windowsWithHeldKeys();
+
+/// @brief The modifiers of the keys held down in @p window, which every key, mouse and wheel
+///        event to it has too.
+Qt::KeyboardModifiers heldModifiers(const QWindow *window);
+
+/// @brief The line a reply ends with while keys are held, naming each window's; empty if
+///        none are.
+QString heldLine();
 
 /// @brief What Qt's shortcut matching would make of some keys (design 0154).
 struct ShortcutMatch

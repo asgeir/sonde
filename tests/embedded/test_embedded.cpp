@@ -367,11 +367,59 @@ yo"}')");
     EXPECT_EQ(took.at(1).event.key, "Return");
     EXPECT_EQ(took.at(3).event.text, "yo");
 
-    // A modifier that isn't one delivers nothing.
+    // Design 0163: two keys held at once, and left down after the call.
     took.clear();
-    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"Hyper+A"}')");
-    EXPECT_NE(out.find("Unknown modifier 'Hyper'"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"W+D","hold":true}')");
+    EXPECT_NE(out.find("Held 'W+D' down in surface 'main': 2 events"), std::string::npos) << out;
+    EXPECT_NE(out.find("Keys still held: W, D (input_keys with release lets go)."),
+              std::string::npos)
+            << out;
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::KeyDown);
+    EXPECT_EQ(took.at(0).event.key, "W");
+    EXPECT_EQ(took.at(1).event.key, "D");
+    out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(out.find("keys held: W, D"), std::string::npos) << out;
+
+    // A held Shift is in a later click's modifiers, and the reply says what is held.
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"Shift","hold":true}')");
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":5,"y":5}')");
+    ASSERT_EQ(took.size(), 3U) << out;
+    EXPECT_TRUE(took.at(1).event.shift);
+    EXPECT_NE(out.find("Keys still held: W, D, Left Shift"), std::string::npos) << out;
+
+    // Letting go of one, of one that isn't held, then of the rest, last first.
+    took.clear();
+    // With frames, the pumps between the events are steps too, with no key.
+    out = callWhilePumping(port, frame, name,
+                           R"(input_keys '{"keys":"W","release":true,"frames":3}')");
+    ASSERT_EQ(took.size(), 1U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::KeyUp);
+    EXPECT_EQ(took.at(0).event.key, "W");
+    EXPECT_TRUE(took.at(0).event.shift); // Shift is still down
+    EXPECT_NE(out.find("Keys still held: D, Left Shift"), std::string::npos) << out;
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"Q","release":true}')");
+    EXPECT_NE(out.find("'Q' isn't held: D, Left Shift are"), std::string::npos) << out;
     EXPECT_TRUE(took.empty());
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"release":true}')");
+    EXPECT_NE(out.find("Released D, Left Shift"), std::string::npos) << out;
+    EXPECT_EQ(out.find("Keys still held"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(0).event.key, "Left Shift");
+    EXPECT_EQ(took.at(1).event.key, "D");
+    out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_EQ(out.find("keys held"), std::string::npos) << out;
+
+    // A held key pressed again: a second key down, then up, and it is no longer held.
+    callWhilePumping(port, frame, name, R"(input_keys '{"keys":"W","hold":true}')");
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"W"}')");
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::KeyDown);
+    EXPECT_EQ(took.at(1).event.kind, Kind::KeyUp);
+    EXPECT_EQ(out.find("Keys still held"), std::string::npos) << out;
 
     // A world cell, wherever the world is drawn.
     took.clear();

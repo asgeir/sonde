@@ -103,6 +103,12 @@ QJsonObject windowJson(QWindow *w)
         j.insert(QStringLiteral("focus"), true);
     if (w->property("sondeCreatedWindow").toBool())
         j.insert(QStringLiteral("createdBy"), QStringLiteral("ui_open"));
+    // The keys input_keys holds down in it (design 0163).
+    QJsonArray held;
+    for (const Input::HeldKey &k : Input::heldKeys(w))
+        held.append(k.name);
+    if (!held.isEmpty())
+        j.insert(QStringLiteral("held"), held);
     return j;
 }
 

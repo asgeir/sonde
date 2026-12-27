@@ -267,6 +267,16 @@ gives a `Text` event for each run of text, for a text field (`SDL_EVENT_TEXT_INP
 presses Return and Tab for `\n` and `\t`. A pushed text event points at its string, so keep
 a copy alive until the game has read it, at least until the next frame.
 
+A chord may have several keys, `W+D`. `"hold": true` leaves the keys down after the call,
+so an agent can walk diagonally, or hold W while it presses Space; `"release": true` lets
+go of the keys given, or of all of them without `keys`, last pressed first. The surface
+keeps no tool's claim while keys are held, so other input goes on meanwhile, and a held
+modifier is set in every later event's modifiers. Every input tool's reply ends with
+`Keys still held: W, D` while any are, and `window_list` lists them for the surface. Held
+keys don't repeat: a game that reads key state, as most do, sees them down until they go
+([design 0163](../design/0163-keys-held-down.md)). They are let go when the surface is
+removed, and at the end of a `sonde run` script.
+
 #### Aiming in the game's own terms
 
 Pixels change when the game scrolls or zooms. A surface can name **spaces** to aim in, such

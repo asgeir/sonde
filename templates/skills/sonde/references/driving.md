@@ -120,6 +120,19 @@ Return"`), so shortcuts fire, with the application in the background too
 ([below](#when-the-window-isnt-active)); `input_text` types text. Both go
 to the focused object of the window, or focus `object` first.
 
+**Keys held down.** A chord may have several keys, `"W+D"`, which go down
+together and come up last first. With `"hold": true`, `input_keys` presses
+the keys and leaves them down after it replies, to steer a game: hold `W+D`,
+then press Space or click while they are down. `"release": true` lets go of
+the keys given, or of every held key without `keys`; letting go of a key
+that isn't held is an error that names the ones that are. While keys are
+held, every input tool's reply ends with `Keys still held: W, D`, its
+structured result has `held`, and `window_list` gives `held` for the window.
+A held `Shift`, `Ctrl`, `Alt` or `Meta` is in the modifiers of every later
+key, mouse and wheel event to that window. Held keys don't repeat, and they
+are let go when the window goes, and at the end of a `sonde run` script
+([design 0163](https://github.com/asgeir/sonde/blob/v1.28.0/docs/design/0163-keys-held-down.md)).
+
 **The window's size.** `window_resize` resizes a top-level window, waits
 for its layouts to settle, and replies with the size before and after: to
 check the application at other sizes, then with `layout_overflow`,

@@ -61,7 +61,8 @@ void sendKey(QWindow *w, QEvent::Type type, int key, Qt::KeyboardModifiers mods,
             || key == Qt::Key_Meta;
     DeliveryRecorder::mark(modifierOnly ? QEvent::None : type);
     const Injecting injecting;
-    qt_handleKeyEvent(w, type, key, mods, text, false, 1);
+    // With the modifiers input_keys holds down (design 0163).
+    qt_handleKeyEvent(w, type, key, mods | heldModifiers(w), text, false, 1);
 }
 
 /// @brief Presses the modifiers, presses and releases the key, then releases the modifiers (as QTest does).
@@ -69,6 +70,7 @@ void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &te
 {
     const QPointer<QWindow> win(w);
     Qt::KeyboardModifiers held;
+    mods &= ~heldModifiers(w); // already down, and they stay down
     static constexpr std::array<std::pair<Qt::KeyboardModifier, int>, 4> order{
         { { Qt::ShiftModifier, Qt::Key_Shift },
           { Qt::ControlModifier, Qt::Key_Control },
@@ -93,6 +95,177 @@ void keyClick(QWindow *w, int key, Qt::KeyboardModifiers mods, const QString &te
         }
     }
 }
+
+// --- keys held down (design 0163) --------------------------------------------
+
+/// @brief A chord's modifier keys and other keys, in the order given: "Shift+W+D".
+struct Chord
+{
+    QList<int> modifiers; ///< Qt::Key_Shift and the like.
+    QList<int> keys; ///< The other keys.
+};
+
+/// @brief The modifier key @p name names ("shift", "ctrl", "control", "alt", "meta"); 0 if
+///        none.
+int modifierKeyNamed(const QString &name)
+{
+    const QString n = name.toLower();
+    if (n == QLatin1String("shift"))
+        return Qt::Key_Shift;
+    if (n == QLatin1String("ctrl") || n == QLatin1String("control"))
+        return Qt::Key_Control;
+    if (n == QLatin1String("alt"))
+        return Qt::Key_Alt;
+    if (n == QLatin1String("meta"))
+        return Qt::Key_Meta;
+    return 0;
+}
+
+/// @brief @p key's name, as QKeySequence writes it: "W", "Shift".
+QString keyName(int key)
+{
+    switch (key) {
+    case Qt::Key_Shift:
+        return QStringLiteral("Shift");
+    case Qt::Key_Control:
+        return QStringLiteral("Ctrl");
+    case Qt::Key_Alt:
+        return QStringLiteral("Alt");
+    case Qt::Key_Meta:
+        return QStringLiteral("Meta");
+    default:
+        return QKeySequence(key).toString(QKeySequence::PortableText);
+    }
+}
+
+/// @brief The key @p name names, without modifiers: "W", "Space", "+"; 0 if none.
+int singleKey(const QString &name)
+{
+    if (name.isEmpty())
+        return 0;
+    const QKeySequence one = QKeySequence::fromString(name, QKeySequence::PortableText);
+    if (one.count() != 1)
+        return 0;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access): count() is 1
+    const QKeyCombination combination = one[0];
+    if (combination.key() == Qt::Key_unknown || combination.keyboardModifiers() != Qt::NoModifier)
+        return 0;
+    return static_cast<int>(combination.key());
+}
+
+/// @brief The chords of @p keys, parted by ", "; std::nullopt, with @p error, if a key isn't
+///        one.
+std::optional<QList<Chord>> parseChords(const QString &keys, QString *error)
+{
+    QList<Chord> chords;
+    for (const QString &text : keys.split(QLatin1String(", "))) {
+        const QString chord = text.trimmed();
+        QStringList parts;
+        // "Ctrl++" is Ctrl and the + key; "+" alone is the + key.
+        if (chord.size() > 1 && chord.endsWith(QLatin1String("++"))) {
+            parts = chord.chopped(2).split(QLatin1Char('+'));
+            parts << QStringLiteral("+");
+        } else if (chord == QLatin1String("+")) {
+            parts << chord;
+        } else {
+            parts = chord.split(QLatin1Char('+'));
+        }
+        Chord c;
+        for (const QString &part : std::as_const(parts)) {
+            const QString name = part.trimmed();
+            if (const int m = modifierKeyNamed(name)) {
+                c.modifiers << m;
+                continue;
+            }
+            const int key = singleKey(name);
+            if (!key) {
+                *error = QStringLiteral("Unknown key '%1' in '%2'").arg(name, chord);
+                return std::nullopt;
+            }
+            c.keys << key;
+        }
+        chords << c;
+    }
+    return chords;
+}
+
+/// @brief Whether @p key is held down in @p w.
+bool isHeld(const QWindow *w, int key)
+{
+    const QList<HeldKey> held = heldKeys(w);
+    return std::any_of(held.begin(), held.end(), [key](const HeldKey &h) { return h.key == key; });
+}
+
+/// @brief Presses @p key in @p w and notes it held; a key already held is pressed again.
+void keyDown(QWindow *w, int key)
+{
+    if (!w)
+        return;
+    sendKey(w, QEvent::KeyPress, key, { }, textForKey(key, heldModifiers(w)));
+    QList<HeldKey> held = heldKeys(w);
+    if (!isHeld(w, key))
+        held.append({ key, keyName(key) });
+    setHeldKeys(w, held);
+}
+
+/// @brief Lets @p key up in @p w, no longer held.
+void keyUp(QWindow *w, int key)
+{
+    if (!w)
+        return;
+    QList<HeldKey> held = heldKeys(w);
+    held.removeIf([key](const HeldKey &h) { return h.key == key; });
+    setHeldKeys(w, held);
+    sendKey(w, QEvent::KeyRelease, key, { }, textForKey(key, heldModifiers(w)));
+}
+
+/// @brief Holds @p chord down in @p w: its modifiers, then its keys, in order.
+void holdChord(const QPointer<QWindow> &w, const Chord &chord)
+{
+    for (const int m : chord.modifiers) {
+        if (w && !isHeld(w, m))
+            keyDown(w, m);
+    }
+    for (const int k : chord.keys)
+        keyDown(w, k);
+}
+
+/// @brief Lets @p chord up in @p w: its keys, then its modifiers, last first.
+void releaseChord(const QPointer<QWindow> &w, const Chord &chord)
+{
+    for (auto k = chord.keys.crbegin(); k != chord.keys.crend(); ++k)
+        keyUp(w, *k);
+    for (auto m = chord.modifiers.crbegin(); m != chord.modifiers.crend(); ++m)
+        keyUp(w, *m);
+}
+
+/// @brief Presses @p chord in @p w: down, then up, except the modifiers that were held
+///        before, which stay held.
+void pressChord(const QPointer<QWindow> &w, const Chord &chord)
+{
+    Chord up = chord;
+    up.modifiers.removeIf([&w](int m) { return isHeld(w, m); });
+    holdChord(w, chord);
+    releaseChord(w, up);
+}
+
+/// @brief Lets every key held in @p w up, last first.
+void releaseAll(const QPointer<QWindow> &w)
+{
+    const QList<HeldKey> held = heldKeys(w);
+    for (auto k = held.crbegin(); k != held.crend(); ++k)
+        keyUp(w, k->key);
+}
+
+/// @brief What a call of input_keys does, for pressKeys().
+struct KeyWork
+{
+    QString verb; ///< "Pressed", "Held", "Released".
+    QString keys; ///< What it names, as given.
+    int repeat = 1; ///< Times.
+    std::function<void(const QPointer<QWindow> &)> send; ///< Sends the key events.
+    std::optional<QKeySequence> sequence; ///< The keys as a QKeySequence, when they are one.
+};
 
 /// @brief The window that receives keys: the "object" argument's window (after
 ///        giving that object focus), or the "window" argument's.
@@ -223,8 +396,8 @@ void dryRunKeys(const ToolCall &call, const QPointer<QWindow> &w, const QKeySequ
 
 /// @brief Presses @p seq in @p w, @p repeat times, and finishes the call after settling; for the
 ///        other arguments, see typeText().
-void pressKeys(const ToolCall &call, const QPointer<QWindow> &w, const QKeySequence &seq,
-               int repeat, const Activation &activation, const QString &activated,
+void pressKeys(const ToolCall &call, const QPointer<QWindow> &w, const KeyWork &work,
+               const Activation &activation, const QString &activated,
                const std::optional<FocusBefore> &focused)
 {
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
@@ -236,11 +409,10 @@ void pressKeys(const ToolCall &call, const QPointer<QWindow> &w, const QKeySeque
     {
         DeliveryRecorder recorder;
         const NestedLoopAnswer early(call, [&] {
-            return QStringLiteral("Pressed %1 in %2.")
-                           .arg(seq.toString(QKeySequence::PortableText), windowText(w))
+            return QStringLiteral("%1 %2 in %3.").arg(work.verb, work.keys, windowText(w))
                     + recorder.report();
         });
-        pressSequence(w, seq, repeat);
+        work.send(w);
         clash = nameClashes(recorder, w);
         delivery = recorder.report();
         shortcutFired = recorder.sawShortcut();
@@ -253,8 +425,8 @@ void pressKeys(const ToolCall &call, const QPointer<QWindow> &w, const QKeySeque
     }
     QString missed;
     QJsonObject fields;
-    if (w && !w->isActive() && !shortcutFired) {
-        if (const auto found = missedShortcut(seq, w)) {
+    if (w && !w->isActive() && !shortcutFired && work.sequence) {
+        if (const auto found = missedShortcut(*work.sequence, w)) {
             missed = found->first;
             fields.insert(QStringLiteral("missedShortcut"), found->second);
         }
@@ -263,11 +435,12 @@ void pressKeys(const ToolCall &call, const QPointer<QWindow> &w, const QKeySeque
     inactive.text += activated;
     finishAfterSettle(
             call,
-            [pressed = seq.toString(QKeySequence::PortableText), where = windowText(w), repeat,
+            [verb = work.verb, pressed = work.keys, where = windowText(w), repeat = work.repeat,
              delivery, w = QPointer<QWindow>(w), activation, before] {
                 const QString times = repeat > 1 ? QStringLiteral(" x%1").arg(repeat) : QString();
-                const QString reply = QStringLiteral("Pressed %1%2 in %3. %4")
-                                              .arg(pressed, times, where, focusChange(w, before))
+                const QString reply =
+                        QStringLiteral("%1 %2%3 in %4. %5")
+                                .arg(verb, pressed, times, where, focusChange(w, before))
                         + delivery;
                 if (activation)
                     activation->release();
@@ -282,38 +455,196 @@ void pressKeys(const ToolCall &call, const QPointer<QWindow> &w, const QKeySeque
             });
 }
 
+/// @brief input_keys with "release" and no keys or window: lets go of every key held, in
+///        every window (design 0163), as `sonde run` does at its end.
+void releaseEverywhere(const ToolCall &call)
+{
+    QStringList released;
+    for (QWindow *w : windowsWithHeldKeys()) {
+        QStringList names;
+        for (const HeldKey &k : heldKeys(w))
+            names << k.name;
+        released << QStringLiteral("%1 in %2").arg(names.join(QStringLiteral(", ")), windowText(w));
+        releaseAll(w);
+    }
+    call.finish(ToolResult::text(
+            released.isEmpty()
+                    ? QStringLiteral("Released no keys: none were held.")
+                    : QStringLiteral("Released %1.").arg(released.join(QStringLiteral("; ")))));
+}
+
+/// @brief Whether a key of @p chords isn't held in @p w; @p error names it and what is.
+bool notHeld(const QList<Chord> &chords, const QWindow *w, QString *error)
+{
+    QStringList held;
+    for (const HeldKey &k : heldKeys(w))
+        held << k.name;
+    for (const Chord &c : chords) {
+        for (const int k : c.modifiers + c.keys) {
+            if (isHeld(w, k))
+                continue;
+            *error = held.isEmpty() ? QStringLiteral("'%1' isn't held: no key is").arg(keyName(k))
+                                    : QStringLiteral("'%1' isn't held: %2 are")
+                                              .arg(keyName(k), held.join(QStringLiteral(", ")));
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief The keys input_keys was given, parsed (design 0163).
+struct KeysGiven
+{
+    std::optional<QList<Chord>> chords; ///< As chords of keys; none if they aren't.
+    std::optional<QKeySequence> sequence; ///< As a QKeySequence, for a press that can be one.
+};
+
+/// @brief Parses @p keys for input_keys; std::nullopt, with @p error, if they are neither
+///        chords nor a key sequence. @p press: whether they are pressed, not held or let go.
+std::optional<KeysGiven> parseGiven(const QString &keys, bool press, QString *error)
+{
+    KeysGiven given;
+    if (keys.trimmed().isEmpty())
+        return given;
+    QString chordError;
+    given.chords = parseChords(keys, &chordError);
+    // A chord of several keys is key events only: no shortcut has two keys, and a
+    // QKeySequence can't say them.
+    const bool several = given.chords
+            && std::any_of(given.chords->begin(), given.chords->end(),
+                           [](const Chord &c) { return c.keys.size() > 1; });
+    if (press && !several)
+        given.sequence = parseKeys(keys);
+    if (!given.chords && !given.sequence) {
+        *error = press ? QStringLiteral("Cannot parse key sequence '%1'").arg(keys) : chordError;
+        return std::nullopt;
+    }
+    return given;
+}
+
+/// @brief What input_keys with "release" does in @p w.
+KeyWork releaseWork(const std::optional<QList<Chord>> &chords, const QWindow *w)
+{
+    KeyWork work;
+    work.verb = QStringLiteral("Released");
+    if (!chords) {
+        QStringList names;
+        for (const HeldKey &k : heldKeys(w))
+            names << k.name;
+        work.keys = names.isEmpty() ? QStringLiteral("no keys (none were held)")
+                                    : names.join(QStringLiteral(", "));
+        work.send = [](const QPointer<QWindow> &win) { releaseAll(win); };
+        return work;
+    }
+    work.send = [chords = *chords](const QPointer<QWindow> &win) {
+        for (auto c = chords.crbegin(); c != chords.crend(); ++c)
+            releaseChord(win, *c);
+    };
+    return work;
+}
+
+/// @brief What input_keys does to press @p given @p repeat times in @p w.
+KeyWork pressWork(const KeysGiven &given, int repeat, const QWindow *w)
+{
+    KeyWork work;
+    work.verb = QStringLiteral("Pressed");
+    work.repeat = repeat;
+    work.sequence = given.sequence;
+    // With keys held, as chords, so that a held key pressed again is let go with the press.
+    if (given.chords && (!given.sequence || !heldKeys(w).isEmpty())) {
+        work.send = [chords = *given.chords, repeat](const QPointer<QWindow> &win) {
+            for (int r = 0; r < repeat; ++r) {
+                for (const Chord &c : chords)
+                    pressChord(win, c);
+            }
+        };
+        return work;
+    }
+    const QKeySequence seq = given.sequence.value_or(QKeySequence());
+    work.keys = seq.toString(QKeySequence::PortableText);
+    work.send = [seq, repeat](const QPointer<QWindow> &win) { pressSequence(win, seq, repeat); };
+    return work;
+}
+
+/// @brief Whether input_keys' @p args can't be done before the window is found; if so,
+///        answers @p call, letting go everywhere for "release" with nothing else.
+bool answeredEarly(const ToolCall &call, const QJsonObject &args, const QString &keys)
+{
+    const bool hold = args.value(QStringLiteral("hold")).toBool();
+    const bool release = args.value(QStringLiteral("release")).toBool();
+    if (hold && release) {
+        call.fail(QStringLiteral("Give hold or release, not both"));
+        return true;
+    }
+    if (release && keys.trimmed().isEmpty() && !args.contains(QStringLiteral("window"))
+        && !args.contains(QStringLiteral("object"))) {
+        releaseEverywhere(call);
+        return true;
+    }
+    if (!release && keys.trimmed().isEmpty()) {
+        call.fail(QStringLiteral("Give keys, such as 'Space' or 'Ctrl+S'"));
+        return true;
+    }
+    if (args.value(QStringLiteral("dryRun")).toBool() && args.contains(QStringLiteral("object"))) {
+        call.fail(QStringLiteral("dryRun doesn't take 'object': giving it the focus changes the "
+                                 "application. Give it the focus first, or leave it out."));
+        return true;
+    }
+    return false;
+}
+
 /// @brief The input_keys tool.
 void keyPress(const ToolCall &call)
 {
     const QJsonObject args = call.arguments();
     const QString keys = args.value(QStringLiteral("keys")).toString();
-    const auto seq = parseKeys(keys);
-    if (!seq) {
-        call.fail(QStringLiteral("Cannot parse key sequence '%1'").arg(keys));
+    if (answeredEarly(call, args, keys))
         return;
-    }
+    const bool hold = args.value(QStringLiteral("hold")).toBool();
+    const bool release = args.value(QStringLiteral("release")).toBool();
     const bool dryRun = args.value(QStringLiteral("dryRun")).toBool();
-    if (dryRun && args.contains(QStringLiteral("object"))) {
-        call.fail(QStringLiteral("dryRun doesn't take 'object': giving it the focus changes the "
-                                 "application. Give it the focus first, or leave it out."));
+    QString error;
+    const std::optional<KeysGiven> given = parseGiven(keys, !hold && !release, &error);
+    if (!given) {
+        call.fail(error);
         return;
     }
-    QString error;
+    if (dryRun && !given->sequence) {
+        call.fail(QStringLiteral("dryRun says what a shortcut does: give keys a shortcut can "
+                                 "have, without hold or release"));
+        return;
+    }
     std::optional<FocusBefore> focused;
     const QPointer<QWindow> w = keyboardTarget(args, &error, &focused);
     if (!w) {
         call.fail(error);
         return;
     }
-    if (dryRun) {
-        dryRunKeys(call, w, *seq);
+    if (dryRun && given->sequence) {
+        dryRunKeys(call, w, *given->sequence);
         return;
     }
-    const int repeat = qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100);
+    if (release && given->chords && notHeld(*given->chords, w, &error)) {
+        call.fail(error);
+        return;
+    }
+    KeyWork work;
+    if (release) {
+        work = releaseWork(given->chords, w);
+    } else if (hold && given->chords) {
+        work.verb = QStringLiteral("Held");
+        work.send = [chords = *given->chords](const QPointer<QWindow> &win) {
+            for (const Chord &c : chords)
+                holdChord(win, c);
+        };
+    } else {
+        work = pressWork(*given, qBound(1, args.value(QStringLiteral("repeat")).toInt(1), 100), w);
+    }
+    if (work.keys.isEmpty())
+        work.keys = keys.trimmed();
     whenActive(call, w,
-               [call, w, seq = *seq, repeat, focused](const Activation &activation,
-                                                      const QString &activated) {
-                   pressKeys(call, w, seq, repeat, activation, activated, focused);
+               [call, w, work, focused](const Activation &activation, const QString &activated) {
+                   pressKeys(call, w, work, activation, activated, focused);
                });
 }
 
@@ -450,17 +781,22 @@ QString Input::textForKey(int key, Qt::KeyboardModifiers mods)
 void Input::installKeyboardTools(Server &server)
 {
     addTool(server, "input_keys", "Press keys",
-            QStringLiteral("Press keys in QKeySequence syntax: 'Return', 'Tab', "
-                           "'F5', 'Ctrl+S', or a sequence: 'Ctrl+K, Ctrl+C'. "
-                           "Fires shortcuts as a real key."),
+            QStringLiteral("Press keys: 'Return', 'Ctrl+S', 'W+D', or a sequence: 'Ctrl+K, "
+                           "Ctrl+C'. Fires shortcuts."),
             keyboardSchema(
                     QStringLiteral("keys"),
                     Schema::property(JsonType::String, QStringLiteral("Key sequence.")),
                     { { QStringLiteral("repeat"),
                         Schema::property(JsonType::Integer, QStringLiteral("Times to press.")) },
+                      { QStringLiteral("hold"),
+                        Schema::property(JsonType::Boolean, QStringLiteral("Keep them down.")) },
+                      { QStringLiteral("release"),
+                        Schema::property(JsonType::Boolean,
+                                         QStringLiteral("Let go; no keys: all.")) },
                       { QStringLiteral("dryRun"),
                         Schema::property(JsonType::Boolean,
-                                         QStringLiteral("Only say what it would trigger.")) } }),
+                                         QStringLiteral("Only say what it would trigger.")) } },
+                    true), // "release" may leave it out
             keyPress);
     addTool(server, "input_text", "Type text",
             QStringLiteral(

@@ -80,6 +80,69 @@ QString surfaceList()
     return names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral(", "));
 }
 
+/// @brief The keys held down on each surface by input_keys' hold (design 0163), in the order
+///        they went down, by port and name; process-wide.
+struct HeldKeys
+{
+    std::mutex mutex; ///< Guards what follows.
+    /// @brief Each surface's key downs not yet let up.
+    std::map<std::pair<const PortState *, std::string>, std::vector<InputEvent>> keys;
+};
+
+/// @brief The process's HeldKeys. Never destroyed, as surfacesSeen().
+HeldKeys &heldKeys()
+{
+    static auto *h = new HeldKeys;
+    return *h;
+}
+
+/// @brief The keys held down on surface @p name of @p port.
+std::vector<InputEvent> heldOn(const PortState *port, const std::string &name)
+{
+    HeldKeys &h = heldKeys();
+    const std::scoped_lock lock(h.mutex);
+    const auto at = h.keys.find({ port, name });
+    return at == h.keys.end() ? std::vector<InputEvent>() : at->second;
+}
+
+/// @brief Sets the keys held down on surface @p name of @p port to the key downs in @p held.
+void setHeld(const PortState *port, const std::string &name, const std::vector<InputEvent> &held)
+{
+    std::vector<InputEvent> keys;
+    std::copy_if(held.begin(), held.end(), std::back_inserter(keys),
+                 [](const InputEvent &e) { return e.kind == InputEvent::Kind::KeyDown; });
+    HeldKeys &h = heldKeys();
+    const std::scoped_lock lock(h.mutex);
+    if (keys.empty()) {
+        h.keys.erase({ port, name });
+    } else {
+        h.keys[{ port, name }] = std::move(keys);
+    }
+}
+
+/// @brief The names of the keys in @p held: "W, Left Shift".
+QString heldNames(const std::vector<InputEvent> &held)
+{
+    QStringList names;
+    for (const InputEvent &e : held)
+        names << QString::fromStdString(e.key);
+    return names.join(QStringLiteral(", "));
+}
+
+/// @brief Forgets the keys held on surfaces that aren't in @p all: removed, or on a port that
+///        ended, whose keys there is nothing left to let up on.
+void forgetGoneSurfaces(const std::vector<Found> &all)
+{
+    HeldKeys &h = heldKeys();
+    const std::scoped_lock lock(h.mutex);
+    for (auto at = h.keys.begin(); at != h.keys.end();) {
+        const bool shown = std::any_of(all.begin(), all.end(), [&at](const Found &f) {
+            return f.port.get() == at->first.first && f.name == at->first.second;
+        });
+        at = shown ? std::next(at) : h.keys.erase(at);
+    }
+}
+
 /// @brief The surface @p window names; with none named, the only one. @p error says why
 ///        there is none.
 std::optional<Found> findSurface(const QString &window, QString *error)
@@ -89,6 +152,7 @@ std::optional<Found> findSurface(const QString &window, QString *error)
         for (const std::string &n : port->surfaceNames())
             all.push_back({ port, n });
     }
+    forgetGoneSurfaces(all);
     if (window.isEmpty()) {
         if (all.size() == 1)
             return all.front();
@@ -523,36 +587,51 @@ QString modifierKey(const QString &name, InputEvent &event)
     return { };
 }
 
-/// @brief Adds to @p steps one chord, such as "Ctrl+S": its modifiers down, the key down,
-///        held @p frames pumps, the key up and the modifiers up, one event a pump, each with
-///        the chord's modifiers. @return false, with @p error, if it isn't one.
-bool planChord(const QString &chord, int frames, std::vector<Step> &steps, QString *error)
+/// @brief What input_keys does with a chord's keys (design 0163).
+enum class KeyMode : std::uint8_t {
+    Press, ///< Down, then up.
+    Hold, ///< Down, left down.
+    Release, ///< Up: keys that are held.
+};
+
+/// @brief Adds to @p steps one chord, such as "Ctrl+S" or "Shift+W+D": its modifiers down, then
+///        its keys, in order, each held @p frames pumps; then the keys up and the modifiers up,
+///        in the reverse order. @p mode leaves out the ups (Hold) or the downs (Release). One
+///        event a pump, each with the chord's modifiers. @return false, with @p error, if it
+///        isn't one.
+bool planChord(const QString &chord, int frames, KeyMode mode, std::vector<Step> &steps,
+               QString *error)
 {
-    QString keyPart = chord;
-    QStringList modifiers;
+    QStringList parts;
     // "Ctrl++" is Ctrl and the + key; "+" alone is the + key.
     if (chord.size() > 1 && chord.endsWith(QLatin1String("++"))) {
-        keyPart = QStringLiteral("+");
-        modifiers = chord.chopped(2).split(QLatin1Char('+'));
-    } else if (chord != QLatin1String("+")) {
-        modifiers = chord.split(QLatin1Char('+'));
-        keyPart = modifiers.takeLast();
-    }
-    keyPart = keyPart.trimmed();
-    if (keyPart.isEmpty()) {
-        *error = QStringLiteral("'%1' has no key").arg(chord);
-        return false;
+        parts = chord.chopped(2).split(QLatin1Char('+'));
+        parts << QStringLiteral("+");
+    } else if (chord == QLatin1String("+")) {
+        parts << chord;
+    } else {
+        parts = chord.split(QLatin1Char('+'));
     }
     InputEvent held;
     QStringList modifierKeys;
-    for (const QString &m : modifiers) {
-        const QString k = modifierKey(m.trimmed(), held);
-        if (k.isEmpty()) {
-            *error = QStringLiteral("Unknown modifier '%1' in '%2': Ctrl, Shift, Alt or Meta")
-                             .arg(m.trimmed(), chord);
+    QStringList keys;
+    for (const QString &part : parts) {
+        const QString p = part.trimmed();
+        if (p.isEmpty()) {
+            *error = QStringLiteral("'%1' has an empty key: write the + key last, as 'Ctrl++'")
+                             .arg(chord);
             return false;
         }
-        modifierKeys << k;
+        const QString m = modifierKey(p, held);
+        if (m.isEmpty()) {
+            keys << keyName(p);
+        } else {
+            modifierKeys << m;
+        }
+    }
+    if (keys.isEmpty() && mode == KeyMode::Press) {
+        *error = QStringLiteral("'%1' has no key").arg(chord);
+        return false;
     }
     const auto key = [&held](InputEvent::Kind kind, const QString &name) {
         InputEvent e = held;
@@ -560,13 +639,20 @@ bool planChord(const QString &chord, int frames, std::vector<Step> &steps, QStri
         e.key = name.toStdString();
         return e;
     };
-    for (const QString &m : modifierKeys)
-        steps.emplace_back(key(InputEvent::Kind::KeyDown, m));
-    steps.emplace_back(key(InputEvent::Kind::KeyDown, keyName(keyPart)));
-    holdFor(steps, frames);
-    steps.emplace_back(key(InputEvent::Kind::KeyUp, keyName(keyPart)));
-    for (auto m = modifierKeys.crbegin(); m != modifierKeys.crend(); ++m)
-        steps.emplace_back(key(InputEvent::Kind::KeyUp, *m));
+    if (mode != KeyMode::Release) {
+        for (const QString &m : modifierKeys)
+            steps.emplace_back(key(InputEvent::Kind::KeyDown, m));
+        for (const QString &k : keys) {
+            steps.emplace_back(key(InputEvent::Kind::KeyDown, k));
+            holdFor(steps, frames);
+        }
+    }
+    if (mode != KeyMode::Hold) {
+        for (auto k = keys.crbegin(); k != keys.crend(); ++k)
+            steps.emplace_back(key(InputEvent::Kind::KeyUp, *k));
+        for (auto m = modifierKeys.crbegin(); m != modifierKeys.crend(); ++m)
+            steps.emplace_back(key(InputEvent::Kind::KeyUp, *m));
+    }
     return true;
 }
 
@@ -585,12 +671,90 @@ bool refuseQtOnly(const QJsonObject &args, QString *error)
     return false;
 }
 
-/// @brief input_keys' steps: each chord of the sequence, @p repeat times.
-std::optional<Planned> planKeys(const QJsonObject &args, QString *error)
+/// @brief input_keys' steps for "release" without keys: every key in @p held up, last first.
+Planned releaseAll(const std::vector<InputEvent> &held)
+{
+    Planned p;
+    for (auto e = held.rbegin(); e != held.rend(); ++e) {
+        InputEvent up = *e;
+        up.kind = InputEvent::Kind::KeyUp;
+        p.steps.emplace_back(up);
+    }
+    p.heading = held.empty() ? QStringLiteral("Released no keys: none were held")
+                             : QStringLiteral("Released %1").arg(heldNames(held));
+    return p;
+}
+
+/// @brief Whether every key @p steps lets up is in @p held; if not, @p error names it and
+///        what is held.
+bool allHeld(const std::vector<Step> &steps, const std::vector<InputEvent> &held, QString *error)
+{
+    for (const Step &step : steps) {
+        if (!step)
+            continue; // a pump between events
+        const std::string &key = step->key;
+        const bool isHeld = std::any_of(held.begin(), held.end(),
+                                        [&key](const InputEvent &h) { return h.key == key; });
+        if (isHeld)
+            continue;
+        const QString name = QString::fromStdString(key);
+        if (held.empty()) {
+            *error = QStringLiteral("'%1' isn't held: no key is").arg(name);
+        } else {
+            *error = QStringLiteral("'%1' isn't held: %2 are").arg(name, heldNames(held));
+        }
+        return false;
+    }
+    return true;
+}
+
+/// @brief The heading of input_keys' reply.
+QString keysHeading(KeyMode mode, const QString &keys, int repeat)
+{
+    switch (mode) {
+    case KeyMode::Hold:
+        return QStringLiteral("Held '%1' down").arg(keys);
+    case KeyMode::Release:
+        return QStringLiteral("Released '%1'").arg(keys);
+    case KeyMode::Press:
+        break;
+    }
+    if (repeat == 1)
+        return QStringLiteral("Pressed '%1'").arg(keys);
+    return QStringLiteral("Pressed '%1' %2 times").arg(keys).arg(repeat);
+}
+
+/// @brief The mode of input_keys' arguments, or std::nullopt, with @p error, for both.
+std::optional<KeyMode> keyMode(const QJsonObject &args, QString *error)
+{
+    const bool hold = args.value(QStringLiteral("hold")).toBool();
+    const bool release = args.value(QStringLiteral("release")).toBool();
+    if (hold && release) {
+        *error = QStringLiteral("Give hold or release, not both");
+        return std::nullopt;
+    }
+    if (hold)
+        return KeyMode::Hold;
+    if (release)
+        return KeyMode::Release;
+    return KeyMode::Press;
+}
+
+/// @brief input_keys' steps: each chord of the sequence, @p repeat times; with "hold", left
+///        down, and with "release", let up, from the keys @p held (design 0163).
+std::optional<Planned> planKeys(const QJsonObject &args, const std::vector<InputEvent> &held,
+                                QString *error)
 {
     if (refuseQtOnly(args, error))
         return std::nullopt;
+    const std::optional<KeyMode> chosen = keyMode(args, error);
+    if (!chosen)
+        return std::nullopt;
+    const KeyMode mode = *chosen;
+    const bool release = mode == KeyMode::Release;
     const QString keys = args.value(QStringLiteral("keys")).toString().trimmed();
+    if (release && keys.isEmpty())
+        return releaseAll(held);
     if (keys.isEmpty()) {
         *error = QStringLiteral("Give keys, such as 'Space' or 'Ctrl+S'");
         return std::nullopt;
@@ -601,11 +765,15 @@ std::optional<Planned> planKeys(const QJsonObject &args, QString *error)
         *error = QStringLiteral("repeat is from 1 to 100, and frames from 1 to 600");
         return std::nullopt;
     }
+    if (mode != KeyMode::Press && repeat != 1) {
+        *error = QStringLiteral("repeat is for pressing: a key is held or released once");
+        return std::nullopt;
+    }
     Planned p;
     for (int r = 0; r < repeat; ++r) {
         // A sequence's chords are parted by a comma and a space, as in QKeySequence.
         for (const QString &chord : keys.split(QLatin1String(", "))) {
-            if (!planChord(chord.trimmed(), frames, p.steps, error))
+            if (!planChord(chord.trimmed(), frames, mode, p.steps, error))
                 return std::nullopt;
             if (p.steps.size() > kMaxSteps) {
                 *error = QStringLiteral("That is more than %1 events and pumps: press fewer "
@@ -615,14 +783,16 @@ std::optional<Planned> planKeys(const QJsonObject &args, QString *error)
             }
         }
     }
-    p.heading = repeat == 1 ? QStringLiteral("Pressed '%1'").arg(keys)
-                            : QStringLiteral("Pressed '%1' %2 times").arg(keys).arg(repeat);
+    if (release && !allHeld(p.steps, held, error))
+        return std::nullopt;
+    p.heading = keysHeading(mode, keys, repeat);
     return p;
 }
 
 /// @brief input_text's steps: a text event for each run of text, and Return and Tab pressed
 ///        for a newline and a tab.
-std::optional<Planned> planText(const QJsonObject &args, QString *error)
+std::optional<Planned> planText(const QJsonObject &args, const std::vector<InputEvent> & /*held*/,
+                                QString *error)
 {
     if (refuseQtOnly(args, error))
         return std::nullopt;
@@ -646,7 +816,7 @@ std::optional<Planned> planText(const QJsonObject &args, QString *error)
         if (c == QLatin1Char('\n') || c == QLatin1Char('\t')) {
             flush();
             planChord(c == QLatin1Char('\n') ? QStringLiteral("Return") : QStringLiteral("Tab"), 1,
-                      p.steps, error);
+                      KeyMode::Press, p.steps, error);
         } else {
             run += c;
         }
@@ -801,7 +971,12 @@ void noteHeld(std::vector<InputEvent> &held, const InputEvent &event)
 {
     using Kind = InputEvent::Kind;
     if (event.kind == Kind::Press || event.kind == Kind::KeyDown) {
-        held.push_back(event);
+        // A key pressed again while held is a repeat: still one key down (design 0163).
+        const bool already = std::any_of(held.begin(), held.end(), [&](const InputEvent &h) {
+            return h.kind == event.kind && h.button == event.button && h.key == event.key;
+        });
+        if (!already)
+            held.push_back(event);
         return;
     }
     if (event.kind != Kind::Release && event.kind != Kind::KeyUp)
@@ -940,7 +1115,8 @@ QString whereText(const Aim &aim, SurfacePoint point)
 
 /// @brief The reply to a delivery of @p tool that finished.
 ToolResult reply(const QString &surface, const QString &thread, const Planned &planned,
-                 const Delivery &delivery, const InputEvents &events)
+                 const Delivery &delivery, const InputEvents &events,
+                 const std::vector<InputEvent> &held)
 {
     QStringList taken;
     QStringList refused;
@@ -987,6 +1163,10 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
     }
     text += QStringLiteral(" Sonde can't see where in the application an event went: check "
                            "its effect in the surface's port objects.");
+    if (!held.empty()) {
+        text += QStringLiteral(" Keys still held: %1 (input_keys with release lets go).")
+                        .arg(heldNames(held));
+    }
     // A port with no objects has nothing to say changed or didn't.
     if (delivery.before && delivery.after && !(delivery.before->empty() && delivery.after->empty()))
         text += changesText(*delivery.before, *delivery.after, thread);
@@ -998,13 +1178,13 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
 ///        started, as for a thread that stops pumping; then @p unclaim. Server's thread.
 void watchDelivery(const ToolCall &call, const std::shared_ptr<Delivery> &delivery,
                    std::chrono::milliseconds limit, const QString &surface, const QString &thread,
-                   const std::function<void()> &unclaim)
+                   const std::function<void()> &forget, const std::function<void()> &unclaim)
 {
     if (limit <= std::chrono::milliseconds::zero())
         return;
     const auto check = std::make_shared<std::function<void(std::size_t)>>();
     // It goes on after a call that was cancelled, which still holds the surface.
-    *check = [call, delivery, limit, surface, thread, unclaim, weak = std::weak_ptr(check),
+    *check = [call, delivery, limit, surface, thread, forget, unclaim, weak = std::weak_ptr(check),
               context = QPointer<const QObject>(call.context())](std::size_t before) {
         if (!context)
             return;
@@ -1024,6 +1204,7 @@ void watchDelivery(const ToolCall &call, const std::shared_ptr<Delivery> &delive
             QTimer::singleShot(limit, context, [c = weak.lock(), now] { (*c)(now); });
             return;
         }
+        forget();
         unclaim();
         if (call.isFinished())
             return;
@@ -1041,7 +1222,30 @@ void watchDelivery(const ToolCall &call, const std::shared_ptr<Delivery> &delive
 
 /// @brief What makes a tool's steps from its arguments; std::nullopt, with the error, if they
 ///        aren't valid.
-using Planner = std::function<std::optional<Planned>(const QJsonObject &args, QString *error)>;
+using Planner = std::function<std::optional<Planned>(
+        const QJsonObject &args, const std::vector<InputEvent> &held, QString *error)>;
+
+/// @brief Adds the modifiers that @p held keys down to each of @p steps: a click with Shift
+///        held is a shift-click (design 0163).
+void withHeldModifiers(std::vector<Step> &steps, const std::vector<InputEvent> &held)
+{
+    InputEvent mods;
+    for (const InputEvent &h : held) {
+        // Under the names modifierKey() gives them, as SDL names them.
+        mods.shift = mods.shift || h.key == "Left Shift";
+        mods.control = mods.control || h.key == "Left Ctrl";
+        mods.alt = mods.alt || h.key == "Left Alt";
+        mods.meta = mods.meta || h.key == "Left GUI";
+    }
+    for (Step &step : steps) {
+        if (!step)
+            continue;
+        step->shift = step->shift || mods.shift;
+        step->control = step->control || mods.control;
+        step->alt = step->alt || mods.alt;
+        step->meta = step->meta || mods.meta;
+    }
+}
 
 /// @brief The handler of a tool whose steps @p planner makes.
 AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
@@ -1055,17 +1259,8 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
             call.finish(ToolResult::error(error));
             return;
         }
-        auto planned = planner(args, &error);
-        if (!planned) {
-            call.finish(ToolResult::error(error));
-            return;
-        }
-        if (planned->steps.size() > kMaxSteps) {
-            call.finish(ToolResult::error(
-                    QStringLiteral("That is more than %1 events and pumps").arg(kMaxSteps)));
-            return;
-        }
-        // One tool's events at a time: two at once would mix theirs in each pump.
+        // One tool's events at a time: two at once would mix theirs in each pump. Claimed
+        // before planning, so that the keys held can't change in between.
         QString holder;
         const auto claim = claimSurface(found->port.get(), found->name, tool, &holder);
         if (!claim) {
@@ -1078,27 +1273,59 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
         const auto unclaim = [port = found->port, name = found->name, claim = *claim] {
             releaseSurface(port.get(), name, claim);
         };
+        const std::vector<InputEvent> held = heldOn(found->port.get(), found->name);
+        auto planned = planner(args, held, &error);
+        if (planned && planned->steps.size() > kMaxSteps) {
+            error = QStringLiteral("That is more than %1 events and pumps").arg(kMaxSteps);
+            planned.reset();
+        }
+        if (!planned) {
+            unclaim();
+            call.finish(ToolResult::error(error));
+            return;
+        }
+        withHeldModifiers(planned->steps, held);
         const auto delivery = std::make_shared<Delivery>();
         delivery->steps = planned->steps; // before the first post: the port's thread's after
+        // input_keys carries the keys held: its delivery lets them up, or holds more, and what
+        // it leaves down stays held (design 0163).
+        const bool keys = tool == QLatin1String("input_keys");
+        if (keys)
+            delivery->held = held;
         const auto plan = std::make_shared<const Planned>(std::move(*planned));
         const QString surface = QString::fromStdString(found->name);
         const InputEvents events = InputEvents::record(call);
         const QString thread = QString::fromStdString(found->port->name);
-        const auto finished = [call, surface, thread, plan, delivery, events, unclaim] {
+        const auto port = found->port;
+        const std::string name = found->name;
+        const auto finished = [call, surface, thread, plan, delivery, events, unclaim, port, name,
+                               keys] {
+            {
+                const std::scoped_lock lock(delivery->mutex);
+                delivery->over = true;
+                if (keys)
+                    setHeld(port.get(), name, delivery->held);
+            }
             unclaim();
+            const std::vector<InputEvent> nowHeld = heldOn(port.get(), name);
             const std::scoped_lock lock(delivery->mutex);
-            delivery->over = true;
             if (call.isFinished())
                 return;
             if (delivery->failed) {
                 call.finish(ToolResult::error(*delivery->failed));
                 return;
             }
-            call.finish(reply(surface, thread, *plan, *delivery, events));
+            call.finish(reply(surface, thread, *plan, *delivery, events, nowHeld));
+        };
+        // A delivery given up lets up all it holds, the keys held before it included.
+        const auto forget = [port, name, keys] {
+            if (keys)
+                setHeld(port.get(), name, { });
         };
         const auto home = ServerPrivate::get(&server)->homeLink;
         runStep(found->port, found->name, plan, 0, delivery, home, finished);
-        watchDelivery(call, delivery, server.limits().guiResponseTimeout, surface, thread, unclaim);
+        watchDelivery(call, delivery, server.limits().guiResponseTimeout, surface, thread, forget,
+                      unclaim);
     };
 }
 
@@ -1140,11 +1367,12 @@ void addMouseTool(Server &server, const char *name, const char *title, const QSt
     def.title = QString::fromLatin1(title);
     def.description = description;
     def.inputSchema = mouseSchema(extra);
-    server.addAsyncTool(def,
-                        inputHandler(server, def.name,
-                                     [tool = def.name](const QJsonObject &args, QString *error) {
-                                         return plan(tool, args, error);
-                                     }));
+    server.addAsyncTool(
+            def,
+            inputHandler(server, def.name,
+                         [tool = def.name](const QJsonObject &args,
+                                           const std::vector<InputEvent> & /*held*/,
+                                           QString *error) { return plan(tool, args, error); }));
 }
 
 /// @brief What window_list says of @p surface: its size, spaces and places. On its thread.
@@ -1254,22 +1482,27 @@ void listSurfaces(const ToolCall &call, Server &server)
                 home->post(answer);
         };
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): as object_invoke's post()
-        const bool posted =
-                port->post({ [port, give] {
-                                QStringList texts;
-                                for (const std::string &n : port->surfaceNames()) {
-                                    const auto used = port->withSurface(n, [&](const Surface &s) {
-                                        texts << surfaceText(s, port->name);
-                                    });
-                                    if (used.outcome == PortState::SurfaceCall::Outcome::Threw) {
-                                        texts << QStringLiteral("'%1': its functions threw: %2")
-                                                         .arg(QString::fromStdString(n),
-                                                              QString::fromStdString(used.error));
-                                    }
-                                }
-                                give(texts.join(QLatin1Char('\n')));
-                            },
-                             [give] { give(QString()); } });
+        const bool posted = port->post(
+                { [port, give] {
+                     QStringList texts;
+                     for (const std::string &n : port->surfaceNames()) {
+                         const auto used = port->withSurface(n, [&](const Surface &s) {
+                             texts << surfaceText(s, port->name);
+                             const auto held = heldOn(port.get(), n);
+                             if (!held.empty()) {
+                                 texts.last() +=
+                                         QStringLiteral("\n  keys held: %1").arg(heldNames(held));
+                             }
+                         });
+                         if (used.outcome == PortState::SurfaceCall::Outcome::Threw) {
+                             texts << QStringLiteral("'%1': its functions threw: %2")
+                                              .arg(QString::fromStdString(n),
+                                                   QString::fromStdString(used.error));
+                         }
+                     }
+                     give(texts.join(QLatin1Char('\n')));
+                 },
+                  [give] { give(QString()); } });
         // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
         if (!posted)
             give(QString());
@@ -1526,7 +1759,7 @@ void addKeyboardTools(Server &server)
     if (!server.hasTool(keys.name)) {
         keys.title = QStringLiteral("Press keys");
         keys.description = QStringLiteral(
-                "Press keys on a surface: 'Space', 'Ctrl+S', or a sequence: 'Ctrl+K, "
+                "Press keys on a surface: 'Space', 'Ctrl+S', 'W+D', or a sequence: 'Ctrl+K, "
                 "Ctrl+C'. One key event a pump of its thread.");
         QJsonObject props = window;
         props.insert(QStringLiteral("keys"),
@@ -1536,7 +1769,11 @@ void addKeyboardTools(Server &server)
         props.insert(QStringLiteral("frames"),
                      Schema::property(JsonType::Integer,
                                       QStringLiteral("Pumps each key stays down; default 1.")));
-        keys.inputSchema = Schema::object(props, { QStringLiteral("keys") });
+        props.insert(QStringLiteral("hold"),
+                     Schema::property(JsonType::Boolean, QStringLiteral("Keep them down.")));
+        props.insert(QStringLiteral("release"),
+                     Schema::property(JsonType::Boolean, QStringLiteral("Let go; no keys: all.")));
+        keys.inputSchema = Schema::object(props);
         server.addAsyncTool(keys, inputHandler(server, keys.name, planKeys));
     }
     ToolDefinition text;

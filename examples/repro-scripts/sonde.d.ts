@@ -149,10 +149,14 @@ declare function input_text(args: InputTextArgs): SondeResult;
 interface InputKeysArgs {
     /** Only say what it would trigger. */
     dryRun?: boolean;
+    /** Keep them down. */
+    hold?: boolean;
     /** Key sequence. */
-    keys: string;
+    keys?: string;
     /** Object spec to focus first. */
     object?: string;
+    /** Let go; no keys: all. */
+    release?: boolean;
     /** Times to press. */
     repeat?: number;
     /** Settle time in ms. */
@@ -160,8 +164,8 @@ interface InputKeysArgs {
     /** Window. */
     window?: string;
 }
-/** Press keys in QKeySequence syntax: 'Return', 'Tab', 'F5', 'Ctrl+S', or a sequence: 'Ctrl+K, Ctrl+C'. Fires shortcuts as a real key. */
-declare function input_keys(args: InputKeysArgs): SondeResult;
+/** Press keys: 'Return', 'Ctrl+S', 'W+D', or a sequence: 'Ctrl+K, Ctrl+C'. Fires shortcuts. */
+declare function input_keys(args?: InputKeysArgs): SondeResult;
 
 interface InputScrollArgs {
     /** Notches; positive scrolls right. */
@@ -210,7 +214,7 @@ interface InputDragArgs {
     /** Y in 'object' or window. */
     y?: number;
 }
-/** Press, move, release: for sliders, scrollbars, splitters, selections, dragging items. A drag the application starts (QDrag) is dropped at the end, except on Windows and macOS. */
+/** Press, move, release: sliders, scrollbars, splitters, selections, items. A drag the application starts (QDrag) is dropped at the end, except on Windows and macOS. */
 declare function input_drag(args?: InputDragArgs): SondeResult;
 
 interface InputMoveArgs {
@@ -248,7 +252,7 @@ interface StateWaitArgs {
     /** Longest wait. */
     timeoutMs?: number;
 }
-/** Wait until a condition holds, instead of sleeping: a property has a value (object and property, with equals, notEquals or contains; with none of them, until it is true, non-zero or non-empty), an object exists (exists), or none is left (gone). */
+/** Wait until a condition holds, instead of sleeping: a property has a value (object and property, with equals, notEquals or contains; with none, until truthy), an object exists (exists), or none is left (gone). */
 declare function state_wait(args?: StateWaitArgs): SondeResult;
 
 interface EventReadArgs {
