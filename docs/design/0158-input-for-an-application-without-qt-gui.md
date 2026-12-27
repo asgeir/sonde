@@ -5,7 +5,7 @@
 | **Status** | Accepted |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
-| **Implemented in** | "Give a surface the mouse tools (0158)" and "Give a surface the keyboard tools (0158)" (2026-12-27), in part |
+| **Implemented in** | "Give a surface the mouse tools (0158)", "Give a surface the keyboard tools (0158)" and "Aim at a surface's spaces and places (0158)" (2026-12-27), in part |
 | **Related** | [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde::Embedded), [0062](0062-threads-without-an-event-loop.md) (thread ports), [0004](0004-gui-integrations-and-input.md) (how input reaches a Qt application), [0099](0099-what-input-did.md) and [0130](0130-what-an-input-changed.md) (what an input's reply says), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`), [0156](0156-app-info-without-a-gui.md) (`app_info` without a GUI) |
 
 ## Summary
@@ -263,9 +263,26 @@ D1 B and C, D2 B and C, D3 B and C, D4 B and C, D5 B and C, D6 B, above.
   Keys are named as `SDL_GetKeyFromName()` takes them: Qt's `Esc`, `PgUp`, `PgDown`, `Del`,
   `Ins` and `Enter` become `Escape`, `PageUp`, `PageDown`, `Delete`, `Insert` and `Return`.
   Text goes as one `Text` event a run, with Return and Tab pressed for `\n` and `\t`.
-  `object` (a widget to focus) and `dryRun` are refused. Left: spaces and places (D4), the
-  frame function and `window_screenshot` (D5), and the frame, tick and changes in the
-  reply (D6).
+  `object` (a widget to focus) and `dryRun` are refused.
+- **Spaces and places came third,** in "Aim at a surface's spaces and places (0158)"
+  (2026-12-27): `Sonde::SurfaceSpace`, a name and `toSurface(x, y)`, and
+  `Sonde::SurfacePlace`, a name and a rectangle, from an optional `places()`. Both are
+  called in the first pump of a call, so they read the view as it is then, and the mouse
+  tools' steps are made on a line from the aim to a drag's end and put where those are
+  found. `space` applies to `x`, `y` and to a drag's `toX`, `toY`; a place is in pixels,
+  and `x`, `y` with `object` count from its top-left corner, as Qt's tools count from an
+  object's. A drag's end must be on the surface too.
+- **No `object_at`:** `window_list` lists the places, with their rectangles (at most 50),
+  read on the surface's thread with its size and spaces; a thread that doesn't pump in time
+  has its surfaces listed by name. That was enough to aim; `object_at` can come if an
+  application asks.
+- **Modifiers are named as SDL names them,** `Left Ctrl`, `Left Shift`, `Left Alt` and
+  `Left GUI`, in the same commit: Mote, the first application with a surface, found that
+  `SDL_GetKeyFromName("Ctrl")` knows no such key, and that Dear ImGui reads a chord's
+  modifiers from the key event's `mod`, which the guide's example now sets
+  ([rough edges](../rough-edges.md)).
+- Left: the frame function and `window_screenshot` (D5), and the frame, tick and changes in
+  the reply (D6).
 - **The tools stay once added.** The design removed them with the last surface; they stay,
   as `model_read` does after the first port object with rows, since a tool list that
   changes as a game opens and closes its window makes clients read it again. With no

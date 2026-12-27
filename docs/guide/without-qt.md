@@ -203,7 +203,10 @@ surface.input = [&](const Sonde::InputEvent &e) {
         ev.type = e.kind == Sonde::InputEvent::Kind::KeyDown ? SDL_EVENT_KEY_DOWN
                                                              : SDL_EVENT_KEY_UP;
         ev.key.windowID = SDL_GetWindowID(window);
-        ev.key.key = SDL_GetKeyFromName(e.key.c_str());   // "Space", "S", "Escape", "Ctrl"...
+        ev.key.key = SDL_GetKeyFromName(e.key.c_str());   // "Space", "S", "Left Ctrl"...
+        ev.key.scancode = SDL_GetScancodeFromKey(ev.key.key, nullptr);
+        ev.key.mod = (e.shift ? SDL_KMOD_LSHIFT : 0) | (e.control ? SDL_KMOD_LCTRL : 0)
+                     | (e.alt ? SDL_KMOD_LALT : 0) | (e.meta ? SDL_KMOD_LGUI : 0);
         ev.key.down = e.kind == Sonde::InputEvent::Kind::KeyDown;
         break;
     default:
@@ -234,11 +237,56 @@ rest of its events are dropped, never delivered late.
 
 `input_keys` takes a chord such as `Ctrl+S`, or a sequence, `Ctrl+K, Ctrl+C`. It presses a
 chord's modifiers first and releases them last, one key event a pump, and names each key
-as `SDL_GetKeyFromName()` takes it: a letter in upper case, and `Escape`, `PageUp` and
-`Delete` for Qt's `Esc`, `PgUp` and `Del`. `frames` holds each key down longer. `input_text`
+as `SDL_GetKeyFromName()` takes it: a letter in upper case, `Escape`, `PageUp` and `Delete`
+for Qt's `Esc`, `PgUp` and `Del`, and `Left Ctrl`, `Left Shift`, `Left Alt` and `Left GUI`
+for the modifiers. Each event of a chord has its modifiers set too, which a game's own
+input, or Dear ImGui, reads from `key.mod` rather than from the modifier keys' events, and
+ImGui wants the scancode as well, as in the example. `frames` holds each key down longer. `input_text`
 gives a `Text` event for each run of text, for a text field (`SDL_EVENT_TEXT_INPUT`), and
 presses Return and Tab for `\n` and `\t`. A pushed text event points at its string, so keep
 a copy alive until the game has read it, at least until the next frame.
+
+#### Aiming in the game's own terms
+
+Pixels change when the game scrolls or zooms. A surface can name **spaces** to aim in, such
+as a game's world cells, with a function from a point in the space to the surface's pixels,
+and **places** to aim at, such as buttons of its own UI or entities on screen. Sonde calls
+both on the loop's thread, in the first pump of a call, so they read the game's view as it
+is then:
+
+```cpp
+surface.spaces = { { "world", [&](double x, double y) {   // a cell, wherever the view is
+                        return Sonde::SurfacePoint{ view.x + x * view.scale, view.y + y * view.scale };
+                    } } };
+surface.places = [&] {
+    return std::vector<Sonde::SurfacePlace>{ { "start", 100, 150, 60, 20 } };   // x, y, w, h
+};
+```
+
+`window_list` lists them, and the size, read on the loop's thread. With the test's surface,
+whose world is 4 pixels a cell from (8, 4):
+
+```text
+Surfaces, which input_* aim at in logical pixels, in a space, or at a place:
+'main' (thread game-loop): 320 × 200 logical pixels, device pixel ratio 2
+  spaces ("space"): 'world'
+  places ("object"): 'start' (100, 150) 60 × 20
+```
+
+`"space": "world"` aims `x` and `y` at a cell, and a drag's `toX` and `toY` too. `object`
+aims at a place's middle, or at `x`, `y` from its top-left corner; `toObject` ends a drag at
+one. The reply says where each was found:
+
+```bash
+sonde --local mote input_click '{"x":10,"y":5,"space":"world"}'
+```
+
+```text
+Clicked at (10, 5) of space 'world', which was (48, 24) in surface 'main': 3 events over 3 pumps of its thread. The application took each. Sonde can't see where in the application an event went: check its effect in the surface's port objects.
+```
+
+A drag goes in a straight line on the surface, from its start to its end, whatever they
+are given in.
 
 Three things to know:
 

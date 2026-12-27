@@ -616,6 +616,29 @@ std::vector<std::string> PortState::surfaceNames()
     return names;
 }
 
+PortState::SurfaceCall PortState::withSurface(const std::string &surfaceName,
+                                              const std::function<void(const Surface &)> &use)
+{
+    std::optional<Surface> copy; // its functions are called outside the lock
+    {
+        const std::scoped_lock lock(mutex);
+        for (const Surface &s : surfaces) {
+            if (s.name == surfaceName)
+                copy = s;
+        }
+    }
+    SurfaceCall out;
+    if (!copy)
+        return out;
+    if (const auto thrown = guarded([&] { use(*copy); })) {
+        out.outcome = SurfaceCall::Outcome::Threw;
+        out.error = *thrown;
+        return out;
+    }
+    out.outcome = SurfaceCall::Outcome::Called;
+    return out;
+}
+
 PortState::SurfaceCall PortState::surfaceSize(const std::string &surfaceName, SurfaceSize &size)
 {
     std::function<SurfaceSize()> read;
