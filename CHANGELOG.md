@@ -20,6 +20,11 @@ documents in [docs/design/](docs/design/README.md) say why.
   descriptions of `input_keys`, `input_drag` and `state_wait` are shorter, to keep the tool
   list within its budget.
 
+- **`examples/docker/Dockerfile` builds only `sonde-bridge` and two demos** by default,
+  in a few minutes rather than a quarter of an hour; `--build-arg TARGETS=all
+  --build-arg TESTS=ON` builds all of Sonde and runs the unit tests, as before
+  ([containers.md](docs/guide/containers.md#1-build-the-container-image-with-what-sonde-needs)).
+
 ## 1.28.0 (2026-12-27)
 
 ### Added

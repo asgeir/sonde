@@ -32,13 +32,22 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 QT_QPA_PLATFORM=offscreen ctest --test-dir build -j8
 python3 tests/smoke_test.py build
-python3 tools/check.py pre-push     # everything the pre-push hook runs: run it before saying you're done
+python3 tools/check.py pre-push     # everything the pre-push hook runs
+mise run gcc                        # the newest GCC, optimised, and the unit tests (needs Docker)
 ```
 
 `tools/check.py pre-push` checks the design documents, the changelog and secrets,
 formats, builds, runs the unit and smoke tests, clang-tidy, Doxygen and the
 link check, in about three minutes. Warnings are errors, in the compiler,
 clang-tidy and Doxygen alike.
+
+**The hooks are the check**
+([0162](docs/design/0162-a-shorter-wait-from-commit-to-green.md)): the pre-commit
+hook builds and runs the unit tests, and the pre-push hook runs all of
+`pre-push`. Don't run it by hand before committing, which only runs it twice;
+while you work, run what you need: a test, `check.py format`, `check.py lint`.
+A push the hook stops is fixed and pushed again. Run `pre-push` by hand only when
+you are done and won't push.
 
 Each rule below ends with how it is enforced, in italics: a check, or
 *Review* when only a reviewer catches it.
@@ -72,13 +81,13 @@ Each rule below ends with how it is enforced, in italics: a check, or
   ratio), never a fixed limit, which a slower CI runner misses. To reproduce a
   failure under load, use a load that can't outlive the command
   ([Tips and traps](docs/guide/developing.md#tips-and-traps)). *Review.*
-- **Build new C++ with GCC before pushing it:** `mise run docker-test`, or
-  the `sonde-dev` image, which builds with GCC and Sonde's warnings and runs
-  the unit tests. GCC warns about things clang doesn't, such as a test's local
+- **Build new C++ with GCC before pushing it:** `mise run gcc`, which builds
+  with the newest GCC, optimised, and Sonde's warnings, as CI's gcc job does,
+  keeping its build between runs, and runs the unit tests. GCC warns about things clang doesn't, such as a test's local
   shadowing a fixture member. Linux-only code (`#if Q_OS_LINUX`) also needs
   clang and clang-tidy 23, as CI's lint job has them: the `sonde-lint` image
   ([Before you ask for review](docs/guide/developing.md#before-you-ask-for-review)).
-  *Review; CI's docker and lint jobs catch it after the push.*
+  *Review; CI's gcc and lint jobs catch it after the push.*
 - **The chaos test runs only in its disposable Docker container**
   (`tests/chaos/run.py`), never on the host. *The chaos program refuses to run
   without its container's `SONDE_CHAOS_CONTAINER=1`; review for `--force`.*

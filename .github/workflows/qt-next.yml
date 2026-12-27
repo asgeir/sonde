@@ -3,6 +3,10 @@
 # against it and runs the unit tests and both smoke tests. tests/qt-next/run.py does the
 # work, and runs the same way on a developer's machine.
 #
+# The debian-qt68 job builds all of Sonde against Debian's packaged Qt 6.8, the oldest Qt
+# any job builds against, and runs the unit tests there: CI's docker job builds only what
+# its container test uses (design 0162).
+#
 # Not part of CI: a failure here never blocks a merge or a release. The job summary says
 # which stage failed (Qt's build, Sonde's build, or the tests), the Qt commits, and the
 # compiler warnings, which don't fail the job. developing.md says what to do about a failure.
@@ -58,3 +62,35 @@ jobs:
       - name: Disk space left
         if: always()
         run: df -h /
+
+  debian-qt68:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      # The test runs `sonde bridge --docker` on the host (design 0030): QtCore and
+      # QtNetwork only.
+      - name: Install Ninja
+        run: python -m pip install "ninja==${{ env.NINJA_VERSION }}"
+
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
+        with:
+          setup-python: false
+          version: "6.8.*"
+          cache: true
+
+      - name: Build sonde on the host
+        run: >
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          -DSONDE_BUILD_GUI=OFF -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF
+          && cmake --build build --target sonde-cli
+
+      - name: Build all of Sonde in Debian's Qt 6.8, run the unit tests, and test the container workflows
+        env:
+          SONDE_REQUIRE_TOOLS: "1"
+        run: python tests/docker_test.py --full

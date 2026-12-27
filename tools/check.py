@@ -402,19 +402,31 @@ def smoke_test(threaded=False):
     return done(start, ok)
 
 
-def smoke_tests_together():
-    """The smoke test with and without SONDE_THREADED=1, side by side: each waits on its
-    applications more than it computes (design 0097). Each one's failures are shown under
-    its own name."""
-    start = step("smoke tests, with and without SONDE_THREADED=1, side by side")
+SMOKE_BOTH = "smoke tests, with and without SONDE_THREADED=1, side by side"
+
+
+def start_smoke_tests():
+    """Starts the smoke test with and without SONDE_THREADED=1, side by side: each waits on
+    its applications more than it computes (design 0097). They print nothing until
+    finish_smoke_tests(), so other steps can run and print meanwhile (design 0162)."""
     # Each in its own half of the smoke test's port blocks, so the two never meet.
     runs = {"smoke test": program_env(SONDE_SMOKE_PORT_HALF="0"),
             "smoke test (SONDE_THREADED=1)": program_env(SONDE_THREADED="1", SONDE_SMOKE_PORT_HALF="1")}
     command = [sys.executable, "tests/smoke_test.py", str(build_dir())]
     # SONDE_SMOKE_SERIAL=1: one after the other. Windows CI sets it: on its slower 4-core
     # runners the two starved each other's main threads, and calls took seconds (0097).
-    with ThreadPoolExecutor(1 if os.environ.get("SONDE_SMOKE_SERIAL") == "1" else len(runs)) as pool:
-        results = dict(zip(runs, pool.map(lambda env: run_watched(command, env=env, live=False), runs.values())))
+    pool = ThreadPoolExecutor(1 if os.environ.get("SONDE_SMOKE_SERIAL") == "1" else len(runs))
+    futures = {name: pool.submit(run_watched, command, env=env, live=False) for name, env in runs.items()}
+    return time.monotonic(), pool, futures
+
+
+def finish_smoke_tests(started, note=""):
+    """Waits for the smoke tests start_smoke_tests() started, and reports them, each one's
+    failures under its own name."""
+    start, pool, futures = started
+    results = {name: future.result() for name, future in futures.items()}
+    pool.shutdown()
+    step(SMOKE_BOTH)
     ok = True
     for name, (passed, lines) in results.items():
         if not passed:
@@ -425,7 +437,19 @@ def smoke_tests_together():
             for line in lines:
                 if line.startswith(("slowest sections", "slowest steps", "slowest stalls")):
                     print(f"    {name}: {line}", flush=True)
-    return done(start, ok)
+    return done(start, ok, note)
+
+
+def smoke_tests_together():
+    return finish_smoke_tests(start_smoke_tests())
+
+
+def smoke_beside_lint():
+    """The smoke tests and the lint at once: the smoke tests mostly wait, clang-tidy computes
+    (design 0162). The lint's steps print as they end; the smoke tests' after them."""
+    started = start_smoke_tests()
+    linted = lint()
+    return finish_smoke_tests(started, "(beside the lint)") and linted
 
 
 def smoke_failures(lines, tail=40, most=40):
@@ -746,7 +770,7 @@ def pre_push():
     ok = ok and format_check() and build()
     if ok and tested:
         print("    HEAD's tree passed the unit tests at a commit (design 0097): not running them again")
-    ok = ok and (tested or unit_tests()) and smoke_tests_together() and lint()
+    ok = ok and (tested or unit_tests()) and smoke_beside_lint()
     if not ok:
         print("\nPush stopped. Fix the problems above, or push with --no-verify to skip the checks.")
         return ok

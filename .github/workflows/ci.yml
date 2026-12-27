@@ -16,7 +16,7 @@
 #   chaos   the chaos test, in a disposable container (design 0029)
 #   fuzz    builds the fuzzers and runs each on its seeds (tests/fuzz/run.py --seeds): that they
 #           build and their checks hold, not a search for new inputs
-#   docker  Debian's packaged Qt 6.8, and the container workflows (tests/docker_test.py)
+#   docker  the container workflows, against Debian's packaged Qt 6.8 (tests/docker_test.py)
 #   tsan    ThreadSanitizer: unit, smoke and chaos tests (tests/tsan/ci.sh, design 0032)
 #
 # First, changes (tools/ci_changes.py, design 0097) says what this change needs: a pull
@@ -554,7 +554,8 @@ jobs:
           -DSONDE_BUILD_GUI=OFF -DSONDE_BUILD_EXAMPLES=OFF -DSONDE_BUILD_TESTS=OFF
           && cmake --build build --target sonde-cli
 
-      - name: Build in Debian's Qt 6.8, and test the container workflows
+      # Only what the test uses; all of Sonde, and its unit tests, weekly in qt-next.yml (0162).
+      - name: Build sonde-bridge and the demos in Debian's Qt 6.8, and test the container workflows
         env:
           SONDE_REQUIRE_TOOLS: "1"
         run: python tests/docker_test.py
@@ -583,8 +584,24 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # ccache's directory, which tests/tsan/run-in-container.sh builds through when the image
+      # has ccache (design 0162).
+      - name: Restore ccache's directory
+        uses: actions/cache/restore@v6
+        with:
+          path: build-tsan-ccache
+          key: tsan-ccache-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: tsan-ccache-${{ runner.arch }}-
+
       - name: Build with ThreadSanitizer; unit, smoke and chaos tests
         run: tests/tsan/ci.sh
+
+      # Saved even when a test fails: the build is what it keeps.
+      - if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: build-tsan-ccache
+          key: tsan-ccache-${{ runner.arch }}-${{ github.sha }}
 
       - name: Keep the reports
         if: failure()

@@ -65,6 +65,10 @@ RUN for m in qtshadertools:$QTSHADERTOOLS_SHA256 qtdeclarative:$QTDECLARATIVE_SH
 FROM toolchain
 ARG QT_VERSION
 COPY --from=qtdeclarative /opt/qt /opt/qt
+# ccache, in this stage rather than the toolchain's, so that adding it didn't build Qt again
+# (design 0162): CI keeps its directory between runs.
+RUN apt-get update && apt-get install -y --no-install-recommends ccache \
+    && rm -rf /var/lib/apt/lists/*
 LABEL org.opencontainers.image.source="https://github.com/asgeir/sonde" \
       org.opencontainers.image.description="Qt ${QT_VERSION} (qtbase, qtdeclarative) built with ThreadSanitizer, for Sonde's CI" \
       org.qt-project.version="${QT_VERSION}"

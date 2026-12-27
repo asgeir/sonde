@@ -70,6 +70,10 @@ run = "python tests/chaos/run.py"
 description = "Build with ThreadSanitizer and run the tests, against a Qt built with it (needs Docker)"
 run = "python tests/tsan/run.py"
 
+[tasks.gcc]
+description = "Build optimised with the newest GCC, as CI's gcc job does, and run the unit tests; the build is kept between runs (needs Docker)"
+run = 'docker build -q -t sonde-gcc tests/gcc && docker run --rm --init -v "$PWD":/src:ro -v sonde-gcc-build:/build sonde-gcc'
+
 [tasks.docker-test]
 description = "Build and test in a Qt 6.8 container, and test the container workflows (needs Docker)"
 run = "python tests/docker_test.py"
