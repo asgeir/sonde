@@ -447,12 +447,42 @@ QByteArray stackOf(qint64 pid)
             + gdb.readAllStandardError();
 }
 
+/// @brief The lines of Linux's /proc file @p path that start with one of @p keys, or nothing
+///        where there is no such file (macOS).
+QByteArray procLines(const QString &path, const QStringList &keys)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return "(none)";
+    }
+    QByteArray out;
+    while (!file.atEnd()) {
+        const QByteArray line = file.readLine();
+        for (const QString &k : keys) {
+            if (line.startsWith(k.toLatin1())) {
+                out += "  " + line.trimmed() + "\n";
+            }
+        }
+    }
+    return out.isEmpty() ? QByteArray("(none)") : out;
+}
+
 /// @brief What the test and the system say about @p child when it hasn't ended: Qt's
-///        state, the system's state of its pid (Z is a zombie, no line means gone) and the
-///        bytes still unread on its output.
+///        state, the system's state of its pid (Z is a zombie, no line means gone), the
+///        bytes still unread on its output, on Linux what the child waits in and the signal
+///        masks of the child and of this process.
 QByteArray processProbe(const QProcess &child)
 {
     const qint64 pid = child.processId();
+    const QString proc = QStringLiteral("/proc/%1/").arg(pid);
+    const QStringList sigKeys{ QStringLiteral("State:"), QStringLiteral("SigBlk:"),
+                               QStringLiteral("SigIgn:"), QStringLiteral("SigCgt:") };
+    QByteArray wchan = "(none)";
+    if (QFile wf(proc + QStringLiteral("wchan")); wf.open(QIODevice::ReadOnly))
+        wchan = wf.readAll().trimmed();
+    const QByteArray procInfo = "\n  wchan: " + wchan + "\n"
+            + procLines(proc + QStringLiteral("status"), sigKeys) + "  this process, signals:\n"
+            + procLines(QStringLiteral("/proc/self/status"), sigKeys);
     QProcess ps;
     ps.start(QStringLiteral("ps"),
              { QStringLiteral("-o"), QStringLiteral("pid=,stat=,ppid=,comm="), QStringLiteral("-p"),
@@ -465,7 +495,7 @@ QByteArray processProbe(const QProcess &child)
     const QByteArray qtState =
             QMetaEnum::fromType<QProcess::ProcessState>().valueToKey(child.state());
     return "\n--- probe: Qt state " + qtState + ", bytes unread "
-            + QByteArray::number(child.bytesAvailable()) + ", ps: " + psLine + "\n";
+            + QByteArray::number(child.bytesAvailable()) + ", ps: " + psLine + procInfo + "\n";
 }
 
 /// @brief How a run of the crashing program with handlers of its own ended.
