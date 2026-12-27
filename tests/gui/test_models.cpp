@@ -157,6 +157,31 @@ TEST_F(ModelTest, FindAndRoles)
     EXPECT_TRUE(bad.contains(QStringLiteral("checkState"))) << bad.toStdString();
 }
 
+TEST_F(ModelTest, CompactCellsAreTheirDisplayText)
+{
+    // Each cell as its text, without {"display": } around it (design 0161).
+    const QJsonObject r = structured(QStringLiteral("model_read"),
+                                     { { QStringLiteral("object"), QStringLiteral("tableView") },
+                                       { QStringLiteral("find"), QStringLiteral("answer") },
+                                       { QStringLiteral("compact"), true } });
+    const QJsonArray rows = r.value(QStringLiteral("rows")).toArray();
+    ASSERT_EQ(rows.size(), 1) << QJsonDocument(r).toJson().toStdString();
+    EXPECT_EQ(rows.at(0).toObject().value(QStringLiteral("row")).toInt(), 42);
+    EXPECT_EQ(rows.at(0).toObject().value(QStringLiteral("cells")).toArray(),
+              (QJsonArray{ QStringLiteral("row 42"), QStringLiteral("420"),
+                           QStringLiteral("the answer") }));
+
+    const QJsonObject both =
+            call(QStringLiteral("model_read"),
+                 { { QStringLiteral("object"), QStringLiteral("tableView") },
+                   { QStringLiteral("compact"), true },
+                   { QStringLiteral("roles"), QJsonArray{ QStringLiteral("toolTip") } } });
+    EXPECT_TRUE(both.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(both),
+              QStringLiteral("'compact' reads only the display text: leave out 'roles', or "
+                             "'compact'"));
+}
+
 TEST_F(ModelTest, TreesByParentPath)
 {
     const QString top = text(QStringLiteral("model_read"),

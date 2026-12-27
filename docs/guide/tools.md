@@ -651,6 +651,11 @@ combo box that shows one; a model of another kind, such as a KDE
   only what each cell shows: the description of `roles` says so, because
   agents misread the long form
   ([0087](../design/0087-roles-a-row-repeats.md)).
+- `compact: true` gives each cell as its display text alone, `"cells": ["Pump 3", "42"]`,
+  rather than `{"display": "Pump 3"}`, for a table whose other roles you don't need: a
+  third to half of a row's JSON is the wrapping
+  ([0161](../design/0161-a-compact-model-read.md)). The row keeps its `row`, `centre`,
+  `selected` and the rest. It reads display only, so it doesn't go with `roles`.
 - 50 rows by default. Page with `row` and `rows` (at most 500), or use
   `find: "text"` to get only the rows that contain it in some column.
 - `columns: ["Info", 0]` reads only those columns, by header text or

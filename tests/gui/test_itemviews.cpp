@@ -253,6 +253,15 @@ TEST_F(ItemViewTest, AViewWithoutAModelIsReadThroughAccessibility)
                                      { QStringLiteral("rows"), 1 } });
     EXPECT_EQ(cellText(paged, 0), QStringLiteral("mid.txt"));
     EXPECT_TRUE(paged.value(QStringLiteral("more")).toBool());
+
+    // Compact, the row keeps where to click and what is selected (design 0161).
+    const QJsonObject compact = read({ { QStringLiteral("object"), QStringLiteral("files") },
+                                       { QStringLiteral("compact"), true } });
+    const QJsonObject third = compact.value(QStringLiteral("rows")).toArray().at(2).toObject();
+    EXPECT_EQ(third.value(QStringLiteral("cells")).toArray(),
+              QJsonArray{ QStringLiteral("mid.txt") });
+    EXPECT_TRUE(third.value(QStringLiteral("selected")).toBool());
+    EXPECT_TRUE(third.contains(QStringLiteral("centre")));
 }
 
 TEST_F(ItemViewTest, AListInsideTheObjectIsNamed)

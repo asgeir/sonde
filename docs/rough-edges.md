@@ -16,13 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-27: `model_read` has no compact form for a table.** From Mote's list: each cell
-  is `{"display": "…"}` in its row's `"cells"`, and reading `pixel_bodies` took a Python
-  one-liner that cut the JSON out of the output. `--json` already prints only the JSON
-  (the guide now shows it, with `jq`, in [without-qt.md](guide/without-qt.md)), but the
-  cells stay verbose. To be fixed by [0161](design/0161-a-compact-model-read.md):
-  `"compact": true` gives each cell as its display text.
-
 - **2026-12-27: `sonde marks` doesn't take `--local` after the command, as `call` and
   `tools` do.** From the Mote session: `sonde marks --local plain-none --for 1` says
   `unrecognized arguments: --local`, while `sonde tools --local plain-none` and `sonde call
@@ -115,6 +108,14 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-27: `model_read` has no compact form for a table.** From Mote's list: each cell
+  is `{"display": "…"}` in its row's `"cells"`, and reading `pixel_bodies` took a Python
+  one-liner that cut the JSON out of the output. `--json` already prints only the JSON
+  (the guide now shows it, with `jq`, in [without-qt.md](guide/without-qt.md)), but the
+  cells stay verbose. Fixed in "Read a table compactly with model_read (0161)"
+  (2026-12-27, [0161](design/0161-a-compact-model-read.md)): `"compact": true` gives each
+  cell as its display text.
 
 - **2026-12-27: a port method returns one plain value, so it can't say "false,
   because…".** From Mote's list: `lua.reload` is to return false and the error, but

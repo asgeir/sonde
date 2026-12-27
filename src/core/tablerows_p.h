@@ -92,6 +92,10 @@ SONDE_CORE_EXPORT std::optional<QList<int>> chooseColumns(const std::function<QS
 SONDE_CORE_EXPORT std::optional<PickedRows> pickTableRows(const QJsonObject &args,
                                                           const FetchTableRows &fetch);
 
+/// @brief model_read's error for 'compact' with roles other than display, which it can't
+///        give (design 0161); std::nullopt if there is none.
+SONDE_CORE_EXPORT std::optional<ToolResult> compactArgumentError(const QJsonObject &args);
+
 /// @brief model_read's error for @p args that don't apply to rows that aren't an item
 ///        model's, read from @p view; std::nullopt if they apply.
 SONDE_CORE_EXPORT std::optional<ToolResult> tableRowsArgumentError(const QObject *view,
