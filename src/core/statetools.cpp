@@ -1006,22 +1006,6 @@ ToolResult appInfo(const Server &server, ToolProfile profile)
     return ToolResult::structured(info);
 }
 
-/// @brief Registers app_info.
-void installAppInfo(Server &server)
-{
-    ToolDefinition def;
-    def.name = QStringLiteral("app_info");
-    def.profile = ToolProfile::Monitor;
-    def.title = QStringLiteral("Application info");
-    def.description =
-            QStringLiteral("Application name/version, pid, Qt version, endpoints; with a GUI, also "
-                           "platform, screens and focus.");
-    def.inputSchema = Schema::object({ });
-    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
-    server.addAsyncTool(
-            def, [&server](const ToolCall &call) { call.finish(appInfo(server, call.profile())); });
-}
-
 /// @brief Registers app_stall_arm, which runs on the sessions' thread (design 0016).
 void installStallArm(Server &server)
 {
@@ -1530,6 +1514,23 @@ void Detail::addLogged(QJsonObject *structured, const InputEvents::Report &logge
     structured->insert(QStringLiteral("sinceSequence"), static_cast<qint64>(logged.since));
 }
 
+void ServerPrivate::installAppInfo(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("app_info");
+    if (server.hasTool(def.name))
+        return;
+    def.profile = ToolProfile::Monitor;
+    def.title = QStringLiteral("Application info");
+    def.description =
+            QStringLiteral("Application name/version, pid, Qt version, endpoints; with a GUI, also "
+                           "platform, screens and focus.");
+    def.inputSchema = Schema::object({ });
+    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
+    server.addAsyncTool(
+            def, [&server](const ToolCall &call) { call.finish(appInfo(server, call.profile())); });
+}
+
 void installStateTools(Server &server)
 {
     if (server.hasTool(QStringLiteral("state_wait")))
@@ -1546,7 +1547,7 @@ void installStateTools(Server &server)
     installWaitUntil(server);
     installStateRecord(server);
     installSnapshots(server);
-    installAppInfo(server);
+    ServerPrivate::installAppInfo(server);
     installAppStatus(server);
     installStallArm(server);
     installFreeze(server);

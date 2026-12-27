@@ -133,6 +133,9 @@ All in "Read a table compactly with model_read (0161)" (2026-12-27).
   the error with `roles`), `ItemViewTest.AViewWithoutAModelIsReadThroughAccessibility` (a
   row keeps `centre` and `selected`) and `ThreadPortTest`'s rows test (a port row keeps
   its `data`).
+- **An item model's cells were not always strings,** as D1 says: a number in the display
+  role came out as a number. They are now its text, `"42"`, and a list or a map its JSON
+  ("Fix what the 1.28.0 review found" (2026-12-27)).
 
 ## Open questions
 

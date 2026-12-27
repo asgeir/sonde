@@ -177,11 +177,16 @@ bool isStringList(const QJsonValue &value)
 void Project::makeState() const
 {
     // sonde deletes and writes in it (the images, the pid): a link a checkout committed
-    // there would have it do so wherever the link leads.
-    if (const QFileInfo info(state()); info.isSymLink() || info.isJunction()) {
-        fail(QStringLiteral("%1 is a link: sonde keeps this machine's state there, in a "
-                            "directory of its own. Remove the link.")
-                     .arg(nativePath(state())));
+    // there would have it do so wherever the link leads. An application's directory is
+    // inside .sonde/state, which may be the link (design 0159).
+    const QString shared = root + QStringLiteral("/.sonde/state");
+    for (const QString &dir :
+         app.isEmpty() ? QStringList{ shared } : QStringList{ shared, state() }) {
+        if (const QFileInfo info(dir); info.isSymLink() || info.isJunction()) {
+            fail(QStringLiteral("%1 is a link: sonde keeps this machine's state there, in a "
+                                "directory of its own. Remove the link.")
+                         .arg(nativePath(dir)));
+        }
     }
     QDir().mkpath(state());
     QFile ignore(root + QStringLiteral("/.sonde/.gitignore"));

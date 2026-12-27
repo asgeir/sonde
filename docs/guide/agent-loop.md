@@ -428,8 +428,10 @@ its `"env"` is added to the shared one:
 The first is the default. `--app NAME` picks another, before the command or after it:
 `sonde start --app client`, `sonde --app client call app_info`. Each application keeps its
 pid, logs, endpoint file and images in `.sonde/state/NAME/`, so they run side by side, and
-`sonde start` of one stops only an earlier copy of the same one. `sonde status` lists them
-all, in the configuration's order:
+`sonde start` of one stops only an earlier copy of the same one. Give each its own
+`"local"` and `"http"`: `{instance}` comes from the executable, which two applications may
+share, so `sonde start` refuses two that would listen on the same socket or fixed port,
+naming both. `sonde status` lists them all, in the configuration's order:
 
 ```text
 server: running, pid 64027: local socket ta-server

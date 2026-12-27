@@ -20,6 +20,7 @@ documents in [docs/design/](docs/design/README.md) say why.
   `"apps"`, sharing its other keys; each keeps its state in `.sonde/state/NAME/`, so they
   run side by side. `--app NAME` picks one for every command and for `sonde bridge`, and
   `sonde status` lists them all. A configuration without `"apps"` works as before
+  `sonde start` refuses two applications that would listen on the same socket or port
   ([agent-loop.md](docs/guide/agent-loop.md#several-applications)).
 
 - **The input tools for a window that an application draws without Qt GUI,** such as a
@@ -32,7 +33,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   to aim at (`object`), which `window_list` lists. It can give its frames to
   `window_screenshot`, and its own clock, such as its frame and tick, which an input's
   reply gives at the first event and the last, with what changed in the port's objects and
-  what the application logged meanwhile
+  what the application logged meanwhile. A surface takes one tool's events at a time, and a
+  key or button left down when a loop stops pumping is let up at its next pump
   ([Sonde::Surface](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface),
   design 0158).
 

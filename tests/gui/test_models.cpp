@@ -159,7 +159,8 @@ TEST_F(ModelTest, FindAndRoles)
 
 TEST_F(ModelTest, CompactCellsAreTheirDisplayText)
 {
-    // Each cell as its text, without {"display": } around it (design 0161).
+    // Each cell as its text, without {"display": } around it (design 0161); a number too.
+    table->setData(table->index(42, 1), 420);
     const QJsonObject r = structured(QStringLiteral("model_read"),
                                      { { QStringLiteral("object"), QStringLiteral("tableView") },
                                        { QStringLiteral("find"), QStringLiteral("answer") },

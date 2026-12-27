@@ -250,7 +250,11 @@ Dragged at (100, 80) to (300, 80) in surface 'main': 23 events over 27 pumps of 
 The reply waits for the last event, and says which events the application didn't take.
 Sonde can't see what an event did inside the application, so check its effect in the
 port's objects. A loop that stops pumping makes the call fail after the time limit, and the
-rest of its events are dropped, never delivered late.
+rest of its events are dropped, never delivered late; a key or button it left down is let
+up at the loop's next pump, so the application isn't left holding it. A surface takes one
+tool's events at a time: a second tool called meanwhile fails, saying which tool has it,
+rather than mix its events with the first's. One call delivers at most 100,000 events and
+pumps.
 
 `input_keys` takes a chord such as `Ctrl+S`, or a sequence, `Ctrl+K, Ctrl+C`. It presses a
 chord's modifiers first and releases them last, one key event a pump, and names each key

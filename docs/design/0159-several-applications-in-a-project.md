@@ -181,6 +181,14 @@ All in "Run several applications of a project (0159)" (2026-12-27).
 - Checked by `Cli.ApplicationsAreNamedUnderAppsInTheFilesOrder` (the order, the merge with
   `local.json`, an unknown name) and the smoke test's "plain server apps", which runs
   plain-server's server and client side by side.
+- **D3's "their endpoints don't clash" was wrong** for two applications that run the same
+  executable, as a server and a client of one program do: `{instance}` is computed from
+  the executable alone, so a shared `"local": "name-{instance}"` gave both one socket, and
+  the second's start blamed "this checkout's build, already running". `sonde start` now
+  refuses two applications that would listen on the same local socket or fixed port,
+  naming both ("Fix what the 1.28.0 review found" (2026-12-27)). The state directory's
+  check for a committed link also checks `.sonde/state` itself now, which an
+  application's directory is inside (same commit).
 
 ## Open questions
 

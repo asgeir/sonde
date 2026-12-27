@@ -769,6 +769,8 @@ void installWindowTools(Server &server)
                            "logical pixels from the top-left corner of the window's content."),
             ToolProfile::Observe);
     ServerPrivate::get(&server)->moreAppInfo = moreAppInfo;
+    // Core's installStateTools() registers it too; installWindowTools() did before 0156.
+    ServerPrivate::installAppInfo(server);
     installListWindows(server);
     installWindowResize(server);
     installScreenshot(server);

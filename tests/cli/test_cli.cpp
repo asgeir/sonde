@@ -297,6 +297,16 @@ TEST(Cli, ApplicationsAreNamedUnderAppsInTheFilesOrder)
     EXPECT_TRUE(failure([] {
                     findProject(QString(), QStringLiteral("a"));
                 }).contains(QStringLiteral("names no applications")));
+    writeFile(
+            root + QStringLiteral("/.sonde/config.json"),
+            R"({"apps": {"one": {"run": ["a"]}, "two": {"run": ["b"]}}, "local": "shared-socket"})");
+    // Two applications on one socket can't run side by side: start says so, before it
+    // stops or starts anything.
+    const Project one = findProject(QString());
+    EXPECT_EQ(failure([&one] { start(loadConfig(one), one, false); }),
+              QStringLiteral("applications 'one' and 'two' would both listen on the local socket "
+                             "shared-socket: give each its own \"local\" or \"http\" under "
+                             "\"apps\""));
     writeFile(root + QStringLiteral("/.sonde/config.json"), R"({"apps": {"../up": {}}})");
     EXPECT_TRUE(failure([] {
                     findProject(QString());
@@ -748,6 +758,11 @@ TEST(Cli, ALinkedStateDirectoryIsRefused)
                       + QStringLiteral(" is a link: sonde keeps this machine's state there, in "
                                        "a directory of its own. Remove the link."));
     EXPECT_TRUE(QFile::exists(precious));
+
+    // An application's directory is inside the link (design 0159).
+    const Project app{ root, QStringLiteral("server") };
+    EXPECT_TRUE(failure([&app] { app.makeState(); }).contains(QStringLiteral(" is a link")));
+    EXPECT_FALSE(QFileInfo::exists(tmp.filePath(QStringLiteral("precious/server"))));
 }
 
 /// @brief The URL clientFrom() picks, with no option or variable naming one, in @p dir.
