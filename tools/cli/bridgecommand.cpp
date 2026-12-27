@@ -257,7 +257,7 @@ void bridgeCommand(const Options &options, const QStringList &rest, Bridge::Exte
     }
     if (!docker.isEmpty()) {
         if (socket.isEmpty()) {
-            const Project project = findProject(options.config);
+            const Project project = findProject(options.config, options.app);
             const Endpoints ends(loadConfig(project), project.root);
             if (ends.local().isEmpty())
                 fail(QStringLiteral("give the socket name, or set \"local\" in the configuration"));
@@ -277,7 +277,7 @@ void bridgeCommand(const Options &options, const QStringList &rest, Bridge::Exte
                   arguments.values.value(QStringLiteral("--answer-after")),
                   arguments.values.value(QStringLiteral("--profile")), extension);
     }
-    const Project project = findProject(options.config);
+    const Project project = findProject(options.config, options.app);
     const QJsonObject config = loadConfig(project);
     Endpoints ends(config, project.root);
     if (ends.local().isEmpty()) {

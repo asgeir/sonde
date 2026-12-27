@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Run several applications of a project (0159)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Related** | [0028](0028-one-command-and-one-directory.md) (one command, one directory), [0018](0018-endpoints-per-checkout.md) (endpoints per checkout), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [rough edges](../rough-edges.md#open) (2026-12-27) |
@@ -161,7 +162,25 @@ D1 B and C, D2 B and C, D3 B and D4 B, above.
 
 ## Implementation notes
 
-None yet.
+All in "Run several applications of a project (0159)" (2026-12-27).
+
+- **The default needs the file's order.** Qt 6's `QJsonObject` sorts its keys, so "the
+  first application" can't come from it. `orderedKeys()` in `tools/cli/project.cpp` reads
+  the keys of `"apps"` from the text, which the JSON parser has already checked, skipping
+  strings and nested values. The unit test puts a sorted-last name first.
+- **`--app` after the command.** The design said it goes before or after the command "as
+  the others do", but `start`, `stop`, `status`, `log`, `endpoint`, `bridge` and `record`
+  didn't take `--config` after them either. They now take `--app` after them, as
+  `sonde bridge --app NAME` reads best in `.mcp.json`; the tool commands took every
+  option anywhere already.
+- **`status` gives several lines an application,** not one: its first line starts with
+  the name, and the others (a socket nobody listens on, how a crash's log ends) are
+  indented under it.
+- An application's name is a directory's in `.sonde/state/`, so it is letters, digits,
+  `.`, `_` and `-`, not starting with `.`.
+- Checked by `Cli.ApplicationsAreNamedUnderAppsInTheFilesOrder` (the order, the merge with
+  `local.json`, an unknown name) and the smoke test's "plain server apps", which runs
+  plain-server's server and client side by side.
 
 ## Open questions
 

@@ -32,8 +32,9 @@ void start(const QJsonObject &config, const Project &project, bool build);
 /// @return The pid of the copy it stopped, if one was running.
 std::optional<qint64> stop(const Project &project, bool quiet = false);
 
-/// @brief `sonde status`: whether the copy `sonde` started is running, its pid and endpoints.
-void status(const QJsonObject &config, const Project &project);
+/// @brief `sonde status`: whether the copy `sonde` started is running, its pid and endpoints;
+///        with @p name, the application's, its lines starting with its name (design 0159).
+void status(const QJsonObject &config, const Project &project, const QString &name = { });
 
 /// @brief `sonde log`: the last @p lines lines of the application's output.
 void showLog(const Project &project, int lines);

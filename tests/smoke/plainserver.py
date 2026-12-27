@@ -120,3 +120,54 @@ def run_plain_server_project(env):
                   f"({(out + err).strip()[:400]})")
         finally:
             sonde(work, env, "stop")
+
+
+def run_plain_server_apps(env):
+    """Design 0159: two applications of one project, the server and the client, named under
+    "apps": each starts and stops apart, with its own state, `sonde status` lists both in the
+    configuration's order, and --app picks one for a tool too. The client needs no server
+    to run, so nothing here waits on the two meeting."""
+    if not os.path.isfile(os.path.join(BUILD, SERVER) + EXE):
+        check(os.name == "nt", "plain-server apps: built (Sonde::Embedded)")
+        return
+    env = {k: v for k, v in env.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
+    with tempfile.TemporaryDirectory() as work:
+        # "server" before "client", which a sorted order would put first.
+        config = {"apps": {"server": {"run": [program(SERVER), "--port", "0"],
+                                      "local": f"{LOCAL}-apps-server-{{instance}}"},
+                           "client": {"run": [program(CLIENT), "--port", "1"],
+                                      "local": f"{LOCAL}-apps-client-{{instance}}"}},
+                  "readyTimeout": 30}
+        with open(config_file(work), "w") as f:
+            json.dump(config, f)
+        try:
+            status, out, err = sonde(work, env, "start")
+            check(status == 0 and "ready: local socket " in out,
+                  f"plain-server apps: sonde start starts the first, the server ({(out + err).strip()[:400]})")
+            status, out, err = sonde(work, env, "start", "--app", "client")  # after it, too
+            check(status == 0 and "ready: local socket " in out,
+                  f"plain-server apps: --app client starts the client beside it ({(out + err).strip()[:400]})")
+            status, out, err = sonde(work, env, "status")
+            lines = out.splitlines()
+            check(status == 0 and len(lines) == 2 and lines[0].startswith("server: running, pid ")
+                  and lines[1].startswith("client: running, pid "),
+                  f"plain-server apps: sonde status lists both, in the configuration's order ({(out + err).strip()[:400]})")
+            status, out, err = sonde(work, env, "--app", "client", "call", "app_info", "--json")
+            try:
+                info = json.loads(out)
+            except ValueError:
+                info = {}
+            check(status == 0 and info.get("applicationName") == "plain-client",
+                  f"plain-server apps: --app client reaches the client ({(out + err).strip()[:400]})")
+            sonde(work, env, "--app", "server", "stop")
+            status, out, err = sonde(work, env, "status")
+            check("server: not running" in out and "client: running, pid " in out,
+                  f"plain-server apps: stopping the server leaves the client ({(out + err).strip()[:400]})")
+            check(sorted(os.listdir(os.path.join(work, ".sonde", "state"))) == ["client", "server"],
+                  "plain-server apps: each keeps its state in .sonde/state/NAME/")
+            status, out, err = sonde(work, env, "--app", "nope", "status")
+            check(status != 0 and "names server, client" in err,
+                  f"plain-server apps: an unknown --app lists the names ({(out + err).strip()[:400]})")
+        finally:
+            sonde(work, env, "--app", "client", "stop")
+            sonde(work, env, "--app", "server", "stop")

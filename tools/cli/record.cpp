@@ -55,7 +55,7 @@ void recordCommand(const Options &options, const QStringList &args)
     const QString fileName = parsed.positionals.first();
     const bool restart = !parsed.flags.contains(QStringLiteral("--no-restart"));
     if (restart) {
-        const Project project = findProject(options.config);
+        const Project project = findProject(options.config, options.app);
         start(loadConfig(project), project, true);
     }
     Client client = clientFrom(options);

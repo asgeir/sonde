@@ -407,6 +407,51 @@ the setup above, it can work through it like this, without you:
 [The walkthrough](../examples/invisible-overlay.md) shows this kind of
 investigation in full, with real output.
 
+## Several applications
+
+A project with more than one program to drive, such as a server and its client, or a game
+engine's sandbox and its example game, names them under `"apps"` in `.sonde/config.json`
+(design 0159). The keys outside `"apps"` are shared; an application's replace them, and
+its `"env"` is added to the shared one:
+
+```json
+{
+  "build": ["cmake", "--build", "build"],
+  "readyTimeout": 30,
+  "apps": {
+    "server": {"run": ["build/server", "--port", "4000"], "local": "myapp-server-{instance}"},
+    "client": {"run": ["build/client", "--port", "4000"], "local": "myapp-client-{instance}"}
+  }
+}
+```
+
+The first is the default. `--app NAME` picks another, before the command or after it:
+`sonde start --app client`, `sonde --app client call app_info`. Each application keeps its
+pid, logs, endpoint file and images in `.sonde/state/NAME/`, so they run side by side, and
+`sonde start` of one stops only an earlier copy of the same one. `sonde status` lists them
+all, in the configuration's order:
+
+```text
+server: running, pid 64027: local socket ta-server
+client: running, pid 64030: local socket ta-client
+```
+
+An agent reaches each one through a bridge of its own, and sees each one's tools under its
+own name:
+
+```json
+{
+  "mcpServers": {
+    "myapp-server": { "command": "build/sonde", "args": ["bridge", "--app", "server"] },
+    "myapp-client": { "command": "build/sonde", "args": ["bridge", "--app", "client"] }
+  }
+}
+```
+
+`.sonde/local.json` may have `"apps"` too, by the same names, for one machine's settings
+of one application. A configuration without `"apps"` is one application, as before, with
+its state in `.sonde/state/`.
+
 ## Several checkouts
 
 If you work in several checkouts of the project at once, such as git

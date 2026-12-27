@@ -662,44 +662,72 @@ QStringList socketReport(const Endpoints &ends, std::optional<qint64> started)
     return lines;
 }
 
-void status(const QJsonObject &config, const Project &project)
+namespace {
+
+/// @brief How the log of the application `sonde start` started ends, if it ended without
+///        shutting Sonde down (design 0139); else nothing.
+QStringList crashLogLines(const Endpoints &ends, const Project &project)
+{
+    if (ends.local().isEmpty() || readPid(project))
+        return { };
+    const qint64 marked = LocalName::markedPid(CrashReport::socketPathOf(ends.local()));
+    QFile started(pidFile(project));
+    if (marked <= 0 || LocalName::isAlive(marked) || !started.open(QIODevice::ReadOnly)
+        || QJsonDocument::fromJson(started.readAll())
+                        .object()
+                        .value(QStringLiteral("pid"))
+                        .toInteger()
+                != marked) {
+        return { };
+    }
+    QStringList lines{ QStringLiteral("The end of its log (sonde log):") };
+    QString end = tail(appLog(project), kCrashLogLines);
+    if (end.endsWith(QLatin1Char('\n')))
+        end.chop(1);
+    lines << end.split(QLatin1Char('\n'));
+    return lines;
+}
+
+/// @brief Whether "inject" put Sonde in, or the application has its own (design 0117); else
+///        nothing.
+QStringList injectLines(const QJsonObject &config, const Endpoints &ends)
+{
+    const QJsonValue inject = config.value(QStringLiteral("inject"));
+    if (!(inject.isString() || inject.toBool()) || ends.local().isEmpty())
+        return { };
+    const std::optional<QJsonObject> info = appInfoOverSocket(ends.local());
+    if (!info || info->isEmpty())
+        return { };
+    return { info->value(QStringLiteral("injected")).toBool()
+                     ? QStringLiteral("Sonde injected (\"inject\")")
+                     : QStringLiteral("not injected: the application embeds Sonde, and its "
+                                      "own server answers") };
+}
+
+} // namespace
+
+void status(const QJsonObject &config, const Project &project, const QString &name)
 {
     Endpoints ends(config, project.root);
+    QStringList lines;
     if (const std::optional<qint64> pid = readPid(project)) {
         ends.learnPort(pid);
-        print(QStringLiteral("running, pid %1: %2")
-                      .arg(*pid)
-                      .arg(ends.describe().join(QStringLiteral(", "))));
+        lines << QStringLiteral("running, pid %1: %2")
+                         .arg(*pid)
+                         .arg(ends.describe().join(QStringLiteral(", ")));
     } else {
-        print(QStringLiteral("not running (as far as sonde knows; a copy started elsewhere, e.g. "
-                             "by your IDE, isn't tracked)"));
+        lines << QStringLiteral("not running (as far as sonde knows; a copy started elsewhere, "
+                                "e.g. by your IDE, isn't tracked)");
     }
-    for (const QString &line : socketReport(ends, readPid(project)))
-        print(line);
-    // The application `sonde start` started ended without shutting Sonde down: how its log
-    // ends (design 0139).
-    if (!ends.local().isEmpty() && !readPid(project)) {
-        const qint64 marked = LocalName::markedPid(CrashReport::socketPathOf(ends.local()));
-        QFile started(pidFile(project));
-        if (marked > 0 && !LocalName::isAlive(marked) && started.open(QIODevice::ReadOnly)
-            && QJsonDocument::fromJson(started.readAll())
-                            .object()
-                            .value(QStringLiteral("pid"))
-                            .toInteger()
-                    == marked) {
-            print(QStringLiteral("The end of its log (sonde log):"));
-            write(tail(appLog(project), kCrashLogLines));
-        }
-    }
-    // Whether "inject" put Sonde in, or the application has its own (design 0117).
-    if (const QJsonValue inject = config.value(QStringLiteral("inject"));
-        (inject.isString() || inject.toBool()) && !ends.local().isEmpty()) {
-        if (const std::optional<QJsonObject> info = appInfoOverSocket(ends.local());
-            info && !info->isEmpty()) {
-            print(info->value(QStringLiteral("injected")).toBool()
-                          ? QStringLiteral("Sonde injected (\"inject\")")
-                          : QStringLiteral("not injected: the application embeds Sonde, and its "
-                                           "own server answers"));
+    lines << socketReport(ends, readPid(project));
+    lines << crashLogLines(ends, project);
+    lines << injectLines(config, ends);
+    // With several applications, each one's lines start with its name (design 0159).
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        if (name.isEmpty()) {
+            print(lines.at(i));
+        } else {
+            print((i == 0 ? name + QStringLiteral(": ") : QStringLiteral("  ")) + lines.at(i));
         }
     }
 }

@@ -10,6 +10,7 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QRegularExpression>
 
 #include <algorithm>
 #include <cmath>
@@ -27,6 +28,139 @@ constexpr int kMaxReadyTimeoutSeconds = 86400;
 constexpr QLatin1StringView kGitignore{
     "# Written by sonde (design 0028): this machine's files.\nlocal.json\nstate/\n"
 };
+
+/// @brief The project of the configuration file @p explicitConfig, or else the first one
+///        here or above, without its application. Fails if there is none.
+Project findRoot(const QString &explicitConfig);
+
+/// @brief Skips the whitespace at @p at in @p json.
+void skipSpace(const QByteArray &json, qsizetype &at)
+{
+    while (at < json.size()
+           && (json.at(at) == ' ' || json.at(at) == '\t' || json.at(at) == '\n'
+               || json.at(at) == '\r'))
+        ++at;
+}
+
+/// @brief The string that starts at @p at in @p json, which is at its opening quote; moves
+///        @p at past it.
+QString scanString(const QByteArray &json, qsizetype &at)
+{
+    const qsizetype start = at++;
+    while (at < json.size() && json.at(at) != '"')
+        at += json.at(at) == '\\' ? 2 : 1;
+    ++at;
+    // The JSON parser decodes its escapes.
+    const QByteArray array = '[' + json.mid(start, at - start) + ']';
+    return QJsonDocument::fromJson(array).array().at(0).toString();
+}
+
+/// @brief Moves @p at past the JSON value that starts there, in text already parsed as JSON.
+void skipValue(const QByteArray &json, qsizetype &at)
+{
+    skipSpace(json, at);
+    if (at >= json.size())
+        return;
+    if (json.at(at) == '"') {
+        scanString(json, at);
+        return;
+    }
+    if (json.at(at) == '{' || json.at(at) == '[') {
+        int depth = 0;
+        while (at < json.size()) {
+            const char c = json.at(at);
+            if (c == '"') {
+                scanString(json, at);
+                continue;
+            }
+            ++at;
+            if (c == '{' || c == '[') {
+                ++depth;
+            } else if ((c == '}' || c == ']') && --depth == 0) {
+                return;
+            }
+        }
+        return;
+    }
+    while (at < json.size() && json.at(at) != ',' && json.at(at) != '}' && json.at(at) != ']')
+        ++at;
+}
+
+/// @brief The keys of the object that starts at @p at in @p json, in order; moves @p at past
+///        it. Empty if no object starts there.
+QStringList scanKeys(const QByteArray &json, qsizetype &at)
+{
+    QStringList keys;
+    skipSpace(json, at);
+    if (at >= json.size() || json.at(at) != '{')
+        return keys;
+    ++at;
+    while (true) {
+        skipSpace(json, at);
+        if (at >= json.size() || json.at(at) != '"')
+            return keys; // '}' of an empty object, or the end
+        keys << scanString(json, at);
+        skipSpace(json, at);
+        ++at; // ':'
+        skipValue(json, at);
+        skipSpace(json, at);
+        if (at >= json.size() || json.at(at) != ',')
+            return keys;
+        ++at;
+    }
+}
+
+/// @brief Whether @p name can be an application's: a directory's name in `.sonde/state/`.
+bool isAppName(const QString &name)
+{
+    static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_-][A-Za-z0-9._-]*$"));
+    return valid.match(name).hasMatch();
+}
+
+/// @brief What is wrong with the "apps" of @p config, read from @p path, or an empty string.
+QString appsError(const QJsonObject &config, const QString &path)
+{
+    const QJsonValue apps = config.value(QStringLiteral("apps"));
+    if (apps.isUndefined())
+        return { };
+    if (!apps.isObject() || apps.toObject().isEmpty()) {
+        return QStringLiteral("%1: \"apps\" must be an object of applications, by name").arg(path);
+    }
+    const QJsonObject all = apps.toObject();
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        if (!isAppName(it.key())) {
+            return QStringLiteral("%1: \"%2\" can't name an application: use letters, digits, "
+                                  "'.', '_' and '-'")
+                    .arg(path, it.key());
+        }
+        if (!it.value().isObject()) {
+            return QStringLiteral("%1: \"apps\": \"%2\" must be an object of settings")
+                    .arg(path, it.key());
+        }
+    }
+    return { };
+}
+
+/// @brief @p project with its application: @p app, or else the configuration's default.
+///        Fails if @p app isn't one of the configuration's.
+Project withApp(Project project, const QString &app)
+{
+    const QStringList names = appNames(project);
+    if (names.isEmpty()) {
+        if (!app.isEmpty()) {
+            fail(QStringLiteral("--app %1: %2 names no applications (\"apps\"; see sonde "
+                                "--help)")
+                         .arg(app, nativePath(project.config())));
+        }
+        return project;
+    }
+    if (!app.isEmpty() && !names.contains(app)) {
+        fail(QStringLiteral("--app %1: %2 names %3")
+                     .arg(app, nativePath(project.config()), names.join(QStringLiteral(", "))));
+    }
+    project.app = app.isEmpty() ? names.first() : app;
+    return project;
+}
 
 /// @brief Whether @p value is a list of strings.
 bool isStringList(const QJsonValue &value)
@@ -55,7 +189,66 @@ void Project::makeState() const
         ignore.write(QByteArray(kGitignore.data(), kGitignore.size()));
 }
 
-Project findProject(const QString &explicitConfig)
+QStringList orderedKeys(const QByteArray &json, QLatin1StringView member)
+{
+    qsizetype at = 0;
+    skipSpace(json, at);
+    if (at >= json.size() || json.at(at) != '{')
+        return { };
+    ++at;
+    while (true) {
+        skipSpace(json, at);
+        if (at >= json.size() || json.at(at) != '"')
+            return { };
+        const QString key = scanString(json, at);
+        skipSpace(json, at);
+        ++at; // ':'
+        if (key == member)
+            return scanKeys(json, at);
+        skipValue(json, at);
+        skipSpace(json, at);
+        if (at >= json.size() || json.at(at) != ',')
+            return { };
+        ++at;
+    }
+}
+
+QStringList appNames(const Project &project)
+{
+    const QJsonObject config = readJsonObject(project.config());
+    if (const QString error = appsError(config, nativePath(project.config())); !error.isEmpty())
+        fail(error);
+    if (!config.contains(QStringLiteral("apps")))
+        return { };
+    QFile f(project.config());
+    if (!f.open(QIODevice::ReadOnly)) {
+        fail(QStringLiteral("cannot read %1: %2")
+                     .arg(nativePath(project.config()), f.errorString()));
+    }
+    // A JSON parser that kept the order would do; QJsonObject's keys come sorted.
+    return orderedKeys(f.readAll(), QLatin1StringView("apps"));
+}
+
+Project findProject(const QString &explicitConfig, const QString &app)
+{
+    return withApp(findRoot(explicitConfig), app);
+}
+
+std::optional<Project> projectHere(const QString &explicitConfig, const QString &app)
+{
+    if (!explicitConfig.isEmpty())
+        return findProject(explicitConfig, app);
+    QDir here = QDir::current();
+    do {
+        if (QFileInfo(here.filePath(QStringLiteral(".sonde/config.json"))).isFile())
+            return withApp(Project{ here.absolutePath(), { } }, app);
+    } while (here.cdUp());
+    return std::nullopt;
+}
+
+namespace {
+
+Project findRoot(const QString &explicitConfig)
 {
     if (!explicitConfig.isEmpty()) {
         const QString path = QDir::cleanPath(QDir::current().absoluteFilePath(explicitConfig));
@@ -66,12 +259,12 @@ Project findProject(const QString &explicitConfig)
             || file.fileName() != QLatin1StringView("config.json")) {
             fail(QStringLiteral("%1: expected a .sonde/config.json").arg(explicitConfig));
         }
-        return { QFileInfo(file.path()).path() };
+        return { QFileInfo(file.path()).path(), { } };
     }
     QDir here = QDir::current();
     while (true) {
         if (QFileInfo(here.filePath(QStringLiteral(".sonde/config.json"))).isFile())
-            return { here.absolutePath() };
+            return { here.absolutePath(), { } };
         if (QFileInfo(here.filePath(kOldConfigName)).isFile()) {
             fail(QStringLiteral("%1 is a project set up before Sonde 0.5: run `sonde migrate` to "
                                 "move its files to .sonde/")
@@ -90,17 +283,7 @@ Project findProject(const QString &explicitConfig)
     }
 }
 
-std::optional<Project> projectHere(const QString &explicitConfig)
-{
-    if (!explicitConfig.isEmpty())
-        return findProject(explicitConfig);
-    QDir here = QDir::current();
-    do {
-        if (QFileInfo(here.filePath(QStringLiteral(".sonde/config.json"))).isFile())
-            return Project{ here.absolutePath() };
-    } while (here.cdUp());
-    return std::nullopt;
-}
+} // namespace
 
 QJsonObject readJsonObject(const QString &path)
 {
@@ -165,9 +348,27 @@ QString configError(const QJsonObject &config, const QString &path)
 
 QJsonObject loadConfig(const Project &project)
 {
-    QJsonObject config = readJsonObject(project.config());
-    if (QFileInfo(project.local()).isFile())
-        config = mergeConfig(config, readJsonObject(project.local()));
+    // An application's settings go over its file's shared ones, as local.json's go over
+    // config.json's (design 0159).
+    const auto ofApp = [&project](QJsonObject file) {
+        const QJsonObject app =
+                file.value(QStringLiteral("apps")).toObject().value(project.app).toObject();
+        file.remove(QStringLiteral("apps"));
+        return project.app.isEmpty() ? file : mergeConfig(file, app);
+    };
+    const QJsonObject shared = readJsonObject(project.config());
+    if (const QString error = appsError(shared, nativePath(project.config())); !error.isEmpty())
+        fail(error);
+    QJsonObject config = ofApp(shared);
+    if (QFileInfo(project.local()).isFile()) {
+        const QJsonObject local = readJsonObject(project.local());
+        if (const QJsonValue apps = local.value(QStringLiteral("apps"));
+            !apps.isUndefined() && !apps.isObject()) {
+            fail(QStringLiteral("%1: \"apps\" must be an object of applications, by name")
+                         .arg(nativePath(project.local())));
+        }
+        config = mergeConfig(config, ofApp(local));
+    }
     const QString error = configError(config, nativePath(project.config()));
     if (!error.isEmpty())
         fail(error);

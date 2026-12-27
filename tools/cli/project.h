@@ -17,13 +17,20 @@ inline constexpr QLatin1StringView kProjectDir{ ".sonde" };
 struct Project
 {
     QString root; ///< The project's root directory, absolute, with '/' separators.
+    /// @brief The application, of those the configuration names under "apps" (design 0159);
+    ///        empty for a configuration without "apps".
+    QString app = { };
 
     /// @brief `.sonde/config.json`.
     QString config() const { return root + QStringLiteral("/.sonde/config.json"); }
     /// @brief `.sonde/local.json`.
     QString local() const { return root + QStringLiteral("/.sonde/local.json"); }
-    /// @brief `.sonde/state`.
-    QString state() const { return root + QStringLiteral("/.sonde/state"); }
+    /// @brief `.sonde/state`, or `.sonde/state/APP` for an application of "apps".
+    QString state() const
+    {
+        return root + QStringLiteral("/.sonde/state")
+                + (app.isEmpty() ? QString() : QLatin1Char('/') + app);
+    }
     /// @brief `.sonde/state/endpoint.json`.
     QString endpointFile() const { return state() + QStringLiteral("/endpoint.json"); }
     /// @brief `.sonde/state/images`, where tools' images are saved (design 0067).
@@ -35,12 +42,23 @@ struct Project
 };
 
 /// @brief The project of the configuration file @p explicitConfig (`--config`), or else the
-///        first one here or above. Fails if there is none.
-Project findProject(const QString &explicitConfig);
+///        first one here or above, with its application @p app (`--app`), or else its
+///        default: the first under "apps" (design 0159). Fails if there is none, or if @p app
+///        isn't one of the configuration's.
+Project findProject(const QString &explicitConfig, const QString &app = { });
 
 /// @brief Like findProject(), but std::nullopt where that fails for want of a project here
-///        or above. A @p explicitConfig that isn't a project's still fails.
-std::optional<Project> projectHere(const QString &explicitConfig);
+///        or above. A @p explicitConfig that isn't a project's, or an @p app that isn't
+///        one of its applications, still fails.
+std::optional<Project> projectHere(const QString &explicitConfig, const QString &app = { });
+
+/// @brief The applications @p project's configuration names under "apps", in the order the
+///        file gives them, the default first; empty if it has no "apps" (design 0159).
+QStringList appNames(const Project &project);
+
+/// @brief The keys of the object @p member of the JSON object in @p json, in the order the
+///        text gives them (QJsonObject sorts them). Empty if there is no such object.
+QStringList orderedKeys(const QByteArray &json, QLatin1StringView member);
 
 /// @brief The JSON object in the file @p path; fails if it can't be read or isn't one.
 QJsonObject readJsonObject(const QString &path);
@@ -52,8 +70,9 @@ QJsonObject mergeConfig(QJsonObject config, const QJsonObject &local);
 /// @brief What is wrong with @p config, read from @p path, or an empty string.
 QString configError(const QJsonObject &config, const QString &path);
 
-/// @brief The project's configuration: config.json with local.json over it. Fails if either
-///        can't be read, or the result isn't a valid configuration.
+/// @brief The project's configuration: config.json with local.json over it, and for an
+///        application of "apps", its settings over each file's shared ones (design 0159).
+///        Fails if either can't be read, or the result isn't a valid configuration.
 QJsonObject loadConfig(const Project &project);
 
 } // namespace Sonde::Cli

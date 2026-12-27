@@ -151,7 +151,7 @@ public:
         }
         if (m_started) {
             try {
-                stop(findProject(m_options.config), true);
+                stop(findProject(m_options.config, m_options.app), true);
             } catch (const Exit &e) {
                 // Stopping is tidying up; the script's own status stands.
                 if (!e.message.isEmpty())
@@ -387,7 +387,7 @@ private:
         Runner *self = of(ctx);
         const bool build = argc == 0 || JS_ToBool(ctx, argv[0]) != 0;
         try {
-            const Project project = findProject(self->m_options.config);
+            const Project project = findProject(self->m_options.config, self->m_options.app);
             start(loadConfig(project), project, build);
         } catch (const Exit &e) {
             return self->end(e.status, e.message);
@@ -403,7 +403,7 @@ private:
     {
         Runner *self = of(ctx);
         try {
-            stop(findProject(self->m_options.config));
+            stop(findProject(self->m_options.config, self->m_options.app));
         } catch (const Exit &e) {
             return self->end(e.status, e.message);
         }

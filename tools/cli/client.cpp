@@ -109,9 +109,9 @@ struct EndpointRecord
 ///        copy. Nothing if there is no project, or no file with a URL or a socket (0109).
 ///        Fails for a file another user owns, or one with a URL that isn't on this machine:
 ///        `sonde` writes neither, and SONDE_TOKEN goes to that URL.
-std::optional<EndpointRecord> endpointRecord(const QString &explicitConfig)
+std::optional<EndpointRecord> endpointRecord(const QString &explicitConfig, const QString &app)
 {
-    const std::optional<Project> project = projectHere(explicitConfig);
+    const std::optional<Project> project = projectHere(explicitConfig, app);
     if (!project)
         return std::nullopt;
     const QString path = project->endpointFile();
@@ -410,11 +410,11 @@ namespace {
 ///        as it is, if it doesn't start with one.
 bool takeOneOption(QStringList &args, Options &options)
 {
-    static const QStringList valued{ QStringLiteral("--config"),    QStringLiteral("--url"),
-                                     QStringLiteral("--token"),     QStringLiteral("--image"),
-                                     QStringLiteral("--image-dir"), QStringLiteral("--local"),
-                                     QStringLiteral("--docker"),    QStringLiteral("--user"),
-                                     QStringLiteral("--wait") };
+    static const QStringList valued{ QStringLiteral("--config"), QStringLiteral("--app"),
+                                     QStringLiteral("--url"),    QStringLiteral("--token"),
+                                     QStringLiteral("--image"),  QStringLiteral("--image-dir"),
+                                     QStringLiteral("--local"),  QStringLiteral("--docker"),
+                                     QStringLiteral("--user"),   QStringLiteral("--wait") };
     if (args.isEmpty())
         return false;
     const QString option = args.first();
@@ -426,6 +426,8 @@ bool takeOneOption(QStringList &args, Options &options)
     args.remove(0, 2);
     if (option == QLatin1StringView("--config")) {
         options.config = value;
+    } else if (option == QLatin1StringView("--app")) {
+        options.app = value;
     } else if (option == QLatin1StringView("--url")) {
         options.url = value;
     } else if (option == QLatin1StringView("--token")) {
@@ -510,7 +512,7 @@ QString imageDirectory(const Options &options)
 {
     QString dir = options.imageDir;
     if (dir.isEmpty()) {
-        const auto project = projectHere(options.config);
+        const auto project = projectHere(options.config, options.app);
         if (!project)
             return { };
         project->makeState();
@@ -538,7 +540,7 @@ Client clientFrom(const Options &options)
     if (options.docker) {
         QString socket = options.dockerSocket;
         if (socket.isEmpty()) {
-            const Project project = findProject(options.config);
+            const Project project = findProject(options.config, options.app);
             socket = Endpoints(loadConfig(project), project.root).local();
             if (socket.isEmpty()) {
                 fail(QStringLiteral("give the socket's name after --docker CONTAINER, or set "
@@ -573,7 +575,7 @@ Client clientFrom(const Options &options)
     bool defaultUrl = false;
     QString local;
     if (url.isEmpty()) {
-        if (const auto record = endpointRecord(options.config)) {
+        if (const auto record = endpointRecord(options.config, options.app)) {
             // The URL when there is one, as before; else the socket (design 0109).
             if (record->url.isEmpty()) {
                 return Client(StreamTarget{ record->local,
