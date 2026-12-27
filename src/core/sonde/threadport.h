@@ -159,6 +159,62 @@ private:
     std::uint64_t m_value = 0; ///< A generation and a slot; 0 names nothing.
 };
 
+/// @brief One input event that Sonde's input tools give a Surface (design 0158), in the order
+///        a real device would: a click is a Press, then a Release in a later pump().
+struct InputEvent
+{
+    /// @brief What happened.
+    enum class Kind {
+        Move, ///< The pointer moved to x, y (with button held, if one is: a drag).
+        Press, ///< button went down at x, y.
+        Release, ///< button went up at x, y.
+        Wheel, ///< The wheel turned by deltaX, deltaY, with the pointer at x, y.
+        KeyDown, ///< key went down.
+        KeyUp, ///< key went up.
+        Text, ///< text was typed, as a text-input event (SDL_EVENT_TEXT_INPUT) carries it.
+    };
+    Kind kind = Kind::Move; ///< What happened.
+    double x = 0; ///< Logical pixels from the surface's left edge.
+    double y = 0; ///< Logical pixels from the surface's top edge.
+    /// @brief The button, numbered as SDL numbers them: 1 left, 2 middle, 3 right, 4 back,
+    ///        5 forward. 0 for events without one.
+    int button = 0;
+    int clicks = 0; ///< On a Press and its Release: 1 for a click, 2 for a double click.
+    double deltaX = 0; ///< Wheel: notches to the right; negative to the left.
+    double deltaY = 0; ///< Wheel: notches away from the user (up); negative towards.
+    /// @brief KeyDown, KeyUp: the key's name, as input_keys writes it ("A", "Space",
+    ///        "Return", "Left", "F5"), modifiers too ("Ctrl", "Shift", "Alt", "Meta").
+    std::string key = { };
+    std::string text = { }; ///< Text: what was typed, as UTF-8.
+    bool shift = false; ///< Whether Shift is held.
+    bool control = false; ///< Whether Ctrl is held.
+    bool alt = false; ///< Whether Alt (Option) is held.
+    bool meta = false; ///< Whether Meta (Command, the Windows key) is held.
+};
+
+/// @brief A Surface's size: logical pixels, which events and screenshots count in, and how
+///        many device pixels each is.
+struct SurfaceSize
+{
+    double width = 0; ///< Logical pixels.
+    double height = 0; ///< Logical pixels.
+    double devicePixelRatio = 1; ///< Device pixels per logical pixel.
+};
+
+/// @brief A window an application draws itself, without Qt GUI, such as a game's SDL window
+///        (design 0158): its size, and a way to take input events. With one, the input tools
+///        (input_click, input_drag, ...) and window_list work as in a Qt application. Sonde
+///        calls its functions only inside ThreadPort::pump(), on the thread, one input event
+///        per pump(); what they throw is the call's error.
+struct Surface
+{
+    std::string name; ///< Its name, as window_list shows it and the tools' "window" takes it.
+    std::function<SurfaceSize()> size; ///< Its size now.
+    /// @brief Takes @p event into the application's own input handling (an SDL game:
+    ///        SDL_PushEvent); returns whether the application took it.
+    std::function<bool(const InputEvent &event)> input;
+};
+
 /// @brief A way into a thread without an event loop (design 0062). Made on the thread, which
 ///        calls pump() at points where its state is consistent; Sonde's requests for its
 ///        objects run there. Goes with the thread: requests still waiting then fail.
@@ -194,6 +250,13 @@ public:
     ///        copy that runs goes when that function returns. A request on its way to the
     ///        object fails. An id that isn't one of this port's objects is ignored.
     void removeObject(PortObjectId id);
+    /// @brief Shows @p surface, until removeSurface() or the port's end, and gives the
+    ///        application the input tools if it has none (design 0158). Call it on the
+    ///        port's thread. One of the same name on this port is replaced.
+    void addSurface(Surface surface);
+    /// @brief Stops showing the surface called @p name. Call it on the port's thread. Once
+    ///        it returns, Sonde never calls its functions again.
+    void removeSurface(const std::string &name);
     /// @brief Runs the requests that have come in, on this thread. With none, one atomic
     ///        load. Call it only from the thread that made the port.
     void pump();

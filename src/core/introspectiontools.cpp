@@ -9,6 +9,7 @@
 #include "objectspec_p.h"
 #include "server_p.h"
 #include "signalcapture_p.h"
+#include "surfacetools_p.h"
 
 #include "standin_p.h"
 #include "tablerows_p.h"
@@ -1633,6 +1634,7 @@ void installIntrospectionTools(Server &server)
             "'#label/^[coordinate]'. Visible objects match first."));
     Detail::installThreadPortTree(); // threads without an event loop (design 0062)
     Detail::installPortModelRead(server); // port objects' tables (design 0102)
+    Detail::installSurfaceTools(server); // surfaces without Qt GUI (design 0158)
     installObjectTree(server);
     installObjectInspect(server);
     installObjectSetProperty(server);

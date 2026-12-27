@@ -88,6 +88,7 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     reproscript.cpp
     standin.cpp
     threadport_p.h
+    surfacetools.cpp
     tablerows.cpp
     tablerows_p.h
     threadport.cpp

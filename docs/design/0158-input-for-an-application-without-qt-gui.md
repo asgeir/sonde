@@ -5,6 +5,7 @@
 | **Status** | Accepted |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
+| **Implemented in** | "Give a surface the mouse tools (0158)" (2026-12-27), in part |
 | **Related** | [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde::Embedded), [0062](0062-threads-without-an-event-loop.md) (thread ports), [0004](0004-gui-integrations-and-input.md) (how input reaches a Qt application), [0099](0099-what-input-did.md) and [0130](0130-what-an-input-changed.md) (what an input's reply says), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`), [0156](0156-app-info-without-a-gui.md) (`app_info` without a GUI) |
 
 ## Summary
@@ -252,7 +253,24 @@ D1 B and C, D2 B and C, D3 B and C, D4 B and C, D5 B and C, D6 B, above.
 
 ## Implementation notes
 
-None yet.
+- **The mouse tools and `window_list` came first,** in "Give a surface the mouse tools
+  (0158)" (2026-12-27): `Sonde::Surface` with a name, size and input function;
+  `input_click`, `input_move`, `input_drag`, `input_scroll` and `window_list` in
+  `src/core/surfacetools.cpp`; one event a pump, and `frames` for a held button. Left:
+  `input_keys` and `input_text`, spaces and places (D4), the frame function and
+  `window_screenshot` (D5), and the frame, tick and changes in the reply (D6).
+- **The tools stay once added.** The design removed them with the last surface; they stay,
+  as `model_read` does after the first port object with rows, since a tool list that
+  changes as a game opens and closes its window makes clients read it again. With no
+  surface they say the application shows none.
+- **A click starts with a move to its point.** Dear ImGui takes the pointer's position
+  only from motion events, so a press alone lands wherever the pointer was. A drag goes
+  straight from its start to its end: there is no `via` or `toObject`, and `object` is
+  refused until places (D4).
+- **The first event checks the point against the surface's size,** in the same pump, so a
+  point outside it delivers nothing.
+- **A thread that stops pumping fails the call when a whole time limit passes with no event
+  started,** so between one and two limits after it stopped, and drops the rest.
 
 ## Open questions
 
