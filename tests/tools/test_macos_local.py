@@ -3,8 +3,6 @@
 for, and how, with `gh` replaced by a stub; and the legs tools/ci_changes.py gives the test
 job. No git, no network."""
 
-import os
-import stat
 import sys
 import tempfile
 import unittest
@@ -39,12 +37,11 @@ class CommitsToPost(unittest.TestCase):
 class Post(unittest.TestCase):
     def stub(self, directory, commit_found_after):
         """A gh that logs its arguments, and finds the commit from its commit_found_after'th
-        look on."""
+        look on: a Python script, run through this Python, as Windows runs no #! line."""
         log = Path(directory) / "calls"
         count = Path(directory) / "count"
-        gh = Path(directory) / "gh"
-        gh.write_text(f"""#!{sys.executable}
-import sys
+        gh = Path(directory) / "gh.py"
+        gh.write_text(f"""import sys
 from pathlib import Path
 with open({str(log)!r}, "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\\n")
@@ -54,8 +51,7 @@ if "/commits/" in sys.argv[2]:
     count.write_text(str(n))
     sys.exit(0 if n >= {commit_found_after} else 1)
 """)
-        gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
-        return str(gh), log
+        return [sys.executable, str(gh)], log
 
     def test_waits_for_the_commit_then_posts_success(self):
         with tempfile.TemporaryDirectory() as directory:
