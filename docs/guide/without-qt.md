@@ -165,6 +165,17 @@ with the rows in the structured result: `"headers": ["Peer", "Commands"]`, and a
 whose cells are `127.0.0.1:51282` and `62`. `object_invoke` with `"method": "drop"` and
 `"args": ["127.0.0.1:51282"]` closes that client, on the loop's thread.
 
+For a script, `--json` prints the structured result alone, as one line of JSON with the
+message in `"$message"`, so `jq` can take the cells of each row:
+
+```bash
+build/sonde --local ps-server model_read '{"object":"clients"}' --json | jq -c '.rows[].cells | map(.display)'
+```
+
+```text
+["127.0.0.1:55749","81"]
+```
+
 ### Input for a window you draw: Sonde::Surface
 
 A game, or anything else that draws its own window without Qt GUI, can take Sonde's input

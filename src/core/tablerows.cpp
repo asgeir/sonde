@@ -114,6 +114,8 @@ QString rowsMessage(const QObject *view, const QJsonObject &args, const PickedRo
         lines << QStringLiteral("They are the rows of %1, inside it.").arg(read.within);
     if (read.tree)
         lines << QStringLiteral("Only the tree's first level is read.");
+    if (!read.widthNote.isEmpty())
+        lines << read.widthNote;
     const QJsonArray roles = args.value(QStringLiteral("roles")).toArray();
     if (!roles.isEmpty() && roles != QJsonArray{ QStringLiteral("display") })
         lines << QStringLiteral("These rows have only their text: 'roles' doesn't apply.");
@@ -133,7 +135,15 @@ TableRows tableRowsOf(const PortRows &rows)
     std::size_t columns = rows.headers.size();
     for (const std::string &h : rows.headers)
         out.headers << QString::fromStdString(h);
+    int mismatched = 0;
+    std::size_t narrowest = 0;
+    std::size_t widest = 0;
     for (const PortRow &r : rows.rows) {
+        if (!rows.headers.empty() && r.cells.size() != rows.headers.size()) {
+            narrowest = mismatched == 0 ? r.cells.size() : std::min(narrowest, r.cells.size());
+            widest = std::max(widest, r.cells.size());
+            ++mismatched;
+        }
         TableRow row;
         for (const std::string &c : r.cells)
             row.cells << QString::fromStdString(c);
@@ -147,6 +157,20 @@ TableRows tableRowsOf(const PortRows &rows)
         out.rows << row;
     }
     out.columns = std::max(1, static_cast<int>(columns));
+    if (mismatched > 0) {
+        // A rows function that gives a cell too many, or too few, is a bug in it: say so,
+        // rather than show an empty header or empty cells (a rough edge found by Mote).
+        const QString cells = narrowest == widest
+                ? QString::number(narrowest)
+                : QStringLiteral("%1 to %2").arg(narrowest).arg(widest);
+        out.widthNote =
+                QStringLiteral("%1 of the %2 rows read %3 %4 cell(s) for %5 headers.")
+                        .arg(mismatched)
+                        .arg(rows.rows.size())
+                        .arg(mismatched == 1 ? QStringLiteral("has") : QStringLiteral("have"))
+                        .arg(cells)
+                        .arg(rows.headers.size());
+    }
     return out;
 }
 

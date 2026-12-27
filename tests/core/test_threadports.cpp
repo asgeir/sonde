@@ -637,6 +637,8 @@ TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
                                       false,
                                       { { "id", r } } });
             }
+            if (first == 5 && !rows.rows.empty())
+                rows.rows.front().cells.emplace_back("a cell too many");
             return rows;
         };
         port.addObject(std::move(endpoints));
@@ -670,6 +672,14 @@ TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
     EXPECT_EQ(third.value(QStringLiteral("id")).toInt(), 2);
     EXPECT_TRUE(resultText(first).contains(QStringLiteral("read on its thread, from its port")))
             << resultText(first).toStdString();
+    EXPECT_FALSE(resultText(first).contains(QStringLiteral("for 2 headers")))
+            << resultText(first).toStdString();
+
+    // A row with a cell more than the headers is a mistake in the rows function: said.
+    const QJsonObject wide = read({ { QStringLiteral("row"), 5 }, { QStringLiteral("rows"), 2 } });
+    EXPECT_TRUE(resultText(wide).contains(
+            QStringLiteral("1 of the 2 rows read has 3 cell(s) for 2 headers.")))
+            << resultText(wide).toStdString();
 
     // 'find' pages through the table on the thread; 'columns' by header.
     const QJsonObject found =

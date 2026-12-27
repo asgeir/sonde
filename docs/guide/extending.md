@@ -474,7 +474,9 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
   with the paging, `find` and `columns` it gives a view. Each `PortRow` has
   its cells, whether it is `selected` or `current`, and `data`: values
   added to the row, such as an id. In a process with no Qt user interface
-  `model_read` appears once a port object has rows.
+  `model_read` appears once a port object has rows. A row gives as many cells as there are
+  headers: `model_read` says when one gives more or fewer, such as "1 of the 2 rows read has
+  3 cell(s) for 2 headers.", because the extra column has an empty header.
 - **`methods`** are what `object_invoke` calls, with the arguments in
   order, on the thread; `object_inspect` lists them. A method returns a
   `Value`, or an empty one for nothing.
