@@ -16,7 +16,7 @@ import time
 from mcptest import report, slowest_steps, wait_for_port
 from smoke.common import DEMO, LOCAL, PORT, program
 from smoke.grpcserver import run_grpc_server
-from smoke.plainserver import run_plain_server
+from smoke.plainserver import run_plain_server, run_plain_server_project
 from smoke.viewer import run_viewer, run_viewer_beside_windows
 from smoke.project import (check_bridge_commands, check_log_relay, check_start_failures, run_example_configs, run_instances, run_launcher,
                            run_old_names, run_templates)
@@ -77,6 +77,7 @@ def main():
         ("tour", run_tour),
         ("stream player", run_stream_player, env),
         ("plain server", run_plain_server, env),
+        ("plain server project", run_plain_server_project, env),
         ("grpc server", run_grpc_server, env),
         ("viewer", run_viewer, env),
         ("viewer beside windows", run_viewer_beside_windows, env),

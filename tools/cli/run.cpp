@@ -192,11 +192,20 @@ QStringList alreadyAnswering(const Endpoints &ends)
 ///        that answers; otherwise an empty string.
 QString whoHolds(const Endpoints &ends)
 {
-    std::optional<QJsonObject> info;
+    AppInfoReply reply;
     if (!ends.local().isEmpty())
-        info = appInfoOverSocket(ends.local());
-    if ((!info || info->isEmpty()) && ends.port())
-        info = appInfoOverHttp(ends.port());
+        reply = askAppInfoOverSocket(ends.local());
+    if ((!reply.info || reply.info->isEmpty()) && ends.port()) {
+        const AppInfoReply overHttp = askAppInfoOverHttp(ends.port());
+        if (overHttp.answered)
+            reply = overHttp;
+    }
+    const std::optional<QJsonObject> &info = reply.info;
+    if (reply.answered && !info) {
+        return QStringLiteral("a Sonde application without app_info (built with an older Sonde "
+                              "and no Sonde::Gui), so sonde can't tell which build it is. Stop it "
+                              "first, or use another name or port.");
+    }
     if (!info || info->isEmpty())
         return { };
     QString holder = info->value(QStringLiteral("executable")).toString();
@@ -515,11 +524,21 @@ void start(const QJsonObject &config, const Project &project, bool build)
                   + errors.join(u'\n'));
             exitWith(1);
         }
-        const bool ready = (ends.local().isEmpty() || localSocketReady(ends.local()))
-                && (!ends.port() || ends.learnPort(pid));
-        if (ready) {
+        const bool local = ends.local().isEmpty() || localSocketReady(ends.local());
+        if (local && (!ends.port() || ends.learnPort(pid))) {
             ends.write(project.endpointFile());
             print(QStringLiteral("ready: ") + ends.describe().join(QStringLiteral(", ")));
+            return;
+        }
+        // Its local socket answers, but without app_info it can't say which port of the
+        // range it took (design 0156): ready on the socket alone.
+        if (local && !ends.local().isEmpty() && ends.withoutAppInfo()) {
+            ends.write(project.endpointFile());
+            print(QStringLiteral("ready: local socket ") + ends.local());
+            print(QStringLiteral("Its Sonde has no app_info (built with an older Sonde and no "
+                                 "Sonde::Gui), so sonde can't learn which port of %1 it took. "
+                                 "Give \"http\" a fixed port, or build it with a newer Sonde.")
+                          .arg(QStringLiteral("{instance}")));
             return;
         }
         process->waitForFinished(kCheckIntervalMs);
@@ -529,6 +548,12 @@ void start(const QJsonObject &config, const Project &project, bool build)
         hint = QStringLiteral(" If it computed another instance key than %1, \"executable\" may "
                               "not be the application's path; app_info shows the one it uses.")
                        .arg(ends.instance());
+    }
+    if (ends.withoutAppInfo()) {
+        hint += QStringLiteral(" A Sonde application answered on the range's ports, but without "
+                               "app_info (built with an older Sonde and no Sonde::Gui), so sonde "
+                               "can't tell whether it is this copy: give \"http\" a fixed port, "
+                               "or a \"local\" name, or build it with a newer Sonde.");
     }
     const QJsonValue given = config.value(QStringLiteral("readyTimeout"));
     print(QStringLiteral(
@@ -614,9 +639,13 @@ QStringList socketReport(const Endpoints &ends, std::optional<qint64> started)
         socket.abort();
         const QString who =
                 holder > 0 ? LocalName::describe(holder) : QStringLiteral("another process");
-        const std::optional<QJsonObject> info = appInfoOverSocket(name);
-        const bool answers = info && !info->isEmpty();
-        if (!answers) {
+        const AppInfoReply reply = askAppInfoOverSocket(name);
+        const bool answers = reply.info && !reply.info->isEmpty();
+        if (reply.answered && !reply.info) {
+            lines << QStringLiteral("local socket %1: held by %2, which answers, but has no "
+                                    "app_info: built with an older Sonde and no Sonde::Gui")
+                             .arg(quoted, who);
+        } else if (!answers) {
             lines << QStringLiteral("local socket %1: held by %2, which doesn't answer: it may be "
                                     "stopped in a debugger, paused, hung or busy")
                              .arg(quoted, who);

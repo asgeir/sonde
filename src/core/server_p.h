@@ -703,6 +703,11 @@ public:
                                               ToolProfile highest = ToolProfile::Full);
     /// @brief The instructions a session of @p profile gets.
     QString instructionsFor(ToolProfile profile) const;
+
+    /// @brief Adds app_info's fields that need more than Qt Core, such as the screens and
+    ///        focus, to @p info; set by Sonde::Gui (design 0156). Called on the server's
+    ///        thread.
+    std::function<void(QJsonObject &info)> moreAppInfo;
     /// @brief Sets @p result's "instructions" to those of @p profile, or removes it if
     ///        there are none.
     void putInstructions(QJsonObject &result, ToolProfile profile) const;

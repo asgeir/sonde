@@ -463,7 +463,7 @@ declare function signal_trace_stop(args: SignalTraceStopArgs): SondeResult;
 
 interface AppInfoArgs {
 }
-/** Application name/version, process id, Qt version, platform, screens, focus window and focused object. */
+/** Application name/version, pid, Qt version, endpoints; with a GUI, also platform, screens and focus. */
 declare function app_info(args?: AppInfoArgs): SondeResult;
 
 interface AppStatusArgs {

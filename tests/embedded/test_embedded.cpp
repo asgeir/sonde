@@ -85,6 +85,26 @@ TEST(Embedded, GivesItsInstructionsAndItsLog)
     server.stop();
 }
 
+TEST(Embedded, AppInfoSaysWhichCopyItIs)
+{
+    // Without Sonde::Gui (design 0156): what `sonde start` and `sonde status` ask for.
+    const std::string name = socketName("info");
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    const std::string info = sondeOutput(name, "call app_info --json");
+    EXPECT_NE(info.find("\"applicationName\":\"embedded-test\""), std::string::npos) << info;
+    EXPECT_NE(info.find("\"pid\":" + std::to_string(QCoreApplication::applicationPid())),
+              std::string::npos)
+            << info;
+    // The socket's server name: its full path on Unix.
+    EXPECT_NE(info.find(name + "\"}"), std::string::npos) << info;
+    EXPECT_NE(info.find("\"executable\":"), std::string::npos) << info;
+    EXPECT_EQ(info.find("\"screens\""), std::string::npos) << info;
+    server.stop();
+}
+
 TEST(Embedded, RunsOnAThreadOfItsOwnAndStops)
 {
     const std::string name = socketName("runs");

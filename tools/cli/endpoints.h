@@ -36,6 +36,21 @@ std::optional<QString> applicationPath(const QJsonObject &config, const QString 
 /// @brief Whether something accepts connections on port @p port of 127.0.0.1.
 bool httpReady(quint16 port);
 
+/// @brief What a Sonde server said when asked for app_info.
+struct AppInfoReply
+{
+    /// @brief Whether it answered the call at all: with app_info, or with an error, as a
+    ///        Sonde::Core or Sonde::Embedded application built before design 0156 does.
+    bool answered = false;
+    std::optional<QJsonObject> info; ///< app_info's structured result, if it had one.
+};
+
+/// @brief What the Sonde server on port @p port says when asked for app_info.
+AppInfoReply askAppInfoOverHttp(quint16 port);
+
+/// @brief What the Sonde server on local socket @p name says when asked for app_info.
+AppInfoReply askAppInfoOverSocket(const QString &name);
+
 /// @brief app_info's structured result from the Sonde server on port @p port, or nothing.
 std::optional<QJsonObject> appInfoOverHttp(quint16 port);
 
@@ -85,6 +100,9 @@ public:
     QString profile() const { return m_profile; }
     /// @brief The range `{instance}` chooses from, or nothing without `{instance}`.
     std::optional<std::pair<quint16, quint16>> portRange() const { return m_range; }
+    /// @brief Whether learnPort() found the application answering without app_info, so
+    ///        that it can't learn which port of the range it took (design 0156).
+    bool withoutAppInfo() const { return m_withoutAppInfo; }
 
 private:
     QString m_instance; ///< See instance().
@@ -94,6 +112,7 @@ private:
     QString m_profile; ///< See profile().
     std::optional<std::pair<quint16, quint16>> m_range; ///< See portRange().
     bool m_confirmed = false; ///< Whether a running copy said m_port is its port.
+    bool m_withoutAppInfo = false; ///< See withoutAppInfo().
 };
 
 /// @brief `sonde endpoint`: prints this checkout's endpoints, and writes endpoint.json.

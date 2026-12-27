@@ -3,6 +3,19 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **`sonde start` and `sonde status` work with an application that has Sonde::Embedded or
+  Sonde::Core without Sonde::Gui.** `app_info` is now in Sonde::Core, without the GUI's
+  fields, so `sonde start` learns which port of `{instance}` it took, and writes the
+  endpoint file that the other commands read. Before, it waited out its `readyTimeout` and
+  said the application wasn't listening, and `sonde status` said it didn't answer. With an
+  application built with an older Sonde, `sonde` says it has no `app_info`
+  ([Sonde::Embedded](docs/guide/without-qt.md#a-server-with-no-qt-sondeembedded),
+  design 0156).
+
 ## 1.27.0 (2026-12-26)
 
 ### Changed

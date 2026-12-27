@@ -232,7 +232,7 @@ Every tool, in one line each:
 
 | Tool | Purpose |
 |------|---------|
-| `app_info` | Application name and version, process id, Qt version, platform, screens, focused window and object, and where focus really is (`focus`); the session's `profile`, and whether keys from the background act inside Qt (`activateInsideQt`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
+| `app_info` | Application name and version, process id, Qt version; with Sonde::Gui, also platform, screens, focused window and object, and where focus really is (`focus`); the session's `profile`, and whether keys from the background act inside Qt (`activateInsideQt`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
 | `window_list` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
 | `window_screenshot` | An image of a window, or of one widget or Qt Quick item: PNG, or JPEG (`format`, `quality`) for photographs and gradients |

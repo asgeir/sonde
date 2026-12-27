@@ -1302,6 +1302,22 @@ TEST(LocalCalls, ToolsListsTheServersTools)
             << out;
 }
 
+TEST(LocalCalls, AServerWithoutAppInfoAnswersWithoutIt)
+{
+    // A Sonde::Core or Sonde::Embedded application built before design 0156: it answers, but
+    // has no app_info. The sessions on a worker thread answer while this one waits.
+    Sonde::Server server(Sonde::ServerThreading::WorkerThread);
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-no-app-info"));
+    ASSERT_TRUE(listenWithATool(server, name));
+    const AppInfoReply reply = askAppInfoOverSocket(name);
+    EXPECT_TRUE(reply.answered);
+    EXPECT_FALSE(reply.info.has_value());
+    // Nothing listening: no answer at all.
+    const AppInfoReply none = askAppInfoOverSocket(name + QStringLiteral("-none"));
+    EXPECT_FALSE(none.answered);
+    EXPECT_FALSE(none.info.has_value());
+}
+
 TEST(LocalCalls, CallCallsATool)
 {
     Sonde::Server server;

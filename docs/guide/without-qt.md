@@ -120,7 +120,9 @@ int main()
 - **Once per process:** Qt stays with the thread it first ran on, so after `stop()`,
   `start()` fails and says why. One EmbeddedServer runs at a time.
 - **What the agent sees:** the tools of Sonde::Core, and the state your threads show
-  through thread ports and snapshots. Stall detection is off: Qt's main thread here is
+  through thread ports and snapshots. `app_info` names the process, its executable and
+  where it listens, without the screens and focus of a GUI, so `sonde start` and `sonde
+  status` work with it as with a Qt application, `{instance}` included. Stall detection is off: Qt's main thread here is
   Sonde's own, which is never busy.
 - **Building it:** `SONDE_BUILD_EMBEDDED` (on by default). On Windows it needs
   `BUILD_SHARED_LIBS=ON`.

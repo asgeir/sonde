@@ -74,7 +74,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/shownactions_p.h`, `shownactions.cpp` | Private: the actions a widget shows, said by the Widgets integration, so `action_list` and ids reach actions owned outside the tree (KDE's `KActionCollection`); and whether an action is on screen now, said by `Sonde::Gui`, for a spec that matches several |
 | `src/core/sonde/schema.h` | `Sonde::Schema`: header-only helpers for building tool argument schemas (used by every built-in tool) |
 | `src/core/sonde/introspectiontools.h`, `introspectiontools.cpp` | `object_tree`, `object_inspect`, `object_set`, `object_invoke` |
-| `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff`, `app_status`, `app_stall_arm`, `app_freeze` (`installStateTools()`) |
+| `src/core/statetools.cpp` | `state_wait`, `state_snapshot`, `state_diff`, `app_info` (what needs only Qt Core, design 0156), `app_status`, `app_stall_arm`, `app_freeze` (`installStateTools()`) |
 | `src/core/freeze.cpp`, `freeze_p.h` | The wait of `app_freeze`, and its mark on the main thread, which the stalls source and `app_status` read (design 0063) |
 | `src/core/sonde/stalleventsource.h`, `stalleventsource.cpp`, `stalleventsource_p.h` | `StallEventSource`: a 100 ms timer that reports how late it fires, with stack samples of the stall; its private part is where the server starts and stops them |
 | `src/core/objectnames_p.h`, `objectnames.cpp` | `ObjectNames`: copies of the names of other threads' objects, each read on its own thread and followed through `objectNameChanged`, and `nameOf()`, which the tree, specs and traces read names through (design 0119) |
@@ -105,7 +105,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/signalspy.cpp`, `signalspy_p.h` | Qt's signal-spy callbacks, found at runtime, that put a trace's emissions in the order they began and nest what QML does for a signal inside it (designs 0086, 0095) |
 | `src/core/trace.cpp`, `trace_p.h` | `SONDE_TRACE`: every request and reply, one JSON line each, with the images saved beside it (design 0056) |
 | `src/gui/sonde/guiintegration.h`, `guiintegration.cpp`, `guiintegration_p.h` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test, also into a window drawn inside an object, design 0065) |
-| `src/gui/sonde/guitools.h`, `windowtools.cpp` | `app_info`, `window_list`, `window_resize`, `window_screenshot`, `object_at`, `layout_explain`, `installStandardTools()` |
+| `src/gui/sonde/guitools.h`, `windowtools.cpp` | `app_info`'s GUI fields, `window_list`, `window_resize`, `window_screenshot`, `object_at`, `layout_explain`, `installStandardTools()` |
 | `src/gui/overflowtools.cpp` | `layout_overflow`: the walk over the subtree, with `GuiIntegration::overflowFacts()` and `openPopups()` from the integrations (design 0017) |
 | `src/gui/actiontools.cpp` | `action_list`. It walks the tree *and* plain QObject children, because Qt Quick's tree shows only visual children, while an `Action` inside an Item is a plain child. It recognizes widget classes by name (`inherits("QMenu")`), so the Gui library doesn't link Widgets |
 | `src/gui/modeltools.cpp` | `model_read`, `model_locate`. Views are resolved to models, and cells to rectangles, through `GuiIntegration::model()` and `cellGeometry()` |
