@@ -14,6 +14,7 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
+#include <QtCore/QMetaEnum>
 #include <QtCore/QProcess>
 #include <QtCore/QTemporaryFile>
 #include <QtNetwork/QLocalServer>
@@ -446,6 +447,27 @@ QByteArray stackOf(qint64 pid)
             + gdb.readAllStandardError();
 }
 
+/// @brief What the test and the system say about @p child when it hasn't ended: Qt's
+///        state, the system's state of its pid (Z is a zombie, no line means gone) and the
+///        bytes still unread on its output.
+QByteArray processProbe(const QProcess &child)
+{
+    const qint64 pid = child.processId();
+    QProcess ps;
+    ps.start(QStringLiteral("ps"),
+             { QStringLiteral("-o"), QStringLiteral("pid=,stat=,ppid=,comm="), QStringLiteral("-p"),
+               QString::number(pid) });
+    QByteArray psLine = "(ps didn't run)";
+    if (ps.waitForStarted(5000) && ps.waitForFinished(5000))
+        psLine = ps.readAllStandardOutput().trimmed();
+    if (psLine.isEmpty())
+        psLine = "(no such process)";
+    const QByteArray qtState =
+            QMetaEnum::fromType<QProcess::ProcessState>().valueToKey(child.state());
+    return "\n--- probe: Qt state " + qtState + ", bytes unread "
+            + QByteArray::number(child.bytesAvailable()) + ", ps: " + psLine + "\n";
+}
+
 /// @brief How a run of the crashing program with handlers of its own ended.
 struct OrderedRun
 {
@@ -489,7 +511,8 @@ OrderedRun runOrdered(const QStringList &how, bool record)
     OrderedRun run;
     if (!finished) {
         // Read what it wrote and where it is, then end it: the failure shows both.
-        run.output = child.readAll() + stackOf(child.processId());
+        // The probe first: reading the output empties it.
+        run.output = processProbe(child) + child.readAll() + stackOf(child.processId());
         child.kill();
         (void)child.waitForFinished(5000);
         run.status = QStringLiteral("still running after 30 s; killed");
