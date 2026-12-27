@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Keep keys held down (0163)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Updates** | [0158](0158-input-for-an-application-without-qt-gui.md) (input for a surface) |
@@ -182,6 +183,30 @@ later key, mouse and wheel event to its window until it is let go.
 
 **When they go.** On `release`, last pressed first, one key-up a pump on a surface; when
 the window is closed or the surface removed; at the end of a `sonde run`.
+
+## Implementation notes
+
+All in "Keep keys held down (0163)" (2026-12-27).
+
+- **The reply's line** is `Keys still held: W, D (input_keys with release lets go).`
+  rather than `Held: W, D`: the reply of a tool that held nothing itself has to say what
+  the keys are and how to let them go. A Qt window's line names the window when keys are
+  held in more than one.
+- **A surface's replies are text,** as all of 0158's are, so they have no structured
+  `held`; the line and `window_list` say it. Qt's replies have `held`.
+- **Pressing a held key** (no `hold`) is a key-down and a key-up, and the key is no longer
+  held afterwards, on both sides: the key-up is the press's. Neither marks the second
+  key-down as auto-repeat.
+- **A modifier a surface doesn't know** ("Hyper+A") is now sent as a key named Hyper,
+  which `SDL_GetKeyFromName()` doesn't know, rather than refused: a chord's parts are
+  modifiers or keys, and several keys are allowed. On a Qt window it is still an error,
+  as `QKeySequence` doesn't parse it.
+- **On a Qt window,** a press of one chord, with no key held, still goes through
+  `QKeySequence` and its shortcut checks; a chord of several keys, a hold or a release
+  sends key events only, and `dryRun` refuses them. `release` with no keys and no window
+  lets go in every window, which is what `sonde run` calls for a hold that named none.
+- **The tool list's budget:** the two arguments took 93 bytes over it, won back by
+  shortening `input_keys`', `input_drag`'s and `state_wait`'s descriptions.
 
 ## References
 

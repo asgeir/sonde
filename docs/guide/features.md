@@ -92,6 +92,8 @@ for [the tour](using.md#the-tour).
   [driving the application](tools.md#driving-the-application))
 - **Keys and text,** with shortcuts that fire (`input_keys`, `input_text`;
   [driving the application](tools.md#driving-the-application))
+- **Keys held down,** several at once and across calls, to steer a game (`input_keys`'
+  `hold` and `release`; [driving the application](tools.md#driving-the-application))
 - **Which action a shortcut would trigger now,** or that two clash so that
   neither is, without pressing it (`input_keys`' `dryRun`;
   [which action](tools.md#which-action-does-a-shortcut-trigger))

@@ -83,6 +83,15 @@ check(caught === "RangeError", "caught " + caught);
 """, "deep.js", name="deep.js")
     check(status == 0, f"deep recursion is a RangeError, not a crash (status {status}): {err.strip()[-300:]}")
 
+    # Keys a script holds down and doesn't let go of are let go at its end (design 0163).
+    status, _, err = run_script(work, env, """
+const held = input_keys({ keys: "Shift+W", hold: true });
+check(held.text.includes("Keys still held: Shift, W"), "held");
+""", "hold.js", name="hold.js")
+    _, out, _ = sonde(work, env, "window_list")
+    check(status == 0 and '"held"' not in out,
+          f"sonde run lets go of the keys a script held (status {status}): {err.strip()[-300:]} {out[-300:]}")
+
     status, out, err = sonde(work, env, "state_wait",
                              '{"object": "#greetingLabel", "property": "text", "equals": "never", "timeoutMs": 0}')
     check(status == 4 and "Timed out" in out, f"sonde TOOL exits with 4 when a condition wasn't met (status {status})")

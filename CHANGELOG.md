@@ -3,6 +3,23 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **`input_keys` holds keys down,** with `"hold": true`, until a later call lets go with
+  `"release": true`, and a chord may have several keys, `"W+D"`: to steer a player
+  character, in a Qt window or a `Sonde::Surface`. Every input tool's reply says which keys
+  are still held, a held modifier is in later mouse and key events, and `sonde run` lets go
+  of a script's held keys at its end
+  ([tools.md](docs/guide/tools.md#driving-the-application)).
+
+### Changed
+
+- `input_keys` no longer requires `keys` (`release` without keys lets go of all), and the
+  descriptions of `input_keys`, `input_drag` and `state_wait` are shorter, to keep the tool
+  list within its budget.
+
 ## 1.28.0 (2026-12-27)
 
 ### Added

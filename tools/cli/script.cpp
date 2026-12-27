@@ -149,6 +149,7 @@ public:
             JS_FreeValue(m_ctx, value);
             status = runJobs(fileName);
         }
+        letGo();
         if (m_started) {
             try {
                 stop(findProject(m_options.config, m_options.app), true);
@@ -162,6 +163,24 @@ public:
     }
 
 private:
+    /// @brief Lets go of the keys the script held down and didn't release, so that none stays
+    ///        down in the application after it (design 0163). Quietly: it is tidying up.
+    void letGo()
+    {
+        for (const QJsonObject &where : std::as_const(m_heldIn)) {
+            QJsonObject args = where;
+            args.insert(QStringLiteral("release"), true);
+            try {
+                client().request(QStringLiteral("tools/call"),
+                                 { { QStringLiteral("name"), QStringLiteral("input_keys") },
+                                   { QStringLiteral("arguments"), args } });
+            } catch (const Exit &) { // NOLINT(bugprone-empty-catch): gone with the application
+            } catch (const std::exception &) { // NOLINT(bugprone-empty-catch): likewise
+            }
+        }
+        m_heldIn.clear();
+    }
+
     /// @brief The Runner of @p ctx.
     static Runner *of(JSContext *ctx) { return static_cast<Runner *>(JS_GetContextOpaque(ctx)); }
 
@@ -323,6 +342,17 @@ private:
                     ctx, "%s: the arguments must be an object, such as { object: \"#name\" }",
                     name.toUtf8().constData());
         }
+        if (name == QLatin1StringView("input_keys")
+            && args.object().value(QStringLiteral("hold")).toBool()) {
+            // Where it holds keys, a window or surface, for letGo().
+            QJsonObject where;
+            if (args.object().contains(QStringLiteral("window"))) {
+                where.insert(QStringLiteral("window"),
+                             args.object().value(QStringLiteral("window")));
+            }
+            if (!self->m_heldIn.contains(where))
+                self->m_heldIn.append(where);
+        }
         QJsonObject answer;
         try {
             const QJsonObject result =
@@ -418,6 +448,7 @@ private:
     JSContext *m_ctx = nullptr; ///< The script's realm.
     std::optional<Client> m_client; ///< See client().
     bool m_started = false; ///< Whether the script started the application and didn't stop it.
+    QList<QJsonObject> m_heldIn; ///< The windows where input_keys held keys down.
     std::optional<int> m_endStatus; ///< Set when the script was ended (see end()).
     QString m_endMessage; ///< Printed when it was.
 };

@@ -452,8 +452,8 @@ void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton bu
     p.pos = pos;
     const Injecting injecting;
     qt_handleMouseEvent(w, pos, w->mapToGlobal(pos), p.buttons,
-                        type == QEvent::MouseMove ? Qt::NoButton : button, type, mods,
-                        nextTimestamp(delta));
+                        type == QEvent::MouseMove ? Qt::NoButton : button, type,
+                        mods | heldModifiers(w), nextTimestamp(delta));
 }
 
 /// @brief After a mouse action with modifiers @p mods: releases their keys in @p w, as a
@@ -461,6 +461,8 @@ void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton bu
 ///        them (design 0092). A move wouldn't do: Qt drops one that goes nowhere.
 void dropModifiers(QWindow *w, Qt::KeyboardModifiers mods)
 {
+    if (w)
+        mods &= ~heldModifiers(w); // held by input_keys, until it lets go (design 0163)
     if (mods == Qt::NoModifier || !w)
         return;
     static constexpr std::array<std::pair<Qt::KeyboardModifier, int>, 4> keys{
@@ -894,7 +896,7 @@ bool wheelThroughQt(QWindow *w, const QPointF &pos, QPoint angle, Qt::KeyboardMo
     static const FlushEvents flush = lookUpFlushEvents();
     if (!wheel || !flush)
         return false;
-    wheel(w, pos, w->mapToGlobal(pos), QPoint(), angle, mods, Qt::NoScrollPhase);
+    wheel(w, pos, w->mapToGlobal(pos), QPoint(), angle, mods | heldModifiers(w), Qt::NoScrollPhase);
     flush(QEventLoop::AllEvents);
     return true;
 }
@@ -2171,7 +2173,7 @@ void mouseScroll(const ToolCall &call)
         // nothing.
         if (!wheelThroughQt(w, target->pos, angle, mods) && blocked.isEmpty()) {
             QWheelEvent ev(target->pos, w->mapToGlobal(target->pos), QPoint(), angle,
-                           pointer().buttons, mods, Qt::NoScrollPhase, false,
+                           pointer().buttons, mods | heldModifiers(w), Qt::NoScrollPhase, false,
                            Qt::MouseEventSynthesizedByApplication);
             ev.setTimestamp(static_cast<quint64>(nextTimestamp()));
             QCoreApplication::sendEvent(w, &ev);
@@ -2220,8 +2222,8 @@ void installMouseTools(Server &server)
             QStringLiteral("Move the pointer (hover) to a window coordinate or an object."),
             pointerSchema({ }), mouseMove);
     addTool(server, "input_drag", "Drag",
-            QStringLiteral("Press, move, release: for sliders, scrollbars, splitters, "
-                           "selections, dragging items. A drag the application starts (QDrag) "
+            QStringLiteral("Press, move, release: sliders, scrollbars, splitters, "
+                           "selections, items. A drag the application starts (QDrag) "
                            "is dropped at the end, except on Windows and macOS."),
             pointerSchema({
                     { QStringLiteral("toObject"),
@@ -2273,7 +2275,7 @@ bool Input::isWithin(const QObject *o, const QObject *ancestor)
 }
 
 QJsonObject Input::keyboardSchema(const QString &main, const QJsonObject &mainProperty,
-                                  const QJsonObject &extra)
+                                  const QJsonObject &extra, bool mainOptional)
 {
     QJsonObject props{
         { main, mainProperty },
@@ -2284,7 +2286,7 @@ QJsonObject Input::keyboardSchema(const QString &main, const QJsonObject &mainPr
     };
     for (auto it = extra.begin(); it != extra.end(); ++it)
         props.insert(it.key(), it.value());
-    return Schema::object(props, { main });
+    return Schema::object(props, mainOptional ? QStringList() : QStringList{ main });
 }
 
 ChangesBefore Input::changesBefore(const ToolCall &call, QWindow *w)
@@ -2295,6 +2297,87 @@ ChangesBefore Input::changesBefore(const ToolCall &call, QWindow *w)
     if (QObject *root = w ? Gui::objectForWindow(w) : nullptr)
         before.state = Detail::InputChanges::record({ root }, QStringLiteral("the window"));
     return before;
+}
+
+namespace {
+
+/// @brief The keys held down in each window (design 0163); a window that is gone is
+///        forgotten, with its keys.
+QList<std::pair<QPointer<QWindow>, QList<HeldKey>>> &heldByWindow()
+{
+    static QList<std::pair<QPointer<QWindow>, QList<HeldKey>>> held;
+    held.removeIf([](const auto &entry) { return entry.first.isNull(); });
+    return held;
+}
+
+/// @brief The modifier of the modifier key @p key; none for another key.
+Qt::KeyboardModifier modifierOf(int key)
+{
+    switch (key) {
+    case Qt::Key_Shift:
+        return Qt::ShiftModifier;
+    case Qt::Key_Control:
+        return Qt::ControlModifier;
+    case Qt::Key_Alt:
+        return Qt::AltModifier;
+    case Qt::Key_Meta:
+        return Qt::MetaModifier;
+    default:
+        return Qt::NoModifier;
+    }
+}
+
+} // namespace
+
+QList<HeldKey> Input::heldKeys(const QWindow *window)
+{
+    for (const auto &[w, keys] : std::as_const(heldByWindow())) {
+        if (w == window)
+            return keys;
+    }
+    return { };
+}
+
+void Input::setHeldKeys(QWindow *window, const QList<HeldKey> &keys)
+{
+    auto &held = heldByWindow();
+    held.removeIf([window](const auto &entry) { return entry.first == window; });
+    if (window && !keys.isEmpty())
+        held.append({ QPointer<QWindow>(window), keys });
+}
+
+QList<QWindow *> Input::windowsWithHeldKeys()
+{
+    QList<QWindow *> windows;
+    for (const auto &entry : std::as_const(heldByWindow()))
+        windows << entry.first.data();
+    return windows;
+}
+
+Qt::KeyboardModifiers Input::heldModifiers(const QWindow *window)
+{
+    Qt::KeyboardModifiers mods;
+    for (const HeldKey &k : heldKeys(window))
+        mods |= modifierOf(k.key);
+    return mods;
+}
+
+QString Input::heldLine()
+{
+    QStringList parts;
+    const auto &held = heldByWindow();
+    for (const auto &[w, keys] : held) {
+        QStringList names;
+        for (const HeldKey &k : keys)
+            names << k.name;
+        parts << (held.size() == 1 ? names.join(QStringLiteral(", "))
+                                   : QStringLiteral("%1 in %2")
+                                             .arg(names.join(QStringLiteral(", ")), windowText(w)));
+    }
+    if (parts.isEmpty())
+        return { };
+    return QStringLiteral("\nKeys still held: %1 (input_keys with release lets go).")
+            .arg(parts.join(QStringLiteral("; ")));
 }
 
 QString Input::windowText(QWindow *w)
@@ -2309,6 +2392,19 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
 {
     if (call.isFinished())
         return; // answered while a nested event loop ran (NestedLoopAnswer), or cancelled
+    // Every input tool's reply says which keys are still held (design 0163).
+    summary = [summary = std::move(summary)] { return summary() + heldLine(); };
+    fields = [fields = std::move(fields)] {
+        QJsonObject all = fields ? fields() : QJsonObject();
+        QJsonArray held;
+        for (const QWindow *w : windowsWithHeldKeys()) {
+            for (const HeldKey &k : heldKeys(w))
+                held.append(k.name);
+        }
+        if (!held.isEmpty())
+            all.insert(QStringLiteral("held"), held);
+        return all;
+    };
     const int settle = qBound(
             0, call.arguments().value(QStringLiteral("settleMs")).toInt(kDefaultSettleMs), 10000);
     const int maxWait = settle == 0 ? 0 : kMaxScrollWaitMs;

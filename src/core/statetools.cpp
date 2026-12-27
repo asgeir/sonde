@@ -1177,8 +1177,8 @@ void installWaitUntil(Server &server)
     def.title = QStringLiteral("Wait for a condition");
     def.description = QStringLiteral(
             "Wait until a condition holds, instead of sleeping: a property has a value (object and "
-            "property, with equals, notEquals or contains; with none of them, until it is true, "
-            "non-zero or non-empty), an object exists (exists), or none is left (gone).");
+            "property, with equals, notEquals or contains; with none, until truthy), an object "
+            "exists (exists), or none is left (gone).");
     def.inputSchema = Schema::object({
             { QStringLiteral("object"),
               Schema::property(JsonType::String, QStringLiteral("Object spec.")) },

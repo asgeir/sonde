@@ -174,7 +174,7 @@ supersedes it.
 | [0159](0159-several-applications-in-a-project.md) | Several applications in a project | Implemented | 2026-12-27 |
 | [0160](0160-a-port-method-that-returns-values.md) | A port method that returns values | Implemented | 2026-12-27 |
 | [0161](0161-a-compact-model-read.md) | A compact model_read | Implemented | 2026-12-27 |
-| [0163](0163-keys-held-down.md) | Keys held down | Accepted | |
+| [0163](0163-keys-held-down.md) | Keys held down | Implemented | 2026-12-27 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

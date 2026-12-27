@@ -15,9 +15,6 @@ Nothing: the next item is below.
 
 ## Next
 
-- **Keys held down** ([0163](design/0163-keys-held-down.md)): `input_keys` with `hold`
-  and `release`, and chords of several keys, so an agent can steer a game. Not started.
-
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): new runs, now
   that a run has [a report](../tests/tour-run/README.md#the-report). What the first runs

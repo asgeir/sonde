@@ -380,6 +380,100 @@ TEST_F(GuiTest, KeyPressAndShortcuts)
                         { QStringLiteral("window"), QStringLiteral("nope") } }));
 }
 
+/// @brief Logs the keys it gets, a press as the key and a release as its negative, and the
+///        modifiers of its last mouse press.
+class KeyPad : public QWidget
+{
+public:
+    QList<int> keys; ///< +key pressed, -key released.
+    Qt::KeyboardModifiers pressModifiers; ///< Of the last mouse press.
+
+protected:
+    /// @brief Logs the key pressed.
+    void keyPressEvent(QKeyEvent *e) override { keys << e->key(); }
+    /// @brief Logs the key let go.
+    void keyReleaseEvent(QKeyEvent *e) override { keys << -e->key(); }
+    /// @brief Notes the press's modifiers.
+    void mousePressEvent(QMouseEvent *e) override { pressModifiers = e->modifiers(); }
+};
+
+TEST_F(GuiTest, KeysHeldDownStayDownUntilLetGo)
+{
+    // Design 0163: two keys at once, left down across calls, and let go.
+    KeyPad pad;
+    pad.setObjectName(QStringLiteral("keypad"));
+    pad.setFocusPolicy(Qt::StrongFocus);
+    pad.resize(120, 80);
+    pad.show();
+    pad.activateWindow();
+    ASSERT_TRUE(QTest::qWaitForWindowActive(&pad, 2000));
+    pad.setFocus();
+    const QJsonObject inPad{ { QStringLiteral("window"), QStringLiteral("keypad") } };
+    const auto with = [&inPad](QJsonObject more) {
+        for (auto it = inPad.begin(); it != inPad.end(); ++it)
+            more.insert(it.key(), it.value());
+        return more;
+    };
+
+    QString t = text(QStringLiteral("input_keys"),
+                     with({ { QStringLiteral("keys"), QStringLiteral("W+D") },
+                            { QStringLiteral("hold"), true } }));
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Held W+D in "))) << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Keys still held: W, D (input_keys with release lets "
+                                          "go).")))
+            << t.toStdString();
+    EXPECT_EQ(pad.keys, (QList<int>{ Qt::Key_W, Qt::Key_D }));
+    bool listed = false;
+    const QJsonArray windows = call(QStringLiteral("window_list"))
+                                       .value(QStringLiteral("structuredContent"))
+                                       .toObject()
+                                       .value(QStringLiteral("windows"))
+                                       .toArray();
+    for (const auto &v : windows) {
+        if (v.toObject().value(QStringLiteral("objectName")) == QLatin1String("keypad")) {
+            listed = v.toObject().value(QStringLiteral("held"))
+                    == QJsonArray{ QStringLiteral("W"), QStringLiteral("D") };
+        }
+    }
+    EXPECT_TRUE(listed);
+
+    // A held Shift is in a click's modifiers, and outlasts it.
+    text(QStringLiteral("input_keys"),
+         with({ { QStringLiteral("keys"), QStringLiteral("Shift") },
+                { QStringLiteral("hold"), true } }));
+    t = text(QStringLiteral("input_click"),
+             with({ { QStringLiteral("x"), 20 }, { QStringLiteral("y"), 20 } }));
+    EXPECT_TRUE(pad.pressModifiers.testFlag(Qt::ShiftModifier));
+    EXPECT_EQ(QGuiApplication::keyboardModifiers(), Qt::ShiftModifier);
+    EXPECT_TRUE(t.contains(QStringLiteral("Keys still held: W, D, Shift"))) << t.toStdString();
+
+    // Letting go of one, then of one that isn't held, then of the rest, last first.
+    pad.keys.clear();
+    t = text(QStringLiteral("input_keys"),
+             with({ { QStringLiteral("keys"), QStringLiteral("W") },
+                    { QStringLiteral("release"), true } }));
+    EXPECT_EQ(pad.keys, (QList<int>{ -Qt::Key_W }));
+    EXPECT_TRUE(t.contains(QStringLiteral("Keys still held: D, Shift"))) << t.toStdString();
+    const QJsonObject r = call(QStringLiteral("input_keys"),
+                               with({ { QStringLiteral("keys"), QStringLiteral("Q") },
+                                      { QStringLiteral("release"), true } }));
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(QJsonDocument(r).toJson().contains("'Q' isn't held: D, Shift are"));
+    pad.keys.clear();
+    t = text(QStringLiteral("input_keys"), { { QStringLiteral("release"), true } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Released D, Shift in "))) << t.toStdString();
+    EXPECT_EQ(pad.keys, (QList<int>{ -Qt::Key_Shift, -Qt::Key_D }));
+    EXPECT_EQ(QGuiApplication::keyboardModifiers(), Qt::NoModifier);
+
+    // Several keys pressed at once, and a chord of several keys has no dry run.
+    pad.keys.clear();
+    text(QStringLiteral("input_keys"), with({ { QStringLiteral("keys"), QStringLiteral("A+S") } }));
+    EXPECT_EQ(pad.keys, (QList<int>{ Qt::Key_A, Qt::Key_S, -Qt::Key_S, -Qt::Key_A }));
+    EXPECT_TRUE(fails(QStringLiteral("input_keys"),
+                      with({ { QStringLiteral("keys"), QStringLiteral("A+S") },
+                             { QStringLiteral("dryRun"), true } })));
+}
+
 TEST_F(GuiTest, TypeText)
 {
     edit->clear();
