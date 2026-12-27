@@ -2,6 +2,7 @@
 /// @brief The input and window tools for a Surface, a window an application draws without
 ///        Qt GUI (design 0158): events delivered on the surface's thread, one per pump().
 
+#include "pngwriter_p.h"
 #include "server_p.h"
 #include "surfacetools_p.h"
 #include "threadport_p.h"
@@ -12,6 +13,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -167,6 +169,8 @@ struct Delivery
     std::mutex mutex; ///< Guards what follows.
     std::optional<SurfacePoint> start; ///< Where a mouse tool's aim was, in pixels.
     std::optional<SurfacePoint> end; ///< Where a drag's end was, in pixels.
+    std::optional<Values> firstNow; ///< The surface's now() at the first event.
+    std::optional<Values> lastNow; ///< Its now() at the last.
     bool abandoned = false; ///< The call gave up on it: no further step runs.
     std::size_t started = 0; ///< Steps started on the port's thread.
     std::vector<StepDone> done; ///< Steps finished, with their events.
@@ -655,6 +659,28 @@ std::optional<QString> placeSteps(PortState &port, const std::string &surface,
     return std::nullopt;
 }
 
+/// @brief Surface @p surface's now(), if it has one and it doesn't throw. On its thread.
+std::optional<Values> nowOf(PortState &port, const std::string &surface)
+{
+    std::optional<Values> now;
+    (void)port.withSurface(surface, [&](const Surface &s) {
+        if (s.now)
+            now = s.now();
+    });
+    return now;
+}
+
+/// @brief @p values as "frame=120, tick=300".
+QString valuesText(const Values &values)
+{
+    QStringList parts;
+    for (const auto &[key, value] : values) {
+        parts << QStringLiteral("%1=%2").arg(QString::fromStdString(key),
+                                             toVariant(value).toString());
+    }
+    return parts.join(QStringLiteral(", "));
+}
+
 /// @brief Runs step @p index of @p delivery on @p port's thread, then queues the next, which
 ///        runs in the next pump(); after the last, or a failure, calls @p finished on the
 ///        server's thread. The first step of a mouse tool finds where it aims (placeSteps()).
@@ -698,7 +724,11 @@ void runStep(const std::shared_ptr<PortState> &port, const std::string &surface,
                                 }
                                 if (delivered.outcome == Outcome::Threw)
                                     done.error = delivered.error;
+                                const std::optional<Values> now = nowOf(*port, surface);
                                 const std::scoped_lock lock(delivery->mutex);
+                                if (delivery->done.empty())
+                                    delivery->firstNow = now;
+                                delivery->lastNow = now;
                                 delivery->done.push_back(std::move(done));
                             }
                             if (index + 1 == delivery->steps.size()) {
@@ -766,6 +796,15 @@ ToolResult reply(const QString &surface, const Planned &planned, const Delivery 
             text += QStringLiteral(" Its input function threw on: %1.")
                             .arg(threw.join(QStringLiteral(", ")));
         }
+    }
+    if (delivery.firstNow && delivery.lastNow) {
+        const QString first = valuesText(*delivery.firstNow);
+        const QString last = valuesText(*delivery.lastNow);
+        text += first == last
+                ? QStringLiteral(" The application's clock: %1.").arg(last)
+                : QStringLiteral(" The application's clock: %1 at the first event, %2 at the "
+                                 "last.")
+                          .arg(first, last);
     }
     text += QStringLiteral(" Sonde can't see where in the application an event went: check "
                            "its effect in the surface's port objects.");
@@ -1018,6 +1057,227 @@ void listSurfaces(const ToolCall &call, Server &server)
         QTimer::singleShot(limit, call.context(), answer);
 }
 
+/// @brief What window_screenshot gets from a surface's thread.
+struct Shot
+{
+    std::mutex mutex; ///< Guards what follows.
+    RgbaImage frame; ///< The frame, rows top first, in device pixels.
+    SurfaceSize size; ///< The surface's size when it gave the frame.
+    std::optional<QString> failed; ///< Why there is no frame.
+};
+
+/// @brief @p frame as an image, rows top first; none, with @p error, if its pixels don't
+///        match its size.
+std::optional<RgbaImage> imageOf(SurfaceFrame frame, QString *error)
+{
+    const auto w = static_cast<std::size_t>(std::max(0, frame.width));
+    const auto h = static_cast<std::size_t>(std::max(0, frame.height));
+    if (w == 0 || h == 0 || frame.rgba.size() != w * h * 4U) {
+        *error = QStringLiteral("The surface's frame has %1 bytes for %2 × %3 pixels, not 4 a "
+                                "pixel")
+                         .arg(frame.rgba.size())
+                         .arg(frame.width)
+                         .arg(frame.height);
+        return std::nullopt;
+    }
+    RgbaImage image{ frame.width, frame.height, std::move(frame.rgba) };
+    if (frame.bottomUp) {
+        const std::size_t row = w * 4U;
+        const auto rowAt = [&image, row](std::size_t y) {
+            return image.pixels.begin() + static_cast<std::ptrdiff_t>(y * row);
+        };
+        for (std::size_t y = 0; y < h / 2; ++y)
+            std::swap_ranges(rowAt(y), rowAt(y + 1), rowAt(h - 1 - y));
+    }
+    return image;
+}
+
+/// How many pumps window_screenshot asks a surface for a frame before it gives up.
+constexpr int kFrameAsks = 10;
+
+/// @brief Asks surface @p surface of @p port for a frame, in this pump and, while it has
+///        none, in each of the next ones, up to kFrameAsks; then calls @p finished on the
+///        server's thread.
+void askFrame(const std::shared_ptr<PortState> &port, const std::string &surface, int ask,
+              const std::shared_ptr<PortRequestState> &request, const std::shared_ptr<Shot> &shot,
+              const std::shared_ptr<HomeLink> &home, const std::function<void()> &finished)
+{
+    const auto fail = [shot, home, finished](QString why) {
+        {
+            const std::scoped_lock lock(shot->mutex);
+            shot->failed = std::move(why);
+        }
+        home->post(finished);
+    };
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): as object_invoke's post()
+    const bool posted = port->post(
+            { [=] {
+                 if (ask == 0 && !request->start())
+                     return; // the call gave up on it
+                 bool given = false;
+                 bool hasFrame = false;
+                 SurfaceFrame frame;
+                 SurfaceSize size;
+                 const auto used = port->withSurface(surface, [&](const Surface &s) {
+                     hasFrame = static_cast<bool>(s.frame);
+                     if (!hasFrame)
+                         return;
+                     size = s.size ? s.size() : SurfaceSize();
+                     given = s.frame(frame);
+                 });
+                 using Outcome = PortState::SurfaceCall::Outcome;
+                 if (used.outcome == Outcome::Removed) {
+                     fail(QStringLiteral("The surface was removed"));
+                     return;
+                 }
+                 if (used.outcome == Outcome::Threw) {
+                     fail(QStringLiteral("Its frame function threw: %1")
+                                  .arg(QString::fromStdString(used.error)));
+                     return;
+                 }
+                 if (!hasFrame) {
+                     fail(QStringLiteral("The surface gives no frames: it has no frame "
+                                         "function. Aim by its spaces and places "
+                                         "(window_list)."));
+                     return;
+                 }
+                 if (!given) {
+                     if (ask + 1 < kFrameAsks) {
+                         askFrame(port, surface, ask + 1, request, shot, home, finished);
+                         return;
+                     }
+                     fail(QStringLiteral("The surface gave no frame in %1 pumps of its thread")
+                                  .arg(kFrameAsks));
+                     return;
+                 }
+                 QString invalid;
+                 auto image = imageOf(std::move(frame), &invalid);
+                 if (!image) {
+                     fail(invalid);
+                     return;
+                 }
+                 {
+                     const std::scoped_lock lock(shot->mutex);
+                     shot->frame = std::move(*image);
+                     shot->size = size;
+                 }
+                 home->post(finished);
+             },
+              [fail] { fail(QStringLiteral("The surface's thread has ended")); } });
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+    if (!posted)
+        fail(QStringLiteral("The surface's thread has ended"));
+}
+
+/// @brief window_screenshot's reply: @p shot's frame scaled to the surface's logical pixels,
+///        or smaller to fit @p maxSize, as a PNG, and how its pixels map to the surface's.
+ToolResult screenshotReply(const QString &surface, const Shot &shot, int maxSize)
+{
+    if (shot.failed)
+        return ToolResult::error(*shot.failed);
+    // Without a size, the frame's own pixels are the surface's.
+    const double logicalW = shot.size.width > 0 ? shot.size.width : shot.frame.width;
+    const double logicalH = shot.size.height > 0 ? shot.size.height : shot.frame.height;
+    const double scale = std::min(1.0, maxSize / std::max(logicalW, logicalH));
+    const int w = std::max(1, static_cast<int>(std::lround(logicalW * scale)));
+    const int h = std::max(1, static_cast<int>(std::lround(logicalH * scale)));
+    const QByteArray png = encodePng(scaledImage(shot.frame, w, h));
+    if (png.isEmpty())
+        return ToolResult::error(QStringLiteral("Encoding the image failed"));
+    const QString mapping = scale == 1.0
+            ? QStringLiteral("Image pixels are the surface's logical pixels, which input_* "
+                             "takes.")
+            : QStringLiteral("Surface pixel = (px / %1, py / %1) for image pixel (px, py).")
+                      .arg(scale);
+    const QString hint = scale < 1.0 && maxSize < 1568
+            ? QStringLiteral("\nScaled to %1%: pass maxSize (up to 1568) for detail.")
+                      .arg(std::lround(scale * 100))
+            : QString();
+    return ToolResult()
+            .addImage(png, QStringLiteral("image/png"))
+            .addText(QStringLiteral("Surface '%1', %2x%3 px, from a frame of %4x%5 device "
+                                    "pixels. %6")
+                             .arg(surface)
+                             .arg(w)
+                             .arg(h)
+                             .arg(shot.frame.width)
+                             .arg(shot.frame.height)
+                             .arg(mapping)
+                     + hint);
+}
+
+/// @brief window_screenshot for a surface: its frame, read on its thread.
+void screenshotSurface(const ToolCall &call, Server &server)
+{
+    const QJsonObject args = call.arguments();
+    QString error;
+    const auto found = findSurface(args.value(QStringLiteral("window")).toString(), &error);
+    if (!found) {
+        call.finish(ToolResult::error(error));
+        return;
+    }
+    if (args.contains(QStringLiteral("object"))) {
+        call.finish(ToolResult::error(QStringLiteral("A surface's screenshot is the whole "
+                                                     "surface: no object to crop to")));
+        return;
+    }
+    if (args.value(QStringLiteral("format")).toString() == QLatin1String("jpeg")) {
+        call.finish(ToolResult::error(QStringLiteral("A surface's screenshot is a PNG")));
+        return;
+    }
+    const int maxSize = std::clamp(args.value(QStringLiteral("maxSize")).toInt(1024), 64, 8192);
+    const auto shot = std::make_shared<Shot>();
+    const auto request = std::make_shared<PortRequestState>();
+    const QString surface = QString::fromStdString(found->name);
+    const auto finished = [call, shot, surface, maxSize] {
+        if (call.isFinished())
+            return;
+        const std::scoped_lock lock(shot->mutex);
+        call.finish(screenshotReply(surface, *shot, maxSize));
+    };
+    askFrame(found->port, found->name, 0, request, shot, ServerPrivate::get(&server)->homeLink,
+             finished);
+    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
+    if (limit <= std::chrono::milliseconds::zero())
+        return;
+    QTimer::singleShot(
+            limit, call.context(),
+            [call, request, limit, surface, thread = QString::fromStdString(found->port->name)] {
+                if (call.isFinished())
+                    return;
+                const QString seconds =
+                        QString::number(static_cast<double>(limit.count()) / 1000.0, 'f', 1);
+                call.fail(request->abandon() ? QStringLiteral("Thread %1, which shows surface "
+                                                              "'%2', didn't pump its port within "
+                                                              "%3 s: no frame.")
+                                                       .arg(thread, surface, seconds)
+                                             : QStringLiteral("Surface '%1' gave no frame within "
+                                                              "%2 s.")
+                                                       .arg(surface, seconds));
+            });
+}
+
+/// @brief Adds window_screenshot for surfaces, unless the server has it.
+void addScreenshot(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("window_screenshot");
+    if (server.hasTool(def.name))
+        return;
+    def.title = QStringLiteral("Screenshot");
+    def.description = QStringLiteral("Capture a surface's last frame as a PNG, in its logical "
+                                     "pixels.");
+    def.inputSchema = Schema::object({
+            { QStringLiteral("window"),
+              Schema::property(JsonType::String,
+                               QStringLiteral("Surface; may be left out if there is one.")) },
+            { QStringLiteral("maxSize"),
+              Schema::property(JsonType::Integer, QStringLiteral("Longest edge.")) },
+    });
+    def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
+    server.addAsyncTool(def, [&server](const ToolCall &call) { screenshotSurface(call, server); });
+}
+
 /// @brief Adds window_list for surfaces, unless the server has it.
 void addWindowList(Server &server)
 {
@@ -1121,6 +1381,7 @@ void addSurfaceTools(Server &server)
                                       QStringLiteral("Notches; positive scrolls right.")) } });
     addKeyboardTools(server);
     addWindowList(server);
+    addScreenshot(server);
 }
 
 } // namespace

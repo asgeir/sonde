@@ -5,7 +5,7 @@
 | **Status** | Accepted |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
-| **Implemented in** | "Give a surface the mouse tools (0158)", "Give a surface the keyboard tools (0158)" and "Aim at a surface's spaces and places (0158)" (2026-12-27), in part |
+| **Implemented in** | "Give a surface the mouse tools (0158)", "Give a surface the keyboard tools (0158)", "Aim at a surface's spaces and places (0158)" and "Give a surface's frames and clock (0158)" (2026-12-27), in part |
 | **Related** | [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde::Embedded), [0062](0062-threads-without-an-event-loop.md) (thread ports), [0004](0004-gui-integrations-and-input.md) (how input reaches a Qt application), [0099](0099-what-input-did.md) and [0130](0130-what-an-input-changed.md) (what an input's reply says), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`), [0156](0156-app-info-without-a-gui.md) (`app_info` without a GUI) |
 
 ## Summary
@@ -281,8 +281,18 @@ D1 B and C, D2 B and C, D3 B and C, D4 B and C, D5 B and C, D6 B, above.
   `SDL_GetKeyFromName("Ctrl")` knows no such key, and that Dear ImGui reads a chord's
   modifiers from the key event's `mod`, which the guide's example now sets
   ([rough edges](../rough-edges.md)).
-- Left: the frame function and `window_screenshot` (D5), and the frame, tick and changes in
-  the reply (D6).
+- **`window_screenshot` and the clock came fourth,** in "Give a surface's frames and clock
+  (0158)" (2026-12-27). `Surface::frame` fills a `SurfaceFrame`, RGBA in device pixels with
+  `bottomUp` for `glReadPixels()`. Sonde calls it in a pump, which in a game is usually
+  before it draws, so it may return false: Sonde asks again in each of the next pumps, up to
+  10, and the game reads its back buffer before the next swap and gives it then. Sonde::Core
+  has no Qt GUI, so `src/core/pngwriter.cpp` scales the frame to the surface's logical
+  pixels with a box filter and writes the PNG itself, through `qCompress()`; it leaves the
+  alpha out, which a back buffer often has at 0. `object` and `format: jpeg` are refused.
+  `Surface::now` gives the application's clock as `Values`, which a reply gives at the first
+  event and the last.
+- Left: what changed in the port's objects, and what was logged, in the reply (D6, as 0130
+  and 0131 do).
 - **The tools stay once added.** The design removed them with the last surface; they stay,
   as `model_read` does after the first port object with rows, since a tool list that
   changes as a game opens and closes its window makes clients read it again. With no

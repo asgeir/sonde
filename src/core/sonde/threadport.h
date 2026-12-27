@@ -229,6 +229,17 @@ struct SurfacePlace
     double height = 0; ///< Its height.
 };
 
+/// @brief A frame a Surface drew, for window_screenshot (design 0158): 8-bit RGBA pixels, in
+///        device pixels.
+struct SurfaceFrame
+{
+    int width = 0; ///< Device pixels.
+    int height = 0; ///< Device pixels.
+    std::vector<std::uint8_t> rgba = { }; ///< width × height × 4 bytes; alpha is ignored.
+    /// @brief Whether the rows go from the bottom up, as glReadPixels() gives them.
+    bool bottomUp = false;
+};
+
 /// @brief A window an application draws itself, without Qt GUI, such as a game's SDL window
 ///        (design 0158): its size, and a way to take input events. With one, the input tools
 ///        (input_click, input_drag, ...) and window_list work as in a Qt application. Sonde
@@ -246,6 +257,14 @@ struct Surface
     /// @brief Optional: the places on the surface now, which the tools aim at with "object"
     ///        and window_list lists.
     std::function<std::vector<SurfacePlace>()> places = { };
+    /// @brief Optional: fills @p frame with a frame drawn, for window_screenshot; returns
+    ///        false if it has none yet, and Sonde asks again in each of the next pumps, up
+    ///        to 10. So a game that pumps before it draws can note the ask, read its back
+    ///        buffer before the next swap, and give that frame at the next ask.
+    std::function<bool(SurfaceFrame &frame)> frame = { };
+    /// @brief Optional: the application's own clock now, such as its frame and tick; an
+    ///        input's reply gives it at the first event and at the last.
+    std::function<Values()> now = { };
 };
 
 /// @brief A way into a thread without an event loop (design 0062). Made on the thread, which
