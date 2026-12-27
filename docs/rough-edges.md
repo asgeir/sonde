@@ -20,8 +20,9 @@ engine in plain C++ with Sonde::Embedded.
   two programs, a sandbox and a roguelike, and `.sonde/config.json` names one `run`. To
   check the roguelike, its `build` and `run` were edited by hand and put back after.
   `--config PATH` can name a second configuration, but both keep their pid and log in the
-  same `.sonde/state/`, so starting one stops the other. A fix: several named
-  applications in the configuration, and `sonde start NAME`; it needs a design.
+  same `.sonde/state/`, so starting one stops the other. To be fixed by
+  [0159](design/0159-several-applications-in-a-project.md): named applications under
+  `"apps"`, each with its own state, picked with `--app NAME`.
 - **2026-12-27: a port method returns one plain value, so it can't say "false,
   because…".** From Mote's list: `lua.reload` is to return false and the error, but
   `PortMethod::call` returns a `Value`, so a failed reload throws, and the agent reads
