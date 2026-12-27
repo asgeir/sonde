@@ -12,6 +12,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
 
+#include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -156,13 +157,15 @@ struct Delivery
     std::optional<QString> failed; ///< Why it stopped before the last step.
 };
 
-/// @brief What a mouse tool's arguments make: the steps, and the point they aim at.
+/// @brief What a tool's arguments make: the steps, and what the reply calls them.
 struct Planned
 {
     std::vector<Step> steps; ///< In order.
-    double x = 0; ///< Where it starts, in the surface's logical pixels.
+    double x = 0; ///< Where a mouse tool starts, in the surface's logical pixels.
     double y = 0; ///< Likewise.
+    bool aimed = false; ///< A mouse tool's: x, y is checked against the surface's size.
     std::optional<std::pair<double, double>> end; ///< A drag's end.
+    QString heading; ///< What was done, for the reply: "Clicked at (10, 20)".
 };
 
 /// @brief An event of @p kind at @p x, @p y, with @p mods' modifiers.
@@ -189,7 +192,7 @@ std::optional<Planned> planDrag(const QJsonObject &args, Planned p, InputEvent p
 
 /// @brief The steps of @p tool, from @p args. @return std::nullopt, with @p error, if they
 ///        aren't valid.
-std::optional<Planned> plan(const QString &tool, const QJsonObject &args, QString *error)
+std::optional<Planned> planMouse(const QString &tool, const QJsonObject &args, QString *error)
 {
     if (args.contains(QStringLiteral("object"))) {
         *error = QStringLiteral("This application's surfaces aim by x and y only: it names no "
@@ -204,6 +207,7 @@ std::optional<Planned> plan(const QString &tool, const QJsonObject &args, QStrin
     Planned p;
     p.x = args.value(QStringLiteral("x")).toDouble();
     p.y = args.value(QStringLiteral("y")).toDouble();
+    p.aimed = true;
     InputEvent mods;
     if (!setModifiers(args.value(QStringLiteral("modifiers")), mods, error))
         return std::nullopt;
@@ -304,6 +308,200 @@ std::optional<Planned> planDrag(const QJsonObject &args, Planned p, InputEvent p
     return p;
 }
 
+/// @brief The steps of mouse tool @p tool, from @p args, with the reply's heading.
+std::optional<Planned> plan(const QString &tool, const QJsonObject &args, QString *error)
+{
+    auto p = planMouse(tool, args, error);
+    if (!p)
+        return p;
+    QString verb = QStringLiteral("Moved");
+    if (tool == QLatin1String("input_click")) {
+        verb = QStringLiteral("Clicked");
+    } else if (tool == QLatin1String("input_drag")) {
+        verb = QStringLiteral("Dragged");
+    } else if (tool == QLatin1String("input_scroll")) {
+        verb = QStringLiteral("Scrolled");
+    }
+    p->heading = QStringLiteral("%1 at (%2, %3)").arg(verb).arg(p->x).arg(p->y);
+    if (p->end)
+        p->heading += QStringLiteral(" to (%1, %2)").arg(p->end->first).arg(p->end->second);
+    return p;
+}
+
+/// @brief A key's name as an InputEvent gives it: a letter upper case, a name capitalised,
+///        and Qt's short names in full ("Esc" is "Escape"), as SDL_GetKeyFromName() takes them.
+QString keyName(QString key)
+{
+    static const std::array<std::pair<QLatin1StringView, QLatin1StringView>, 6> aliases{
+        { { QLatin1StringView("esc"), QLatin1StringView("Escape") },
+          { QLatin1StringView("pgup"), QLatin1StringView("PageUp") },
+          { QLatin1StringView("pgdown"), QLatin1StringView("PageDown") },
+          { QLatin1StringView("del"), QLatin1StringView("Delete") },
+          { QLatin1StringView("ins"), QLatin1StringView("Insert") },
+          { QLatin1StringView("enter"), QLatin1StringView("Return") } }
+    };
+    for (const auto &[from, to] : aliases) {
+        if (key.compare(from, Qt::CaseInsensitive) == 0)
+            return to;
+    }
+    if (key.size() == 1)
+        return key.toUpper();
+    if (key == key.toLower())
+        key.replace(0, 1, key.at(0).toUpper());
+    return key;
+}
+
+/// @brief The modifier @p name names, as a key's name ("Ctrl"), set on @p event; empty if
+///        it isn't one.
+QString modifierKey(const QString &name, InputEvent &event)
+{
+    const QString m = name.toLower();
+    if (m == QLatin1String("ctrl") || m == QLatin1String("control")) {
+        event.control = true;
+        return QStringLiteral("Ctrl");
+    }
+    if (m == QLatin1String("shift")) {
+        event.shift = true;
+        return QStringLiteral("Shift");
+    }
+    if (m == QLatin1String("alt") || m == QLatin1String("option")) {
+        event.alt = true;
+        return QStringLiteral("Alt");
+    }
+    if (m == QLatin1String("meta") || m == QLatin1String("cmd") || m == QLatin1String("command")) {
+        event.meta = true;
+        return QStringLiteral("Meta");
+    }
+    return { };
+}
+
+/// @brief Adds to @p steps one chord, such as "Ctrl+S": its modifiers down, the key down,
+///        held @p frames pumps, the key up and the modifiers up, one event a pump, each with
+///        the chord's modifiers. @return false, with @p error, if it isn't one.
+bool planChord(const QString &chord, int frames, std::vector<Step> &steps, QString *error)
+{
+    QString keyPart = chord;
+    QStringList modifiers;
+    // "Ctrl++" is Ctrl and the + key; "+" alone is the + key.
+    if (chord.size() > 1 && chord.endsWith(QLatin1String("++"))) {
+        keyPart = QStringLiteral("+");
+        modifiers = chord.chopped(2).split(QLatin1Char('+'));
+    } else if (chord != QLatin1String("+")) {
+        modifiers = chord.split(QLatin1Char('+'));
+        keyPart = modifiers.takeLast();
+    }
+    keyPart = keyPart.trimmed();
+    if (keyPart.isEmpty()) {
+        *error = QStringLiteral("'%1' has no key").arg(chord);
+        return false;
+    }
+    InputEvent held;
+    QStringList modifierKeys;
+    for (const QString &m : modifiers) {
+        const QString k = modifierKey(m.trimmed(), held);
+        if (k.isEmpty()) {
+            *error = QStringLiteral("Unknown modifier '%1' in '%2': Ctrl, Shift, Alt or Meta")
+                             .arg(m.trimmed(), chord);
+            return false;
+        }
+        modifierKeys << k;
+    }
+    const auto key = [&held](InputEvent::Kind kind, const QString &name) {
+        InputEvent e = held;
+        e.kind = kind;
+        e.key = name.toStdString();
+        return e;
+    };
+    for (const QString &m : modifierKeys)
+        steps.emplace_back(key(InputEvent::Kind::KeyDown, m));
+    steps.emplace_back(key(InputEvent::Kind::KeyDown, keyName(keyPart)));
+    holdFor(steps, frames);
+    steps.emplace_back(key(InputEvent::Kind::KeyUp, keyName(keyPart)));
+    for (auto m = modifierKeys.crbegin(); m != modifierKeys.crend(); ++m)
+        steps.emplace_back(key(InputEvent::Kind::KeyUp, *m));
+    return true;
+}
+
+/// @brief Refuses the Qt tools' arguments that a surface can't honour.
+bool refuseQtOnly(const QJsonObject &args, QString *error)
+{
+    if (args.contains(QStringLiteral("object"))) {
+        *error = QStringLiteral("A surface takes keys where the application has its focus: it "
+                                "names no objects to focus");
+        return true;
+    }
+    if (args.value(QStringLiteral("dryRun")).toBool()) {
+        *error = QStringLiteral("Sonde can't tell what a key would do in a surface: no dryRun");
+        return true;
+    }
+    return false;
+}
+
+/// @brief input_keys' steps: each chord of the sequence, @p repeat times.
+std::optional<Planned> planKeys(const QJsonObject &args, QString *error)
+{
+    if (refuseQtOnly(args, error))
+        return std::nullopt;
+    const QString keys = args.value(QStringLiteral("keys")).toString().trimmed();
+    if (keys.isEmpty()) {
+        *error = QStringLiteral("Give keys, such as 'Space' or 'Ctrl+S'");
+        return std::nullopt;
+    }
+    const int repeat = args.value(QStringLiteral("repeat")).toInt(1);
+    const int frames = args.value(QStringLiteral("frames")).toInt(1);
+    if (repeat < 1 || repeat > 100 || frames < 1 || frames > 600) {
+        *error = QStringLiteral("repeat is from 1 to 100, and frames from 1 to 600");
+        return std::nullopt;
+    }
+    Planned p;
+    for (int r = 0; r < repeat; ++r) {
+        // A sequence's chords are parted by a comma and a space, as in QKeySequence.
+        for (const QString &chord : keys.split(QLatin1String(", "))) {
+            if (!planChord(chord.trimmed(), frames, p.steps, error))
+                return std::nullopt;
+        }
+    }
+    p.heading = repeat == 1 ? QStringLiteral("Pressed '%1'").arg(keys)
+                            : QStringLiteral("Pressed '%1' %2 times").arg(keys).arg(repeat);
+    return p;
+}
+
+/// @brief input_text's steps: a text event for each run of text, and Return and Tab pressed
+///        for a newline and a tab.
+std::optional<Planned> planText(const QJsonObject &args, QString *error)
+{
+    if (refuseQtOnly(args, error))
+        return std::nullopt;
+    const QString text = args.value(QStringLiteral("text")).toString();
+    if (text.isEmpty() || text.size() > 10000) {
+        *error = QStringLiteral("Give text, at most 10000 characters");
+        return std::nullopt;
+    }
+    Planned p;
+    QString run;
+    const auto flush = [&] {
+        if (run.isEmpty())
+            return;
+        InputEvent e;
+        e.kind = InputEvent::Kind::Text;
+        e.text = run.toStdString();
+        p.steps.emplace_back(e);
+        run.clear();
+    };
+    for (const QChar c : text) {
+        if (c == QLatin1Char('\n') || c == QLatin1Char('\t')) {
+            flush();
+            planChord(c == QLatin1Char('\n') ? QStringLiteral("Return") : QStringLiteral("Tab"), 1,
+                      p.steps, error);
+        } else {
+            run += c;
+        }
+    }
+    flush();
+    p.heading = QStringLiteral("Typed %1 characters").arg(text.size());
+    return p;
+}
+
 /// @brief The name of @p kind, for a reply.
 QString kindName(InputEvent::Kind kind)
 {
@@ -326,13 +524,39 @@ QString kindName(InputEvent::Kind kind)
     return { };
 }
 
+/// @brief Why @p aim isn't a point of surface @p surface of @p port; none if it is. On the
+///        port's thread.
+std::optional<QString> checkAim(PortState &port, const std::string &surface,
+                                std::pair<double, double> aim)
+{
+    const auto [x, y] = aim;
+    SurfaceSize size;
+    const auto sized = port.surfaceSize(surface, size);
+    using Outcome = PortState::SurfaceCall::Outcome;
+    if (sized.outcome == Outcome::Removed)
+        return QStringLiteral("The surface was removed");
+    if (sized.outcome == Outcome::Threw) {
+        return QStringLiteral("Its size function threw: %1")
+                .arg(QString::fromStdString(sized.error));
+    }
+    if (x < 0 || y < 0 || x >= size.width || y >= size.height) {
+        return QStringLiteral("(%1, %2) is outside the surface, which is %3 × %4 logical pixels")
+                .arg(x)
+                .arg(y)
+                .arg(size.width)
+                .arg(size.height);
+    }
+    return std::nullopt;
+}
+
 /// @brief Runs step @p index of @p steps on @p port's thread, then queues the next, which
 ///        runs in the next pump(); after the last, or a failure, calls @p finished on the
-///        server's thread. The first step checks the point against the surface's size.
+///        server's thread. The first step checks @p aim, if any, against the surface's size.
 void runStep(const std::shared_ptr<PortState> &port, const std::string &surface,
-             const std::shared_ptr<const std::vector<Step>> &steps, std::size_t index, double x,
-             double y, const std::shared_ptr<Delivery> &delivery,
-             const std::shared_ptr<HomeLink> &home, const std::function<void()> &finished)
+             const std::shared_ptr<const std::vector<Step>> &steps, std::size_t index,
+             std::optional<std::pair<double, double>> aim,
+             const std::shared_ptr<Delivery> &delivery, const std::shared_ptr<HomeLink> &home,
+             const std::function<void()> &finished)
 {
     // By value: it runs later, on the port's thread, long after this returns.
     const auto fail = [delivery, home, finished](QString why) {
@@ -343,68 +567,50 @@ void runStep(const std::shared_ptr<PortState> &port, const std::string &surface,
         home->post(finished);
     };
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): as object_invoke's post()
-    const auto post = port->post(
-            { [=] {
-                 {
-                     const std::scoped_lock lock(delivery->mutex);
-                     if (delivery->abandoned)
-                         return;
-                     ++delivery->started;
-                 }
-                 if (index == 0) {
-                     SurfaceSize size;
-                     const auto sized = port->surfaceSize(surface, size);
-                     using Outcome = PortState::SurfaceCall::Outcome;
-                     if (sized.outcome == Outcome::Removed) {
-                         fail(QStringLiteral("The surface was removed"));
-                         return;
-                     }
-                     if (sized.outcome == Outcome::Threw) {
-                         fail(QStringLiteral("Its size function threw: %1")
-                                      .arg(QString::fromStdString(sized.error)));
-                         return;
-                     }
-                     if (x < 0 || y < 0 || x >= size.width || y >= size.height) {
-                         fail(QStringLiteral("(%1, %2) is outside the surface, which is %3 × %4 "
-                                             "logical pixels")
-                                      .arg(x)
-                                      .arg(y)
-                                      .arg(size.width)
-                                      .arg(size.height));
-                         return;
-                     }
-                 }
-                 const Step &step = steps->at(index);
-                 if (step) {
-                     StepDone done;
-                     done.kind = step->kind;
-                     const auto delivered = port->deliver(surface, *step, done.taken);
-                     using Outcome = PortState::SurfaceCall::Outcome;
-                     if (delivered.outcome == Outcome::Removed) {
-                         fail(QStringLiteral("The surface was removed"));
-                         return;
-                     }
-                     if (delivered.outcome == Outcome::Threw)
-                         done.error = delivered.error;
-                     const std::scoped_lock lock(delivery->mutex);
-                     delivery->done.push_back(std::move(done));
-                 }
-                 if (index + 1 == steps->size()) {
-                     home->post(finished);
-                     return;
-                 }
-                 // Queued while this pump runs, so it runs in the next one.
-                 runStep(port, surface, steps, index + 1, x, y, delivery, home, finished);
-             },
-              [=] { fail(QStringLiteral("The surface's thread has ended")); } });
+    const auto post =
+            port->post({ [=] {
+                            {
+                                const std::scoped_lock lock(delivery->mutex);
+                                if (delivery->abandoned)
+                                    return;
+                                ++delivery->started;
+                            }
+                            if (index == 0 && aim) {
+                                if (auto outside = checkAim(*port, surface, *aim)) {
+                                    fail(std::move(*outside));
+                                    return;
+                                }
+                            }
+                            const Step &step = steps->at(index);
+                            if (step) {
+                                StepDone done;
+                                done.kind = step->kind;
+                                const auto delivered = port->deliver(surface, *step, done.taken);
+                                using Outcome = PortState::SurfaceCall::Outcome;
+                                if (delivered.outcome == Outcome::Removed) {
+                                    fail(QStringLiteral("The surface was removed"));
+                                    return;
+                                }
+                                if (delivered.outcome == Outcome::Threw)
+                                    done.error = delivered.error;
+                                const std::scoped_lock lock(delivery->mutex);
+                                delivery->done.push_back(std::move(done));
+                            }
+                            if (index + 1 == steps->size()) {
+                                home->post(finished);
+                                return;
+                            }
+                            // Queued while this pump runs, so it runs in the next one.
+                            runStep(port, surface, steps, index + 1, aim, delivery, home, finished);
+                        },
+                         [=] { fail(QStringLiteral("The surface's thread has ended")); } });
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     if (!post)
         fail(QStringLiteral("The surface's thread has ended"));
 }
 
 /// @brief The reply to a delivery of @p tool that finished.
-ToolResult reply(const QString &tool, const QString &surface, const Planned &planned,
-                 const Delivery &delivery)
+ToolResult reply(const QString &surface, const Planned &planned, const Delivery &delivery)
 {
     QStringList taken;
     QStringList refused;
@@ -419,17 +625,7 @@ ToolResult reply(const QString &tool, const QString &surface, const Planned &pla
             refused << k;
         }
     }
-    QString verb = QStringLiteral("Moved");
-    if (tool == QLatin1String("input_click")) {
-        verb = QStringLiteral("Clicked");
-    } else if (tool == QLatin1String("input_drag")) {
-        verb = QStringLiteral("Dragged");
-    } else if (tool == QLatin1String("input_scroll")) {
-        verb = QStringLiteral("Scrolled");
-    }
-    QString text = QStringLiteral("%1 at (%2, %3)").arg(verb).arg(planned.x).arg(planned.y);
-    if (planned.end)
-        text += QStringLiteral(" to (%1, %2)").arg(planned.end->first).arg(planned.end->second);
+    QString text = planned.heading;
     text += QStringLiteral(" in surface '%1': %2 events over %3 pumps of its thread.")
                     .arg(surface)
                     .arg(delivery.done.size())
@@ -451,10 +647,15 @@ ToolResult reply(const QString &tool, const QString &surface, const Planned &pla
     return ToolResult::text(text);
 }
 
-/// @brief The handler of mouse tool @p tool.
-AsyncToolHandler mouseHandler(Server &server, const QString &tool)
+/// @brief What makes a tool's steps from its arguments; std::nullopt, with the error, if they
+///        aren't valid.
+using Planner = std::function<std::optional<Planned>(const QJsonObject &args, QString *error)>;
+
+/// @brief The handler of a tool whose steps @p planner makes.
+AsyncToolHandler inputHandler(Server &server, Planner planner)
 {
-    return [&server, tool](const ToolCall &call) {
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): the handler is the server's
+    return [&server, planner = std::move(planner)](const ToolCall &call) {
         QString error;
         const QJsonObject args = call.arguments();
         const auto found = findSurface(args.value(QStringLiteral("window")).toString(), &error);
@@ -462,7 +663,7 @@ AsyncToolHandler mouseHandler(Server &server, const QString &tool)
             call.finish(ToolResult::error(error));
             return;
         }
-        auto planned = plan(tool, args, &error);
+        auto planned = planner(args, &error);
         if (!planned) {
             call.finish(ToolResult::error(error));
             return;
@@ -470,7 +671,7 @@ AsyncToolHandler mouseHandler(Server &server, const QString &tool)
         const auto delivery = std::make_shared<Delivery>();
         const auto steps = std::make_shared<const std::vector<Step>>(planned->steps);
         const QString surface = QString::fromStdString(found->name);
-        const auto finished = [call, tool, surface, planned = *planned, delivery] {
+        const auto finished = [call, surface, planned = *planned, delivery] {
             if (call.isFinished())
                 return;
             const std::scoped_lock lock(delivery->mutex);
@@ -478,11 +679,13 @@ AsyncToolHandler mouseHandler(Server &server, const QString &tool)
                 call.finish(ToolResult::error(*delivery->failed));
                 return;
             }
-            call.finish(reply(tool, surface, planned, *delivery));
+            call.finish(reply(surface, planned, *delivery));
         };
         const auto home = ServerPrivate::get(&server)->homeLink;
-        runStep(found->port, found->name, steps, 0, planned->x, planned->y, delivery, home,
-                finished);
+        std::optional<std::pair<double, double>> aim;
+        if (planned->aimed)
+            aim = std::make_pair(planned->x, planned->y);
+        runStep(found->port, found->name, steps, 0, aim, delivery, home, finished);
         // A thread that stops pumping: each limit with no step started gives up the rest.
         const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
         if (limit <= std::chrono::milliseconds::zero())
@@ -549,7 +752,10 @@ void addMouseTool(Server &server, const char *name, const char *title, const QSt
     def.title = QString::fromLatin1(title);
     def.description = description;
     def.inputSchema = mouseSchema(extra);
-    server.addAsyncTool(def, mouseHandler(server, def.name));
+    server.addAsyncTool(
+            def, inputHandler(server, [tool = def.name](const QJsonObject &args, QString *error) {
+                return plan(tool, args, error);
+            }));
 }
 
 /// @brief Adds window_list for surfaces, unless the server has it.
@@ -579,6 +785,45 @@ void addWindowList(Server &server)
                                                  "pixels:\n")
                                 + lines.join(QLatin1Char('\n'))));
     });
+}
+
+/// @brief Adds input_keys and input_text for surfaces, unless the server has them.
+void addKeyboardTools(Server &server)
+{
+    const QJsonObject window{ { QStringLiteral("window"),
+                                Schema::property(JsonType::String,
+                                                 QStringLiteral("Surface; may be left out if "
+                                                                "there is one.")) } };
+    ToolDefinition keys;
+    keys.name = QStringLiteral("input_keys");
+    if (!server.hasTool(keys.name)) {
+        keys.title = QStringLiteral("Press keys");
+        keys.description = QStringLiteral(
+                "Press keys on a surface: 'Space', 'Ctrl+S', or a sequence: 'Ctrl+K, "
+                "Ctrl+C'. One key event a pump of its thread.");
+        QJsonObject props = window;
+        props.insert(QStringLiteral("keys"),
+                     Schema::property(JsonType::String, QStringLiteral("Key sequence.")));
+        props.insert(QStringLiteral("repeat"),
+                     Schema::property(JsonType::Integer, QStringLiteral("Times to press.")));
+        props.insert(QStringLiteral("frames"),
+                     Schema::property(JsonType::Integer,
+                                      QStringLiteral("Pumps each key stays down; default 1.")));
+        keys.inputSchema = Schema::object(props, { QStringLiteral("keys") });
+        server.addAsyncTool(keys, inputHandler(server, planKeys));
+    }
+    ToolDefinition text;
+    text.name = QStringLiteral("input_text");
+    if (!server.hasTool(text.name)) {
+        text.title = QStringLiteral("Type text");
+        text.description = QStringLiteral("Type text into a surface, as text-input events ('\\n' "
+                                          "presses Return, '\\t' Tab).");
+        QJsonObject props = window;
+        props.insert(QStringLiteral("text"),
+                     Schema::property(JsonType::String, QStringLiteral("Text to type.")));
+        text.inputSchema = Schema::object(props, { QStringLiteral("text") });
+        server.addAsyncTool(text, inputHandler(server, planText));
+    }
 }
 
 /// @brief Adds the tools for surfaces, where Qt GUI hasn't added its own.
@@ -626,6 +871,7 @@ void addSurfaceTools(Server &server)
                    { QStringLiteral("deltaX"),
                      Schema::property(JsonType::Number,
                                       QStringLiteral("Notches; positive scrolls right.")) } });
+    addKeyboardTools(server);
     addWindowList(server);
 }
 
