@@ -7,12 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
-- **The mouse tools for a window that an application draws without Qt GUI,** such as a
+- **The input tools for a window that an application draws without Qt GUI,** such as a
   game's SDL window. The application gives its thread port a `Sonde::Surface`: a name, a
   size, and a function that takes each event into its own input handling. `input_click`,
-  `input_move`, `input_drag`, `input_scroll` and `window_list` then work as in a Qt
-  application, one event a pump of the thread, so a click's press and release land in
-  different frames; `frames` holds a button down longer
+  `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text` and `window_list`
+  then work as in a Qt application, one event a pump of the thread, so a click's press and
+  release land in different frames; `frames` holds a button or key down longer
   ([Sonde::Surface](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface),
   design 0158).
 

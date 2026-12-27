@@ -15,9 +15,8 @@ is the order of work; the maintainer decides it.
   ([0158](design/0158-input-for-an-application-without-qt-gui.md)): a `Sonde::Surface` on a
   thread port gives Sonde::Embedded and Core-only applications, such as a game engine with
   SDL, the input and window tools, aimed in pixels, in spaces and at places the
-  application names. Done: the mouse tools and `window_list`. Left: `input_keys` and
-  `input_text`, spaces and places, `window_screenshot`, and the frame and changes in the
-  reply.
+  application names. Done: the input tools and `window_list`. Left: spaces and places,
+  `window_screenshot`, and the frame and changes in the reply.
 
 ## Next
 

@@ -167,9 +167,9 @@ whose cells are `127.0.0.1:51282` and `62`. `object_invoke` with `"method": "dro
 
 ### Input for a window you draw: Sonde::Surface
 
-A game, or anything else that draws its own window without Qt GUI, can take Sonde's mouse
-tools (`input_click`, `input_move`, `input_drag`, `input_scroll`) and `window_list`, as a
-Qt application does. Give its thread port a surface: a name, its size in logical pixels,
+A game, or anything else that draws its own window without Qt GUI, can take Sonde's input
+tools (`input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`,
+`input_text`) and `window_list`, as a Qt application does. Give its thread port a surface: a name, its size in logical pixels,
 and a function that takes an input event into the application's own input handling
 (design 0158). An SDL game pushes it onto SDL's queue, so it reaches the game, and Dear
 ImGui, as a real mouse's would:
@@ -198,6 +198,14 @@ surface.input = [&](const Sonde::InputEvent &e) {
         ev.button.x = float(e.x);
         ev.button.y = float(e.y);
         break;
+    case Sonde::InputEvent::Kind::KeyDown:
+    case Sonde::InputEvent::Kind::KeyUp:
+        ev.type = e.kind == Sonde::InputEvent::Kind::KeyDown ? SDL_EVENT_KEY_DOWN
+                                                             : SDL_EVENT_KEY_UP;
+        ev.key.windowID = SDL_GetWindowID(window);
+        ev.key.key = SDL_GetKeyFromName(e.key.c_str());   // "Space", "S", "Escape", "Ctrl"...
+        ev.key.down = e.kind == Sonde::InputEvent::Kind::KeyDown;
+        break;
     default:
         return false;   // not taken: the reply says so
     }
@@ -224,11 +232,21 @@ Sonde can't see what an event did inside the application, so check its effect in
 port's objects. A loop that stops pumping makes the call fail after the time limit, and the
 rest of its events are dropped, never delivered late.
 
-Two things to know:
+`input_keys` takes a chord such as `Ctrl+S`, or a sequence, `Ctrl+K, Ctrl+C`. It presses a
+chord's modifiers first and releases them last, one key event a pump, and names each key
+as `SDL_GetKeyFromName()` takes it: a letter in upper case, and `Escape`, `PageUp` and
+`Delete` for Qt's `Esc`, `PgUp` and `Del`. `frames` holds each key down longer. `input_text`
+gives a `Text` event for each run of text, for a text field (`SDL_EVENT_TEXT_INPUT`), and
+presses Return and Tab for `\n` and `\t`. A pushed text event points at its string, so keep
+a copy alive until the game has read it, at least until the next frame.
+
+Three things to know:
 
 - Events pushed onto SDL's queue don't change SDL's device state, as SDL's documentation
   says: a game that reads `SDL_GetMouseState()` instead of events won't see them.
 - With Qt GUI in the process, Qt's own input tools stay, and don't reach a surface.
+- `input_keys` and `input_text` go where the application has its keyboard focus: a surface
+  names no objects to focus, so `object` is refused, and so is `dryRun`.
 
 ### Logging: Sonde::log()
 

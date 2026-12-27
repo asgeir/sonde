@@ -5,7 +5,7 @@
 | **Status** | Accepted |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
-| **Implemented in** | "Give a surface the mouse tools (0158)" (2026-12-27), in part |
+| **Implemented in** | "Give a surface the mouse tools (0158)" and "Give a surface the keyboard tools (0158)" (2026-12-27), in part |
 | **Related** | [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde::Embedded), [0062](0062-threads-without-an-event-loop.md) (thread ports), [0004](0004-gui-integrations-and-input.md) (how input reaches a Qt application), [0099](0099-what-input-did.md) and [0130](0130-what-an-input-changed.md) (what an input's reply says), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`), [0156](0156-app-info-without-a-gui.md) (`app_info` without a GUI) |
 
 ## Summary
@@ -256,9 +256,16 @@ D1 B and C, D2 B and C, D3 B and C, D4 B and C, D5 B and C, D6 B, above.
 - **The mouse tools and `window_list` came first,** in "Give a surface the mouse tools
   (0158)" (2026-12-27): `Sonde::Surface` with a name, size and input function;
   `input_click`, `input_move`, `input_drag`, `input_scroll` and `window_list` in
-  `src/core/surfacetools.cpp`; one event a pump, and `frames` for a held button. Left:
-  `input_keys` and `input_text`, spaces and places (D4), the frame function and
-  `window_screenshot` (D5), and the frame, tick and changes in the reply (D6).
+  `src/core/surfacetools.cpp`; one event a pump, and `frames` for a held button.
+- **`input_keys` and `input_text` came next,** in "Give a surface the keyboard tools
+  (0158)" (2026-12-27). A chord presses its modifiers first and releases them last, one
+  key event a pump, each event with the chord's modifiers set; `frames` holds each key.
+  Keys are named as `SDL_GetKeyFromName()` takes them: Qt's `Esc`, `PgUp`, `PgDown`, `Del`,
+  `Ins` and `Enter` become `Escape`, `PageUp`, `PageDown`, `Delete`, `Insert` and `Return`.
+  Text goes as one `Text` event a run, with Return and Tab pressed for `\n` and `\t`.
+  `object` (a widget to focus) and `dryRun` are refused. Left: spaces and places (D4), the
+  frame function and `window_screenshot` (D5), and the frame, tick and changes in the
+  reply (D6).
 - **The tools stay once added.** The design removed them with the last surface; they stay,
   as `model_read` does after the first port object with rows, since a tool list that
   changes as a game opens and closes its window makes clients read it again. With no

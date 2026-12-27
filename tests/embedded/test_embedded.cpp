@@ -257,6 +257,50 @@ TEST(Embedded, ASurfaceTakesInputOneEventAFrame)
     ASSERT_EQ(took.size(), 2U) << out;
     EXPECT_DOUBLE_EQ(took.at(1).event.deltaY, 2);
 
+    // A chord: its modifier down first and up last, one key event a frame.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"Ctrl+s"}')");
+    EXPECT_NE(out.find("Pressed 'Ctrl+s' in surface 'main': 4 events over 4 pumps"),
+              std::string::npos)
+            << out;
+    ASSERT_EQ(took.size(), 4U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::KeyDown);
+    EXPECT_EQ(took.at(0).event.key, "Ctrl");
+    EXPECT_EQ(took.at(1).event.key, "S");
+    EXPECT_EQ(took.at(2).event.kind, Kind::KeyUp);
+    EXPECT_EQ(took.at(2).event.key, "S");
+    EXPECT_EQ(took.at(3).event.key, "Ctrl");
+    for (std::size_t i = 0; i < took.size(); ++i) {
+        EXPECT_TRUE(took.at(i).event.control) << i;
+        if (i > 0) { // braced: EXPECT_EQ is an if-else, and GCC warns
+            EXPECT_EQ(took.at(i).frame, took.at(i - 1).frame + 1) << i;
+        }
+    }
+
+    // A key held for 5 frames, under the name SDL_GetKeyFromName() takes.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"esc","frames":5}')");
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(0).event.key, "Escape");
+    EXPECT_EQ(took.at(1).frame, took.at(0).frame + 5);
+
+    // Text, with Return pressed for a newline.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_text '{"text":"hi
+yo"}')");
+    ASSERT_EQ(took.size(), 4U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::Text);
+    EXPECT_EQ(took.at(0).event.text, "hi");
+    EXPECT_EQ(took.at(1).event.kind, Kind::KeyDown);
+    EXPECT_EQ(took.at(1).event.key, "Return");
+    EXPECT_EQ(took.at(3).event.text, "yo");
+
+    // A modifier that isn't one delivers nothing.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"Hyper+A"}')");
+    EXPECT_NE(out.find("Unknown modifier 'Hyper'"), std::string::npos) << out;
+    EXPECT_TRUE(took.empty());
+
     // A point outside the surface delivers nothing.
     took.clear();
     out = callWhilePumping(port, frame, name, R"(input_click '{"x":320,"y":20}')");
