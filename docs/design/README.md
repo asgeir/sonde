@@ -176,6 +176,7 @@ supersedes it.
 | [0161](0161-a-compact-model-read.md) | A compact model_read | Implemented | 2026-12-27 |
 | [0162](0162-a-shorter-wait-from-commit-to-green.md) | A shorter wait from commit to green | Implemented | 2026-12-27 |
 | [0163](0163-keys-held-down.md) | Keys held down | Implemented | 2026-12-27 |
+| [0164](0164-arguments-by-name.md) | Arguments by name | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
