@@ -479,7 +479,19 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
   3 cell(s) for 2 headers.", because the extra column has an empty header.
 - **`methods`** are what `object_invoke` calls, with the arguments in
   order, on the thread; `object_inspect` lists them. A method returns a
-  `Value`, or an empty one for nothing.
+  `Value`, or an empty one for nothing. One with more to say, such as a result and a
+  reason, sets `callForValues` instead of `call`, and returns `Values`, which
+  `object_invoke` shows as it shows a Qt method's `QVariantMap` (design 0160). Throw for a
+  call that couldn't run; return values for an answer, such as "not dropped, because":
+
+  ```cpp
+  Sonde::PortMethod drop{ "drop", { "peer" } };
+  drop.callForValues = [this](const Sonde::Values &args) -> Sonde::Values {
+      if (!close(args.at("peer")))
+          return { { "dropped", false }, { "why", "no client is connected from there" } };
+      return { { "dropped", true } };
+  };
+  ```
 - **What the functions throw** fails that one request, and says what:
   `read`, `write`, `rows` and the methods alike. It doesn't reach the
   thread's loop. Sonde built without exceptions (`-fno-exceptions`) can't

@@ -530,11 +530,18 @@ PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &
     Values named;
     for (std::size_t i = 0; i < arguments.size(); ++i)
         named[found->arguments.at(i)] = arguments.at(i);
-    if (!found->call) {
+    if (!found->call && !found->callForValues) {
         out.outcome = Invoked::Outcome::Called;
         return out;
     }
-    if (const auto thrown = guarded([&] { out.result = found->call(named); })) {
+    // callForValues before call, if a method sets both (design 0160).
+    if (const auto thrown = guarded([&] {
+            if (found->callForValues) {
+                out.results = found->callForValues(named);
+            } else {
+                out.result = found->call(named);
+            }
+        })) {
         out.outcome = Invoked::Outcome::Threw;
         out.error = *thrown;
         return out;

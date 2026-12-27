@@ -88,6 +88,7 @@ public:
         };
         Outcome outcome = Outcome::Removed; ///< How it went.
         Value result; ///< What it returned.
+        std::optional<Values> results; ///< What callForValues() returned, if it was called.
         std::string error; ///< What it threw.
         std::vector<std::string> signatures; ///< Its methods, for the errors.
     };

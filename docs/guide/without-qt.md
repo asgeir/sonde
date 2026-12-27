@@ -163,7 +163,12 @@ build/sonde --local ps-server model_read '{"object":"clients"}'
 
 with the rows in the structured result: `"headers": ["Peer", "Commands"]`, and a row
 whose cells are `127.0.0.1:51282` and `62`. `object_invoke` with `"method": "drop"` and
-`"args": ["127.0.0.1:51282"]` closes that client, on the loop's thread.
+`"args": ["127.0.0.1:51282"]` closes that client, on the loop's thread, and says whether it
+did, and why not:
+
+```text
+Invoked drop -> {"dropped":false,"why":"no client is connected from 10.0.0.1:1"}
+```
 
 For a script, `--json` prints the structured result alone, as one line of JSON with the
 message in `"$message"`, so `jq` can take the cells of each row:

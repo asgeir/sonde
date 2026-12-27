@@ -7,6 +7,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **A port method can return values,** such as a result and a reason, rather than one
+  value: `PortMethod::callForValues`, beside `call`, returns `Values`, which `object_invoke`
+  shows as it shows a Qt method's `QVariantMap`
+  ([extending.md](docs/guide/extending.md#removing-tables-and-methods)).
+
 - **Several applications in a project.** `.sonde/config.json` can name them under
   `"apps"`, sharing its other keys; each keeps its state in `.sonde/state/NAME/`, so they
   run side by side. `--app NAME` picks one for every command and for `sonde bridge`, and

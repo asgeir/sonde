@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Let a port method return values (0160)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Related** | [0102](0102-what-the-non-qt-api-lacks.md) (a port object's methods), [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde in code that isn't Qt), [rough edges](../rough-edges.md#open) (2026-12-27) |
@@ -119,7 +120,17 @@ D1 B and C, and D2 B, above.
 
 ## Implementation notes
 
-None yet.
+All in "Let a port method return values (0160)" (2026-12-27).
+
+- `echoText()` writes compact JSON, so the reply is `Invoked reload ->
+  {"error":"…","ok":false}`, without the spaces the Motivation shows; a Qt method's map
+  shows the same.
+- plain-server's `drop(peer)` returned a bare `false` for a peer that wasn't connected,
+  since the example builds without exceptions too. It now uses `callForValues`, and says
+  `{"dropped":false,"why":"no client is connected from 10.0.0.1:1"}`: tried through
+  `object_invoke` on the running example, and shown in without-qt.md.
+- Checked by `ThreadPortTest.APortMethodCanReturnValues`: the map in the reply, a method
+  with both functions calling `callForValues`, and a throw from it failing the call.
 
 ## Open questions
 
