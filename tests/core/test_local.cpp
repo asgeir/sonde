@@ -22,7 +22,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <csignal>
+#include <thread>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -612,6 +614,44 @@ std::string describe(const OrderedRun &run)
             + run.output.toStdString();
 }
 
+#  ifdef Q_OS_UNIX
+/// @brief How the wait for a child ended.
+struct ChildEnd
+{
+    bool ended = false; ///< Whether it ended in time.
+    bool byQt = true; ///< Whether Qt reported the end; if not, @c status is waitpid's.
+    int status = 0; ///< waitpid's status, when Qt didn't report the end.
+};
+
+/// @brief Waits for @p child to end, for at most @p ms. Qt's report is used where it comes. Where
+///        the system says the child has exited and Qt hasn't said so, the child is reaped here
+///        and its status read from waitpid.
+ChildEnd waitForChild(QProcess &child, int ms)
+{
+    const auto pid = static_cast<pid_t>(child.processId());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    for (;;) {
+        if (child.waitForFinished(10)) {
+            return { true, true, 0 };
+        }
+        // Whether it has exited, without reaping it: Qt may still do that.
+        siginfo_t info{ };
+        if (::waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0
+            && info.si_pid == pid) {
+            int status = 0;
+            if (::waitpid(pid, &status, 0) == pid) {
+                return { true, false, status };
+            }
+            // Qt reaped it between the two calls, so its report comes.
+            return { child.waitForFinished(5000), true, 0 };
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return { };
+        }
+    }
+}
+#  endif
+
 /// @brief Runs the crashing program with `order` and @p how, with the record or without.
 OrderedRun runOrdered(const QStringList &how, bool record)
 {
@@ -630,7 +670,14 @@ OrderedRun runOrdered(const QStringList &how, bool record)
     child.setProcessEnvironment(env);
     child.start(QStringLiteral(SONDE_CRASH_CHILD),
                 QStringList{ n, QStringLiteral("order") } + how + QStringList{ file });
+#  ifdef Q_OS_UNIX
+    // Qt may not report this child's exit, though the system has (the probe saw its pidfd
+    // readable), so the wait also asks the system.
+    const ChildEnd end = waitForChild(child, 30'000);
+    const bool finished = end.ended;
+#  else
     const bool finished = child.waitForFinished(30'000);
+#  endif
     EXPECT_TRUE(finished);
     OrderedRun run;
     if (!finished) {
@@ -638,17 +685,28 @@ OrderedRun runOrdered(const QStringList &how, bool record)
         // The probe first: reading the output empties it.
         run.output = processProbe(child) + child.readAll() + stackOf(child.processId());
         child.kill();
+#  ifdef Q_OS_UNIX
+        (void)waitForChild(child, 5000);
+#  else
         (void)child.waitForFinished(5000);
+#  endif
         run.status = QStringLiteral("still running after 30 s; killed");
+        run.code = child.exitCode();
     } else {
         run.output = child.readAll();
-        run.status = child.exitStatus() == QProcess::CrashExit
-                ? QStringLiteral("ended by a signal, code %1").arg(child.exitCode())
-                : QStringLiteral("exited with code %1").arg(child.exitCode());
+        run.crashed = child.exitStatus() == QProcess::CrashExit;
+        run.code = child.exitCode();
+#  ifdef Q_OS_UNIX
+        if (!end.byQt) {
+            run.crashed = WIFSIGNALED(end.status);
+            run.code = run.crashed ? WTERMSIG(end.status) : WEXITSTATUS(end.status);
+            run.output += "\n(Qt didn't report this exit; its status is waitpid's)\n";
+        }
+#  endif
+        run.status = run.crashed ? QStringLiteral("ended by a signal, code %1").arg(run.code)
+                                 : QStringLiteral("exited with code %1").arg(run.code);
     }
     run.called = contents(file);
-    run.code = child.exitCode();
-    run.crashed = finished && child.exitStatus() == QProcess::CrashExit;
     run.recorded = CrashReport::read(CrashReport::path(socketPath(n))).has_value();
     removeLeftovers(n);
     return run;
