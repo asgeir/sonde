@@ -471,6 +471,40 @@ QByteArray procLines(const QString &path, const QStringList &keys)
 ///        state, the system's state of its pid (Z is a zombie, no line means gone), the
 ///        bytes still unread on its output, on Linux what the child waits in and the signal
 ///        masks of the child and of this process.
+/// @brief Whether signal bit @p bit (signal number minus one) is set in the hex mask @p value
+///        of a /proc status line.
+bool maskHas(const QByteArray &value, int bit)
+{
+    bool ok = false;
+    const qulonglong mask = value.trimmed().toULongLong(&ok, 16);
+    return ok && ((mask >> static_cast<unsigned>(bit)) & 1U) != 0;
+}
+
+/// @brief Whether each thread of this process blocks SIGCHLD, one line per thread.
+QByteArray threadSigchld()
+{
+    QByteArray out;
+    const QDir tasks(QStringLiteral("/proc/self/task"));
+    for (const QString &tid : tasks.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile file(QStringLiteral("/proc/self/task/%1/status").arg(tid));
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        for (const QByteArray &line : file.readAll().split('\n')) {
+            if (line.startsWith("SigBlk:")) {
+                const bool blocked = maskHas(line.mid(7), 16); // SIGCHLD is 17
+                out += "    thread " + tid.toLatin1() + ": SIGCHLD "
+                        + (blocked ? "blocked" : "not blocked") + "\n";
+            }
+        }
+    }
+    return out;
+}
+
+/// @brief What the test and the system say about @p child when it hasn't ended: Qt's state,
+///        the system's state of its pid (Z is a zombie, no line means gone), the bytes still
+///        unread on its output, on Linux what the child waits in, the signal masks of the child
+///        and of this process, and whether this process can reap the child now.
 QByteArray processProbe(const QProcess &child)
 {
     const qint64 pid = child.processId();
@@ -478,24 +512,48 @@ QByteArray processProbe(const QProcess &child)
     const QStringList sigKeys{ QStringLiteral("State:"), QStringLiteral("SigBlk:"),
                                QStringLiteral("SigIgn:"), QStringLiteral("SigCgt:") };
     QByteArray wchan = "(none)";
-    if (QFile wf(proc + QStringLiteral("wchan")); wf.open(QIODevice::ReadOnly))
+    if (QFile wf(proc + QStringLiteral("wchan")); wf.open(QIODevice::ReadOnly)) {
         wchan = wf.readAll().trimmed();
-    const QByteArray procInfo = "\n  wchan: " + wchan + "\n"
-            + procLines(proc + QStringLiteral("status"), sigKeys) + "  this process, signals:\n"
-            + procLines(QStringLiteral("/proc/self/status"), sigKeys);
+    }
     QProcess ps;
     ps.start(QStringLiteral("ps"),
              { QStringLiteral("-o"), QStringLiteral("pid=,stat=,ppid=,comm="), QStringLiteral("-p"),
                QString::number(pid) });
     QByteArray psLine = "(ps didn't run)";
-    if (ps.waitForStarted(5000) && ps.waitForFinished(5000))
+    if (ps.waitForStarted(5000) && ps.waitForFinished(5000)) {
         psLine = ps.readAllStandardOutput().trimmed();
-    if (psLine.isEmpty())
+    }
+    if (psLine.isEmpty()) {
         psLine = "(no such process)";
+    }
     const QByteArray qtState =
             QMetaEnum::fromType<QProcess::ProcessState>().valueToKey(child.state());
-    return "\n--- probe: Qt state " + qtState + ", bytes unread "
-            + QByteArray::number(child.bytesAvailable()) + ", ps: " + psLine + procInfo + "\n";
+    QByteArray out = "\n--- probe: Qt state " + qtState + ", bytes unread "
+            + QByteArray::number(child.bytesAvailable()) + ", ps: " + psLine + "\n" + "  child "
+            + QByteArray::number(pid) + ": wchan " + wchan + "\n"
+            + procLines(proc + QStringLiteral("status"), sigKeys) + "  test process (this one):\n"
+            + procLines(QStringLiteral("/proc/self/status"), sigKeys);
+    // SIGCHLD is 17, bit 16 of the mask.
+    QFile self(QStringLiteral("/proc/self/status"));
+    if (self.open(QIODevice::ReadOnly)) {
+        for (const QByteArray &line : self.readAll().split('\n')) {
+            if (line.startsWith("SigCgt:")) {
+                out += QByteArray("  test process catches SIGCHLD: ")
+                        + (maskHas(line.mid(7), 16) ? "yes" : "no") + "\n";
+            }
+        }
+    }
+    out += "  threads of the test process:\n" + threadSigchld();
+#  ifdef Q_OS_UNIX
+    // Last: this may reap the child, which the lines above must not depend on.
+    int status = 0;
+    const pid_t reaped = ::waitpid(static_cast<pid_t>(pid), &status, WNOHANG);
+    out += "  waitpid(WNOHANG) from the test process: returned " + QByteArray::number(reaped)
+            + (reaped == static_cast<pid_t>(pid) ? ", status " + QByteArray::number(status)
+                                                 : QByteArray())
+            + "\n";
+#  endif
+    return out + "\n";
 }
 
 /// @brief How a run of the crashing program with handlers of its own ended.
