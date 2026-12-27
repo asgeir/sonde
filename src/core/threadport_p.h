@@ -122,6 +122,9 @@ public:
     Values cachedValues(std::uint64_t id);
     /// @brief The ids of the objects now. Any thread.
     std::vector<std::uint64_t> ids();
+    /// @brief Reads every object now, updating what the tree shows, and returns each one's
+    ///        name and values, in the tree's order. On the port's thread.
+    std::vector<std::pair<std::string, Values>> readAll();
     /// @brief Queues a read of every object, unless one is queued. Any thread.
     void refreshSoon();
 

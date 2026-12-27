@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
-| **Implemented in** | "Give a surface the mouse tools (0158)", "Give a surface the keyboard tools (0158)", "Aim at a surface's spaces and places (0158)" and "Give a surface's frames and clock (0158)" (2026-12-27), in part |
+| **Implemented in** | "Give a surface the mouse tools (0158)", "Give a surface the keyboard tools (0158)", "Aim at a surface's spaces and places (0158)", "Give a surface's frames and clock (0158)" and "Say what a surface's input changed and logged (0158)" (2026-12-27) |
 | **Related** | [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde::Embedded), [0062](0062-threads-without-an-event-loop.md) (thread ports), [0004](0004-gui-integrations-and-input.md) (how input reaches a Qt application), [0099](0099-what-input-did.md) and [0130](0130-what-an-input-changed.md) (what an input's reply says), [0071](0071-windows-for-a-process-without-any.md) (`sonde view`), [0156](0156-app-info-without-a-gui.md) (`app_info` without a GUI) |
 
 ## Summary
@@ -291,8 +291,14 @@ D1 B and C, D2 B and C, D3 B and C, D4 B and C, D5 B and C, D6 B, above.
   alpha out, which a back buffer often has at 0. `object` and `format: jpeg` are refused.
   `Surface::now` gives the application's clock as `Values`, which a reply gives at the first
   event and the last.
-- Left: what changed in the port's objects, and what was logged, in the reply (D6, as 0130
-  and 0131 do).
+- **What changed and what was logged came last,** in "Say what a surface's input changed
+  and logged (0158)" (2026-12-27). 0130's `InputChanges` compares Qt stand-ins, whose values
+  a port refreshes only now and then, so it could blame a stale value on the input.
+  Instead, the surface's thread reads its port's objects itself, in the first pump before
+  the first event and in the last pump after the last, and the reply lists what differs,
+  at most ten lines, as "Changed in thread T's port objects:". A port without objects says
+  nothing. Objects of other ports, on other threads, aren't compared. What was logged is
+  0131's `InputEvents`, unchanged. With this, every decision is built.
 - **The tools stay once added.** The design removed them with the last surface; they stay,
   as `model_read` does after the first port object with rows, since a tool list that
   changes as a game opens and closes its window makes clients read it again. With no

@@ -245,11 +245,18 @@ TEST(Embedded, ASurfaceTakesInputOneEventAFrame)
     Sonde::ThreadPort port("game-loop");
     int frame = 0;
     std::vector<Took> took;
+    int presses = 0;
+    bool logPresses = false;
     Sonde::Surface surface;
     surface.name = "main";
     surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 2 }; };
     surface.input = [&](const Sonde::InputEvent &e) {
         took.push_back({ frame, e });
+        if (e.kind == Sonde::InputEvent::Kind::Press) {
+            ++presses;
+            if (logPresses)
+                Sonde::log(Sonde::LogLevel::Warning, "game", "pressed");
+        }
         return e.kind != Sonde::InputEvent::Kind::Wheel; // it doesn't scroll
     };
     // World cells, 4 pixels each, drawn from (8, 4); and a button of the game's own UI.
@@ -486,6 +493,22 @@ yo"}')");
               std::string::npos)
             << out;
     EXPECT_EQ(took.at(2).frame, took.at(0).frame + 2);
+
+    // What the input changed in the port's objects, read on its thread before the first
+    // event and after the last, and what it logged meanwhile (designs 0130, 0131).
+    port.addObject(
+            { "Stats", "stats", [&presses] { return Sonde::Values{ { "presses", presses } }; } });
+    logPresses = true;
+    const int pressesBefore = presses;
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":1,"y":1}')");
+    EXPECT_NE(out.find("Changed in thread game-loop's port objects:\n  stats.presses: "
+                       + std::to_string(pressesBefore) + " → " + std::to_string(pressesBefore + 1)),
+              std::string::npos)
+            << out;
+    EXPECT_NE(out.find("pressed"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_move '{"x":2,"y":2}')");
+    EXPECT_NE(out.find("Nothing changed in thread game-loop's port objects."), std::string::npos)
+            << out;
 
     // A point outside the surface delivers nothing.
     took.clear();
