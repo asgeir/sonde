@@ -288,6 +288,46 @@ Clicked at (10, 5) of space 'world', which was (48, 24) in surface 'main': 3 eve
 A drag goes in a straight line on the surface, from its start to its end, whatever they
 are given in.
 
+#### Seeing it, and when it happened
+
+A surface can give its frames to `window_screenshot`. Sonde asks for one in a pump, and a
+game that pumps before it draws has nothing to give yet: its `frame` function returns
+false, notes the ask, reads its back buffer before the next swap, and gives that frame at
+the next ask. Sonde asks in each pump, up to 10:
+
+```cpp
+bool frameWanted = false;
+std::optional<Sonde::SurfaceFrame> lastFrame;
+surface.frame = [&](Sonde::SurfaceFrame &f) {
+    if (!lastFrame) {
+        frameWanted = true;   // read it after drawing, below
+        return false;
+    }
+    f = std::move(*lastFrame);
+    lastFrame.reset();
+    return true;
+};
+// After drawing, before SDL_GL_SwapWindow():
+if (std::exchange(frameWanted, false)) {
+    Sonde::SurfaceFrame f{ pixelW, pixelH, std::vector<std::uint8_t>(pixelW * pixelH * 4), true };
+    glReadPixels(0, 0, pixelW, pixelH, GL_RGBA, GL_UNSIGNED_BYTE, f.rgba.data());
+    lastFrame = std::move(f);   // bottomUp: glReadPixels gives the bottom row first
+}
+```
+
+Sonde scales the frame to the surface's logical pixels, the ones the input tools take, and
+writes a PNG, without the frame's alpha:
+
+```text
+Surface 'main', 320x200 px, from a frame of 640x400 device pixels. Image pixels are the surface's logical pixels, which input_* takes.
+```
+
+An input's reply can say when it landed, by the application's own clock. Give the surface
+a `now` function, such as `[&] { return Sonde::Values{ { "frame", frame }, { "tick", tick } }; }`,
+and the reply ends with `The application's clock: frame=120, tick=300 at the first event,
+frame=122, tick=304 at the last.` A paused game can then be stepped from there, and its
+port objects read as of that tick.
+
 Three things to know:
 
 - Events pushed onto SDL's queue don't change SDL's device state, as SDL's documentation

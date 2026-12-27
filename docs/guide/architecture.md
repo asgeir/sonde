@@ -139,6 +139,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/cli/marks.cpp` | `sonde marks`: marks of several applications matched by id, legs timed, clocks checked (design 0068) |
 | `src/core/sonde/grpc.h` | `CompletionQueuePort`, header-only: a thread port that wakes a gRPC completion queue's loop with an alarm on the queue (design 0068) |
 | `src/core/threadport.cpp`, `threadport_p.h`, `sonde/threadport.h` | Threads without an event loop: `ThreadPort`, whose requests run when the thread pumps, and `Snapshot`, which a thread publishes without waiting; their stand-ins (design 0062) |
+| `src/core/pngwriter.cpp`, `pngwriter_p.h` | A PNG writer and box-filter scaler without Qt GUI, for a surface's `window_screenshot` (design 0158) |
 | `src/core/surfacetools.cpp`, `surfacetools_p.h` | The input tools and `window_list` for a `Surface`, a window an application draws without Qt GUI: each event delivered in its own pump of the surface's thread (design 0158) |
 | `src/core/tablerows.cpp`, `tablerows_p.h` | `model_read`'s definition, rows that aren't an item model's (paging, `find`, columns, the result), and port objects' tables, read on their thread; `model_read` for an embedded server (design 0102) |
 | `src/core/standin.cpp`, `standin_p.h`, `sonde/standin.h` | Stand-ins: QObjects Sonde keeps for things that aren't QObjects, with their class, properties, writes and place; and the application tick that says when what was learnt may be stale (design 0052) |

@@ -9,7 +9,10 @@
 #include <sonde/threadport.h>
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDir>
+#include <QtCore/QFile>
 #include <QtCore/QThread>
+#include <QtCore/QtEndian>
 
 #include <gtest/gtest.h>
 
@@ -184,6 +187,55 @@ std::string callWhilePumping(Sonde::ThreadPort &port, int &frame, const std::str
     }
     call.join();
     return out;
+}
+
+/// @brief A PNG's pixels, as RGB rows, top first; empty if it isn't an 8-bit RGB PNG
+///        without filters, as Sonde writes them.
+struct Png
+{
+    int width = 0; ///< Pixels.
+    int height = 0; ///< Pixels.
+    QByteArray rows; ///< Each row: a filter byte, then RGB.
+
+    /// @brief The RGB of pixel @p x, @p y, as 0xRRGGBB.
+    unsigned rgb(int x, int y) const
+    {
+        const qsizetype at = (static_cast<qsizetype>(y) * (1 + (static_cast<qsizetype>(width) * 3)))
+                + 1 + (static_cast<qsizetype>(x) * 3);
+        return static_cast<unsigned>(static_cast<unsigned char>(rows.at(at))) << 16U
+                | static_cast<unsigned>(static_cast<unsigned char>(rows.at(at + 1))) << 8U
+                | static_cast<unsigned>(static_cast<unsigned char>(rows.at(at + 2)));
+    }
+};
+
+/// @brief The PNG in file @p path.
+Png readPng(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return { };
+    const QByteArray data = file.readAll();
+    if (!data.startsWith(QByteArray("\x89PNG\r\n\x1a\n", 8)))
+        return { };
+    Png png;
+    QByteArray zlib;
+    for (qsizetype at = 8; at + 8 <= data.size();) {
+        const auto length = static_cast<qsizetype>(qFromBigEndian<quint32>(data.constData() + at));
+        const QByteArray type = data.mid(at + 4, 4);
+        const QByteArray body = data.mid(at + 8, length);
+        if (type == "IHDR") {
+            png.width = static_cast<int>(qFromBigEndian<quint32>(body.constData()));
+            png.height = static_cast<int>(qFromBigEndian<quint32>(body.constData() + 4));
+        } else if (type == "IDAT") {
+            zlib += body;
+        }
+        at += 12 + length;
+    }
+    // qUncompress wants the size first, as qCompress writes it.
+    QByteArray sized(4, '\0');
+    qToBigEndian(static_cast<quint32>(png.height * (1 + png.width * 3)), sized.data());
+    png.rows = qUncompress(sized + zlib);
+    return png;
 }
 
 TEST(Embedded, ASurfaceTakesInputOneEventAFrame)
@@ -365,6 +417,75 @@ yo"}')");
     out = callWhilePumping(port, frame, name, R"(input_click '{"x":100,"y":5,"space":"world"}')");
     EXPECT_NE(out.find("The point (408, 24) is outside the surface"), std::string::npos) << out;
     EXPECT_TRUE(took.empty());
+
+    // A surface without a frame function has no screenshot, and says what to do instead.
+    out = callWhilePumping(port, frame, name, "window_screenshot");
+    EXPECT_NE(out.find("The surface gives no frames"), std::string::npos) << out;
+
+    // A frame as glReadPixels gives one: device pixels, rows from the bottom up, red over
+    // blue; ready at the second ask, as a game that pumps before it draws has it.
+    int asks = 0;
+    surface.frame = [&asks](Sonde::SurfaceFrame &f) {
+        if (++asks == 1)
+            return false;
+        f.width = 640;
+        f.height = 400;
+        f.bottomUp = true;
+        f.rgba.resize(std::size_t{ 640 } * 400 * 4);
+        for (std::size_t row = 0; row < 400; ++row) {
+            const bool top = row >= 200; // bottom up: the last rows are the top
+            for (std::size_t x = 0; x < 640; ++x) {
+                const std::size_t at = (row * 640 + x) * 4;
+                f.rgba.at(at) = top ? 255 : 0;
+                f.rgba.at(at + 2) = top ? 0 : 255;
+                f.rgba.at(at + 3) = 0; // a back buffer's alpha: ignored
+            }
+        }
+        return true;
+    };
+    port.addSurface(surface); // replaces it
+    const QString image = QDir::temp().filePath(
+            QStringLiteral("sonde-surface-%1.png").arg(QCoreApplication::applicationPid()));
+    out = callWhilePumping(port, frame, name,
+                           "--image " + image.toStdString() + " window_screenshot");
+    EXPECT_NE(out.find("Surface 'main', 320x200 px, from a frame of 640x400 device pixels. Image "
+                       "pixels are the surface's logical pixels, which input_* takes."),
+              std::string::npos)
+            << out;
+    EXPECT_EQ(asks, 2);
+    Png png = readPng(image);
+    ASSERT_EQ(png.width, 320) << out;
+    ASSERT_EQ(png.height, 200);
+    EXPECT_EQ(png.rgb(10, 10), 0xFF0000U);
+    EXPECT_EQ(png.rgb(310, 190), 0x0000FFU);
+    EXPECT_EQ(png.rgb(0, 99), 0xFF0000U);
+    EXPECT_EQ(png.rgb(0, 100), 0x0000FFU);
+
+    // Smaller, with how its pixels map to the surface's.
+    out = callWhilePumping(port, frame, name,
+                           "--image " + image.toStdString()
+                                   + R"( window_screenshot '{"maxSize":160}')");
+    EXPECT_NE(out.find("160x100 px, from a frame of 640x400 device pixels. Surface pixel = (px / "
+                       "0.5, py / 0.5) for image pixel (px, py)."),
+              std::string::npos)
+            << out;
+    png = readPng(image);
+    EXPECT_EQ(png.width, 160);
+    EXPECT_EQ(png.rgb(80, 20), 0xFF0000U);
+    QFile::remove(image);
+
+    // The application's clock, at the first event and the last: a click's three frames.
+    surface.now = [&frame] { return Sonde::Values{ { "frame", frame } }; };
+    port.addSurface(surface);
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":1,"y":1}')");
+    ASSERT_EQ(took.size(), 3U) << out;
+    EXPECT_NE(out.find("The application's clock: frame=" + std::to_string(took.at(0).frame)
+                       + " at the first event, frame=" + std::to_string(took.at(2).frame)
+                       + " at the last."),
+              std::string::npos)
+            << out;
+    EXPECT_EQ(took.at(2).frame, took.at(0).frame + 2);
 
     // A point outside the surface delivers nothing.
     took.clear();

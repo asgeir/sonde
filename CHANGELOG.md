@@ -14,7 +14,9 @@ documents in [docs/design/](docs/design/README.md) say why.
   then work as in a Qt application, one event a pump of the thread, so a click's press and
   release land in different frames; `frames` holds a button or key down longer. A surface
   can name spaces to aim in, such as a game's world cells (`"space": "world"`), and places
-  to aim at (`object`), which `window_list` lists
+  to aim at (`object`), which `window_list` lists. It can give its frames to
+  `window_screenshot`, and its own clock, such as its frame and tick, which an input's
+  reply gives at the first event and the last
   ([Sonde::Surface](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface),
   design 0158).
 
