@@ -15,10 +15,6 @@ Nothing: the next item is below.
 
 ## Next
 
-- **The endpoint options after every command** ([0167](design/0167-the-endpoint-options-after-every-command.md)):
-  `sonde marks` and `sonde types` read `--local` and the other endpoint options after their
-  name, and a test checks every command that talks to an application. Not started.
-
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): new runs, now
   that a run has [a report](../tests/tour-run/README.md#the-report). What the first runs

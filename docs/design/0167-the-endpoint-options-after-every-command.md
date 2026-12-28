@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Take the endpoint options after sonde marks and sonde types (0167)" (2026-12-28) |
 | **Created** | 2026-12-28 |
 | **Updated** | 2026-12-28 |
 | **Updates** | [0067](0067-where-sonde-saves-images.md) (options after the command) |
@@ -115,6 +116,23 @@ socket", not a usage error.
 
 `sonde marks --help` says, after `app`, that `--local` and the other options before or
 after the command say what `here` is.
+
+## Implementation notes
+
+All of it is in "Take the endpoint options after sonde marks and sonde types (0167)"
+(2026-12-28).
+
+- **The list is `endpointCommands()`,** beside the command documentation in
+  `tools/cli/commands.cpp`, not a field of each command's entry: the entries are built
+  with positional braces, and a trailing flag would have meant spelling out every field
+  before it. The test checks every command on the list, and fails for one it has no
+  check for; it can't see a command that talks to an application but isn't on the list.
+- **The test calls each command's function in-process,** since the CLI tests run no
+  processes: `fail()` throws, so a refused option and an unreachable socket are told
+  apart by the message. `run` and `session` are left to the tests that cover them, as
+  neither connects when called so.
+- **`view` isn't on the list:** it passes its arguments to the viewer, which reads them
+  itself, and already takes `--local` after its name.
 
 ## References
 

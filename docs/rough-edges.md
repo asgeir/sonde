@@ -125,6 +125,11 @@ engine in plain C++ with Sonde::Embedded.
   read: `mark_read` counted every mark overwritten since the start. Fixed in "Tell marks
   lost from marks overwritten (0166)" (2026-12-27,
   [0166](design/0166-marks-lost-and-marks-overwritten.md)).
+- **2026-12-28: `sonde marks` and `sonde types` refuse `--local` after their name.** From
+  Mote's list, checked here: `sonde marks --legs a,b --local x` said "unrecognized
+  arguments: --local", and so did `sonde types --local x`, while `sonde call --local x`
+  worked. Fixed in "Take the endpoint options after sonde marks and sonde types (0167)"
+  (2026-12-28, [0167](design/0167-the-endpoint-options-after-every-command.md)).
 
 - **2026-12-27: `model_read` has no compact form for a table.** From Mote's list: each cell
   is `{"display": "…"}` in its row's `"cells"`, and reading `pixel_bodies` took a Python

@@ -73,8 +73,10 @@ server.applied → client.update        582     56 µs    104 µs    180 µs    
 client.send → client.update           583    157 µs    261 µs    440 µs    865 µs
 ```
 
-- **Each application** is `[LABEL=]WHERE`: `here` (as the options before the command say,
-  the default), `local:NAME`, `url:URL` or `docker:CONTAINER[:SOCKET]`.
+- **Each application** is `[LABEL=]WHERE`: `here` (the default: as `--local`, `--url` or
+  `--docker` say, before or after the command, so `sonde marks --legs a,b --local NAME`
+  reads NAME), `local:NAME`, `url:URL` or `docker:CONTAINER[:SOCKET]`. `local:NAME` names
+  one of several applications; `--local` is the one `here` is.
 - **`--legs`** gives mark names in order. Each pair is a leg, and the last line is the
   whole. An id is counted in a leg if it has both marks; ids that started and didn't reach
   the last mark are counted by where they stopped.

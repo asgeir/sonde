@@ -394,7 +394,11 @@ build/sonde input_click '{"object": "QPushButton[text=OK]"}'
   `--image PATH` names the first image's file. The reply says where each one
   went ([0067](../design/0067-where-sonde-saves-images.md)).
 - **Options** such as `--image` and `--url` may come before the command or
-  after it: `sonde call window_screenshot '{}' --image shot.png`. A word
+  after it: `sonde call window_screenshot '{}' --image shot.png`. So may `--local`,
+  `--url` and `--docker` for every command that talks to an application, `sonde
+  marks` and `sonde types` among them (design
+  [0167](../design/0167-the-endpoint-options-after-every-command.md)); for `sonde run`,
+  before the script's name. A word
   `sonde call` doesn't expect is an error. Its arguments are one JSON object;
   given `key=value` words instead, as in `sonde call input_click
   object=okButton`, the error gives the object to use:

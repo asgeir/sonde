@@ -165,8 +165,12 @@ QString scriptDeclarations(const QJsonArray &tools)
 
 void typesCommand(const Options &options, const QStringList &args)
 {
-    parseArguments(command(QStringLiteral("types"))->spec, args);
-    Client client = clientFrom(options);
+    // The options may come after the command too (designs 0067, 0167).
+    Options merged = options;
+    QStringList words = args;
+    takeOptionsAnywhere(words, merged);
+    parseArguments(command(QStringLiteral("types"))->spec, words);
+    Client client = clientFrom(merged);
     const QJsonObject result = client.request(QStringLiteral("tools/list"), { });
     write(scriptDeclarations(result.value(QStringLiteral("tools")).toArray()));
 }

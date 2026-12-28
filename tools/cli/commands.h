@@ -67,6 +67,10 @@ const QList<CommandDoc> &commands();
 const CommandDoc *command(const QString &name);
 /// @brief The options before the command.
 const QList<GlobalOptionDoc> &globalOptions();
+/// @brief The commands that talk to an application: they read the options that say which
+///        (--local, --url, --docker and the rest) after their name too (designs 0067, 0167).
+///        A command added that talks to one goes here, and in the test that checks them.
+const QStringList &endpointCommands();
 /// @brief The prose sections, in order.
 const QList<TopicDoc> &topics();
 /// @brief The environment variables sonde reads or sets: name and what it is for.

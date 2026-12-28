@@ -11,6 +11,7 @@
 #include "describe.h"
 #include "endpoints.h"
 #include "manpage.h"
+#include "marks.h"
 #include "record.h"
 #include "resources.h"
 #include "types.h"
@@ -50,6 +51,8 @@
 #include <QtNetwork/QTcpServer>
 
 #include <gtest/gtest.h>
+
+#include <functional>
 
 #include <cstdio>
 #include <string>
@@ -1567,6 +1570,60 @@ TEST(LocalCalls, OptionsAfterTheCommand)
     EXPECT_EQ(args,
               (QStringList{ QStringLiteral("--bisect"), QStringLiteral("repro.js"),
                             QStringLiteral("--image"), QStringLiteral("mine") }));
+}
+
+TEST(LocalCalls, EveryCommandThatTalksToAnApplicationTakesTheOptionsAfterIt)
+{
+    // Design 0167: `sonde marks --local NAME` was refused, though `sonde --local NAME marks`
+    // and `sonde call --local NAME` worked. Each command is called with --local after its
+    // name and nothing listening there: it must try that socket, not refuse the option.
+    const QString nobody = SondeTest::uniqueName(QStringLiteral("nobody"));
+    const QStringList local{ QStringLiteral("--local"), nobody };
+    const Options none;
+    const QHash<QString, std::function<void()>> calls{
+        { QStringLiteral("tools"), [&] { toolsCommand(none, QStringLiteral("tools"), local); } },
+        { QStringLiteral("describe"),
+          [&] {
+              toolsCommand(none, QStringLiteral("describe"),
+                           QStringList{ QStringLiteral("app_info") } + local);
+          } },
+        { QStringLiteral("call"),
+          [&] {
+              toolsCommand(none, QStringLiteral("call"),
+                           QStringList{ QStringLiteral("app_info") } + local);
+          } },
+        { QStringLiteral("resources"),
+          [&] { resourcesCommand(none, QStringLiteral("resources"), local); } },
+        { QStringLiteral("read"),
+          [&] {
+              resourcesCommand(none, QStringLiteral("read"),
+                               QStringList{ QStringLiteral("sonde://x") } + local);
+          } },
+        { QStringLiteral("types"), [&] { typesCommand(none, local); } },
+        { QStringLiteral("marks"),
+          [&] {
+              marksCommand(none,
+                           QStringList{ QStringLiteral("--legs"), QStringLiteral("a,b") } + local);
+          } },
+    };
+    // run reads them only before the script's name (0067; OptionsAfterTheCommand), and
+    // session over a socket has nothing to forget, so neither connects.
+    const QStringList checkedElsewhere{ QStringLiteral("run"), QStringLiteral("session") };
+    for (const QString &command : endpointCommands()) {
+        if (checkedElsewhere.contains(command))
+            continue;
+        ASSERT_TRUE(calls.contains(command)) << "no check for " << command.toStdString();
+        try {
+            calls.value(command)();
+            ADD_FAILURE() << command.toStdString() << " reached a socket nothing listens at";
+        } catch (const Exit &exit) {
+            EXPECT_TRUE(exit.message.contains(QStringLiteral("nothing is listening at the local "
+                                                             "socket '%1'")
+                                                      .arg(nobody)))
+                    << command.toStdString() << ": " << exit.message.toStdString() << " (status "
+                    << exit.status << ")";
+        }
+    }
 }
 
 TEST(LocalCalls, ImagesTakeTheNextNumberInTheirDirectory)
