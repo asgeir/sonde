@@ -16,30 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-27: `sonde marks` doesn't take `--local` after the command, as `call` and
-  `tools` do.** From the Mote session: `sonde marks --local plain-none --for 1` says
-  `unrecognized arguments: --local`, while `sonde tools --local plain-none` and `sonde call
-  app_info --local plain-none` take it, and `sonde --local plain-none marks` works. A fix:
-  accept `--local` and `--url` after `marks` as the other commands do; adding the option
-  keeps 1.x compatible.
-- **2026-12-27: the mark buffer overflows within seconds in a game loop.** From the Mote
-  session, whose loop marks four times a frame at 120 Hz and twice a tick: in three
-  seconds `sonde marks` said `lost 13136 marks before they were read: raise
-  Sonde::setMarkCapacity()`. A fix: a capacity in `.sonde/config.json` (or the
-  environment) rather than a larger default for every application, and a line in `sonde
-  marks`' help that a run without `--for` sees only what is still in the buffer.
-- **2026-12-27: a port object of Sonde::Embedded shows Qt in `object_inspect`.** From the
-  Mote session, and in `examples/plain-server`: `object_inspect` on `#settings` lists
-  `objectName: QString = "settings"`, and the port's own values as `mode (dynamic) =
-  "idle"`. Harmless, but noise for an application with no Qt in its API. A fix: list a
-  port's values as the object's own, without "(dynamic)", and leave Qt's `objectName` out
-  for port objects. What `object_inspect` returns must stay compatible.
-- **2026-12-27: `object_invoke` takes arguments only by position.** From the Mote session,
-  and in `examples/plain-server`: `object_inspect` shows `drop(peer)`, but `object_invoke`
-  with `"args": {"peer": "nobody"}` says `argument 'args' must be of type array`; with
-  `"args": ["nobody"]` it works. A fix: accept an object of named arguments as well as an
-  array. (The names are shown: the Mote session saw none on `step_once()` because it has
-  no arguments.)
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -119,6 +95,34 @@ engine in plain C++ with Sonde::Embedded.
   have faulted. Fixed in "End a busy application on a sent SIGSEGV, on macOS" (2026-12-28):
   on macOS the signal is sent again either way. With an application that ignores SIGSEGV,
   such a signal still writes a record and a line in the log, though the application runs on.
+- **2026-12-27: the mark buffer overflows within seconds in a game loop.** From the Mote
+  session, whose loop marks four times a frame at 120 Hz and twice a tick: in three
+  seconds `sonde marks` said `lost 13136 marks before they were read: raise
+  Sonde::setMarkCapacity()`. A fix: a capacity in `.sonde/config.json` (or the
+  environment) rather than a larger default for every application, and a line in `sonde
+  marks`' help that a run without `--for` sees only what is still in the buffer.
+  Fixed in "Tell marks lost from marks overwritten (0166)" (2026-12-28,
+  [0166](design/0166-marks-lost-and-marks-overwritten.md)): the count was wrong, not the
+  capacity. `mark_read` now calls lost only what went after a reader's cursor, and
+  `SONDE_MARK_CAPACITY` sets the capacity without a rebuild.
+- **2026-12-27: a port object of Sonde::Embedded shows Qt in `object_inspect`.** From the
+  Mote session, and in `examples/plain-server`: `object_inspect` on `#settings` lists
+  `objectName: QString = "settings"`, and the port's own values as `mode (dynamic) =
+  "idle"`. Harmless, but noise for an application with no Qt in its API. A fix: list a
+  port's values as the object's own, without "(dynamic)", and leave Qt's `objectName` out
+  for port objects. What `object_inspect` returns must stay compatible.
+  Fixed in "Show a stand-in's own values (0165)" (2026-12-27,
+  [0165](design/0165-a-stand-ins-own-values.md)): a stand-in lists its values as
+  `name = value`, without `objectName` or "(dynamic)".
+- **2026-12-27: `object_invoke` takes arguments only by position.** From the Mote session,
+  and in `examples/plain-server`: `object_inspect` shows `drop(peer)`, but `object_invoke`
+  with `"args": {"peer": "nobody"}` says `argument 'args' must be of type array`; with
+  `"args": ["nobody"]` it works. A fix: accept an object of named arguments as well as an
+  array. (The names are shown: the Mote session saw none on `step_once()` because it has
+  no arguments.)
+  Fixed in "Take a method's arguments by name (0164)" (2026-12-27,
+  [0164](design/0164-arguments-by-name.md)): `args` may be an object of every argument by
+  its exact name, for a port's methods and a QObject's.
 - **2026-12-27: `state_diff` misses every change to a port object.** Checking Mote's report
   that Qt shows through a port object (`objectName: QString`, values marked "(dynamic)"),
   on plain-server: `state_snapshot {"root":"#settings"}`, then `object_set` of `mode` from
