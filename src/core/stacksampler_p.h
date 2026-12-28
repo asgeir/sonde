@@ -19,6 +19,8 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace Sonde::Detail {
 
@@ -140,6 +142,9 @@ public:
     {
         m_onOngoing = std::move(handler);
     }
+    /// @brief Tests: how long naming the other threads' frames waits first, so a stall can
+    ///        end while it is named (design 0172). Zero, the default, for none.
+    static void setNamingDelayForTests(std::chrono::milliseconds delay);
 
 private:
     /// @brief The sampler thread.
@@ -152,12 +157,23 @@ private:
     Settings settingsAt(qint64 now, qint64 began) const;
     /// @brief Milliseconds on a steady clock.
     static qint64 nowMs();
-    /// @brief One sample of every other thread, named, with their modules merged into
-    ///        @p modules (sampler thread, while the watched thread is stalled).
-    static QJsonArray sampleOtherThreads(QJsonArray &modules);
+    /// @brief Every other thread, and one raw stack of each, or why it has none.
+    struct CapturedThreads
+    {
+        QList<StackCapture::OtherThread> threads; ///< As StackCapture::otherThreads() gave.
+        std::vector<std::pair<RawStack, QString>> stacks; ///< Each thread's stack, or why not.
+    };
+    /// @brief One raw stack of every other thread (sampler thread, while the watched thread
+    ///        is stalled). nameOtherThreads() or releaseOtherThreads() must follow.
+    static CapturedThreads captureOtherThreads();
+    /// @brief The threads of @p captured, named, with their modules merged into @p modules;
+    ///        releases them.
+    static QJsonArray nameOtherThreads(CapturedThreads &captured, QJsonArray &modules);
+    /// @brief Releases the threads of @p captured without naming them.
+    static void releaseOtherThreads(CapturedThreads &captured);
     /// @brief Reports the stall that began at @p began, which has lasted ongoingAfter: takes
-    ///        the other threads, then calls the handler. Called with @p lock held; returns
-    ///        with it held.
+    ///        the other threads, and if the stall still lasts then, names them and calls the
+    ///        handler (design 0172). Called with @p lock held; returns with it held.
     void reportOngoing(std::unique_lock<std::mutex> &lock, qint64 began, const Settings &settings);
     std::function<void(const Ongoing &)> m_onOngoing; ///< See setOngoingHandler().
 

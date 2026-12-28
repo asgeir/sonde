@@ -7,6 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A stall that lasts is no longer left unreported while it lasts** when naming the other
+  threads' frames takes longer than the rest of the stall, as it did twice for a 3 s deadlock
+  under ThreadSanitizer. Whether it still lasts is decided when the threads are captured,
+  and the event's `blockedMs` is of that moment
+  ([tools.md](docs/guide/tools.md#a-stall-that-lasts-and-every-thread)).
+
 - **A space typed after "Hand to agent" no longer takes control back.** In a Widgets
   window, the hidden button's keyboard focus went to "Take back", so the user's next space
   pressed it; Return in the reply box did the same on every platform. The panel's buttons

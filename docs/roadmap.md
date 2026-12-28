@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **An ongoing stall, decided when it is sampled**
-  ([0172](design/0172-an-ongoing-stall-decided-when-sampled.md)): naming the other threads'
-  frames can outlast a stall, and its event while it lasted is then lost, as twice on CI's
-  TSan job. Accepted; not yet implemented.
+Nothing: the next item is below.
 
 ## Next
 

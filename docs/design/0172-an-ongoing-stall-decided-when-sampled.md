@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Decide an ongoing stall when its threads are captured" (2026-12-28) |
 | **Created** | 2026-12-28 |
 | **Updated** | 2026-12-28 |
 | **Updates** | [0061](0061-stalls-while-they-last-and-every-thread.md) (the event while a stall lasts) |
@@ -145,6 +146,19 @@ fields, its text and its order.
 - **Dropping the "still stalled" test** and always sending the event: a stall that ended
   before its threads were even captured would be reported as still going, with stacks of a
   thread that had moved on.
+
+## Implementation notes
+
+Implemented in "Decide an ongoing stall when its threads are captured" (2026-12-28).
+
+- **`sampleOtherThreads()`** became `captureOtherThreads()`, `nameOtherThreads()` and
+  `releaseOtherThreads()`: a stall that ended before the decision releases its threads
+  unnamed.
+- **The test hook** is `StackSampler::setNamingDelayForTests()`. The new test,
+  `AStallThatEndsWhileItsThreadsAreNamedIsStillReported`, holds naming back 1.5 s in a
+  stall of 1.8 s; on the code before, it failed with "no event while it lasted". It
+  starts an idle thread of its own: on Linux without a server thread, the process had no
+  other thread, and naming, with its delay, was skipped.
 
 ## Open questions
 
