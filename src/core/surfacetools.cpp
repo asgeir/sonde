@@ -67,16 +67,15 @@ struct Found
 {
     std::shared_ptr<PortState> port; ///< The port it is on.
     std::string name; ///< Its name.
+    bool takesInput = false; ///< Whether it has an input function (design 0169).
 };
 
-/// @brief The names of every surface, for an error.
-QString surfaceList()
+/// @brief The names of @p surfaces, for an error: "'window', 'world'", or "none".
+QString surfaceList(const std::vector<Found> &surfaces)
 {
     QStringList names;
-    for (const auto &port : portsWithSurfaces()) {
-        for (const std::string &n : port->surfaceNames())
-            names << QStringLiteral("'%1'").arg(QString::fromStdString(n));
-    }
+    for (const Found &f : surfaces)
+        names << QStringLiteral("'%1'").arg(QString::fromStdString(f.name));
     return names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral(", "));
 }
 
@@ -160,29 +159,60 @@ void forgetGoneSurfaces(const std::vector<Found> &all)
     }
 }
 
-/// @brief The surface @p window names; with none named, the only one. @p error says why
-///        there is none.
-std::optional<Found> findSurface(const QString &window, QString *error)
+/// @brief What a tool needs of the surface it finds.
+enum class Needs {
+    Any, ///< Any surface: window_screenshot.
+    Input, ///< One with an input function: the input tools (design 0169).
+};
+
+/// @brief The surface @p window names; with none named, the only one, of those that take
+///        input if @p needs says so. @p error says why there is none.
+std::optional<Found> findSurface(const QString &window, Needs needs, QString *error)
 {
     std::vector<Found> all;
+    std::vector<Found> taking; // those that take input
     for (const auto &port : portsWithSurfaces()) {
-        for (const std::string &n : port->surfaceNames())
-            all.push_back({ port, n });
+        for (const auto &[n, input] : port->surfaceInputs()) {
+            all.push_back({ port, n, input });
+            if (input)
+                taking.push_back(all.back());
+        }
     }
     forgetGoneSurfaces(all);
+    const std::vector<Found> &candidates = needs == Needs::Input ? taking : all;
     if (window.isEmpty()) {
-        if (all.size() == 1)
-            return all.front();
-        *error = all.empty()
-                ? QStringLiteral("The application shows no surface now")
-                : QStringLiteral("Name a window: the surfaces are %1").arg(surfaceList());
+        if (candidates.size() == 1)
+            return candidates.front();
+        if (all.empty()) {
+            *error = QStringLiteral("The application shows no surface now");
+        } else if (candidates.empty()) {
+            *error = QStringLiteral("No surface takes input; the surfaces are for "
+                                    "window_screenshot only: %1")
+                             .arg(surfaceList(all));
+        } else {
+            *error = QStringLiteral("Name a window: the surfaces%1 are %2")
+                             .arg(needs == Needs::Input ? QStringLiteral(" that take input")
+                                                        : QString(),
+                                  surfaceList(candidates));
+        }
         return std::nullopt;
     }
     for (const Found &f : all) {
-        if (QString::fromStdString(f.name) == window)
-            return f;
+        if (QString::fromStdString(f.name) != window)
+            continue;
+        if (needs == Needs::Input && !f.takesInput) {
+            *error = QStringLiteral("Surface '%1' takes no input: it is for window_screenshot "
+                                    "only. %2")
+                             .arg(window,
+                                  taking.empty() ? QStringLiteral("No surface takes input.")
+                                                 : QStringLiteral("The surfaces that take "
+                                                                  "input are %1.")
+                                                           .arg(surfaceList(taking)));
+            return std::nullopt;
+        }
+        return f;
     }
-    *error = QStringLiteral("No surface '%1': the surfaces are %2").arg(window, surfaceList());
+    *error = QStringLiteral("No surface '%1': the surfaces are %2").arg(window, surfaceList(all));
     return std::nullopt;
 }
 
@@ -1310,7 +1340,8 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
     return [&server, tool = std::move(tool), planner = std::move(planner)](const ToolCall &call) {
         QString error;
         const QJsonObject args = call.arguments();
-        const auto found = findSurface(args.value(QStringLiteral("window")).toString(), &error);
+        const auto found =
+                findSurface(args.value(QStringLiteral("window")).toString(), Needs::Input, &error);
         if (!found) {
             call.finish(ToolResult::error(error));
             return;
@@ -1442,6 +1473,8 @@ QString surfaceText(const Surface &surface, const std::string &thread)
                     .arg(size.width)
                     .arg(size.height)
                     .arg(size.devicePixelRatio);
+    if (!surface.input)
+        text += QStringLiteral("; takes no input: for window_screenshot only");
     QStringList spaces;
     for (const SurfaceSpace &space : surface.spaces)
         spaces << QStringLiteral("'%1'").arg(QString::fromStdString(space.name));
@@ -1721,7 +1754,8 @@ void screenshotSurface(const ToolCall &call, Server &server)
 {
     const QJsonObject args = call.arguments();
     QString error;
-    const auto found = findSurface(args.value(QStringLiteral("window")).toString(), &error);
+    const auto found =
+            findSurface(args.value(QStringLiteral("window")).toString(), Needs::Any, &error);
     if (!found) {
         call.finish(ToolResult::error(error));
         return;

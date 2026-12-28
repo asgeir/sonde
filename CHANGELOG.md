@@ -5,6 +5,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **A `Sonde::Surface` can be for screenshots only,** such as a renderer's buffer, by
+  leaving its `input` empty: `window_list` says it takes no input, the input tools refuse
+  it at once, naming the surfaces that take input, and a call that names no window takes
+  the one surface that does. Before, an empty `input` failed each input with "The surface
+  was removed"
+  ([without-qt.md](docs/guide/without-qt.md#seeing-it-and-when-it-happened)).
+
 ### Fixed
 
 - **An input to a `Sonde::Surface` whose input function threw fails the call,** as the

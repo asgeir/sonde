@@ -369,6 +369,20 @@ writes a PNG, without the frame's alpha:
 Surface 'main', 320x200 px, from a frame of 640x400 device pixels. Image pixels are the surface's logical pixels, which input_* takes.
 ```
 
+A surface for screenshots only, such as a renderer's buffer that an agent should see but
+not click on, leaves `input` empty. `window_list` says it "takes no input: for
+window_screenshot only", and an input tool aimed at it fails at once, naming the surfaces
+that do take input. A call that names no `window` takes the one surface that takes input,
+so a game with one window and such a buffer doesn't need to name its window:
+
+```cpp
+Sonde::Surface cells;
+cells.name = "render.cells";
+cells.size = [&] { return Sonde::SurfaceSize{ grid.width, grid.height, 1 }; };
+cells.frame = [&](Sonde::SurfaceFrame &f) { return renderer.copyCells(f); };
+port.addSurface(std::move(cells));   // no input: window_screenshot only
+```
+
 An input's reply says when it landed, by the application's own clock, if the surface has
 a `now` function, such as `[&] { return Sonde::Values{ { "frame", frame }, { "tick", tick } }; }`.
 It also says what changed in the port's objects, which the loop's thread reads just before

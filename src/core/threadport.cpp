@@ -673,6 +673,16 @@ std::vector<std::string> PortState::surfaceNames()
     return names;
 }
 
+std::vector<std::pair<std::string, bool>> PortState::surfaceInputs()
+{
+    const std::scoped_lock lock(mutex);
+    std::vector<std::pair<std::string, bool>> out;
+    out.reserve(surfaces.size());
+    for (const Surface &s : surfaces)
+        out.emplace_back(s.name, static_cast<bool>(s.input));
+    return out;
+}
+
 PortState::SurfaceCall PortState::withSurface(const std::string &surfaceName,
                                               const std::function<void(const Surface &)> &use)
 {

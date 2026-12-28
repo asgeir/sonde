@@ -182,8 +182,8 @@ for [the tour](using.md#the-tour).
 - **Input for a window drawn without Qt GUI,** such as a game's SDL window: a
   `Surface` on a thread port takes the input tools, one event a pump, aimed in pixels,
   in its own spaces such as world cells, or at places it names; with its frames for
-  `window_screenshot`, and its clock in each reply
-  ([Sonde::Surface](without-qt.md#input-for-a-window-you-draw-sondesurface))
+  `window_screenshot`, and its clock in each reply; one without input is for
+  screenshots only ([Sonde::Surface](without-qt.md#input-for-a-window-you-draw-sondesurface))
 - **A log for code that isn't Qt** (`Sonde::log()`;
   [logging](without-qt.md#logging-sondelog)), and instructions of the
   application's own for an embedded server

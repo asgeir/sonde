@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Let a surface be for screenshots only (0169)" (2026-12-28) |
 | **Created** | 2026-12-28 |
 | **Updated** | 2026-12-28 |
 | **Updates** | [0158](0158-input-for-an-application-without-qt-gui.md) (the `Surface` struct, `window_list`) |
@@ -144,6 +145,16 @@ No type, function or tool changes. An empty `input` failed every input with "The
 was removed"; it now fails with its own message, or isn't chosen. A call that names no
 window, in an application with one surface that takes input and others that don't, now
 succeeds where it failed with "Name a window".
+
+## Implementation notes
+
+- "Let a surface be for screenshots only (0169)" (2026-12-28): as designed.
+  `PortState::surfaceInputs()` gives each surface's name with whether it has an input
+  function, in one lock per port, rather than a call per surface. With no surface that
+  takes input and no `window` named, the error is "No surface takes input; the surfaces are
+  for window_screenshot only: 'cells'". A surface replaced by one without input between the
+  lookup and the first event still fails with "The surface was removed", as one removed
+  then does.
 
 ## References
 

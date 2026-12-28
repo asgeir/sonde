@@ -181,7 +181,7 @@ supersedes it.
 | [0166](0166-marks-lost-and-marks-overwritten.md) | Marks lost and marks overwritten | Implemented | 2026-12-27 |
 | [0167](0167-the-endpoint-options-after-every-command.md) | The endpoint options after every command | Implemented | 2026-12-28 |
 | [0168](0168-a-surface-input-that-threw-fails-its-call.md) | A surface input that threw fails its call | Implemented | 2026-12-28 |
-| [0169](0169-a-surface-for-screenshots-only.md) | A surface for screenshots only | Accepted | |
+| [0169](0169-a-surface-for-screenshots-only.md) | A surface for screenshots only | Implemented | 2026-12-28 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

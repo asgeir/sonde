@@ -11,8 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A surface for screenshots only**
-  ([0169](design/0169-a-surface-for-screenshots-only.md)): accepted, to be implemented.
+Nothing: the next item is below.
 
 ## Next
 
