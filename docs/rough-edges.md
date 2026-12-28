@@ -23,7 +23,8 @@ engine in plain C++ with Sonde::Embedded.
   `withApp()` in `project.cpp` takes the first application of the configuration for
   every command, whichever is running. A fix: with no `--app`, read the one application
   that is running, or say that several are configured and name them, as `sonde status`
-  does.
+  does. Design [0170](design/0170-the-running-application-by-default.md) does that for
+  every command that uses a running copy, not only `log`.
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
