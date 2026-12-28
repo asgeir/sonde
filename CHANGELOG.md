@@ -21,7 +21,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   said on standard error. `sonde log` with none running reads the newest log. Before, they
   took the default always, so `sonde log` showed an old log of an application that wasn't
   running, and `sonde call` reached an endpoint with nothing behind it. `sonde start`, the
-  bridge and the others that start one keep the default
+  bridge and the others that start one keep the default, and so do `--docker`,
+  `SONDE_LOCAL` and a default run from your IDE that answers on its endpoint
   ([agent-loop.md](docs/guide/agent-loop.md#several-applications)).
 
 ### Fixed

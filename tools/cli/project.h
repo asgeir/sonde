@@ -42,16 +42,24 @@ struct Project
     void makeState() const;
 };
 
+/// @brief How a lookup without --app picks an application (design 0170).
+enum class Pick {
+    Chooser, ///< As setAppChooser() set, if it did: the running one, for some commands.
+    Default, ///< The default always: where the endpoint isn't an application's own.
+};
+
 /// @brief The project of the configuration file @p explicitConfig (`--config`), or else the
-///        first one here or above, with its application @p app (`--app`), or else its
-///        default: the first under "apps" (design 0159). Fails if there is none, or if @p app
-///        isn't one of the configuration's.
-Project findProject(const QString &explicitConfig, const QString &app = { });
+///        first one here or above, with its application @p app (`--app`), or else as
+///        @p pick says: the chooser's, or the default, the first under "apps" (designs 0159
+///        and 0170). Fails if there is none, or if @p app isn't one of the configuration's.
+Project findProject(const QString &explicitConfig, const QString &app = { },
+                    Pick pick = Pick::Chooser);
 
 /// @brief Like findProject(), but std::nullopt where that fails for want of a project here
 ///        or above. A @p explicitConfig that isn't a project's, or an @p app that isn't
 ///        one of its applications, still fails.
-std::optional<Project> projectHere(const QString &explicitConfig, const QString &app = { });
+std::optional<Project> projectHere(const QString &explicitConfig, const QString &app = { },
+                                   Pick pick = Pick::Chooser);
 
 /// @brief The applications @p project's configuration names under "apps", in the order the
 ///        file gives them, the default first; empty if it has no "apps" (design 0159).

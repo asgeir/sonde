@@ -354,6 +354,7 @@ TEST(Cli, ACommandWithoutAppTakesTheRunningApplication)
     EXPECT_EQ(runningApp(project, false), QStringLiteral("one"));
 
     running("two");
+    running("two");
     EXPECT_EQ(runningApp(project, false), QStringLiteral("two")); // the only one running
     running("one");
     EXPECT_EQ(runningApp(project, false), QStringLiteral("one")); // the default, running
@@ -363,16 +364,36 @@ TEST(Cli, ACommandWithoutAppTakesTheRunningApplication)
               QStringLiteral("one, the default application, isn't running, and several others "
                              "are: two, three. Give --app NAME"));
 
-    // Through findProject(), once the chooser is set; --app still wins.
+    // Through findProject(), once the chooser is set; --app still wins, and so does the
+    // default where the endpoint isn't an application's (--docker, SONDE_LOCAL).
     ended("three");
     const QString before = QDir::currentPath();
     QDir::setCurrent(root);
     setAppChooser([](const Project &p) { return runningApp(p, false); });
     EXPECT_EQ(findProject(QString()).app, QStringLiteral("two"));
     EXPECT_EQ(findProject(QString(), QStringLiteral("three")).app, QStringLiteral("three"));
+    EXPECT_EQ(findProject(QString(), QString(), Pick::Default).app, QStringLiteral("one"));
+    const std::optional<Project> here = projectHere(QString(), QString(), Pick::Default);
+    ASSERT_TRUE(here.has_value());
+    EXPECT_EQ(here->app, QStringLiteral("one"));
     setAppChooser({ });
     EXPECT_EQ(findProject(QString()).app, QStringLiteral("one"));
     QDir::setCurrent(before);
+
+    // A default that sonde didn't start, as an IDE runs it, answers on its endpoint: it stays
+    // the choice, as before, though another that sonde started runs.
+    const QString socket = QStringLiteral("sonde-test-ide-%1").arg(self);
+    writeFile(root + QStringLiteral("/.sonde/config.json"),
+              QStringLiteral(R"({"apps": {"one": {"run": ["a"], "local": "%1"},
+                                         "two": {"run": ["b"], "local": "%1-two"}}})")
+                      .arg(socket)
+                      .toUtf8());
+    QLocalServer::removeServer(socket);
+    QLocalServer ide;
+    ASSERT_TRUE(ide.listen(socket)) << ide.errorString().toStdString();
+    EXPECT_EQ(runningApp(project, false), QStringLiteral("one"));
+    ide.close();
+    EXPECT_EQ(runningApp(project, false), QStringLiteral("two"));
 }
 
 TEST(Cli, LibraryFilesAreNamedAsTheApplicationNamesThem)

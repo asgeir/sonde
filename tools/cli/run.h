@@ -40,8 +40,8 @@ void status(const QJsonObject &config, const Project &project, const QString &na
 void showLog(const Project &project, int lines);
 
 /// @brief Which of @p project's applications a command without --app uses, when it needs a
-///        running copy (design 0170): the default if it is running, else the only one
-///        running. With none running, the default, or with @p newestLog the one whose log
+///        running copy (design 0170): the default if it is running, or something answers on
+///        its endpoints (a copy an IDE runs), else the only one running. With none running, the default, or with @p newestLog the one whose log
 ///        was written last. Says on standard error when it isn't the default; fails when
 ///        several run and the default doesn't.
 QString runningApp(const Project &project, bool newestLog);

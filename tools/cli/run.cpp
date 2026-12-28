@@ -781,6 +781,22 @@ void showLog(const Project &project, int lines)
     write(tail(appLog(project), lines));
 }
 
+namespace {
+
+/// @brief Whether something answers on @p project's endpoints, as a copy an IDE runs does.
+///        A configuration whose endpoints can't be read answers nothing: the command that
+///        reads it says why.
+bool answersElsewhere(const Project &project)
+{
+    try {
+        return !alreadyAnswering(Endpoints(loadConfig(project), project.root)).isEmpty();
+    } catch (const Exit &) {
+        return false;
+    }
+}
+
+} // namespace
+
 QString runningApp(const Project &project, bool newestLog)
 {
     const QStringList names = appNames(project);
@@ -796,6 +812,10 @@ QString runningApp(const Project &project, bool newestLog)
     }
     const QString &fallback = names.first();
     if (running.contains(fallback))
+        return fallback;
+    // A default that sonde didn't start, such as one an IDE runs, still answers on its
+    // endpoint: as before, the command goes there.
+    if (!running.isEmpty() && answersElsewhere(as(fallback)))
         return fallback;
     if (running.size() == 1) {
         printError(QStringLiteral("sonde: %1, the only application running (--app picks "

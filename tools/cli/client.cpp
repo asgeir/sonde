@@ -508,11 +508,27 @@ void takeOptionsBeforePositional(QStringList &args, Options &options)
     }
 }
 
+namespace {
+
+/// @brief Whether the endpoint of @p options comes from an application's own state, as
+///        clientFrom() finds it: not --url, --local, --docker, SONDE_URL or SONDE_LOCAL. Only
+///        then may a command without --app take the running application (design 0170).
+bool endpointIsAnApplications(const Options &options)
+{
+    return !options.url && !options.local && !options.docker
+            && qEnvironmentVariable("SONDE_URL").isEmpty()
+            && qEnvironmentVariable("SONDE_LOCAL").trimmed().isEmpty();
+}
+
+} // namespace
+
 QString imageDirectory(const Options &options)
 {
     QString dir = options.imageDir;
     if (dir.isEmpty()) {
-        const auto project = projectHere(options.config, options.app);
+        const auto project =
+                projectHere(options.config, options.app,
+                            endpointIsAnApplications(options) ? Pick::Chooser : Pick::Default);
         if (!project)
             return { };
         project->makeState();
@@ -540,7 +556,8 @@ Client clientFrom(const Options &options)
     if (options.docker) {
         QString socket = options.dockerSocket;
         if (socket.isEmpty()) {
-            const Project project = findProject(options.config, options.app);
+            // The container's copies aren't sonde's to track: the default, as the bridge.
+            const Project project = findProject(options.config, options.app, Pick::Default);
             socket = Endpoints(loadConfig(project), project.root).local();
             if (socket.isEmpty()) {
                 fail(QStringLiteral("give the socket's name after --docker CONTAINER, or set "
@@ -559,7 +576,8 @@ Client clientFrom(const Options &options)
         // Say where the name came from, and that this checkout's own endpoint lost to it:
         // otherwise `sonde restart` reports one socket and the next call fails at another.
         // projectHere() fails for a --config that isn't there, which SONDE_LOCAL never needed.
-        const bool project = !options.config.isEmpty() || projectHere(QString());
+        const bool project =
+                !options.config.isEmpty() || projectHere(QString(), QString(), Pick::Default);
         StreamTarget target;
         target.local = local;
         target.waitSeconds = wait;

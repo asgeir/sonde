@@ -139,7 +139,17 @@ script that wants the default whatever runs gives `--app`.
 - With `--url`, `--local`, `SONDE_URL` or `SONDE_LOCAL` the endpoint doesn't come from an
   application, and nothing is chosen unless the command saves an image to the state
   directory.
+- "Keep the default where 0170 shouldn't choose" (2026-12-28), from the 1.30.0 review: the
+  note above was wrong. The check that only looks for a project when `SONDE_LOCAL` is set,
+  the image directory with `--url` or `--local`, and the socket in a `--docker` container
+  all went through the chooser, so a call that needs no application could fail with
+  "several others are". They take the default now, with `Pick::Default` in
+  `findProject()` and `projectHere()`: the copies in a container aren't sonde's to track.
+  And a default that sonde didn't start, such as one an IDE runs, counted as not running,
+  so the command went to another that sonde started; now a default that answers on its
+  endpoints stays the choice, as it was before 0170.
 
+## References
 
 - [0159](0159-several-applications-in-a-project.md), several applications in a project.
 - `tools/cli/project.cpp`, `withApp()`; `tools/cli/run.cpp`, `readPid()` and `showLog()`;
