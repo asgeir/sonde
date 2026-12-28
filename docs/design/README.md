@@ -183,6 +183,7 @@ supersedes it.
 | [0168](0168-a-surface-input-that-threw-fails-its-call.md) | A surface input that threw fails its call | Implemented | 2026-12-28 |
 | [0169](0169-a-surface-for-screenshots-only.md) | A surface for screenshots only | Implemented | 2026-12-28 |
 | [0170](0170-the-running-application-by-default.md) | The running application by default | Implemented | 2026-12-28 |
+| [0171](0171-the-hand-over-panel-and-the-keyboard.md) | The hand-over panel and the keyboard | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
