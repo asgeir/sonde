@@ -180,6 +180,20 @@ int run(QStringList args)
     }
     static const QStringList toolCommands{ QStringLiteral("tools"), QStringLiteral("describe"),
                                            QStringLiteral("call"), QStringLiteral("session") };
+    // Without --app, the commands that use a running copy take the running application,
+    // not the default (design 0170); those that start one, and the bridge, keep the default.
+    static const QStringList usesRunning{ QStringLiteral("log"),       QStringLiteral("stop"),
+                                          QStringLiteral("tools"),     QStringLiteral("describe"),
+                                          QStringLiteral("call"),      QStringLiteral("session"),
+                                          QStringLiteral("resources"), QStringLiteral("read"),
+                                          QStringLiteral("types"),     QStringLiteral("marks"),
+                                          QStringLiteral("symbolize") };
+    if (usesRunning.contains(command)
+        || (command.contains(u'_') && !command.startsWith(QLatin1StringView("__")))) {
+        const bool newestLog = command == QLatin1StringView("log");
+        setAppChooser(
+                [newestLog](const Project &project) { return runningApp(project, newestLog); });
+    }
     if (command.startsWith(QLatin1StringView("__"))) {
         hiddenCommand(options, command, rest);
     } else if (toolCommands.contains(command)) {

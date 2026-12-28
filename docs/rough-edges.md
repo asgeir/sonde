@@ -16,16 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-28: `sonde log` with no `--app` reads the first application's log, not the
-  running one's.** From Mote's list: with two applications under `"apps"` and only the
-  second, the roguelike, running, `sonde log -n 2` printed an old line of the sandbox's;
-  `sonde --app roguelike log` read the running one's. Checked here: without `--app`,
-  `withApp()` in `project.cpp` takes the first application of the configuration for
-  every command, whichever is running. A fix: with no `--app`, read the one application
-  that is running, or say that several are configured and name them, as `sonde status`
-  does. Design [0170](design/0170-the-running-application-by-default.md) does that for
-  every command that uses a running copy, not only `log`.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -60,6 +50,17 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-28: `sonde log` with no `--app` reads the first application's log, not the
+  running one's.** From Mote's list: with two applications under `"apps"` and only the
+  second, the roguelike, running, `sonde log -n 2` printed an old line of the sandbox's;
+  `sonde --app roguelike log` read the running one's. Checked here: without `--app`,
+  `withApp()` in `project.cpp` takes the first application of the configuration for
+  every command, whichever is running. A fix: with no `--app`, read the one application
+  that is running, or say that several are configured and name them, as `sonde status`
+  does. Design [0170](design/0170-the-running-application-by-default.md) does that for
+  every command that uses a running copy, not only `log`.
+  Fixed in "Take the running application without --app (0170)" (2026-12-28).
 
 - **2026-12-28: a surface for screenshots only still needs an input function.** From
   Mote's list: design 0019 of Mote shows its renderer's cell image as a surface for

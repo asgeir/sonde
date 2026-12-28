@@ -518,7 +518,8 @@ const QList<GlobalOptionDoc> &globalOptions()
           Completion::Path },
         { QStringLiteral("--app"), QStringLiteral("NAME"),
           QStringLiteral("the application, of those the configuration names under \"apps\" "
-                         "(default: the first)"),
+                         "(default: the first, or for a command that needs it running, the "
+                         "one running)"),
           Completion::None },
         { QStringLiteral("--url"), QStringLiteral("URL"),
           QStringLiteral("server for tools/describe/call (default: $SONDE_URL, else "
@@ -611,8 +612,10 @@ its own (optional: by default sonde runs the bridge itself).
 Several applications (design 0159): name them under "apps", each with the keys
 above; the keys outside "apps" are shared, and an application's replace them
 ("env" is added to). The first is the default; --app NAME picks another, for
-every command and the bridge. Each keeps its state in .sonde/state/NAME/, so
-they run side by side, and `sonde status` lists them all:
+every command and the bridge. Without it, a command that uses a running copy
+(log, stop, call, tools and the like) takes the default if it runs, else the
+only one running, and says so (design 0170). Each keeps its state in
+.sonde/state/NAME/, so they run side by side, and `sonde status` lists them all:
 
       "build": ["cmake", "--build", "build"],
       "apps": {

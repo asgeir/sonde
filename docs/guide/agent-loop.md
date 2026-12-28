@@ -438,6 +438,20 @@ server: running, pid 64027: local socket ta-server
 client: running, pid 64030: local socket ta-client
 ```
 
+Without `--app`, a command that uses a running copy (`sonde log`, `stop`, `call` and
+`sonde TOOL`, `tools`, `describe`, `resources`, `read`, `session`, `types`, `marks`,
+`symbolize`) takes the default if it is running, and otherwise the only one that is. It says
+so on standard error when that isn't the default:
+
+```text
+sonde: client, the only application running (--app picks another)
+```
+
+With several running and the default not among them, it fails, naming them. With none
+running, `sonde log` reads the log written last, so after a crash it shows the one that
+crashed. The commands that start an application (`start`, `restart`, `run`, `record`),
+`bridge`, `view` and `endpoint` always take the default without `--app`.
+
 An agent reaches each one through a bridge of its own, and sees each one's tools under its
 own name:
 

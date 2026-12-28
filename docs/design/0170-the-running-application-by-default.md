@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Take the running application without --app (0170)" (2026-12-28) |
 | **Created** | 2026-12-28 |
 | **Updated** | 2026-12-28 |
 | **Updates** | [0159](0159-several-applications-in-a-project.md) (D2, how a command picks one) |
@@ -127,7 +128,18 @@ what it does now. Where it doesn't and one other does, a command that failed (no
 or misled (an old log) now reaches the one running, and says so on standard error. A
 script that wants the default whatever runs gives `--app`.
 
-## References
+## Implementation notes
+
+- "Take the running application without --app (0170)" (2026-12-28): the choice is a hook,
+  `setAppChooser()` in `project.cpp`, which `withApp()` calls when no `--app` is given;
+  `main.cpp` sets it, to `runningApp()` in `run.cpp`, for the commands of D1 and for
+  `sonde TOOL`. So every path to an application's state or endpoint goes through it, and
+  it is asked once a command. The tool commands take `--app` anywhere, after the command
+  is chosen; the hook runs only when a path is first needed, so it sees it.
+- With `--url`, `--local`, `SONDE_URL` or `SONDE_LOCAL` the endpoint doesn't come from an
+  application, and nothing is chosen unless the command saves an image to the state
+  directory.
+
 
 - [0159](0159-several-applications-in-a-project.md), several applications in a project.
 - `tools/cli/project.cpp`, `withApp()`; `tools/cli/run.cpp`, `readPid()` and `showLog()`;

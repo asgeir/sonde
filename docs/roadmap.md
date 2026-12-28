@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **The running application by default**
-  ([0170](design/0170-the-running-application-by-default.md)): accepted, to be
-  implemented.
+Nothing: the next item is below.
 
 ## Next
 

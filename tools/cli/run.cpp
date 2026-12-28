@@ -11,6 +11,7 @@
 #include "localname_p.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
@@ -778,6 +779,50 @@ void status(const QJsonObject &config, const Project &project, const QString &na
 void showLog(const Project &project, int lines)
 {
     write(tail(appLog(project), lines));
+}
+
+QString runningApp(const Project &project, bool newestLog)
+{
+    const QStringList names = appNames(project);
+    const auto as = [&project](const QString &name) {
+        Project p = project;
+        p.app = name;
+        return p;
+    };
+    QStringList running;
+    for (const QString &name : names) {
+        if (readPid(as(name)))
+            running << name;
+    }
+    const QString &fallback = names.first();
+    if (running.contains(fallback))
+        return fallback;
+    if (running.size() == 1) {
+        printError(QStringLiteral("sonde: %1, the only application running (--app picks "
+                                  "another)")
+                           .arg(running.first()));
+        return running.first();
+    }
+    if (running.size() > 1) {
+        fail(QStringLiteral("%1, the default application, isn't running, and several others "
+                            "are: %2. Give --app NAME")
+                     .arg(fallback, running.join(QStringLiteral(", "))));
+    }
+    if (!newestLog)
+        return fallback;
+    QString newest = fallback;
+    QDateTime newestTime = QFileInfo(appLog(as(fallback))).lastModified();
+    for (const QString &name : names) {
+        const QDateTime written = QFileInfo(appLog(as(name))).lastModified();
+        if (written.isValid() && (!newestTime.isValid() || written > newestTime)) {
+            newest = name;
+            newestTime = written;
+        }
+    }
+    if (newest != fallback) {
+        printError(QStringLiteral("sonde: %1's log, the newest (--app picks another)").arg(newest));
+    }
+    return newest;
 }
 
 } // namespace Sonde::Cli

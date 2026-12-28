@@ -14,6 +14,16 @@ documents in [docs/design/](docs/design/README.md) say why.
   was removed"
   ([without-qt.md](docs/guide/without-qt.md#seeing-it-and-when-it-happened)).
 
+### Changed
+
+- **Without `--app`, a command that uses a running copy takes the one running,** in a
+  project with several applications: the default if it runs, else the only one that does,
+  said on standard error. `sonde log` with none running reads the newest log. Before, they
+  took the default always, so `sonde log` showed an old log of an application that wasn't
+  running, and `sonde call` reached an endpoint with nothing behind it. `sonde start`, the
+  bridge and the others that start one keep the default
+  ([agent-loop.md](docs/guide/agent-loop.md#several-applications)).
+
 ### Fixed
 
 - **An input to a `Sonde::Surface` whose input function threw fails the call,** as the
