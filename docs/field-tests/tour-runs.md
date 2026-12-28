@@ -467,7 +467,9 @@ What it found, checked in the transcripts and the trace:
 - **Chapter 1 went through the `sonde` command,** 3 of the 7 calls it lists: the MCP tools
   appeared only after the guide's first `sonde` command.
 
-None of these but the first is fixed yet.
+The rest is fixed in `TOUR.md` in "Fix what tour run 12 found in TOUR.md" (2026-12-28), which
+no run has tried yet. For the window the user couldn't see, the tour now has the guide ask
+them to bring it up; why they couldn't see it is still unchecked.
 
 ## About the harness
 
