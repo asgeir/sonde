@@ -214,11 +214,14 @@ class Run:
     # The pieces
 
     def build_images(self):
-        for dockerfile, tag in (("examples/docker/Dockerfile", "sonde-dev"),
-                                ("tests/tour-run/Dockerfile", IMAGE)):
+        # sonde-dev builds only the bridge and two demos by default (design 0162); the tour
+        # needs the sonde command and the rest, so all of it, without the unit tests.
+        for dockerfile, tag, args in (
+                ("examples/docker/Dockerfile", "sonde-dev", ["--build-arg", "TARGETS=all"]),
+                ("tests/tour-run/Dockerfile", IMAGE, [])):
             print(f"building {tag}...", flush=True)
             done = subprocess.run(["docker", "build", "-f", os.path.join(ROOT, dockerfile),
-                                   "-t", tag, ROOT], capture_output=True, text=True)
+                                   *args, "-t", tag, ROOT], capture_output=True, text=True)
             if done.returncode != 0:
                 raise RuntimeError((done.stdout + done.stderr)[-4000:])
 
