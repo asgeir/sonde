@@ -66,7 +66,7 @@ A run ends at the first of these:
 python3 tests/tour-run/run.py
 ```
 
-The first run builds `sonde-dev`, its unit tests included, which takes a while.
+The first run builds `sonde-dev`, all of Sonde but not its unit tests, which takes a while.
 
 Options:
 - `--guide-model`: `claude-sonnet-5-5` by default.
