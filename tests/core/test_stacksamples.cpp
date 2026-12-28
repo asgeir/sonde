@@ -1380,6 +1380,37 @@ TEST_F(StackSamplesTest, AStallThatLastsIsReportedWhileItLasts)
               ongoing.data.value(QStringLiteral("blockedMs")).toInt());
 }
 
+TEST_F(StackSamplesTest, AStallThatEndsWhileItsThreadsAreNamedIsStillReported)
+{
+    // Design 0172: naming the other threads' frames can outlast the stall. The stall still
+    // lasted when they were captured, so the event while it lasted comes, before the one
+    // that ends it. Naming is held back here, so the machine's speed doesn't matter.
+    stalls->setOngoingAfter(800ms);
+    Detail::StackSampler::setNamingDelayForTests(1500ms);
+    const auto restore = qScopeGuard([] { Detail::StackSampler::setNamingDelayForTests(0ms); });
+    ASSERT_TRUE(server.listenLocal(name));
+    QThread idle; // a thread to name, which a process without a server thread may lack
+    idle.setObjectName(QStringLiteral("sonde-idle"));
+    idle.start();
+    const bool collected = blockAndCollect(events, 1800);
+    idle.quit();
+    idle.wait();
+    ASSERT_TRUE(collected);
+    const auto isOngoing = [](const Event &e) {
+        return e.data.value(QStringLiteral("ongoing")).toBool();
+    };
+    const auto ongoing = std::find_if(events.cbegin(), events.cend(), isOngoing);
+    ASSERT_NE(ongoing, events.cend()) << "no event while it lasted";
+    const auto ended = std::find_if_not(events.cbegin(), events.cend(), isOngoing);
+    ASSERT_NE(ended, events.cend());
+    EXPECT_LT(ongoing, ended) << "the event that ends it came first";
+    // As of the capture, while it lasted, not of when it was sent.
+    const int blocked = ongoing->data.value(QStringLiteral("blockedMs")).toInt();
+    EXPECT_GE(blocked, 800);
+    EXPECT_LT(blocked, ended->data.value(QStringLiteral("blockedMs")).toInt());
+    EXPECT_FALSE(ongoing->data.value(QStringLiteral("threads")).toArray().isEmpty());
+}
+
 TEST_F(StackSamplesTest, ADeadlockShowsTheOtherThreadWaiting)
 {
     stalls->setOngoingAfter(800ms);

@@ -200,16 +200,50 @@ StackSampler::Stall StackSampler::currentStall() const
     return stall;
 }
 
-QJsonArray StackSampler::sampleOtherThreads(QJsonArray &modules)
+namespace {
+
+/// @brief See StackSampler::setNamingDelayForTests().
+std::atomic<qint64> &namingDelayForTests()
 {
-    QList<StackCapture::OtherThread> threads = StackCapture::otherThreads(kMaxThreads);
+    static std::atomic<qint64> delay{ 0 };
+    return delay;
+}
+
+} // namespace
+
+void StackSampler::setNamingDelayForTests(std::chrono::milliseconds delay)
+{
+    namingDelayForTests() = delay.count();
+}
+
+StackSampler::CapturedThreads StackSampler::captureOtherThreads()
+{
+    CapturedThreads captured;
+    captured.threads = StackCapture::otherThreads(kMaxThreads);
     // Taken first, one thread at a time, then named: naming allocates and may take the
     // loader's locks, which a thread just sampled may hold.
-    std::vector<std::pair<RawStack, QString>> raw(static_cast<std::size_t>(threads.size()));
-    for (qsizetype i = 0; i < threads.size(); ++i) {
-        auto &[stack, why] = raw.at(static_cast<std::size_t>(i));
-        why = StackCapture::captureOther(threads.at(i), stack, kThreadTimeout);
+    captured.stacks.resize(static_cast<std::size_t>(captured.threads.size()));
+    for (qsizetype i = 0; i < captured.threads.size(); ++i) {
+        auto &[stack, why] = captured.stacks.at(static_cast<std::size_t>(i));
+        why = StackCapture::captureOther(captured.threads.at(i), stack, kThreadTimeout);
     }
+    return captured;
+}
+
+void StackSampler::releaseOtherThreads(CapturedThreads &captured)
+{
+    StackCapture::release(captured.threads);
+    captured = CapturedThreads();
+}
+
+QJsonArray StackSampler::nameOtherThreads(CapturedThreads &captured, QJsonArray &modules)
+{
+    if (captured.threads.isEmpty())
+        return { };
+    if (const qint64 delay = namingDelayForTests().load(); delay > 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+    const QList<StackCapture::OtherThread> &threads = captured.threads;
+    const auto &raw = captured.stacks;
     FrameNamer namer;
     QJsonArray out;
     for (qsizetype i = 0; i < threads.size(); ++i) {
@@ -229,7 +263,7 @@ QJsonArray StackSampler::sampleOtherThreads(QJsonArray &modules)
                       foldLibraryFrames(frames, modules, TopFrames::WhereAndCalled));
         out.append(thread);
     }
-    StackCapture::release(threads);
+    releaseOtherThreads(captured);
     return out;
 }
 
@@ -241,9 +275,21 @@ void StackSampler::reportOngoing(std::unique_lock<std::mutex> &lock, qint64 bega
     m_inFlight = began;
     m_stalls[began].reportedAtMs = -1; // being reported: not again
     lock.unlock();
-    QJsonArray modules;
-    const QJsonArray threads = settings.allThreads ? sampleOtherThreads(modules) : QJsonArray();
+    CapturedThreads captured;
+    if (settings.allThreads)
+        captured = captureOtherThreads();
+    // Decided now, before naming, which can outlast the stall: the stacks are of this
+    // moment, and the event that ends the stall waits for this one (design 0172).
     const qint64 now = nowMs();
+    if (m_lastTickMs.load() != began) {
+        releaseOtherThreads(captured);
+        lock.lock();
+        m_stalls[began].reportedAtMs = 0; // it ended first: its event says nothing of this
+        m_inFlight = 0;
+        return;
+    }
+    QJsonArray modules;
+    const QJsonArray threads = nameOtherThreads(captured, modules);
     lock.lock();
     Samples &stall = m_stalls[began];
     // The threads' modules join the stall's, and their frames are renumbered to match.
@@ -262,13 +308,10 @@ void StackSampler::reportOngoing(std::unique_lock<std::mutex> &lock, qint64 bega
     Ongoing ongoing;
     ongoing.blockedMs = stall.reportedAtMs;
     ongoing.stall = copyOf(stall);
-    const bool stillStalled = m_lastTickMs.load() == began;
     lock.unlock();
-    if (stillStalled && m_onOngoing)
+    if (m_onOngoing)
         m_onOngoing(ongoing);
     lock.lock();
-    if (!stillStalled)
-        m_stalls[began].reportedAtMs = 0; // it ended first: its event says nothing of this
     m_inFlight = 0;
 }
 

@@ -2360,6 +2360,11 @@ Other threads, at 2.0 s:
   one that ends the stall.
 - **The event that ends it** follows as before, with `reportedAt`: when the
   stall was reported while it lasted.
+- **Its time is the moment the threads were captured.** Naming their frames
+  comes after, and can take longer than the rest of the stall; the event still
+  comes, before the one that ends it, and its `blockedMs` and "and still is"
+  are of the capture (design
+  [0172](../design/0172-an-ongoing-stall-decided-when-sampled.md)).
 - **A delay that lasts** (every sample so far waiting in the event loop) is
   reported at `info`, "The main thread has waited 2.0 s for its timers, and
   still does", with `"delayed": true`.
