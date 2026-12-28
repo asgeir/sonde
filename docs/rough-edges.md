@@ -32,7 +32,8 @@ engine in plain C++ with Sonde::Embedded.
   only the exit status, thinks the click landed. Checked here: `reply()` in
   `surfacetools.cpp` returns a result, not an error, whatever the events' outcomes. A
   fix: fail the call when the input function threw on every event, with the first
-  reason.
+  reason. Design [0168](design/0168-a-surface-input-that-threw-fails-its-call.md) fails it
+  when the function threw on any event.
 - **2026-12-28: `sonde log` with no `--app` reads the first application's log, not the
   running one's.** From Mote's list: with two applications under `"apps"` and only the
   second, the roguelike, running, `sonde log -n 2` printed an old line of the sandbox's;
