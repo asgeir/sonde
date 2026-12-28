@@ -32,7 +32,11 @@ function(sonde_add_test name)
     qt_add_executable(${name} ${ARGN})
     set_target_properties(${name} PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
     target_link_libraries(${name} PRIVATE sonde_test_support)
+    # NO_PRETTY_VALUES: the names gtest gives, on every CMake. Without it CMake 3.31 keeps
+    # gtest's "# GetParam() = ..." in the name of a test with a name generator, and that
+    # prints CrashOrder's const char * parameters as addresses, different in each run.
     gtest_discover_tests(${name}
+        NO_PRETTY_VALUES
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT ${SONDE_TEST_TIMEOUT}
         DISCOVERY_TIMEOUT 60)
     # Every test again with the transports on a worker thread (design 0015):
@@ -42,6 +46,7 @@ function(sonde_add_test name)
     # Tests.WorkerCopies checks that every .worker test has it.
     gtest_discover_tests(${name}
         TEST_SUFFIX ".worker"
+        NO_PRETTY_VALUES
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
                    ENVIRONMENT_MODIFICATION "SONDE_THREADED=set:1"
                    TIMEOUT ${SONDE_TEST_TIMEOUT}

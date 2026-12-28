@@ -421,6 +421,9 @@ Add a new test file to the `sonde_add_test(...)` list in
   variable in `ENVIRONMENT_MODIFICATION`. Until
   2026-12-28 every `.worker` test ran in the main thread on Linux CI's CMake
   3.31 and in the GCC image's 4.3; `Tests.WorkerCopies` now fails if one does.
+  `sonde_add_test` also passes `NO_PRETTY_VALUES`: without it CMake 3.31
+  names a test with a name generator after its printed parameters, which for
+  a `const char *` are addresses that change from run to run.
 - **Bug fix? Write the failing test first.** It proves the bug, and proves
   the fix.
 - **QtTest is available** (`QSignalSpy`, `QTest::qWaitForWindowExposed`,
