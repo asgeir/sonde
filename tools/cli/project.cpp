@@ -155,9 +155,10 @@ AppChoice &appChoice()
     return c;
 }
 
-/// @brief @p project with its application: @p app, or else the chooser's (design 0170), or
-///        else the configuration's default. Fails if @p app isn't one of the configuration's.
-Project withApp(Project project, const QString &app)
+/// @brief @p project with its application: @p app, or else the chooser's if @p pick lets it
+///        (design 0170), or else the configuration's default. Fails if @p app isn't one of
+///        the configuration's.
+Project withApp(Project project, const QString &app, Pick pick)
 {
     const QStringList names = appNames(project);
     if (names.isEmpty()) {
@@ -177,7 +178,7 @@ Project withApp(Project project, const QString &app)
         return project;
     }
     AppChoice &choice = appChoice();
-    if (!choice.chooser) {
+    if (!choice.chooser || pick == Pick::Default) {
         project.app = names.first();
         return project;
     }
@@ -264,19 +265,19 @@ void setAppChooser(std::function<QString(const Project &project)> chooser)
     appChoice() = AppChoice{ std::move(chooser), std::nullopt };
 }
 
-Project findProject(const QString &explicitConfig, const QString &app)
+Project findProject(const QString &explicitConfig, const QString &app, Pick pick)
 {
-    return withApp(findRoot(explicitConfig), app);
+    return withApp(findRoot(explicitConfig), app, pick);
 }
 
-std::optional<Project> projectHere(const QString &explicitConfig, const QString &app)
+std::optional<Project> projectHere(const QString &explicitConfig, const QString &app, Pick pick)
 {
     if (!explicitConfig.isEmpty())
-        return findProject(explicitConfig, app);
+        return findProject(explicitConfig, app, pick);
     QDir here = QDir::current();
     do {
         if (QFileInfo(here.filePath(QStringLiteral(".sonde/config.json"))).isFile())
-            return withApp(Project{ here.absolutePath(), { } }, app);
+            return withApp(Project{ here.absolutePath(), { } }, app, pick);
     } while (here.cdUp());
     return std::nullopt;
 }

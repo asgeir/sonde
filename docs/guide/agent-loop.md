@@ -440,8 +440,9 @@ client: running, pid 64030: local socket ta-client
 
 Without `--app`, a command that uses a running copy (`sonde log`, `stop`, `call` and
 `sonde TOOL`, `tools`, `describe`, `resources`, `read`, `session`, `types`, `marks`,
-`symbolize`) takes the default if it is running, and otherwise the only one that is. It says
-so on standard error when that isn't the default:
+`symbolize`) takes the default if it is running, and otherwise the only one that is. A
+default run from your IDE counts as running when it answers on its endpoint. It says so on
+standard error when that isn't the default:
 
 ```text
 sonde: client, the only application running (--app picks another)
