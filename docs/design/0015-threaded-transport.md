@@ -486,6 +486,13 @@ Phase 6 moved to [0016](0016-main-thread-stack-samples.md).
   - handlers, readers and signals run on the main thread;
   - a call made during a block runs afterwards;
   - `~Server` runs the cancel callbacks.
+
+  The registration itself went unchecked until 2026-12-28: CMake before
+  4.4 drops the second variable of `ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SONDE_THREADED=1"`
+  in `gtest_discover_tests`, so on Linux CI (CMake 3.31) and in the GCC
+  image (4.3) every `.worker` test ran in the main thread again. The worker
+  copies now take `SONDE_THREADED` from `ENVIRONMENT_MODIFICATION`, and the
+  ctest `Tests.WorkerCopies` checks each one.
 - **A test client on a plain `std::thread`** has to be a blocking one.
   `LocalClient` drives its socket with an event loop, which such a thread
   doesn't have.

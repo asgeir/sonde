@@ -266,7 +266,7 @@ There are several kinds:
 | Kind | Where | What it covers | How to run |
 |------|-------|----------------|------------|
 | Unit tests (GoogleTest) | `tests/core/`, `tests/gui/`, `tests/cli/` | Everything in the libraries, in-process, including the real transports | `ctest --test-dir build` |
-| The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`) | `ctest --test-dir build` (runs both) |
+| The same unit tests in WorkerThread mode | the same programs, as tests named `*.worker` | Everything again, with the transports on a worker thread (`SONDE_THREADED=1`); `Tests.WorkerCopies` checks that each has it | `ctest --test-dir build` (runs both) |
 | End-to-end smoke test (Python) | `tests/smoke_test.py`, with its parts in `tests/smoke/` (the transports; the `sonde` command on a project; every tool against the stream-player example, `sweep.py`, whose table needs an entry for each new tool) | The demo application, `sonde-bridge` and the `sonde` command (`build/sonde`) as separate processes | `python3 tests/smoke_test.py build` |
 | Package test (Python) | `tests/package_test.py` | Installing Sonde, moving the install, and building and running an application against it with `find_package` | `python3 tests/package_test.py build` |
 | Chaos test (only in its container) | `tests/chaos/` | Random changes to an application while random tool calls, cancellations and disconnections hit it ([below](#the-chaos-test)) | `python3 tests/chaos/run.py` |
@@ -414,6 +414,13 @@ Add a new test file to the `sonde_add_test(...)` list in
   for i in 1 2 3 4 5 6 7 8; do sh -c 'yes >/dev/null & p=$!; sleep 120; kill $p' & done
   ```
 
+- **Give `gtest_discover_tests` no list in `PROPERTIES`.** CMake before 4.4
+  splits a value such as `ENVIRONMENT "A=1;B=1"` into separate arguments of
+  `set_tests_properties`, which loses `B` and every property after it, with
+  no warning. Keep each value to one item: `sonde_add_test` puts its second
+  variable in `ENVIRONMENT_MODIFICATION`. Until
+  2026-12-28 every `.worker` test ran in the main thread on Linux CI's CMake
+  3.31 and in the GCC image's 4.3; `Tests.WorkerCopies` now fails if one does.
 - **Bug fix? Write the failing test first.** It proves the bug, and proves
   the fix.
 - **QtTest is available** (`QSignalSpy`, `QTest::qWaitForWindowExposed`,
