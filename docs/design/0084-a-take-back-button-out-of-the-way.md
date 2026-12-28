@@ -7,6 +7,7 @@
 | **Created** | 2026-12-09 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0048](0048-handing-control-between-user-and-agent.md) (the hand-over panel's button) |
+| **Updated by** | [0171](0171-the-hand-over-panel-and-the-keyboard.md) (the buttons and the keyboard) |
 | **Related** | [0049](0049-show-me-recording-the-users-turn.md) (recording the user's turn), [0076](0076-the-tour-with-an-agent-as-the-user.md) (the tour trial run), [0079](0079-activating-a-window-inside-qt.md) (activating a window) |
 
 ## Summary
