@@ -2,6 +2,7 @@
 agent would: two sessions play, a stage goes into a running pipeline, and closing a session
 stops the threads it started. Then every tool is called against it (design 0060)."""
 
+import datetime
 import os
 import platform
 import subprocess
@@ -134,6 +135,18 @@ def ongoing_stall(client, since):
     return None
 
 
+def stalls_since(client, since):
+    """The stalls events since sequence since, a line each, for a failure message: whether each
+    was reported while it lasted, how long, and when it began."""
+    result, _ = client.call("event_read", sources=["stalls"], sinceSequence=since)
+    lines = []
+    for event in result.get("structuredContent", {}).get("events", []):
+        data = event.get("data", {})
+        lines.append(f"#{event.get('sequence')}: ongoing {bool(data.get('ongoing'))}, "
+                     f"blockedMs {data.get('blockedMs')}, beganAt {data.get('beganAt')}")
+    return "\n".join(lines) or "none"
+
+
 def run_stream_player(env):
     """Starts stream-player with two sessions and checks it through Sonde's tools."""
     print("the stream-player example")
@@ -197,9 +210,14 @@ def run_stream_player(env):
         # stalls event while it lasts shows the pool thread waiting. In ServerThread mode
         # the call itself waits for it, and the event is there once it returns.
         since = event_read_last(client)
+        sent = datetime.datetime.now().isoformat(timespec="milliseconds")
         client.call("object_invoke", object="supervisor", method="stallWithPool", args=[3000])
-        check(wait_until(lambda: ongoing_stall(client, since) is not None, timeout=10),
-              "stream-player: a deadlock of 3 s is reported while it lasts")
+        returned = datetime.datetime.now().isoformat(timespec="milliseconds")
+        reported = wait_until(lambda: ongoing_stall(client, since) is not None, timeout=10)
+        # Which side was late, if it fails (rough edge 2026-12-28): the stalls Sonde saw since.
+        check(reported, "stream-player: a deadlock of 3 s is reported while it lasts"
+              + ("" if reported else f"; the call was sent at {sent} and returned at {returned}; "
+                                     f"the stalls since #{since}:\n{stalls_since(client, since)}"))
         ongoing = ongoing_stall(client, since) or {}
         pooled = [t for t in ongoing.get("data", {}).get("threads", [])
                   if t.get("name") == "Thread (pooled)" and not t.get("idle")]
