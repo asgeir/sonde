@@ -207,13 +207,18 @@ Ring *takeRing(MarkRegistry &r)
         }
     }
     // mark() is noexcept: a ring too large to make (setMarkCapacity() has no upper limit)
-    // drops the thread's marks rather than end the process.
+    // drops the thread's marks rather than end the process. Built without exceptions, as
+    // threadport.cpp's guarded(), it can't be caught.
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
     try {
         auto made = std::make_unique<Ring>(capacity);
         r.rings.push_back(std::move(made));
     } catch (const std::exception &) {
         return nullptr;
     }
+#else
+    r.rings.push_back(std::make_unique<Ring>(capacity));
+#endif
     return r.rings.back().get();
 }
 
