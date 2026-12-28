@@ -16,6 +16,20 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-28: once, on CI's TSan job, a 3 s deadlock was never reported while it lasted.**
+  In the stream-player smoke test, without `SONDE_THREADED`, `object_invoke` of
+  `supervisor.stallWithPool` with 3000 blocked the main thread, but no `stalls` event with
+  `ongoing` came after it, in 10 s of `event_read`: "a deadlock of 3 s is reported while it
+  lasts" failed on pull request #225, whose change is in `tools/cli` only (job 161780410762,
+  x86_64, 4 CPUs, both smoke tests side by side). It didn't come again: 14 rounds of that
+  section under TSan on 4 CPUs (arm64), 6 of them with four CPU hogs as well, all reported
+  it. Ruled out: `event_read` from `sinceSequence` skipping an event (it reads oldest first),
+  and the deadlock joining a stall already reported before `since`, forced on macOS and on
+  Linux (a tick always came between). Left: the sampler thread more than about 0.9 s late
+  (the report is due 2.1 s in), or something of x86_64's. The check now prints, when it
+  fails, when the call was sent and returned and every stall event since, with `ongoing`,
+  `blockedMs` and `beganAt`, to tell which.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
