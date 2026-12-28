@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A surface input that threw fails its call**
-  ([0168](design/0168-a-surface-input-that-threw-fails-its-call.md)): accepted, to be
-  implemented.
+Nothing: the next item is below.
 
 ## Next
 

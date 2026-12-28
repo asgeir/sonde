@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Fail a surface input that threw (0168)" (2026-12-28) |
 | **Created** | 2026-12-28 |
 | **Updated** | 2026-12-28 |
 | **Updates** | [0158](0158-input-for-an-application-without-qt-gui.md) (D6, what an input's reply says) |
@@ -160,6 +161,13 @@ failure.
 No API, tool or argument changes. The tools' text may change in any release
 ([Stability](../guide/reference.md#stability)). A call that succeeded now fails, which the
 header already documented; a script that relied on the exit status was misled before.
+
+## Implementation notes
+
+- "Fail a surface input that threw (0168)" (2026-12-28): as designed. A key's event is named
+  by its key where a mouse event has its position ("key down of 'Q'"), and text has
+  neither. The test, `Embedded.ASurfaceInputThatThrewFailsItsCall`, is skipped in a build
+  without exceptions, where nothing can throw.
 
 ## References
 

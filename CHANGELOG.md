@@ -3,6 +3,16 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **An input to a `Sonde::Surface` whose input function threw fails the call,** as the
+  header said it would: the error starts with the first event that threw and its reason.
+  Before, the reply began "Clicked" and the call succeeded, so `sonde` exited 0. An event
+  the function returns `false` for still succeeds
+  ([without-qt.md](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface)).
+
 ## 1.29.0 (2026-12-28)
 
 ### Added

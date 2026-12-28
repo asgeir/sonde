@@ -259,6 +259,11 @@ Dragged at (100, 80) to (300, 80) in surface 'main': 23 events over 27 pumps of 
 ```
 
 The reply waits for the last event, and says which events the application didn't take.
+An event the input function returns `false` for is the application's answer, and the call
+still succeeds. One it throws on fails the call, whose error starts with the first event
+that threw and its reason ("The input function threw on press at (120, 20) in surface
+'world': cell out of the camera's view.") and goes on as the reply would; the call's other
+events are still delivered, so a press keeps its release.
 Sonde can't see what an event did inside the application, so check its effect in the
 port's objects. A loop that stops pumping makes the call fail after the time limit, and the
 rest of its events are dropped, never delivered late; a key or button it left down is let
