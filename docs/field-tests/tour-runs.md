@@ -28,6 +28,7 @@ and tour)" (2026-12-08) was merged.
 | 9 | 1–11, then 8 and 9 again | The guide stopping the application | 24 | 18.3 | $1.36 + $0.53 |
 | 10 | 1–9 | The user stopping, with chapter 10 agreed but not given | 24 | 11.6 | $1.15 + $0.35 |
 | 11 | 1–11, with 11 before 10 | The guide stopping the application | 18 | 10.4 | $1.07 + $0.26 |
+| 12 | 1–11 | The user stopping, after chapter 11 | 19 | 13.0 | $1.24 + $0.49 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
@@ -49,6 +50,9 @@ Run 10 was later the same day, on master after "Fix what tour runs 8 and 9 found
 
 Run 11 was on 26 December 2026, on master after "Fix what tour run 10 found" (2026-12-25):
 [below](#run-11-the-users-own-freeze).
+
+Run 12 was on 28 December 2026, on 1.30.0 as released, with the harness fix of "Build all of
+sonde-dev for the tour run": [below](#run-12-the-freeze-handed-over).
 
 Between the runs the harness changed:
 - **After run 1:** the user agent got the guide's tool calls as one line each, as
@@ -424,6 +428,47 @@ what tour run 11 found" (2026-12-26), which no run has tried yet:
 - **The filter's advice came after the user's first try.** The hand-over's message now names the
   filter.
 
+## Run 12: the freeze handed over
+
+It gave every chapter, and run 11's fixes held:
+- **Every turn came with its question,** four of them (chapters 2, 7, 9 and 11), and for the
+  first time the guide handed the window over for chapter 9's freeze. The user started the
+  freeze from the Tour menu and clicked four rows while it lasted.
+- **Chapter 7's drag hit the slider** the first time, from the object's middle to a point in
+  the window.
+- **The user found the bug on the first try:** the hand-over named the filter, and with `berry`
+  typed, Remove took Apricot instead of Blueberry. The guide found the cause through Sonde,
+  turned the bug off, and checked that Remove takes the right row. The application was left
+  running because the user asked for that.
+
+What it found, checked in the transcripts and the trace:
+- **Chapter 9's hand-back was undone by a space, a Sonde bug.** The user pressed "Hand to
+  agent" and clicked the terminal during the freeze, and both clicks were queued. When the
+  freeze ended, the press handed control over (event #104) and activated the window, which
+  took the keyboard back from the terminal. Qt had moved the hidden button's focus to
+  "Take back", so the space in the user's next message took control back 0.6 s later
+  (#106). The rest of the message went into the filter box, which cleared the selection the
+  chapter was meant to show, and the guide's `app_handover {"to": "close"}` was rightly refused
+  twice. We reproduced it in the tour's container, and fixed it in "Keep the keyboard with the
+  application after a hand-over press" (2026-12-28), design
+  [0171](../design/0171-the-hand-over-panel-and-the-keyboard.md). Replayed there afterwards,
+  the freeze turn left the terminal active, the agent in control and the last row selected.
+- **The user said it couldn't see the tour window** after the start, and `raise()` and
+  `showNormal()` changed nothing. In the container's layout the window and the terminal don't
+  overlap, so this wasn't the stacking the guide guessed. We haven't checked what the user's
+  first screenshot showed.
+- **Chapter 4's trace stopped too soon** for the `QTimer`'s `timeout()` and the empty
+  `messageChanged` that `TOUR.md` tells the guide to point out: 1.2 s after the click, where
+  the message lasts 3 s. `TOUR.md` doesn't say to wait for them.
+- **Things that last a moment were described as if the user would see them:** the status bar's
+  messages, 3 s, and chapter 6's Summary window. `TOUR.md` doesn't say how long they last.
+- **Chapter 7's `qml_eval` used `levelDial`,** an objectName, where QML needs the id `dial`.
+  Sonde's error said so, and the next call worked.
+- **Chapter 1 went through the `sonde` command,** 3 of the 7 calls it lists: the MCP tools
+  appeared only after the guide's first `sonde` command.
+
+None of these but the first is fixed yet.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,
@@ -452,5 +497,9 @@ what tour run 11 found" (2026-12-26), which no run has tried yet:
 - In run 4 the user agent's first message was what it said after typing, not what it
   typed, so the guide got no request until the second exchange. What the user types
   in the terminal should be what reaches the guide.
+- Run 12's first attempt ended at once: since "Shorten the wait from commit to green (0162)",
+  `sonde-dev` builds only the bridge and two demos by default, so the container had no
+  `sonde` command. Since "Build all of sonde-dev for the tour run" (2026-12-28), `run.py`
+  builds all of it.
 - The application's platform is `xcb` and its paths are the container's, while the
   guide's shell is on the host. It puzzled one guide, but did no harm.
