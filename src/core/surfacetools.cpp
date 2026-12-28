@@ -279,6 +279,7 @@ struct StepDone
     InputEvent::Kind kind = InputEvent::Kind::Move; ///< Its event's kind.
     bool taken = false; ///< The application said it took it.
     std::string error; ///< What the surface's function threw, if it did.
+    QString where; ///< Where its event was: " at (20, 20)", " of 'Space'", or empty.
 };
 
 /// @brief Where a mouse tool aims, as the agent said it: a place, a point in a space, or a
@@ -1036,6 +1037,25 @@ bool startStep(PortState &port, const std::string &surface, Delivery &delivery)
     return false;
 }
 
+/// @brief Where @p event was, for a reply: " at (20, 20)" for the mouse, " of 'Space'" for a
+///        key, or empty.
+QString eventWhere(const InputEvent &event)
+{
+    switch (event.kind) {
+    case InputEvent::Kind::Move:
+    case InputEvent::Kind::Press:
+    case InputEvent::Kind::Release:
+    case InputEvent::Kind::Wheel:
+        return QStringLiteral(" at (%1, %2)").arg(event.x).arg(event.y);
+    case InputEvent::Kind::KeyDown:
+    case InputEvent::Kind::KeyUp:
+        return QStringLiteral(" of '%1'").arg(QString::fromStdString(event.key));
+    case InputEvent::Kind::Text:
+        break;
+    }
+    return { };
+}
+
 /// @brief Gives @p step to @p surface, noting in @p delivery how it went and the
 ///        application's clock. @return false if the surface was removed.
 bool deliverStep(PortState &port, const std::string &surface, const InputEvent &step,
@@ -1043,6 +1063,7 @@ bool deliverStep(PortState &port, const std::string &surface, const InputEvent &
 {
     StepDone done;
     done.kind = step.kind;
+    done.where = eventWhere(step);
     const auto delivered = port.deliver(surface, step, done.taken);
     using Outcome = PortState::SurfaceCall::Outcome;
     if (delivered.outcome == Outcome::Removed)
@@ -1130,7 +1151,27 @@ QString whereText(const Aim &aim, SurfacePoint point)
     return pixels;
 }
 
-/// @brief The reply to a delivery of @p tool that finished.
+/// @brief How a reply begins when the input function threw on @p first, the first event it
+///        threw on: never with the tool's heading ("Clicked"), which says it worked.
+QString threwText(const QString &surface, const StepDone &first)
+{
+    return QStringLiteral("The input function threw on %1%2 in surface '%3': %4.")
+            .arg(kindName(first.kind), first.where, surface, QString::fromStdString(first.error));
+}
+
+/// @brief How a reply begins when no event threw: the heading and where it aimed.
+QString doneText(const QString &surface, const Planned &planned, const Delivery &delivery)
+{
+    QString text = planned.heading;
+    if (planned.start && delivery.start)
+        text += QStringLiteral(" at ") + whereText(*planned.start, *delivery.start);
+    if (planned.end && delivery.end)
+        text += QStringLiteral(" to ") + whereText(*planned.end, *delivery.end);
+    return text + QStringLiteral(" in surface '%1':").arg(surface);
+}
+
+/// @brief The reply to a delivery of @p tool that finished: an error if the surface's input
+///        function threw on any of its events, starting with the first (design 0168).
 ToolResult reply(const QString &surface, const QString &thread, const Planned &planned,
                  const Delivery &delivery, const InputEvents &events,
                  const std::vector<InputEvent> &held)
@@ -1148,13 +1189,11 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
             refused << k;
         }
     }
-    QString text = planned.heading;
-    if (planned.start && delivery.start)
-        text += QStringLiteral(" at ") + whereText(*planned.start, *delivery.start);
-    if (planned.end && delivery.end)
-        text += QStringLiteral(" to ") + whereText(*planned.end, *delivery.end);
-    text += QStringLiteral(" in surface '%1': %2 events over %3 pumps of its thread.")
-                    .arg(surface)
+    const auto firstThrew = std::find_if(delivery.done.begin(), delivery.done.end(),
+                                         [](const StepDone &d) { return !d.error.empty(); });
+    const bool failed = firstThrew != delivery.done.end();
+    QString text = failed ? threwText(surface, *firstThrew) : doneText(surface, planned, delivery);
+    text += QStringLiteral(" %1 events over %2 pumps of its thread.")
                     .arg(delivery.done.size())
                     .arg(planned.steps.size());
     if (refused.isEmpty() && threw.isEmpty()) {
@@ -1188,7 +1227,7 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
     if (delivery.before && delivery.after && !(delivery.before->empty() && delivery.after->empty()))
         text += changesText(*delivery.before, *delivery.after, thread);
     text += events.report().text;
-    return ToolResult::text(text);
+    return failed ? ToolResult::error(text) : ToolResult::text(text);
 }
 
 /// @brief Gives up @p delivery for @p call when a whole @p limit passes with no step of it

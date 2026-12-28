@@ -24,16 +24,6 @@ engine in plain C++ with Sonde::Embedded.
   answers as for a surface that is gone, so an input tool says "The surface was removed".
   A fix: let `input` be empty, and have the input tools refuse such a surface with a
   message of their own; `window_list` says it takes no input.
-- **2026-12-28: a click whose every event the surface refused still says "Clicked".**
-  From Mote's list: with its camera panned away, `sonde --app roguelike call input_click
-  '{"window":"world","x":20,"y":20}'` answered "Clicked at (20, 20) in surface 'world': 3
-  events over 3 pumps of its thread. Its input function threw on: move (...), press
-  (...), release (...)", and the call succeeded. An agent that reads the first words, or
-  only the exit status, thinks the click landed. Checked here: `reply()` in
-  `surfacetools.cpp` returns a result, not an error, whatever the events' outcomes. A
-  fix: fail the call when the input function threw on every event, with the first
-  reason. Design [0168](design/0168-a-surface-input-that-threw-fails-its-call.md) fails it
-  when the function threw on any event.
 - **2026-12-28: `sonde log` with no `--app` reads the first application's log, not the
   running one's.** From Mote's list: with two applications under `"apps"` and only the
   second, the roguelike, running, `sonde log -n 2` printed an old line of the sandbox's;
@@ -77,6 +67,18 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-28: a click whose every event the surface refused still says "Clicked".**
+  From Mote's list: with its camera panned away, `sonde --app roguelike call input_click
+  '{"window":"world","x":20,"y":20}'` answered "Clicked at (20, 20) in surface 'world': 3
+  events over 3 pumps of its thread. Its input function threw on: move (...), press
+  (...), release (...)", and the call succeeded. An agent that reads the first words, or
+  only the exit status, thinks the click landed. Checked here: `reply()` in
+  `surfacetools.cpp` returns a result, not an error, whatever the events' outcomes. A
+  fix: fail the call when the input function threw on every event, with the first
+  reason. Design [0168](design/0168-a-surface-input-that-threw-fails-its-call.md) fails it
+  when the function threw on any event.
+  Fixed in "Fail a surface input that threw (0168)" (2026-12-28).
 
 - **2026-12-19: `signal_trace`'s summary is mostly QAction noise in a large application.**
   In the same test, a trace on a text editor's view during one Ctrl+F gave about 190

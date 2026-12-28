@@ -22,8 +22,21 @@
 #include <chrono>
 #include <cstdlib>
 #include <string>
+#include <stdexcept>
 #include <thread>
 #include <vector>
+
+#if !defined(_WIN32)
+#  include <sys/wait.h>
+#endif
+
+// The no-rtti CI job builds everything without exceptions: there is nothing to throw, and
+// Sonde catches nothing (design 0102).
+#if defined(__cpp_exceptions) || defined(_CPPUNWIND)
+#  define SONDE_TEST_EXCEPTIONS 1
+#else
+#  define SONDE_TEST_EXCEPTIONS 0
+#endif
 
 namespace {
 
@@ -47,8 +60,9 @@ int sonde(const std::string &name, const std::string &args)
     return std::system(command.c_str());
 }
 
-/// @brief Runs `sonde --local NAME ARGS` and returns what it prints.
-std::string sondeOutput(const std::string &name, const std::string &args)
+/// @brief Runs `sonde --local NAME ARGS` and returns what it prints; its exit status in
+///        @p status, if given.
+std::string sondeOutput(const std::string &name, const std::string &args, int *status = nullptr)
 {
     const std::string command = std::string("\"") + SONDE_CLI + "\" --local " + name + " " + args;
 #if defined(_WIN32)
@@ -64,9 +78,13 @@ std::string sondeOutput(const std::string &name, const std::string &args)
     while (std::fgets(buffer.data(), static_cast<int>(buffer.size()), pipe) != nullptr)
         out += buffer.data();
 #if defined(_WIN32)
-    _pclose(pipe);
+    const int closed = _pclose(pipe);
+    if (status != nullptr)
+        *status = closed;
 #else
-    pclose(pipe);
+    const int closed = pclose(pipe);
+    if (status != nullptr)
+        *status = WIFEXITED(closed) ? WEXITSTATUS(closed) : -1;
 #endif
     return out;
 }
@@ -170,14 +188,15 @@ struct Took
 };
 
 /// @brief Runs `sonde --local NAME ARGS` on another thread while this one pumps @p port once
-///        a frame, counting frames in @p frame, as a game loop would; returns what it prints.
+///        a frame, counting frames in @p frame, as a game loop would; returns what it prints,
+///        and its exit status in @p status, if given.
 std::string callWhilePumping(Sonde::ThreadPort &port, int &frame, const std::string &name,
-                             const std::string &args)
+                             const std::string &args, int *status = nullptr)
 {
     std::atomic<bool> done{ false };
     std::string out;
     std::thread call([&] {
-        out = sondeOutput(name, args);
+        out = sondeOutput(name, args, status);
         done.store(true);
     });
     while (!done.load()) {
@@ -578,6 +597,74 @@ yo"}')");
     EXPECT_NE(out.find("shows no surface"), std::string::npos) << out;
     EXPECT_TRUE(took.empty());
     server.stop();
+}
+
+TEST(Embedded, ASurfaceInputThatThrewFailsItsCall)
+{
+    // Design 0168: an event the input function throws on fails the call, with the first
+    // reason first; one it returns false for is the application's answer, not an error.
+#if !SONDE_TEST_EXCEPTIONS
+    GTEST_SKIP() << "Built without exceptions: nothing can throw";
+#else
+    const std::string name = socketName("threw");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    std::vector<Sonde::InputEvent> took;
+    Sonde::Surface surface;
+    surface.name = "world";
+    surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    surface.input = [&](const Sonde::InputEvent &e) {
+        using Kind = Sonde::InputEvent::Kind;
+        // In view: x below 100. The press alone throws, so a click out of view has a move
+        // and a release that were taken.
+        if (e.kind == Kind::Press && e.x >= 100)
+            throw std::runtime_error("cell out of the camera's view");
+        if (e.kind == Kind::KeyDown && e.key == "Q")
+            throw std::runtime_error("no quitting here");
+        took.push_back(e);
+        return e.kind != Kind::Wheel; // it doesn't scroll
+    };
+    port.addSurface(surface);
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    int status = -1;
+    std::string out =
+            callWhilePumping(port, frame, name, R"(input_click '{"x":120,"y":20}')", &status);
+    EXPECT_EQ(status, 1) << out;
+    EXPECT_EQ(out.rfind("The input function threw on press at (120, 20) in surface 'world': "
+                        "cell out of the camera's view. 3 events over 3 pumps of its thread.",
+                        0),
+              0U)
+            << out;
+    EXPECT_NE(out.find("Its input function threw on: press (cell out of the camera's view)."),
+              std::string::npos)
+            << out;
+    EXPECT_EQ(out.find("Clicked"), std::string::npos) << out;
+    // The events after the throw were still delivered: the release came (D3).
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(1).kind, Sonde::InputEvent::Kind::Release);
+
+    // A key: named where the mouse has a position.
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"Q"}')", &status);
+    EXPECT_EQ(status, 1) << out;
+    EXPECT_EQ(out.rfind("The input function threw on key down of 'Q' in surface 'world': no "
+                        "quitting here.",
+                        0),
+              0U)
+            << out;
+
+    // In view, the click succeeds; a wheel the application doesn't take does too.
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":20,"y":20}')", &status);
+    EXPECT_EQ(status, 0) << out;
+    EXPECT_NE(out.find("Clicked at (20, 20) in surface 'world'"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_scroll '{"x":5,"y":5,"deltaY":-2}')",
+                           &status);
+    EXPECT_EQ(status, 0) << out;
+    EXPECT_NE(out.find("didn't take: wheel"), std::string::npos) << out;
+    server.stop();
+#endif
 }
 
 TEST(Embedded, ASurfaceWhoseThreadStopsGetsNoMoreEvents)
