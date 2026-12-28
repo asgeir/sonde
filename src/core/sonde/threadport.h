@@ -255,7 +255,9 @@ struct Surface
     std::string name; ///< Its name, as window_list shows it and the tools' "window" takes it.
     std::function<SurfaceSize()> size; ///< Its size now.
     /// @brief Takes @p event into the application's own input handling (an SDL game:
-    ///        SDL_PushEvent); returns whether the application took it.
+    ///        SDL_PushEvent); returns whether the application took it. Optional: left
+    ///        empty, the surface is for window_screenshot only, and the input tools refuse
+    ///        it (design 0169).
     std::function<bool(const InputEvent &event)> input;
     /// @brief Optional: spaces the tools aim in with "space", besides the surface's pixels.
     std::vector<SurfaceSpace> spaces = { };

@@ -141,6 +141,9 @@ public:
     void removeSurface(const std::string &name);
     /// @brief The names of its surfaces, in the order added. Any thread.
     std::vector<std::string> surfaceNames();
+    /// @brief Its surfaces' names, in the order added, each with whether it has an input
+    ///        function (design 0169). Any thread.
+    std::vector<std::pair<std::string, bool>> surfaceInputs();
     /// @brief How a call of a surface's function went.
     struct SurfaceCall
     {

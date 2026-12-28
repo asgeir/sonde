@@ -16,15 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-28: a surface for screenshots only still needs an input function.** From
-  Mote's list: design 0019 of Mote shows its renderer's cell image as a surface for
-  `window_screenshot` alone, but `Sonde::Surface::input` is required, so Mote gives one
-  that throws, and `window_list` still offers the surface to the input tools. Checked
-  here: a surface whose `input` is empty is taken, and `PortState::deliver()` then
-  answers as for a surface that is gone, so an input tool says "The surface was removed".
-  A fix: let `input` be empty, and have the input tools refuse such a surface with a
-  message of their own; `window_list` says it takes no input. Design
-  [0169](design/0169-a-surface-for-screenshots-only.md) does that.
 - **2026-12-28: `sonde log` with no `--app` reads the first application's log, not the
   running one's.** From Mote's list: with two applications under `"apps"` and only the
   second, the roguelike, running, `sonde log -n 2` printed an old line of the sandbox's;
@@ -68,6 +59,17 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-28: a surface for screenshots only still needs an input function.** From
+  Mote's list: design 0019 of Mote shows its renderer's cell image as a surface for
+  `window_screenshot` alone, but `Sonde::Surface::input` is required, so Mote gives one
+  that throws, and `window_list` still offers the surface to the input tools. Checked
+  here: a surface whose `input` is empty is taken, and `PortState::deliver()` then
+  answers as for a surface that is gone, so an input tool says "The surface was removed".
+  A fix: let `input` be empty, and have the input tools refuse such a surface with a
+  message of their own; `window_list` says it takes no input. Design
+  [0169](design/0169-a-surface-for-screenshots-only.md) does that.
+  Fixed in "Let a surface be for screenshots only (0169)" (2026-12-28).
 
 - **2026-12-28: a click whose every event the surface refused still says "Clicked".**
   From Mote's list: with its camera panned away, `sonde --app roguelike call input_click

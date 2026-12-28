@@ -667,6 +667,83 @@ TEST(Embedded, ASurfaceInputThatThrewFailsItsCall)
 #endif
 }
 
+TEST(Embedded, ASurfaceWithoutInputIsForScreenshotsOnly)
+{
+    // Design 0169: a surface without an input function is listed as taking no input, the
+    // input tools refuse it before delivering anything, and with no window named they take
+    // the one surface that does take input.
+    const std::string name = socketName("shotsonly");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    std::vector<Sonde::InputEvent> took;
+    Sonde::Surface world;
+    world.name = "world";
+    world.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    world.input = [&](const Sonde::InputEvent &e) {
+        took.push_back(e);
+        return true;
+    };
+    port.addSurface(world);
+    Sonde::Surface cells; // a renderer's buffer: to look at, not to click
+    cells.name = "cells";
+    cells.size = [] { return Sonde::SurfaceSize{ 4, 4, 1 }; };
+    cells.frame = [](Sonde::SurfaceFrame &f) {
+        f.width = 4;
+        f.height = 4;
+        f.rgba.assign(std::size_t{ 4 } * 4 * 4, 255);
+        return true;
+    };
+    port.addSurface(cells);
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    std::string out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(out.find("'cells' (thread game-loop): 4 × 4 logical pixels, device pixel ratio 1; "
+                       "takes no input: for window_screenshot only"),
+              std::string::npos)
+            << out;
+    EXPECT_NE(out.find("'world' (thread game-loop): 320 × 200 logical pixels, device pixel "
+                       "ratio 1\n"),
+              std::string::npos)
+            << out;
+
+    int status = -1;
+    out = callWhilePumping(port, frame, name, R"(input_click '{"window":"cells","x":1,"y":1}')",
+                           &status);
+    EXPECT_EQ(status, 1) << out;
+    EXPECT_EQ(out,
+              "Surface 'cells' takes no input: it is for window_screenshot only. The surfaces "
+              "that take input are 'world'.\n");
+    EXPECT_TRUE(took.empty());
+
+    // Unnamed, the click goes to the one surface that takes input.
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":10}')", &status);
+    EXPECT_EQ(status, 0) << out;
+    EXPECT_NE(out.find("Clicked at (10, 10) in surface 'world'"), std::string::npos) << out;
+    EXPECT_EQ(took.size(), 3U);
+
+    // A screenshot of it works as for any surface.
+    const QString image = QDir::temp().filePath(
+            QStringLiteral("sonde-cells-%1.png").arg(QCoreApplication::applicationPid()));
+    out = callWhilePumping(port, frame, name,
+                           "--image " + image.toStdString()
+                                   + R"( window_screenshot '{"window":"cells"}')",
+                           &status);
+    EXPECT_EQ(status, 0) << out;
+    EXPECT_NE(out.find("Surface 'cells', 4x4 px"), std::string::npos) << out;
+    QFile::remove(image);
+
+    // With only it left, nothing takes input, and the error says so.
+    port.removeSurface("world");
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"A"}')", &status);
+    EXPECT_EQ(status, 1) << out;
+    EXPECT_EQ(out,
+              "No surface takes input; the surfaces are for window_screenshot only: "
+              "'cells'\n");
+    server.stop();
+}
+
 TEST(Embedded, ASurfaceWhoseThreadStopsGetsNoMoreEvents)
 {
     // A loop that stops pumping halfway through a click: the call fails after the time
