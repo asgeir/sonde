@@ -23,7 +23,8 @@ engine in plain C++ with Sonde::Embedded.
   here: a surface whose `input` is empty is taken, and `PortState::deliver()` then
   answers as for a surface that is gone, so an input tool says "The surface was removed".
   A fix: let `input` be empty, and have the input tools refuse such a surface with a
-  message of their own; `window_list` says it takes no input.
+  message of their own; `window_list` says it takes no input. Design
+  [0169](design/0169-a-surface-for-screenshots-only.md) does that.
 - **2026-12-28: `sonde log` with no `--app` reads the first application's log, not the
   running one's.** From Mote's list: with two applications under `"apps"` and only the
   second, the roguelike, running, `sonde log -n 2` printed an old line of the sandbox's;
