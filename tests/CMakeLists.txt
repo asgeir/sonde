@@ -36,10 +36,15 @@ function(sonde_add_test name)
         PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT ${SONDE_TEST_TIMEOUT}
         DISCOVERY_TIMEOUT 60)
     # Every test again with the transports on a worker thread (design 0015):
-    # SONDE_THREADED makes each Server start in WorkerThread mode.
+    # SONDE_THREADED makes each Server start in WorkerThread mode. No property value here
+    # may be a list: CMake 4.3's GoogleTest module splits "A=1;B=1" into two arguments of
+    # set_tests_properties, which loses B and the properties after it.
+    # Tests.WorkerCopies checks that every .worker test has it.
     gtest_discover_tests(${name}
         TEST_SUFFIX ".worker"
-        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SONDE_THREADED=1" TIMEOUT ${SONDE_TEST_TIMEOUT}
+        PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+                   ENVIRONMENT_MODIFICATION "SONDE_THREADED=set:1"
+                   TIMEOUT ${SONDE_TEST_TIMEOUT}
         DISCOVERY_TIMEOUT 60)
     set_property(GLOBAL APPEND PROPERTY SONDE_TEST_BINARIES $<TARGET_FILE:${name}>)
 endfunction()
@@ -388,6 +393,12 @@ endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME TourRun.Report
     COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tour-run/test_report.py)
+
+# That each unit test's .worker copy runs on a worker thread, with the plain copy's other
+# properties, as ctest registered them.
+add_test(NAME Tests.WorkerCopies
+    COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/check_worker_copies.py
+            ${CMAKE_CTEST_COMMAND} ${PROJECT_BINARY_DIR})
 
 # The macos-local status (design 0157): what tools/macos_status.py posts, with `gh` stubbed,
 # and the legs tools/ci_changes.py gives CI's test job.

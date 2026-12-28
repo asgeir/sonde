@@ -181,6 +181,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `tools/tidy_cache.py` | The cache in front of clang-tidy: skips a file whose last check was clean and whose preprocessed input is unchanged |
 | `tests/check_links.py` | Checks the relative links in the Markdown documentation |
 | `tests/check_coverage.py` | Checks that every public header, `sonde` command, environment variable and CMake option is in a user guide, and that new changelog entries link to one (design 0054) |
+| `tests/check_worker_copies.py` | The ctest `Tests.WorkerCopies`: that each unit test's `.worker` copy has `SONDE_THREADED=1` and otherwise its plain copy's properties (design 0015) |
 | `tests/check_site.py` | Lays the website out and checks its pages, redirects and `llms-full.txt`; with `--dist`, the built site (designs 0054, 0056) |
 | `site/` | The website: Astro Starlight's configuration, the home page, the session player and its sessions (design 0056) |
 | `tools/site.py` | Lays the guides out for the website, with `llms.txt`, `llms-full.txt` and the old addresses' redirects |
