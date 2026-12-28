@@ -16,6 +16,7 @@
 #include <QtGui/QWindow>
 
 #include <chrono>
+#include <optional>
 
 namespace Sonde {
 
@@ -111,6 +112,10 @@ public:
     /// @brief How long after the panel changes a press of its buttons is ignored, so a
     ///        second click lands on nothing new (design 0084): 500 ms. Tests set 0.
     static void setPressGuard(std::chrono::milliseconds guard);
+    /// @brief Tests: the application state a press sees, in place of
+    ///        QGuiApplication::applicationState(); std::nullopt for the real one. A press
+    ///        activates the window only while the application is active (design 0171).
+    static void setApplicationStateForTests(std::optional<Qt::ApplicationState> state);
 
     /// @brief Whether the user has control (turn "user" or "question").
     bool userHasControl() const { return m_turn != QLatin1StringView("agent"); }

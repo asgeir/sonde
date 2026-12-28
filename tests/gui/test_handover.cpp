@@ -8,6 +8,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QPointer>
 #include <QtQuick/QQuickItem>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
@@ -193,6 +194,126 @@ TEST_F(GuiTest, APressRightAfterThePanelChangedIsIgnored)
     QTest::mouseClick(handBack, Qt::LeftButton);
     text(QStringLiteral("app_handover"), { { QStringLiteral("to"), QStringLiteral("close") } });
     EXPECT_FALSE(panel);
+}
+
+TEST_F(GuiTest, APanelPressLeavesTheKeyboardWithTheApplication)
+{
+    // Design 0171: Qt gives the focus of a widget it hides to the next in the chain. When
+    // that was "Take back", the user's next space took control back (tour run 12).
+    text(QStringLiteral("app_handover"),
+         { { QStringLiteral("to"), QStringLiteral("show") },
+           { QStringLiteral("message"), QStringLiteral("Show me") },
+           { QStringLiteral("window"), QStringLiteral("form") } });
+    const QPointer<QWidget> panel =
+            form->findChild<QWidget *>(QStringLiteral("sondeHandoverPanel"));
+    ASSERT_TRUE(panel);
+    auto *handBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverButton"));
+    auto *takeBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverTakeBackButton"));
+    auto *reply = panel->findChild<QLineEdit *>(QStringLiteral("sondeHandoverReply"));
+    ASSERT_TRUE(handBack && takeBack && reply);
+    const auto space = [] {
+        QWidget *target = QApplication::focusWidget();
+        ASSERT_TRUE(target);
+        QTest::keyClick(target, Qt::Key_Space);
+    };
+
+    // A click leaves the keyboard where it was, and a space then goes to the application.
+    edit->setFocus(Qt::OtherFocusReason);
+    QTest::mouseClick(handBack, Qt::LeftButton);
+    ASSERT_TRUE(takeBack->isVisible());
+    EXPECT_EQ(QApplication::focusWidget(), edit);
+    space();
+    EXPECT_TRUE(takeBack->isVisible()) << "a space took control back";
+
+    // Return in the reply box hides the box: the keyboard goes back to the application.
+    QTest::mouseClick(takeBack, Qt::LeftButton);
+    ASSERT_TRUE(reply->isVisible());
+    EXPECT_EQ(QApplication::focusWidget(), edit) << "typing would go into the reply box";
+    QTest::mouseClick(reply, Qt::LeftButton);
+    ASSERT_EQ(QApplication::focusWidget(), reply);
+    QTest::keyClicks(reply, QStringLiteral("done"));
+    QTest::keyClick(reply, Qt::Key_Return);
+    ASSERT_TRUE(takeBack->isVisible());
+    EXPECT_EQ(QApplication::focusWidget(), edit);
+    space();
+    EXPECT_TRUE(takeBack->isVisible()) << "a space took control back";
+
+    // Tab still reaches "Take back", and Space presses it.
+    EXPECT_EQ(takeBack->focusPolicy(), Qt::TabFocus);
+    takeBack->setFocus(Qt::TabFocusReason);
+    ASSERT_EQ(QApplication::focusWidget(), takeBack);
+    space();
+    EXPECT_FALSE(takeBack->isVisible());
+    EXPECT_EQ(QApplication::focusWidget(), edit);
+    QTest::mouseClick(handBack, Qt::LeftButton);
+    text(QStringLiteral("app_handover"), { { QStringLiteral("to"), QStringLiteral("close") } });
+    EXPECT_FALSE(panel);
+}
+
+TEST_F(GuiTest, ALatePressLeavesTheKeyboardWithAnotherApplication)
+{
+    // Design 0171: a press handled after the user went elsewhere doesn't activate the window.
+    text(QStringLiteral("app_handover"),
+         { { QStringLiteral("to"), QStringLiteral("user") },
+           { QStringLiteral("message"), QStringLiteral("Go") },
+           { QStringLiteral("window"), QStringLiteral("form") } });
+    const QPointer<QWidget> panel =
+            form->findChild<QWidget *>(QStringLiteral("sondeHandoverPanel"));
+    ASSERT_TRUE(panel);
+    auto *handBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverButton"));
+    auto *takeBack = panel->findChild<QPushButton *>(QStringLiteral("sondeHandoverTakeBackButton"));
+    ASSERT_TRUE(handBack && takeBack);
+    QWidget elsewhere;
+    elsewhere.resize(100, 100);
+    elsewhere.show();
+    elsewhere.activateWindow();
+    ASSERT_TRUE(waitUntil([&elsewhere] { return elsewhere.isActiveWindow(); }));
+
+    HandoverState::setApplicationStateForTests(Qt::ApplicationInactive);
+    QTest::mouseClick(handBack, Qt::LeftButton);
+    HandoverState::setApplicationStateForTests(std::nullopt);
+    EXPECT_TRUE(takeBack->isVisible()) << "the press still counts";
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(elsewhere.isActiveWindow());
+
+    // While the application is active, a press activates its window, as before (0048).
+    QTest::mouseClick(takeBack, Qt::LeftButton);
+    QTest::mouseClick(handBack, Qt::LeftButton);
+    EXPECT_TRUE(waitUntil([this] { return form->isActiveWindow(); }));
+    text(QStringLiteral("app_handover"), { { QStringLiteral("to"), QStringLiteral("close") } });
+}
+
+TEST_F(GuiTest, TheQuickReplyBoxGivesTheKeyboardBack)
+{
+    // Design 0171: Return in the reply box hides it; focus goes back to the application's
+    // item, not into a hidden box.
+    text(QStringLiteral("app_handover"),
+         { { QStringLiteral("to"), QStringLiteral("user") },
+           { QStringLiteral("message"), QStringLiteral("Type here") },
+           { QStringLiteral("window"), QStringLiteral("Quick Window") } });
+    auto *panel = quick->contentItem()->findChild<QQuickItem *>(
+            QStringLiteral("sondeHandoverPanel"), Qt::FindDirectChildrenOnly);
+    ASSERT_TRUE(panel);
+    const auto *handBack = panel->findChild<QQuickItem *>(QStringLiteral("sondeHandoverButton"));
+    auto *reply = panel->findChild<QQuickItem *>(QStringLiteral("sondeHandoverReply"));
+    auto *input = quick->findChild<QQuickItem *>(QStringLiteral("input"));
+    ASSERT_TRUE(handBack && reply && input);
+    ASSERT_TRUE(waitUntil([handBack] { return handBack->y() > 0; }));
+    const auto clickAt = [this](QQuickItem *item) {
+        const QPointF at = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QTest::mouseClick(quick.get(), Qt::LeftButton, { }, at.toPoint());
+    };
+
+    quick->requestActivate();
+    ASSERT_TRUE(waitUntil([this] { return quick->isActive(); }));
+    input->forceActiveFocus(); // the panel is as wide as this window, and covers it
+    ASSERT_EQ(quick->activeFocusItem(), input);
+    clickAt(reply);
+    ASSERT_EQ(quick->activeFocusItem(), reply);
+    QTest::keyClick(quick.get(), Qt::Key_Return);
+    EXPECT_FALSE(panel->property("usersTurn").toBool());
+    EXPECT_EQ(quick->activeFocusItem(), input);
+    text(QStringLiteral("app_handover"), { { QStringLiteral("to"), QStringLiteral("close") } });
 }
 
 TEST_F(GuiTest, HandoverPanelGoesWithItsWindow)

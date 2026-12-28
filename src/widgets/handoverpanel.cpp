@@ -7,6 +7,8 @@
 
 #include <QtGui/QMouseEvent>
 #include <QtGui/QPainter>
+#include <QtCore/QPointer>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QFrame>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QLabel>
@@ -108,6 +110,10 @@ public:
         m_button->setObjectName(QStringLiteral("sondeHandoverButton"));
         m_withoutButton->setObjectName(QStringLiteral("sondeHandoverWithoutButton"));
         m_takeBack->setObjectName(QStringLiteral("sondeHandoverTakeBackButton"));
+        // A click leaves the keyboard on the application's widget, as on macOS; Tab still
+        // reaches the buttons (design 0171).
+        for (QPushButton *button : { m_button, m_withoutButton, m_takeBack })
+            button->setFocusPolicy(Qt::TabFocus);
         m_takeBack->setFlat(true);
 
         auto *grid = new QGridLayout(this);
@@ -138,6 +144,8 @@ public:
         QObject::connect(m_takeBack, &QPushButton::clicked, this, [this] { m_state->takeBack(); });
         QObject::connect(m_reply, &QLineEdit::returnPressed, m_button, &QPushButton::click);
         QObject::connect(state, &HandoverState::changed, this, [this] { refresh(); });
+        QObject::connect(qApp, &QApplication::focusChanged, this,
+                         [this](QWidget *old, QWidget *now) { focusMoved(old, now); });
         top->installEventFilter(this);
         refresh();
         show();
@@ -194,6 +202,18 @@ private:
     void refresh()
     {
         const bool folded = m_state->folded();
+        const bool replyShown = !folded && !m_state->replyPrompt().isEmpty();
+        const bool buttonShown = !folded && !m_state->primaryText().isEmpty();
+        const bool takeBackShown = !folded && !m_state->takeBackText().isEmpty();
+        const bool withoutShown = !folded && !m_state->secondaryText().isEmpty();
+        // Qt gives the focus of a widget it hides to the next one in the chain, which may be
+        // "Take back": give it back to the application first (design 0171).
+        const QWidget *focused = QApplication::focusWidget();
+        if ((focused == m_reply && !replyShown) || (focused == m_button && !buttonShown)
+            || (focused == m_takeBack && !takeBackShown)
+            || (focused == m_withoutButton && !withoutShown)) {
+            giveFocusBack();
+        }
         m_heading->setText(m_state->heading());
         m_recordingNote->setText(m_state->recordingNote());
         m_recordingNote->setVisible(!folded && !m_state->recordingNote().isEmpty());
@@ -205,11 +225,11 @@ private:
         m_heading->setVisible(!folded);
         m_time->setVisible(!folded);
         m_message->setVisible(!folded && !m_state->message().isEmpty());
-        m_reply->setVisible(!folded && !m_state->replyPrompt().isEmpty());
-        m_button->setVisible(!folded && !m_state->primaryText().isEmpty());
+        m_reply->setVisible(replyShown);
+        m_button->setVisible(buttonShown);
         m_takeBack->setText(m_state->takeBackText());
-        m_takeBack->setVisible(!folded && !m_state->takeBackText().isEmpty());
-        m_withoutButton->setVisible(!folded && !m_state->secondaryText().isEmpty());
+        m_takeBack->setVisible(takeBackShown);
+        m_withoutButton->setVisible(withoutShown);
         m_light->update();
         if (folded) {
             setFixedSize(kLight + 16, kLight + 14);
@@ -221,6 +241,26 @@ private:
                                                                 : sizeHint().height());
         }
         place();
+    }
+    /// @brief Remembers the application's widget that had focus when focus moves from it
+    ///        into the panel (design 0171).
+    void focusMoved(QWidget *old, QWidget *now)
+    {
+        if (old && now && isAncestorOf(now) && old != this && !isAncestorOf(old)
+            && old->window() == window()) {
+            m_focusBefore = old;
+        }
+    }
+    /// @brief Gives the focus in the panel back to the widget that had it before, or clears
+    ///        it if that one can't take it.
+    void giveFocusBack()
+    {
+        if (m_focusBefore && m_focusBefore->isVisible() && m_focusBefore->isEnabled()
+            && m_focusBefore->window() == window()) {
+            m_focusBefore->setFocus(Qt::OtherFocusReason);
+        } else if (QWidget *focused = QApplication::focusWidget()) {
+            focused->clearFocus();
+        }
     }
     /// @brief Moves the panel to its corner, and above the window's other widgets.
     void place()
@@ -247,6 +287,8 @@ private:
     QPushButton *m_withoutButton = nullptr; ///< On a recorded turn: without the recording.
     QPushButton *m_takeBack = nullptr; ///< "Take back", in the heading row (design 0084).
     std::optional<QPoint> m_dragFrom; ///< Where a drag started, in the panel.
+    /// @brief The application's widget that had focus before the panel (design 0171).
+    QPointer<QWidget> m_focusBefore;
 };
 
 } // namespace

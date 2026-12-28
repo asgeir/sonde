@@ -1155,7 +1155,11 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   back" button is at the top, away from where the user just pressed. A press
   in the half second after the panel changed is ignored, so a double-click
   doesn't hand control straight back (design
-  [0084](../design/0084-a-take-back-button-out-of-the-way.md)).
+  [0084](../design/0084-a-take-back-button-out-of-the-way.md)). A press leaves
+  the keyboard with the application: the buttons take focus only by Tab, and
+  when a change hides the panel's reply box or a button that has the focus, it
+  goes back to the application's widget, so what the user types next doesn't
+  land in the panel ([0171](../design/0171-the-hand-over-panel-and-the-keyboard.md)).
 - `to` is `"user"` to hand over, `"question"` to hand over with a question,
   `"show"` to hand over and record what the user does (below), `"agent"` to
   say what the agent is doing (the user can take control back with the
@@ -1168,7 +1172,10 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
 - When the user presses "Hand to agent", the `handover` source has an event
   with their reply: `The user handed control to the agent: "done, it
   blinks"`. Pressing the button is a click in the application's window, so
-  the window is active again, as it is in real use.
+  the window is active again, as it is in real use. A press handled after the
+  user went to another application, such as one made while the application
+  was frozen, still hands control over, but leaves the keyboard where the user
+  put it.
 - **While the user has control, the tools that act are refused:** the input
   tools, `object_set`, `object_invoke`, `qml_eval` and `window_resize`. The
   tools that read work as usual. The refusal says how the user came to have

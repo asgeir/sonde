@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Keep the keyboard with the application after a hand-over press" (2026-12-28) |
 | **Created** | 2026-12-28 |
 | **Updated** | 2026-12-28 |
 | **Updates** | [0048](0048-handing-control-between-user-and-agent.md) (the press activates the window), [0084](0084-a-take-back-button-out-of-the-way.md) (the panel's buttons) |
@@ -160,6 +161,27 @@ reproduction above, keeps the agent in control and the terminal active.
 - **A longer press guard** (0084's 500 ms): a guard against presses soon after a change.
   The space came 0.6 s after; any guard long enough would also swallow a deliberate
   "Take back".
+
+## Implementation notes
+
+Implemented in "Keep the keyboard with the application after a hand-over press"
+(2026-12-28).
+
+- **The test hook** for the application's state is
+  `HandoverState::setApplicationStateForTests()`, beside `setPressGuard()`: the tests have
+  no QPA private API to make the application inactive.
+- **Qt Quick:** the reply box gives the focus back in its `onVisibleChanged`, after Qt has
+  hidden it. That is late enough there: the Quick panel's buttons take no focus, so nothing
+  in the panel catches a key in between.
+- **D2 alone wasn't enough for a press queued during a freeze.** Replayed in the tour
+  container, the window still took the keyboard back: the queued press is handled before
+  the focus change that followed it, so the application still counts as active. The press
+  now also skips `requestActivate()` when the window is already active, which a real click
+  has made it; only a synthetic press, as from `input_click`, on an inactive window of an
+  active application asks for it. After that, the replayed freeze turn left the terminal
+  active, the agent in control and the row selected.
+- **The tests** check each fix against the code before it: all three fail without it. The
+  Widgets test failed with "a space took control back", as in tour run 12.
 
 ## References
 

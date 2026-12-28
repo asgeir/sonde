@@ -21,6 +21,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QSet>
+#include <QtGui/QGuiApplication>
 
 #include <algorithm>
 #include <array>
@@ -136,6 +137,31 @@ void HandoverState::handToWithoutRecording(const QString &reply)
     m_discarded = false;
 }
 
+namespace {
+
+/// @brief See HandoverState::setApplicationStateForTests().
+std::optional<Qt::ApplicationState> &applicationStateForTests()
+{
+    static std::optional<Qt::ApplicationState> state;
+    return state;
+}
+
+/// @brief Whether a press may activate the panel's window: only while the application is
+///        active, so a press handled after the user went elsewhere leaves them there
+///        (design 0171).
+bool activationAllowed()
+{
+    return applicationStateForTests().value_or(QGuiApplication::applicationState())
+            == Qt::ApplicationActive;
+}
+
+} // namespace
+
+void HandoverState::setApplicationStateForTests(std::optional<Qt::ApplicationState> state)
+{
+    applicationStateForTests() = state;
+}
+
 void HandoverState::handTo(const QString &to, const QString &reply)
 {
     const bool toAgent = to == QLatin1StringView("agent");
@@ -152,8 +178,12 @@ void HandoverState::handTo(const QString &to, const QString &reply)
     if (toAgent) {
         m_message = QStringLiteral("Your turn ended; the agent is working.");
         // The press activated the window, as a person's click does; make sure, so focus
-        // behaves as in real use while the agent works.
-        if (m_window)
+        // behaves as in real use while the agent works. Not when the user has gone to
+        // another application since: a press handled late doesn't take their keyboard
+        // (design 0171). Nor when the window is active already: a real click has done it,
+        // and a press queued while the application was frozen comes before the focus
+        // change that followed it, so the window still counts as active.
+        if (m_window && !m_window->isActive() && activationAllowed())
             m_window->requestActivate();
     } else {
         m_message = QStringLiteral("You took control back.");

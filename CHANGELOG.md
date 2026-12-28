@@ -3,6 +3,18 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **A space typed after "Hand to agent" no longer takes control back.** In a Widgets
+  window, the hidden button's keyboard focus went to "Take back", so the user's next space
+  pressed it; Return in the reply box did the same on every platform. The panel's buttons
+  now take focus only by Tab, and the focus goes back to the application's widget. A press
+  handled after the user went to another application, such as one queued while the
+  application was frozen, no longer takes the keyboard back from it
+  ([tools.md](docs/guide/tools.md#taking-turns-with-the-user)).
+
 ## 1.30.0 (2026-12-28)
 
 ### Added
