@@ -28,6 +28,11 @@ documents in [docs/design/](docs/design/README.md) say why.
   diff missed every change to them. `object_set` doesn't write `objectName` on one, and
   `signal_watch` and `signal_trace_start` refuse one, which has no signals
   ([extending.md](docs/guide/extending.md#showing-things-that-arent-qobjects)).
+- **`mark_read` and `sonde marks` no longer call marks lost that went before reading
+  began,** and so no longer tell you to raise the capacity when nothing was lost. A read
+  from the start says how many older marks the rings had `overwritten`; `lost` counts only
+  marks that went between two reads. `SONDE_MARK_CAPACITY` sets how many marks each thread
+  keeps without a rebuild ([without-qt.md](docs/guide/without-qt.md#timing-marks)).
 
 - `input_keys` no longer requires `keys` (`release` without keys lets go of all), and the
   descriptions of `input_keys`, `input_drag` and `state_wait` are shorter, to keep the tool

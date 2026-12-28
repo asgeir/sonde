@@ -117,6 +117,14 @@ engine in plain C++ with Sonde::Embedded.
   stand-in's own values (0165)" (2026-12-27,
   [0165](design/0165-a-stand-ins-own-values.md)), with Mote's report: a stand-in shows and
   compares its own values, read on a port's thread first.
+- **2026-12-27: `sonde marks --for` reports marks lost that went before it began.**
+  Reproducing Mote's report that "the mark buffer overflows within seconds in a game": on
+  stream-player, once its rings had wrapped, `sonde marks local:marks-loss --legs
+  decode.start,decode.done --for 1` matched 166 pairs and said "local:marks-loss lost 1841
+  marks before they were read: raise Sonde::setMarkCapacity()". Nothing was lost while it
+  read: `mark_read` counted every mark overwritten since the start. Fixed in "Tell marks
+  lost from marks overwritten (0166)" (2026-12-27,
+  [0166](design/0166-marks-lost-and-marks-overwritten.md)).
 
 - **2026-12-27: `model_read` has no compact form for a table.** From Mote's list: each cell
   is `{"display": "…"}` in its row's `"cells"`, and reading `pixel_bodies` took a Python

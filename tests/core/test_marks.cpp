@@ -18,6 +18,7 @@
 
 #include <atomic>
 #include <limits>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -90,6 +91,15 @@ TEST(Marks, AFullRingLosesTheOldest)
     ASSERT_EQ(batch.marks.size(), 64U);
     EXPECT_EQ(batch.marks.front().id, "136");
     EXPECT_EQ(batch.marks.back().id, "199");
+}
+
+TEST(Marks, SondeMarkCapacityTakesAWholeNumberOf64OrMore)
+{
+    EXPECT_EQ(Detail::markCapacityFrom("100000"), std::optional<std::size_t>(100000));
+    EXPECT_EQ(Detail::markCapacityFrom("64"), std::optional<std::size_t>(64));
+    for (const char *bad : { "63", "", "lots", "100k", "-5", " 100" })
+        EXPECT_FALSE(Detail::markCapacityFrom(bad).has_value()) << bad;
+    EXPECT_FALSE(Detail::markCapacityFrom(nullptr).has_value());
 }
 
 // Many threads mark while a reader reads: every mark is read whole or counted as lost,
@@ -260,6 +270,57 @@ TEST(Marks, AMarkTakenAsItsThreadEndsIsDropped)
     }
 }
 
+// Design 0166: a read from the start says the rings kept only the latest; only a reader
+// that falls behind its own cursor is told it lost marks.
+TEST(Marks, OnlyAReaderThatFellBehindLosesMarks)
+{
+    Server server;
+    installIntrospectionTools(server);
+    const QString name = uniqueName(QStringLiteral("marks-lost"));
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient client(name);
+    client.initialize();
+    const auto burst = [] {
+        setMarkCapacity(64);
+        std::thread([] {
+            for (std::uint64_t i = 0; i < 200; ++i)
+                mark("burst", i);
+        }).join();
+        setMarkCapacity(8192);
+    };
+    burst();
+    const QDeadlineTimer deadline(5000);
+    while (!server.hasTool(QStringLiteral("mark_read")) && !deadline.hasExpired())
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    ASSERT_TRUE(server.hasTool(QStringLiteral("mark_read")));
+    const auto read = [&](qint64 after) {
+        return client.callTool(QStringLiteral("mark_read"),
+                               { { QStringLiteral("after"), after },
+                                 { QStringLiteral("names"), QJsonArray{ "burst" } } });
+    };
+
+    // From the start: the 136 the ring couldn't keep were overwritten, not lost.
+    QJsonObject r = read(0);
+    QJsonObject out = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_FALSE(out.contains(QStringLiteral("lost")));
+    EXPECT_GE(out.value(QStringLiteral("overwritten")).toInteger(), 136);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("The rings keep each thread's latest 8192 "
+                                                      "marks;")))
+            << resultText(r).toStdString();
+
+    // From a cursor, the reader fell behind: those it missed are lost.
+    const qint64 cursor = out.value(QStringLiteral("next")).toInteger();
+    burst();
+    r = read(cursor);
+    out = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_EQ(out.value(QStringLiteral("lost")).toInteger(), 136);
+    EXPECT_FALSE(out.contains(QStringLiteral("overwritten")));
+    EXPECT_EQ(out.value(QStringLiteral("marks")).toArray().size(), 64);
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("Read more often, or raise "
+                                                      "SONDE_MARK_CAPACITY.")))
+            << resultText(r).toStdString();
+}
+
 TEST(Marks, MarkReadTakesACursorFromAnEarlierRunAsTheStart)
 {
     Server server;
@@ -292,7 +353,9 @@ TEST(Marks, MarkReadTakesACursorFromAnEarlierRunAsTheStart)
                     .toObject();
     EXPECT_TRUE(r.value(QStringLiteral("restarted")).toBool());
     EXPECT_EQ(r.value(QStringLiteral("next")).toInteger(), last);
-    EXPECT_EQ(r.value(QStringLiteral("lost")).toInteger(),
-              fromStart.value(QStringLiteral("lost")).toInteger());
+    // Both from the start: older marks are overwritten, not lost (design 0166).
+    EXPECT_FALSE(r.contains(QStringLiteral("lost")));
+    EXPECT_EQ(r.value(QStringLiteral("overwritten")).toInteger(),
+              fromStart.value(QStringLiteral("overwritten")).toInteger());
     EXPECT_EQ(r.value(QStringLiteral("marks")).toArray().size(), 1);
 }

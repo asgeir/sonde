@@ -15,10 +15,6 @@ Nothing: the next item is below.
 
 ## Next
 
-- **Marks lost and marks overwritten** ([0166](design/0166-marks-lost-and-marks-overwritten.md)):
-  `mark_read` and `sonde marks` count as lost only marks that went while a reader read, and
-  say that the rings keep the latest; `SONDE_MARK_CAPACITY` sets the capacity. Not started.
-
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): new runs, now
   that a run has [a report](../tests/tour-run/README.md#the-report). What the first runs

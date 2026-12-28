@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,14 @@ struct MarkBatch
 /// @brief The marks numbered from @p from on that are complete now. Waits a moment for
 ///        marks being written; never makes a writer wait.
 MarkBatch readMarks(std::uint64_t from);
+
+/// @brief How many marks a thread's ring keeps: setMarkCapacity()'s, else
+///        SONDE_MARK_CAPACITY's once a thread has marked, else 8192 (design 0166).
+std::size_t markCapacity();
+
+/// @brief The capacity SONDE_MARK_CAPACITY's @p value asks for: a whole number of 64 or
+///        more; none for anything else, or for null or "" (design 0166).
+std::optional<std::size_t> markCapacityFrom(const char *value);
 
 /// @brief Names the calling thread in marks, as a ThreadPort does.
 void setMarkThreadName(const std::string &name);

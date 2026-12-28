@@ -35,10 +35,12 @@ Sonde::mark("decode.done", std::uint64_t{ packet.sequence });   // or as a numbe
   on a real-time thread.
 - **As a thread ends,** a mark taken after its ring was given back, by an object destroyed
   late in the thread's end, is dropped.
-- **Room:** each thread keeps its latest 8192 marks (about 800 KB). When the room is full,
-  the oldest go; the reader says how many it lost. `Sonde::setMarkCapacity(n)` changes the
-  room for threads that take their first mark after the call. A name keeps 32 bytes and an
-  id 40; longer ones are cut, and the mark says so.
+- **Room:** each thread keeps its latest 8192 marks (about 830 KB), like a flight recorder:
+  when the room is full, the oldest go. `Sonde::setMarkCapacity(n)` changes the room for
+  threads that take their first mark after the call; without it, the environment variable
+  `SONDE_MARK_CAPACITY=n` sets it when the process takes its first mark, so it can change
+  without a rebuild. A name keeps 32 bytes and an id 40; longer ones are cut, and the mark
+  says so.
 - **Off:** define `SONDE_NO_MARKS` when compiling, and `Sonde::mark()` compiles to nothing.
 
 Marks are in Sonde::Core, so a Qt application has them too, and in Sonde::Embedded.
@@ -46,7 +48,11 @@ Marks are in Sonde::Core, so a Qt application has them too, and in Sonde::Embedd
 ### Reading marks: `mark_read`
 
 `mark_read` gives the marks after a cursor: each as `[ns after baseNs, name, id, thread]`,
-with the next cursor, which clock they are on, and how many were lost. `names` takes
+with the next cursor and which clock they are on (design
+[0166](../design/0166-marks-lost-and-marks-overwritten.md)). A read from the start, with no
+cursor, says how many older marks the rings had already `overwritten`: they keep each
+thread's latest. A read from a cursor says how many it `lost`: marks that went between this
+read and the last, because a thread took more than its ring keeps. `names` takes
 patterns (`"decode.*"`). An application lists it only once it has taken a mark, so one that
 never marks doesn't pay for it in its tool list; its clients are told when it appears
 (`tools/list_changed`). A cursor past the application's last mark came from an earlier run
@@ -73,7 +79,10 @@ client.send → client.update           583    157 µs    261 µs    440 µs    
   whole. An id is counted in a leg if it has both marks; ids that started and didn't reach
   the last mark are counted by where they stopped.
 - **`--for SECONDS`** reads the marks taken from now on, for that long. Without it,
-  `sonde marks` reads the marks the applications keep now.
+  `sonde marks` reads the marks the applications keep now, and says how many older ones
+  their rings had overwritten. With it, a mark that went before it was read is lost, and
+  `sonde marks` says so: raise `SONDE_MARK_CAPACITY` for that thread's rate. It reads
+  every 200 ms, so a thread loses marks only above about 40,000 a second.
 - **`--json`** gives the legs, and each id's times, for an analysis or a chart of your own.
 - **Without `--legs`** it says how many marks of each name each application has.
 

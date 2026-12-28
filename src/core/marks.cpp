@@ -14,6 +14,8 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <limits>
@@ -88,6 +90,8 @@ struct MarkRegistry
     std::map<std::uint32_t, std::string> threadNames; ///< By ordinal.
     std::uint32_t nextOrdinal = 1; ///< The next thread's ordinal.
     std::atomic<std::size_t> capacity{ kDefaultCapacity }; ///< For new rings.
+    /// Whether setMarkCapacity() was called: SONDE_MARK_CAPACITY then counts for nothing.
+    std::atomic<bool> capacitySet{ false };
     std::atomic<std::uint64_t> last{ 0 }; ///< The last mark's number.
     bool marked = false; ///< Whether a thread has taken a mark.
     std::vector<std::function<void()>> whenMarked; ///< Called at the first mark.
@@ -99,6 +103,33 @@ MarkRegistry &registry()
     // Leaked on purpose: see MarkRegistry.
     static auto *const r = new MarkRegistry; // NOLINT(cppcoreguidelines-owning-memory)
     return *r;
+}
+
+/// @brief Applies SONDE_MARK_CAPACITY, once, at the process's first ring, unless
+///        setMarkCapacity() was called (design 0166).
+void capacityFromEnvironment()
+{
+    // Without Qt, as the rest of this file: a process without Qt marks too.
+    static const bool once = [] {
+        // Read once, under the static's guard; Sonde sets no variable.
+        const char *value = std::getenv("SONDE_MARK_CAPACITY"); // NOLINT(concurrency-mt-unsafe)
+        if (value == nullptr || *value == '\0')
+            return true;
+        const std::optional<std::size_t> n = Detail::markCapacityFrom(value);
+        if (!n) {
+            // Nothing to do if stderr can't be written.
+            static_cast<void>(std::fprintf(
+                    stderr,
+                    "Sonde: SONDE_MARK_CAPACITY=%s isn't a whole number of %zu or more: "
+                    "it is ignored\n",
+                    value, kMinimumCapacity));
+            return true;
+        }
+        if (!registry().capacitySet.load(std::memory_order_relaxed))
+            registry().capacity.store(*n, std::memory_order_relaxed);
+        return true;
+    }();
+    static_cast<void>(once);
 }
 
 /// @brief The calling thread's ring, given back when the thread ends.
@@ -164,6 +195,7 @@ Ring *threadRing()
         return nullptr;
     if (t_ring.ring != nullptr)
         return t_ring.ring;
+    capacityFromEnvironment();
     MarkRegistry &r = registry();
     std::vector<std::function<void()>> callbacks;
     std::unique_lock lock(r.mutex);
@@ -345,11 +377,29 @@ void mark(std::string_view name, std::uint64_t id) noexcept
 
 void setMarkCapacity(std::size_t marksPerThread)
 {
+    registry().capacitySet.store(true, std::memory_order_relaxed);
     registry().capacity.store(std::max(marksPerThread, kMinimumCapacity),
                               std::memory_order_relaxed);
 }
 
 namespace Detail {
+
+std::optional<std::size_t> markCapacityFrom(const char *value)
+{
+    if (value == nullptr)
+        return std::nullopt;
+    const char *end = value + std::strlen(value);
+    std::size_t n = 0;
+    const auto [at, error] = std::from_chars(value, end, n);
+    if (value == end || error != std::errc() || at != end || n < kMinimumCapacity)
+        return std::nullopt;
+    return n;
+}
+
+std::size_t markCapacity()
+{
+    return registry().capacity.load(std::memory_order_relaxed);
+}
 
 MarkBatch readMarks(std::uint64_t from)
 {

@@ -68,13 +68,18 @@ ToolResult markRead(const QJsonObject &args)
             break;
         }
     }
-    const std::uint64_t lost = next - static_cast<std::uint64_t>(after) - read;
+    // Gone before they were read. From the start, the rings kept only the latest: those
+    // were overwritten. After a cursor, the reader fell behind: those were lost (0166).
+    const std::uint64_t gone = next - static_cast<std::uint64_t>(after) - read;
+    const bool fromStart = after == 0;
     QJsonObject out{ { QStringLiteral("clock"), QString::fromStdString(markClock()) },
                      { QStringLiteral("baseNs"), QString::number(base) },
                      { QStringLiteral("next"), static_cast<qint64>(next) },
                      { QStringLiteral("marks"), marks } };
-    if (lost > 0)
-        out.insert(QStringLiteral("lost"), static_cast<qint64>(lost));
+    if (gone > 0) {
+        out.insert(fromStart ? QStringLiteral("overwritten") : QStringLiteral("lost"),
+                   static_cast<qint64>(gone));
+    }
     if (restarted)
         out.insert(QStringLiteral("restarted"), true);
     QString message = QStringLiteral("%1 marks after %2; give \"after\": %3 for the next.")
@@ -86,10 +91,15 @@ ToolResult markRead(const QJsonObject &args)
                                   "earlier run of the application: these are from the start "
                                   "of this one.");
     }
-    if (lost > 0) {
-        message += QStringLiteral(" %1 were lost: overwritten before they were read "
-                                  "(Sonde::setMarkCapacity).")
-                           .arg(lost);
+    if (gone > 0 && fromStart) {
+        message += QStringLiteral(" The rings keep each thread's latest %1 marks; %2 older ones "
+                                  "were overwritten.")
+                           .arg(markCapacity())
+                           .arg(gone);
+    } else if (gone > 0) {
+        message += QStringLiteral(" %1 were lost: overwritten before they were read. Read "
+                                  "more often, or raise SONDE_MARK_CAPACITY.")
+                           .arg(gone);
     }
     return ToolResult::structured(out).setMessage(message);
 }

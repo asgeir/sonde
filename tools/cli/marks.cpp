@@ -73,7 +73,9 @@ struct App
     std::unique_ptr<Client> client; ///< Its connection.
     std::optional<Clock> clock; ///< Once read.
     qint64 after = 0; ///< mark_read's cursor.
-    qint64 lost = 0; ///< Marks it lost before they were read.
+    qint64 lost = 0; ///< Marks it lost between two reads (design 0166).
+    /// Marks its rings had overwritten before the first read: they keep the latest.
+    qint64 overwritten = 0;
     bool listed = false; ///< Whether it lists mark_read: only once it has taken a mark.
     bool restarted = false; ///< Whether it restarted while it was read.
 };
@@ -165,6 +167,7 @@ QJsonObject markRead(App &app, QJsonObject arguments)
     app.clock = clock;
     app.after = out.value(QStringLiteral("next")).toInteger(app.after);
     app.lost += out.value(QStringLiteral("lost")).toInteger();
+    app.overwritten += out.value(QStringLiteral("overwritten")).toInteger();
     app.restarted = app.restarted || out.value(QStringLiteral("restarted")).toBool();
     return out;
 }
@@ -172,8 +175,10 @@ QJsonObject markRead(App &app, QJsonObject arguments)
 /// @brief Moves @p app's cursor past the marks it has now, without reading them.
 void skipExisting(App &app)
 {
-    if (listsMarkRead(app)) // a name no mark has: only the cursor comes back
+    if (listsMarkRead(app)) { // a name no mark has: only the cursor comes back
         markRead(app, { { QStringLiteral("names"), QJsonArray{ QString() } } });
+        app.overwritten = 0; // older than what is read: nothing is missing (design 0166)
+    }
 }
 
 /// @brief Reads @p app's marks after its cursor into @p marks.
@@ -371,10 +376,17 @@ QStringList notesFor(const std::vector<App> &apps)
     QStringList notes;
     for (const App &app : apps) {
         if (app.lost > 0) {
-            notes << QStringLiteral("%1 lost %2 marks before they were read: raise "
-                                    "Sonde::setMarkCapacity(), or read more often (--for).")
+            notes << QStringLiteral("%1 lost %2 marks while they were read: a thread took more "
+                                    "than its ring keeps between two reads. Raise "
+                                    "SONDE_MARK_CAPACITY.")
                              .arg(app.label)
                              .arg(app.lost);
+        }
+        if (app.overwritten > 0) {
+            notes << QStringLiteral("%1's rings had overwritten %2 older marks: they keep each "
+                                    "thread's latest. Use --for to read every mark from now on.")
+                             .arg(app.label)
+                             .arg(app.overwritten);
         }
         if (!app.listed)
             notes << QStringLiteral("%1 has taken no marks.").arg(app.label);
@@ -396,7 +408,8 @@ void printJson(const std::vector<App> &apps, const Matched &matched, const QStri
         appsOut.append(
                 QJsonObject{ { QStringLiteral("label"), app.label },
                              { QStringLiteral("clock"), app.clock ? app.clock->text : QString() },
-                             { QStringLiteral("lost"), app.lost } });
+                             { QStringLiteral("lost"), app.lost },
+                             { QStringLiteral("overwritten"), app.overwritten } });
     }
     QJsonArray legsOut;
     for (const Leg &leg : matched.legs) {

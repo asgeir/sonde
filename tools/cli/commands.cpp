@@ -326,10 +326,10 @@ void addOtherCommands(QList<CommandDoc> &list)
           Completion::None,
           { },
           { },
-          QStringLiteral("Marks are compared only on one clock: processes on one machine, under "
-                         "one kernel, containers included. sonde marks refuses marks from "
-                         "different clocks. Without --for it reads the marks the applications "
-                         "keep now (8192 per thread by default).") });
+          QStringLiteral("Marks are compared only on one clock: one machine, one kernel, "
+                         "containers included; others are refused. Without --for, the marks "
+                         "kept now (each thread's latest 8192, or SONDE_MARK_CAPACITY); with "
+                         "it, every mark from now on.") });
     add({ QStringLiteral("symbolize"),
           samples,
           { { QStringLiteral("symbolize [FILE] [--last] [--json]"),
