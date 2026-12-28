@@ -29,6 +29,13 @@ engine in plain C++ with Sonde::Embedded.
   (the report is due 2.1 s in), or something of x86_64's. The check now prints, when it
   fails, when the call was sent and returned and every stall event since, with `ongoing`,
   `blockedMs` and `beganAt`, to tell which.
+  It came again on pull request #228, whose change is in the docs and the tour harness only
+  (job 161940788922, x86_64, 4 CPUs): the call was sent at 18:38:37.882 and returned at
+  18:38:41.207, and the only stall event since was #67, `ongoing` false, `blockedMs` 3092,
+  `beganAt` 18:38:37.891. So the sampler saw the deadlock from its start, alone, and only
+  the report while it lasted is missing: the sampler thread was late. Not checked yet: whether
+  naming the first sample, outside the lock, takes over 2 s under TSan, after which the loop
+  finds the next stall and the report is never made.
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
