@@ -16,6 +16,32 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-28: a surface for screenshots only still needs an input function.** From
+  Mote's list: design 0019 of Mote shows its renderer's cell image as a surface for
+  `window_screenshot` alone, but `Sonde::Surface::input` is required, so Mote gives one
+  that throws, and `window_list` still offers the surface to the input tools. Checked
+  here: a surface whose `input` is empty is taken, and `PortState::deliver()` then
+  answers as for a surface that is gone, so an input tool says "The surface was removed".
+  A fix: let `input` be empty, and have the input tools refuse such a surface with a
+  message of their own; `window_list` says it takes no input.
+- **2026-12-28: a click whose every event the surface refused still says "Clicked".**
+  From Mote's list: with its camera panned away, `sonde --app roguelike call input_click
+  '{"window":"world","x":20,"y":20}'` answered "Clicked at (20, 20) in surface 'world': 3
+  events over 3 pumps of its thread. Its input function threw on: move (...), press
+  (...), release (...)", and the call succeeded. An agent that reads the first words, or
+  only the exit status, thinks the click landed. Checked here: `reply()` in
+  `surfacetools.cpp` returns a result, not an error, whatever the events' outcomes. A
+  fix: fail the call when the input function threw on every event, with the first
+  reason.
+- **2026-12-28: `sonde log` with no `--app` reads the first application's log, not the
+  running one's.** From Mote's list: with two applications under `"apps"` and only the
+  second, the roguelike, running, `sonde log -n 2` printed an old line of the sandbox's;
+  `sonde --app roguelike log` read the running one's. Checked here: without `--app`,
+  `withApp()` in `project.cpp` takes the first application of the configuration for
+  every command, whichever is running. A fix: with no `--app`, read the one application
+  that is running, or say that several are configured and name them, as `sonde status`
+  does.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -28,40 +54,6 @@ engine in plain C++ with Sonde::Embedded.
   Design 0134's measurement (2026-12-20): the one run that drove the whole bug with
   Sonde's input waited with `state_wait` (4 calls, 5 `sleep`s); the runs that drove with
   xdotool slept as before.
-
-- **2026-12-19: `signal_trace`'s summary is mostly QAction noise in a large application.**
-  In the same test, a trace on a text editor's view during one Ctrl+F gave about 190
-  emissions, most of them QActions' `enabledChanged` and `changed`, and about 2000 objects
-  with their unseen connections; one run called it "very large", another went to gdb
-  instead. `exclude` exists, but an agent doesn't know beforehand what to leave out. Fix:
-  leave QAction's `changed` and `enabledChanged` out by default (named in the summary, so
-  `include` can bring them back), or group repeated emissions of one signal across many
-  senders into one line.
-  Measured on 2026-12-21 in the same image, with Sonde 1.20.1 injected, without the
-  test's bug: the field test's trace was on the view manager alone (depth 0, with
-  `slots`), and its 190 emissions were other objects' signals nested inside the view
-  manager's. The same trace during Ctrl+F, a new document, a switch between split views
-  and a view created in the other split gave 1 to 29 emissions, none of them a QAction's.
-  A trace of the whole window gave 51 to 135 emissions: none from QActions during a
-  search, 16 of 49 on a switch between split views and 16 of 64 for a view created in
-  the other split. So QActions are at most a third of a trace here, and the 190 came
-  from the state the bug left the window in. Leaving them out by default would help
-  less than this entry first said. The argument that brings signals back is `signals`;
-  there is no `include`.
-
-- **2026-12-13: with `slots`, an application connected by member-function pointers shows
-  only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
-  the tour's trace chapter run again with `slots` showed no delivery either, and on
-  stream-player a watch on `s1.video.2.deinterlace`'s `output` ended "10 not seen
-  over 10 emission(s)": every direct connection there is to a member-function pointer or
-  a lambda, which call no hook ([0103](design/0103-slots-in-signal-traces.md), section
-  8). It is the gap the design accepted, and the counts are what keep it from reading as
-  "no receivers"; queued deliveries are all seen. Seeing direct calls needs the slot
-  object's function replaced, which 0103 rejected for now. Since design
-  [0126](design/0126-naming-the-unseen-slots.md), the end of the trace or watch names the
-  connections no delivery matched (the demo's watch names `MainWindow`'s lambda), so the
-  counts have names; the calls themselves, when each ran and what it took, are still
-  unseen, and this stays open for them.
 
 - **2026-12-12: the skill's "before saying a change works" doesn't fire on its own.** In
   the KDE skill-arm rerun, every agent that called a Sonde tool loaded the skill first,
@@ -84,6 +76,47 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-19: `signal_trace`'s summary is mostly QAction noise in a large application.**
+  In the same test, a trace on a text editor's view during one Ctrl+F gave about 190
+  emissions, most of them QActions' `enabledChanged` and `changed`, and about 2000 objects
+  with their unseen connections; one run called it "very large", another went to gdb
+  instead. `exclude` exists, but an agent doesn't know beforehand what to leave out. Fix:
+  leave QAction's `changed` and `enabledChanged` out by default (named in the summary, so
+  `include` can bring them back), or group repeated emissions of one signal across many
+  senders into one line.
+  Measured on 2026-12-21 in the same image, with Sonde 1.20.1 injected, without the
+  test's bug: the field test's trace was on the view manager alone (depth 0, with
+  `slots`), and its 190 emissions were other objects' signals nested inside the view
+  manager's. The same trace during Ctrl+F, a new document, a switch between split views
+  and a view created in the other split gave 1 to 29 emissions, none of them a QAction's.
+  A trace of the whole window gave 51 to 135 emissions: none from QActions during a
+  search, 16 of 49 on a switch between split views and 16 of 64 for a view created in
+  the other split. So QActions are at most a third of a trace here, and the 190 came
+  from the state the bug left the window in. Leaving them out by default would help
+  less than this entry first said. The argument that brings signals back is `signals`;
+  there is no `include`.
+  Closed (2026-12-28) with nothing to fix in Sonde: the measurement above found QActions
+  a third of a trace at most, and the 190 emissions came from the state the field test's
+  bug left the window in. Grouping one signal's repeated emissions across senders stays
+  an idea, for when a trace is seen to need it.
+
+- **2026-12-13: with `slots`, an application connected by member-function pointers shows
+  only counts.** On the widgets demo a click's `clicked()` said "connected 1, unseen 1",
+  the tour's trace chapter run again with `slots` showed no delivery either, and on
+  stream-player a watch on `s1.video.2.deinterlace`'s `output` ended "10 not seen
+  over 10 emission(s)": every direct connection there is to a member-function pointer or
+  a lambda, which call no hook ([0103](design/0103-slots-in-signal-traces.md), section
+  8). It is the gap the design accepted, and the counts are what keep it from reading as
+  "no receivers"; queued deliveries are all seen. Seeing direct calls needs the slot
+  object's function replaced, which 0103 rejected for now. Since design
+  [0126](design/0126-naming-the-unseen-slots.md), the end of the trace or watch names the
+  connections no delivery matched (the demo's watch names `MainWindow`'s lambda), so the
+  counts have names; the calls themselves, when each ran and what it took, are still
+  unseen, and this stays open for them.
+  Closed (2026-12-28) as a known limit, not a rough edge waiting for a fix: seeing direct
+  calls needs the slot object's function replaced, which 0103 rejected, and it is on
+  the [roadmap](roadmap.md)'s "Later" until someone needs it.
 
 - **2026-12-28: on a Mac, a SIGSEGV that is sent can still leave the application
   running.** The smoke step "a crash during a call" failed once in a pre-push run: the

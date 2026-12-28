@@ -34,6 +34,12 @@ Nothing: the next item is below.
   application's own functions by itself (one that isn't stripped does since
   [0150](design/0150-the-code-behind-an-event.md)). `sonde symbolize` names them
   afterwards, so this waits until someone misses it.
+- **Direct calls in a signal trace's `slots`:** a slot reached by a member-function
+  pointer or a lambda shows as a count, named since
+  [0126](design/0126-naming-the-unseen-slots.md), but not when it ran or what it took.
+  Seeing those needs the slot object's function replaced, which
+  [0103](design/0103-slots-in-signal-traces.md) rejected, so this waits until someone
+  misses it ([rough edges](rough-edges.md#fixed), closed on 2026-12-28).
 - **1.16.0's known issues** ([changelog](../CHANGELOG.md#known-issues)): ids on a 32-bit
   build, and a failed bridge answering a JSON-RPC batch one request at a time.
 - **Smoke sections in parallel** within each run: most have ports and socket names of their
