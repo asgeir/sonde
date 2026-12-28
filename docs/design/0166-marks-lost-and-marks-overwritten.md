@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Tell marks lost from marks overwritten (0166)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Updates** | [0068](0068-sonde-in-code-that-isnt-qt.md) (timing marks: what the reader calls lost) |
@@ -143,6 +144,19 @@ below 64, is ignored, with a warning on stderr.
 
 The guide for marks (extending.md) and `sonde marks --help` say both: that the rings keep
 the latest marks, and how to keep more.
+
+## Implementation notes
+
+All of it is in "Tell marks lost from marks overwritten (0166)" (2026-12-27).
+
+- **`marks.cpp` stays without Qt.** It reads `SONDE_MARK_CAPACITY` with `std::getenv`, and
+  warns on stderr, not through `qWarning()`: Qt's `slots` macro breaks the ring's `slots`
+  member, and the file is compiled for code without Qt in mind. The value is parsed by
+  `Detail::markCapacityFrom()`, which the unit tests check; the variable itself, read once
+  at the process's first ring, was checked on stream-player, since a unit test's process
+  may have marked before.
+- **A read that started over** (`restarted`, a cursor from an earlier run) reads from the
+  start, and so reports `overwritten`, not `lost`.
 
 ## References
 

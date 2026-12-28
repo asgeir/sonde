@@ -178,7 +178,7 @@ supersedes it.
 | [0163](0163-keys-held-down.md) | Keys held down | Implemented | 2026-12-27 |
 | [0164](0164-arguments-by-name.md) | Arguments by name | Implemented | 2026-12-27 |
 | [0165](0165-a-stand-ins-own-values.md) | A stand-in's own values | Implemented | 2026-12-27 |
-| [0166](0166-marks-lost-and-marks-overwritten.md) | Marks lost and marks overwritten | Accepted | |
+| [0166](0166-marks-lost-and-marks-overwritten.md) | Marks lost and marks overwritten | Implemented | 2026-12-27 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
