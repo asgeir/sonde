@@ -13,11 +13,13 @@ instead, and leave this file aside.
   [README.md](README.md).
 - **Its window takes the keyboard when it opens,** as any new window does. Tell the user
   so, and to click the terminal before they type an answer: until then, what they type
-  goes into the application.
+  goes into the application. If the user says they can't see the window, ask them to bring
+  it up: the window manager decides what is in front, and no tool can raise it.
 - **Call the tools** through MCP if this session has them (`.mcp.json` connects them
   through `sonde bridge`), or else through `sonde`:
   `../../build/sonde object_tree '{"root": "tourWindow", "depth": 3}'`. `sonde describe
-  TOOL` gives a tool's arguments.
+  TOOL` gives a tool's arguments. The MCP tools may appear only once the application runs:
+  look for them again after starting it, and use them from then.
 - **Offer the chapters once,** at the start, as a short list with their numbers, and let
   the user choose. Take a chapter by name or by number, or a tool or feature that isn't
   one: show that, and stop.
@@ -36,6 +38,9 @@ instead, and leave this file aside.
   they want this turn, or every turn, don't ask: hand over when the chapter comes to it. If
   they don't want it, go on. Once they hand it back, the panel stays, saying "Agent
   working": close it with `app_handover {"to": "close"}`.
+- **Some of what the application shows lasts a moment:** the status bar's messages, three
+  seconds, and the summary of chapter 6, until the number of items next changes. Don't tell
+  the user to look at them; tell them what the answers say they showed.
 - **Say what you will change before you change it:** the application is the user's while the
   tour lasts, above all what they set themselves in a turn. A sentence before the call is
   enough; if they have asked you to ask first, ask.
@@ -149,7 +154,8 @@ waiting for the result rather than sleeping.
   "sinceSequence": N, "timeoutMs": 2000}` with the `lastSequence` the watch gave; then
   `signal_unwatch {"watch": W}`
 - `signal_trace_start {"object": "tourWindow"}`, `input_click {"object": "addButton"}`,
-  then `signal_trace_stop {"trace": T}`
+  then `signal_trace_stop {"trace": T}`, no sooner than three seconds after Kumquat was
+  added, so the message's timer is in the trace
 
 **Point out:**
 - The diff lists the properties that changed, with their old and new values: the details
@@ -162,7 +168,8 @@ waiting for the result rather than sleeping.
   that it is refused, and why. A signal emitted inside the
   click's handler is indented under `clicked`: the status bar's message, here. A `QTimer`'s
   `timeout()` and an empty `messageChanged` aren't the click's: they are the message about
-  Kumquat going away after its three seconds.
+  Kumquat going away after its three seconds. If the trace ended before them, say that it
+  did, rather than describe them.
 
 **Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
 [What fired?](../../docs/guide/tools.md#what-fired-signal_trace_start)
@@ -215,7 +222,8 @@ waiting for the result rather than sleeping.
   an action already made, hence the first call, made before the click.
 - The summary closed by itself when the item was added, which a user sees as a window that
   vanished. The `windows` events say who did it: `; by TourWindow::closeOldSummary()`. They
-  are always on, so an agent can ask afterwards. Each input's answer had them too.
+  are always on, so an agent can ask afterwards. Each input's answer had them too. The
+  summary was open only while the next call ran, too short for the user to see it.
 
 **Guide:** [The application log and other events](../../docs/guide/tools.md#the-application-log-and-other-events)
 and [Who closed that window?](../../docs/guide/tools.md#who-closed-that-window)
@@ -238,7 +246,8 @@ and [Who closed that window?](../../docs/guide/tools.md#who-closed-that-window)
   `object_set {"object": "levelSlider", "property": "value", "value": 70}`, and `qml_binding {"object": "levelDial"}` again
 
 **Point out:**
-- `qml_eval` runs JavaScript in the item's own QML context.
+- `qml_eval` runs JavaScript in the item's own QML context. There an item is named by its QML
+  id, not its objectName: the dial is `dial`, and `levelDial` only in the other tools.
 - The dial's `value` is bound to the slider, so dragging the slider turns the dial.
 - `object_at` finds the dial inside the `QQuickWidget`, and its ancestors go on through
   the widget to the window.
@@ -337,7 +346,9 @@ agent."}`, and tell them the same. Then:
   is in. `app_status {}` answers then too
 - `event_wait {"sources": ["handover"], "sinceSequence": N, "timeoutMs": 600000}`, for what
   they did: with N, as they may have handed it back already
-- `object_inspect {"object": "selectedName", "properties": ["text"]}`: the last row they clicked
+- `object_inspect {"object": "selectedName", "properties": ["text"]}`: the last row they clicked.
+  If it isn't one of the rows they say they clicked, say so, and don't claim that it shows
+  the clicks were kept
 
 **Guide:** [Stack samples](../../docs/guide/tools.md#where-the-main-thread-was-stack-samples),
 [A stall on purpose](../../docs/guide/tools.md#a-stall-on-purpose-app_freeze) and
