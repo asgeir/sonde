@@ -306,8 +306,8 @@ void addOtherCommands(QList<CommandDoc> &list)
                          QStringLiteral("print the legs, and each id's times, as JSON") });
     marks.positional = QStringLiteral("app");
     marks.positionalHelp = QStringLiteral(
-            "[LABEL=]WHERE: here (as the options before the command say), local:NAME, url:URL "
-            "or docker:CONTAINER[:SOCKET]; here if none");
+            "[LABEL=]WHERE: here (as --local, --url or --docker say, before or after the "
+            "command), local:NAME, url:URL or docker:CONTAINER[:SOCKET]; here if none");
     marks.values.append({ QStringLiteral("--legs"), QStringLiteral("A,B,..."),
                           QStringLiteral("mark names in order: time each step, and the whole") });
     marks.values.append({ QStringLiteral("--for"), QStringLiteral("SECONDS"),
@@ -497,6 +497,16 @@ const CommandDoc *command(const QString &name)
             return &c;
     }
     return nullptr;
+}
+
+const QStringList &endpointCommands()
+{
+    static const QStringList list{ QStringLiteral("tools"), QStringLiteral("describe"),
+                                   QStringLiteral("call"),  QStringLiteral("session"),
+                                   QStringLiteral("run"),   QStringLiteral("resources"),
+                                   QStringLiteral("read"),  QStringLiteral("types"),
+                                   QStringLiteral("marks") };
+    return list;
 }
 
 const QList<GlobalOptionDoc> &globalOptions()

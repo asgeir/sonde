@@ -486,10 +486,15 @@ void printTable(const Matched &matched, const QString &last)
 
 } // namespace
 
-void marksCommand(const Options &options, const QStringList &args)
+void marksCommand(const Options &before, const QStringList &args)
 {
+    // The options may come after the command too, and say what `here` is (designs 0067,
+    // 0167).
+    Options options = before;
+    QStringList words = args;
+    takeOptionsAnywhere(words, options);
     const ArgumentSpec &spec = command(QStringLiteral("marks"))->spec;
-    const Arguments arguments = parseArguments(spec, args);
+    const Arguments arguments = parseArguments(spec, words);
     const bool json = arguments.flags.contains(QStringLiteral("--json"));
     const QStringList legNames = arguments.values.value(QStringLiteral("--legs"))
                                          .split(QLatin1Char(','), Qt::SkipEmptyParts);
@@ -503,10 +508,10 @@ void marksCommand(const Options &options, const QStringList &args)
     }
 
     std::vector<App> apps;
-    const QStringList words = arguments.positionals.isEmpty()
+    const QStringList where = arguments.positionals.isEmpty()
             ? QStringList{ QStringLiteral("here") }
             : arguments.positionals;
-    for (const QString &word : words)
+    for (const QString &word : where)
         apps.push_back(appFrom(word, options, spec));
     std::vector<Mark> marks;
     readAll(apps, marks, forSeconds);

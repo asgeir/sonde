@@ -33,6 +33,10 @@ documents in [docs/design/](docs/design/README.md) say why.
   from the start says how many older marks the rings had `overwritten`; `lost` counts only
   marks that went between two reads. `SONDE_MARK_CAPACITY` sets how many marks each thread
   keeps without a rebuild ([without-qt.md](docs/guide/without-qt.md#timing-marks)).
+- **`sonde marks` and `sonde types` take `--local`, `--url` and `--docker` after their
+  name,** as `sonde call` does: `sonde marks --legs a,b --local NAME` was refused. A test
+  checks every command that talks to an application
+  ([using.md](docs/guide/using.md#trying-it-by-hand)).
 
 - `input_keys` no longer requires `keys` (`release` without keys lets go of all), and the
   descriptions of `input_keys`, `input_drag` and `state_wait` are shorter, to keep the tool

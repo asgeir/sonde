@@ -12,6 +12,6 @@
 namespace Sonde::Cli {
 
 /// @brief `sonde marks [APP...] --legs A,B,... [--for SECONDS] [--json]`.
-void marksCommand(const Options &options, const QStringList &args);
+void marksCommand(const Options &before, const QStringList &args);
 
 } // namespace Sonde::Cli
