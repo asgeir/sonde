@@ -33,6 +33,25 @@ Rectangle {
     border.color: "#9a9a9a"
     radius: 6
 
+    // The application's item that had focus before the reply box took it: the reply box
+    // gives it back when a change hides it (design 0171).
+    property Item focusBefore: null
+    function inPanel(item) {
+        for (let i = item; i; i = i.parent) {
+            if (i === panel)
+                return true
+        }
+        return false
+    }
+    Connections {
+        target: panel.Window.window
+        function onActiveFocusItemChanged() {
+            const item = panel.Window.window.activeFocusItem
+            if (item && !panel.inPanel(item))
+                panel.focusBefore = item
+        }
+    }
+
     // A drag on the panel ends in the nearest corner.
     MouseArea {
         anchors.fill: parent
@@ -142,6 +161,14 @@ Rectangle {
         }
         Rectangle {
             visible: !panel.handover.folded && panel.handover.replyPrompt.length > 0
+            onVisibleChanged: {
+                if (visible || !reply.activeFocus)
+                    return
+                if (panel.focusBefore && panel.focusBefore.visible && panel.focusBefore.enabled)
+                    panel.focusBefore.forceActiveFocus()
+                else
+                    reply.focus = false
+            }
             width: parent.width
             height: 26
             color: "white"

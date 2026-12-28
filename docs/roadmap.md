@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **The hand-over panel and the keyboard**
-  ([0171](design/0171-the-hand-over-panel-and-the-keyboard.md)): after "Hand to agent",
-  a space typed into the window takes control back, and a late press takes the keyboard
-  from another application. Found in tour run 12. Accepted; not yet implemented.
+Nothing: the next item is below.
 
 ## Next
 

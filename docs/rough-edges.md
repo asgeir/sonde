@@ -65,6 +65,16 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-28: after "Hand to agent", the next space typed into the window took control
+  back.** Tour run 12's freeze turn: the user pressed "Hand to agent" and clicked the
+  terminal while the tour was frozen. When the freeze ended, the queued press activated the
+  window, and Qt had moved the hidden button's focus to "Take back", so the space in the
+  user's message took control back (event #106), and the agent's `app_handover` was
+  refused. Reproduced in the tour container with `app_handover {"to": "show"}`, a click on
+  "Hand to agent" and `xdotool key space`. Fixed by design
+  [0171](design/0171-the-hand-over-panel-and-the-keyboard.md), "Keep the keyboard with the
+  application after a hand-over press" (2026-12-28).
+
 - **2026-12-28: `sonde log` with no `--app` reads the first application's log, not the
   running one's.** From Mote's list: with two applications under `"apps"` and only the
   second, the roguelike, running, `sonde log -n 2` printed an old line of the sandbox's;
