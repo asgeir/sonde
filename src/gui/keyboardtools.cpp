@@ -460,7 +460,10 @@ void pressKeys(const ToolCall &call, const QPointer<QWindow> &w, const KeyWork &
 void releaseEverywhere(const ToolCall &call)
 {
     QStringList released;
-    for (QWindow *w : windowsWithHeldKeys()) {
+    // Guarded: a key let up in one window may close another (QPointer).
+    for (const QPointer<QWindow> &w : windowsWithHeldKeys()) {
+        if (!w)
+            continue; // closed by a key let up in another, with its keys
         QStringList names;
         for (const HeldKey &k : heldKeys(w))
             names << k.name;

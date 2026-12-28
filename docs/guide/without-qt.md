@@ -38,9 +38,9 @@ Sonde::mark("decode.done", std::uint64_t{ packet.sequence });   // or as a numbe
 - **Room:** each thread keeps its latest 8192 marks (about 830 KB), like a flight recorder:
   when the room is full, the oldest go. `Sonde::setMarkCapacity(n)` changes the room for
   threads that take their first mark after the call; without it, the environment variable
-  `SONDE_MARK_CAPACITY=n` sets it when the process takes its first mark, so it can change
-  without a rebuild. A name keeps 32 bytes and an id 40; longer ones are cut, and the mark
-  says so.
+  `SONDE_MARK_CAPACITY=n`, from 64 to 1048576 (about 100 MB a thread), sets it when the
+  process takes its first mark, so it can change without a rebuild. A name keeps 32 bytes
+  and an id 40; longer ones are cut, and the mark says so.
 - **Off:** define `SONDE_NO_MARKS` when compiling, and `Sonde::mark()` compiles to nothing.
 
 Marks are in Sonde::Core, so a Qt application has them too, and in Sonde::Embedded.

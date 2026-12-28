@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <map>
@@ -52,6 +53,8 @@ constexpr std::size_t kIdWords = 5; ///< An id's room: 40 bytes.
 constexpr std::size_t kDefaultCapacity =
         8192; ///< A thread's ring, unless setMarkCapacity() says otherwise.
 constexpr std::size_t kMinimumCapacity = 64; ///< The smallest ring.
+/// The largest ring SONDE_MARK_CAPACITY asks for: about 100 MB a thread (design 0166).
+constexpr std::size_t kMaximumCapacity = 1048576; // 2^20
 constexpr std::size_t kMaxThreadNames = 65536; ///< Older threads' names are forgotten.
 
 /// @brief One mark's room in a ring. Every field is atomic: see the file's comment.
@@ -91,7 +94,8 @@ struct MarkRegistry
     std::uint32_t nextOrdinal = 1; ///< The next thread's ordinal.
     std::atomic<std::size_t> capacity{ kDefaultCapacity }; ///< For new rings.
     /// Whether setMarkCapacity() was called: SONDE_MARK_CAPACITY then counts for nothing.
-    std::atomic<bool> capacitySet{ false };
+    /// Set, and read with the capacity's store, under the mutex.
+    bool capacitySet = false;
     std::atomic<std::uint64_t> last{ 0 }; ///< The last mark's number.
     bool marked = false; ///< Whether a thread has taken a mark.
     std::vector<std::function<void()>> whenMarked; ///< Called at the first mark.
@@ -120,13 +124,17 @@ void capacityFromEnvironment()
             // Nothing to do if stderr can't be written.
             static_cast<void>(std::fprintf(
                     stderr,
-                    "Sonde: SONDE_MARK_CAPACITY=%s isn't a whole number of %zu or more: "
+                    "Sonde: SONDE_MARK_CAPACITY=%s isn't a whole number from %zu to %zu: "
                     "it is ignored\n",
-                    value, kMinimumCapacity));
+                    value, kMinimumCapacity, kMaximumCapacity));
             return true;
         }
-        if (!registry().capacitySet.load(std::memory_order_relaxed))
-            registry().capacity.store(*n, std::memory_order_relaxed);
+        // Under the mutex, so that a setMarkCapacity() on another thread can't come between
+        // the test and the store.
+        MarkRegistry &r = registry();
+        const std::scoped_lock lock(r.mutex);
+        if (!r.capacitySet)
+            r.capacity.store(*n, std::memory_order_relaxed);
         return true;
     }();
     static_cast<void>(once);
@@ -187,6 +195,28 @@ std::string systemThreadName()
 #endif
 }
 
+/// @brief A ring of @p r's capacity for a new thread: one whose thread ended, else a new one;
+///        null if there is no room for it. @p r's mutex is held.
+Ring *takeRing(MarkRegistry &r)
+{
+    const std::size_t capacity = r.capacity.load(std::memory_order_relaxed);
+    for (const auto &candidate : r.rings) {
+        if (candidate->capacity == capacity && !candidate->inUse.load(std::memory_order_acquire)) {
+            candidate->inUse.store(true, std::memory_order_relaxed);
+            return candidate.get();
+        }
+    }
+    // mark() is noexcept: a ring too large to make (setMarkCapacity() has no upper limit)
+    // drops the thread's marks rather than end the process.
+    try {
+        auto made = std::make_unique<Ring>(capacity);
+        r.rings.push_back(std::move(made));
+    } catch (const std::exception &) {
+        return nullptr;
+    }
+    return r.rings.back().get();
+}
+
 /// @brief The calling thread's ring, made or reused at its first mark; null once the
 ///        thread is ending.
 Ring *threadRing()
@@ -199,18 +229,10 @@ Ring *threadRing()
     MarkRegistry &r = registry();
     std::vector<std::function<void()>> callbacks;
     std::unique_lock lock(r.mutex);
-    const std::size_t capacity = r.capacity.load(std::memory_order_relaxed);
-    Ring *ring = nullptr;
-    for (const auto &candidate : r.rings) {
-        if (candidate->capacity == capacity && !candidate->inUse.load(std::memory_order_acquire)) {
-            ring = candidate.get();
-            ring->inUse.store(true, std::memory_order_relaxed);
-            break;
-        }
-    }
+    Ring *ring = takeRing(r);
     if (ring == nullptr) {
-        r.rings.push_back(std::make_unique<Ring>(capacity));
-        ring = r.rings.back().get();
+        t_ended = true; // no room: this thread's marks are dropped
+        return nullptr;
     }
     ring->ordinal = r.nextOrdinal++;
     std::string name = t_pendingName.empty() ? systemThreadName() : t_pendingName;
@@ -377,9 +399,10 @@ void mark(std::string_view name, std::uint64_t id) noexcept
 
 void setMarkCapacity(std::size_t marksPerThread)
 {
-    registry().capacitySet.store(true, std::memory_order_relaxed);
-    registry().capacity.store(std::max(marksPerThread, kMinimumCapacity),
-                              std::memory_order_relaxed);
+    MarkRegistry &r = registry();
+    const std::scoped_lock lock(r.mutex); // see capacityFromEnvironment()
+    r.capacitySet = true;
+    r.capacity.store(std::max(marksPerThread, kMinimumCapacity), std::memory_order_relaxed);
 }
 
 namespace Detail {
@@ -391,8 +414,10 @@ std::optional<std::size_t> markCapacityFrom(const char *value)
     const char *end = value + std::strlen(value);
     std::size_t n = 0;
     const auto [at, error] = std::from_chars(value, end, n);
-    if (value == end || error != std::errc() || at != end || n < kMinimumCapacity)
+    if (value == end || error != std::errc() || at != end || n < kMinimumCapacity
+        || n > kMaximumCapacity) {
         return std::nullopt;
+    }
     return n;
 }
 

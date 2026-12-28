@@ -436,6 +436,12 @@ TEST_F(ThreadPortTest, APortObjectShowsItsOwnValuesAndNothingOfQObject)
                             { { QStringLiteral("object"), QStringLiteral("counter-loop") },
                               { QStringLiteral("property"), QStringLiteral("count") } }));
     EXPECT_TRUE(one.startsWith(QStringLiteral("count: number"))) << one.toStdString();
+    // A path may start with "/", as a QObject's may.
+    const QString slashed =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("counter-loop") },
+                              { QStringLiteral("property"), QStringLiteral("/count") } }));
+    EXPECT_TRUE(slashed.startsWith(QStringLiteral("count: number"))) << slashed.toStdString();
 
     const QString notOne = QStringLiteral("has no property 'objectName': its properties are count");
     // QObject's objectName, and a name the object's write function doesn't take.

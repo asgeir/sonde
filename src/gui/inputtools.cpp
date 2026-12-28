@@ -2346,11 +2346,11 @@ void Input::setHeldKeys(QWindow *window, const QList<HeldKey> &keys)
         held.append({ QPointer<QWindow>(window), keys });
 }
 
-QList<QWindow *> Input::windowsWithHeldKeys()
+QList<QPointer<QWindow>> Input::windowsWithHeldKeys()
 {
-    QList<QWindow *> windows;
+    QList<QPointer<QWindow>> windows;
     for (const auto &entry : std::as_const(heldByWindow()))
-        windows << entry.first.data();
+        windows << entry.first;
     return windows;
 }
 
@@ -2397,7 +2397,7 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
     fields = [fields = std::move(fields)] {
         QJsonObject all = fields ? fields() : QJsonObject();
         QJsonArray held;
-        for (const QWindow *w : windowsWithHeldKeys()) {
+        for (const QPointer<QWindow> &w : windowsWithHeldKeys()) {
             for (const HeldKey &k : heldKeys(w))
                 held.append(k.name);
         }

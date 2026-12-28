@@ -80,13 +80,22 @@ QString surfaceList()
     return names.isEmpty() ? QStringLiteral("none") : names.join(QStringLiteral(", "));
 }
 
-/// @brief The keys held down on each surface by input_keys' hold (design 0163), in the order
-///        they went down, by port and name; process-wide.
+/// @brief The key downs held on one surface, and the port that shows it.
+struct HeldOn
+{
+    /// @brief The port: a port that ended may leave its address to a new one, which
+    ///        doesn't have its keys.
+    std::weak_ptr<PortState> port;
+    std::vector<InputEvent> keys; ///< In the order they went down.
+};
+
+/// @brief The keys held down on each surface by input_keys' hold (design 0163), by port and
+///        name; process-wide.
 struct HeldKeys
 {
     std::mutex mutex; ///< Guards what follows.
     /// @brief Each surface's key downs not yet let up.
-    std::map<std::pair<const PortState *, std::string>, std::vector<InputEvent>> keys;
+    std::map<std::pair<const PortState *, std::string>, HeldOn> keys;
 };
 
 /// @brief The process's HeldKeys. Never destroyed, as surfacesSeen().
@@ -97,16 +106,23 @@ HeldKeys &heldKeys()
 }
 
 /// @brief The keys held down on surface @p name of @p port.
-std::vector<InputEvent> heldOn(const PortState *port, const std::string &name)
+std::vector<InputEvent> heldOn(const std::shared_ptr<PortState> &port, const std::string &name)
 {
     HeldKeys &h = heldKeys();
     const std::scoped_lock lock(h.mutex);
-    const auto at = h.keys.find({ port, name });
-    return at == h.keys.end() ? std::vector<InputEvent>() : at->second;
+    const auto at = h.keys.find({ port.get(), name });
+    if (at == h.keys.end())
+        return { };
+    if (at->second.port.lock() != port) {
+        h.keys.erase(at); // an ended port's, at the address this one has now
+        return { };
+    }
+    return at->second.keys;
 }
 
 /// @brief Sets the keys held down on surface @p name of @p port to the key downs in @p held.
-void setHeld(const PortState *port, const std::string &name, const std::vector<InputEvent> &held)
+void setHeld(const std::shared_ptr<PortState> &port, const std::string &name,
+             const std::vector<InputEvent> &held)
 {
     std::vector<InputEvent> keys;
     std::copy_if(held.begin(), held.end(), std::back_inserter(keys),
@@ -114,9 +130,9 @@ void setHeld(const PortState *port, const std::string &name, const std::vector<I
     HeldKeys &h = heldKeys();
     const std::scoped_lock lock(h.mutex);
     if (keys.empty()) {
-        h.keys.erase({ port, name });
+        h.keys.erase({ port.get(), name });
     } else {
-        h.keys[{ port, name }] = std::move(keys);
+        h.keys[{ port.get(), name }] = { port, std::move(keys) };
     }
 }
 
@@ -136,9 +152,10 @@ void forgetGoneSurfaces(const std::vector<Found> &all)
     HeldKeys &h = heldKeys();
     const std::scoped_lock lock(h.mutex);
     for (auto at = h.keys.begin(); at != h.keys.end();) {
-        const bool shown = std::any_of(all.begin(), all.end(), [&at](const Found &f) {
-            return f.port.get() == at->first.first && f.name == at->first.second;
-        });
+        const auto owner = at->second.port.lock();
+        const bool shown = owner && std::any_of(all.begin(), all.end(), [&](const Found &f) {
+                               return f.port == owner && f.name == at->first.second;
+                           });
         at = shown ? std::next(at) : h.keys.erase(at);
     }
 }
@@ -1273,7 +1290,7 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
         const auto unclaim = [port = found->port, name = found->name, claim = *claim] {
             releaseSurface(port.get(), name, claim);
         };
-        const std::vector<InputEvent> held = heldOn(found->port.get(), found->name);
+        const std::vector<InputEvent> held = heldOn(found->port, found->name);
         auto planned = planner(args, held, &error);
         if (planned && planned->steps.size() > kMaxSteps) {
             error = QStringLiteral("That is more than %1 events and pumps").arg(kMaxSteps);
@@ -1304,10 +1321,10 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
                 const std::scoped_lock lock(delivery->mutex);
                 delivery->over = true;
                 if (keys)
-                    setHeld(port.get(), name, delivery->held);
+                    setHeld(port, name, delivery->held);
             }
             unclaim();
-            const std::vector<InputEvent> nowHeld = heldOn(port.get(), name);
+            const std::vector<InputEvent> nowHeld = heldOn(port, name);
             const std::scoped_lock lock(delivery->mutex);
             if (call.isFinished())
                 return;
@@ -1320,7 +1337,7 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
         // A delivery given up lets up all it holds, the keys held before it included.
         const auto forget = [port, name, keys] {
             if (keys)
-                setHeld(port.get(), name, { });
+                setHeld(port, name, { });
         };
         const auto home = ServerPrivate::get(&server)->homeLink;
         runStep(found->port, found->name, plan, 0, delivery, home, finished);
@@ -1488,7 +1505,7 @@ void listSurfaces(const ToolCall &call, Server &server)
                      for (const std::string &n : port->surfaceNames()) {
                          const auto used = port->withSurface(n, [&](const Surface &s) {
                              texts << surfaceText(s, port->name);
-                             const auto held = heldOn(port.get(), n);
+                             const auto held = heldOn(port, n);
                              if (!held.empty()) {
                                  texts.last() +=
                                          QStringLiteral("\n  keys held: %1").arg(heldNames(held));

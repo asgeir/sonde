@@ -1062,8 +1062,9 @@ ToolResult inspectPart(const QObject *o, const QJsonObject &args, bool structure
     QString shown;
     const QString path = args.value(QStringLiteral("property")).toString();
     if (isStandIn(o)) {
-        // Only its own values (design 0165): the first step of the path names one.
-        const QString first = path.section(QLatin1Char('/'), 0, 0);
+        // Only its own values (design 0165): the first step of the path names one, read as
+        // valueAt() reads it ("/mode" and "a~1b" included).
+        const QString first = pathSteps(path).first();
         if (!standInNames(o).contains(first))
             return ToolResult::error(notAStandInsProperty(o, first));
     }
