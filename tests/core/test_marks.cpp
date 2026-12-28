@@ -93,11 +93,14 @@ TEST(Marks, AFullRingLosesTheOldest)
     EXPECT_EQ(batch.marks.back().id, "199");
 }
 
-TEST(Marks, SondeMarkCapacityTakesAWholeNumberOf64OrMore)
+TEST(Marks, SondeMarkCapacityTakesAWholeNumberFrom64ToAMillionOrSo)
 {
     EXPECT_EQ(Detail::markCapacityFrom("100000"), std::optional<std::size_t>(100000));
     EXPECT_EQ(Detail::markCapacityFrom("64"), std::optional<std::size_t>(64));
-    for (const char *bad : { "63", "", "lots", "100k", "-5", " 100" })
+    EXPECT_EQ(Detail::markCapacityFrom("1048576"), std::optional<std::size_t>(1048576));
+    // Too large to make, for every thread that marks: a typo mustn't end the application.
+    for (const char *bad : { "63", "", "lots", "100k", "-5", " 100", "1048577", "10000000000",
+                             "99999999999999999999" })
         EXPECT_FALSE(Detail::markCapacityFrom(bad).has_value()) << bad;
     EXPECT_FALSE(Detail::markCapacityFrom(nullptr).has_value());
 }

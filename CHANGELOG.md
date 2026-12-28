@@ -31,8 +31,9 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **`mark_read` and `sonde marks` no longer call marks lost that went before reading
   began,** and so no longer tell you to raise the capacity when nothing was lost. A read
   from the start says how many older marks the rings had `overwritten`; `lost` counts only
-  marks that went between two reads. `SONDE_MARK_CAPACITY` sets how many marks each thread
-  keeps without a rebuild ([without-qt.md](docs/guide/without-qt.md#timing-marks)).
+  marks that went between two reads. `SONDE_MARK_CAPACITY`, from 64 to 1048576, sets how many
+  marks each thread keeps without a rebuild
+  ([without-qt.md](docs/guide/without-qt.md#timing-marks)).
 - **`sonde marks` and `sonde types` take `--local`, `--url` and `--docker` after their
   name,** as `sonde call` does: `sonde marks --legs a,b --local NAME` was refused. A test
   checks every command that talks to an application

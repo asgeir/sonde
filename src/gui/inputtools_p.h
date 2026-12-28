@@ -671,8 +671,9 @@ QList<HeldKey> heldKeys(const QWindow *window);
 /// @brief Sets the keys held down in @p window.
 void setHeldKeys(QWindow *window, const QList<HeldKey> &keys);
 
-/// @brief The windows with keys held down.
-QList<QWindow *> windowsWithHeldKeys();
+/// @brief The windows with keys held down, guarded: sending one of them a key may close
+///        another.
+QList<QPointer<QWindow>> windowsWithHeldKeys();
 
 /// @brief The modifiers of the keys held down in @p window, which every key, mouse and wheel
 ///        event to it has too.
