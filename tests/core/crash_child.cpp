@@ -1,7 +1,7 @@
 /// @file crash_child.cpp
 /// @brief A program that listens on a local socket and then crashes, for the crash record's
 ///        tests (design 0139). `crash_child NAME [chain FILE | repair | moved |
-///        flagged | sent | fullpipe | reused FILE | lingers | link TARGET RECORD | once FILE]`: with chain, it
+///        flagged | sent | sentbusy | fullpipe | reused FILE | lingers | link TARGET RECORD | once FILE]`: with chain, it
 ///        installs a SIGSEGV handler of its own first, which writes FILE and puts back the
 ///        default action, as KCrash would; with repair, one that repairs the fault, so that
 ///        the program goes on and ends with 0, as a language runtime's does; with moved, it
@@ -9,6 +9,8 @@
 ///        fullpipe, standard error is a pipe that is full; with reused, FILE is open in its
 ///        place when it crashes; with lingers, its own handler closes every file and runs on; with
 ///        sent, it sends itself SIGSEGV instead of faulting, and ends with 0 if it lives; with
+///        sentbusy, as sent, but the signal comes from another thread while this one runs on
+///        after a page fault; with
 ///        link, RECORD is a link to TARGET when it crashes; with once,
 ///        as chain, with a handler installed for one signal (SA_RESETHAND) that only returns.
 ///        `NAME order WHERE EARLIER OWN CRASH FILE` has up to two handlers of its own, which
@@ -29,8 +31,10 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <csetjmp>
 #include <csignal>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <thread>
@@ -39,6 +43,7 @@
 #if !defined(Q_OS_WIN)
 #  include <fcntl.h>
 #  include <poll.h>
+#  include <pthread.h>
 #  include <sys/mman.h>
 #  include <unistd.h>
 #endif
@@ -119,6 +124,33 @@ void sendTheSignal()
 {
     (void)::kill(::getpid(), SIGSEGV);
     QTimer::singleShot(200, qApp, [] { QCoreApplication::exit(0); });
+}
+
+/// @brief Set once the main thread has taken its page fault, for sendWhileBusy().
+std::atomic<bool> g_faulted{ false }; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+/// @brief Sends the main thread SIGSEGV from another thread while it runs on in its own code,
+///        with a page fault the last thing that took it into the kernel, as when another
+///        process sends it to a busy application. Exits normally if the signal doesn't end it.
+void sendWhileBusy()
+{
+    g_faulted.store(false);
+    const pthread_t main = ::pthread_self();
+    std::thread sender([main] {
+        while (!g_faulted.load())
+            std::this_thread::yield();
+        (void)::pthread_kill(main, SIGSEGV);
+    });
+    sender.detach();
+    constexpr std::size_t kSize = 16384;
+    auto *const page = static_cast<volatile char *>(
+            ::mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0));
+    page[0] = 1; // the fault: the last time this thread enters the kernel before the signal
+    g_faulted.store(true);
+    // No system call from here: the clock is read in user space.
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < until) { }
+    std::_Exit(0);
 }
 
 /// @brief What the way to crash @p way needs before the server listens, for the log's tests.
@@ -552,6 +584,8 @@ int main(int argc, char **argv)
             sendTheSignal();
             return;
         }
+        if (args.value(2) == QLatin1String("sentbusy"))
+            sendWhileBusy();
 #endif
         sondeCrashChildFaults();
     });

@@ -4,9 +4,9 @@
 |---|---|
 | **Status** | Implemented |
 | **Created** | 2026-12-24 |
-| **Updated** | 2026-12-25 |
+| **Updated** | 2026-12-28 |
 | **Updates** | [0139](0139-saying-that-the-application-crashed.md) (where a crash is said, and with what) |
-| **Implemented in** | "End the application on a fault's signal that is sent, on macOS", "Say that a call crashed the application, and where (0153)" (2026-12-24) |
+| **Implemented in** | "End the application on a fault's signal that is sent, on macOS", "Say that a call crashed the application, and where (0153)" (2026-12-24), "End a busy application on a sent SIGSEGV, on macOS" (2026-12-28) |
 | **Related** | [0147](0147-unwinding-a-crash-afterwards.md) (the record's stack), [0150](0150-the-code-behind-an-event.md) (function names from ELF files), [rough edges](../rough-edges.md#open) (2026-12-24) |
 
 ## Summary
@@ -207,6 +207,12 @@ exception. The bridge's and `sonde`'s texts are the only output that changes.
   application running: a sent signal looks like a fault there, and the handler waited for
   the fault to happen again. "End the application on a fault's signal that is sent, on macOS"
   (2026-12-24).
+- **A signal that is sent to a busy thread.** That fix read the thread's exception state,
+  which says only what last stopped the thread by itself. A thread that took a page fault
+  and then ran on in its own code until the signal came still looked as if it had faulted,
+  and the application ran on. On macOS the signal is now sent again in every case, after a
+  fault too, where it ends the process before the instruction runs again. "End a busy
+  application on a sent SIGSEGV, on macOS" (2026-12-28).
 
 "Say that a call crashed the application, and where (0153)" (2026-12-24):
 

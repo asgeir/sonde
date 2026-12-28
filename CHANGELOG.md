@@ -38,6 +38,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   descriptions of `input_keys`, `input_drag` and `state_wait` are shorter, to keep the tool
   list within its budget.
 
+### Fixed
+
+- **On macOS, `kill -SEGV` ends a busy application.** When the main thread was running its
+  own code after a page fault, Sonde took the signal for a fault, wrote the crash record and
+  waited for the fault to happen again, so the application ran on and the call it cut off
+  was never answered. Sonde now sends the signal again on macOS, after a fault as well,
+  which ends the application as it did before
+  ([agent-loop.md](docs/guide/agent-loop.md#the-application-crashed)).
+
 - **`examples/docker/Dockerfile` builds only `sonde-bridge` and two demos** by default,
   in a few minutes rather than a quarter of an hour; `--build-arg TARGETS=all
   --build-arg TESTS=ON` builds all of Sonde and runs the unit tests, as before

@@ -743,7 +743,9 @@ SONDE_NOT_INSTRUMENTED bool isFault(int sig, const siginfo_t *info,
 {
 #  if defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
     // macOS gives a sent signal the code of a fault, with no sender. What stopped the thread
-    // is then a system call (exception class 0x15), which is no fault.
+    // is then a system call (exception class 0x15), which is no fault. Not always: the
+    // exception state is what last took the thread into the kernel by itself, so a thread
+    // that a page fault stopped, and that ran on until the signal came, seems to have faulted.
     constexpr unsigned kClassShift = 26;
     constexpr unsigned kSystemCall = 0x15;
     if (context != nullptr
@@ -855,9 +857,15 @@ SONDE_NOT_INSTRUMENTED void onFatalSignal(int level, int sig, siginfo_t *info, v
         return;
     }
     // The default action: a fault happens again when this returns; a signal that was sent
-    // has to be sent again. It is blocked until this returns.
+    // has to be sent again. It is blocked until this returns. macOS can't tell the two apart
+    // for certain (isFault()), so there it is sent again either way: after a fault, it ends
+    // the process as this returns, before the instruction runs again.
+#  if defined(Q_OS_MACOS)
+    (void)raise(sig);
+#  else
     if (!isFault(sig, knownInfo, knownContext))
         (void)raise(sig);
+#  endif
 }
 
 /// @brief Sonde's handler of @p Level: a function of its own for each, so that the application's

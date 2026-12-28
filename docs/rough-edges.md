@@ -109,6 +109,16 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-28: on a Mac, a SIGSEGV that is sent can still leave the application
+  running.** The smoke step "a crash during a call" failed once in a pre-push run: the
+  bridge never answered the call, and `sonde-widgets-demo` was still alive 10 s after its
+  SIGSEGV. The unified log showed that it never began to exit, until the test killed it
+  30 s later. The fix of 2026-12-24 took a sent signal for a fault unless the thread's
+  exception state said "system call", but that state is only what last stopped the thread
+  by itself: after a page fault, a thread that runs on until the signal arrives seems to
+  have faulted. Fixed in "End a busy application on a sent SIGSEGV, on macOS" (2026-12-28):
+  on macOS the signal is sent again either way. With an application that ignores SIGSEGV,
+  such a signal still writes a record and a line in the log, though the application runs on.
 - **2026-12-27: `state_diff` misses every change to a port object.** Checking Mote's report
   that Qt shows through a port object (`objectName: QString`, values marked "(dynamic)"),
   on plain-server: `state_snapshot {"root":"#settings"}`, then `object_set` of `mode` from

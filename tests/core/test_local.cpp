@@ -387,6 +387,16 @@ TEST(CrashRecord, ASignalThatIsSentEndsTheApplication)
     removeLeftovers(n);
 }
 
+TEST(CrashRecord, ASignalSentToABusyThreadEndsTheApplication)
+{
+    // The thread runs its own code, and a page fault was the last thing that stopped it: on
+    // macOS its state then says that it faulted, though the signal was sent.
+    const QString n = uniqueName(QStringLiteral("sentbusy"));
+    EXPECT_TRUE(crashChild(n, { QStringLiteral("sentbusy") }));
+    EXPECT_TRUE(CrashReport::read(CrashReport::path(socketPath(n))));
+    removeLeftovers(n);
+}
+
 TEST(CrashRecord, TheApplicationsOwnHandlerStillRuns)
 {
     // Sonde's handler hands the signal on to the one installed before it (KCrash's).
