@@ -184,6 +184,7 @@ supersedes it.
 | [0169](0169-a-surface-for-screenshots-only.md) | A surface for screenshots only | Implemented | 2026-12-28 |
 | [0170](0170-the-running-application-by-default.md) | The running application by default | Implemented | 2026-12-28 |
 | [0171](0171-the-hand-over-panel-and-the-keyboard.md) | The hand-over panel and the keyboard | Implemented | 2026-12-28 |
+| [0172](0172-an-ongoing-stall-decided-when-sampled.md) | An ongoing stall, decided when it is sampled | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

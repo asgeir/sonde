@@ -7,6 +7,7 @@
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Updates** | [0016](0016-main-thread-stack-samples.md) (stack samples of the main thread) |
+| **Updated by** | [0172](0172-an-ongoing-stall-decided-when-sampled.md) (when the event while a stall lasts is decided) |
 | **Related** | [0058](0058-a-call-that-blocks-the-main-thread.md) (a call that blocks the main thread), [0057](0057-a-pipeline-with-worker-threads.md) and [its field test](../field-tests/stream-player.md) |
 
 ## Summary
