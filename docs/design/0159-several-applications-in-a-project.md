@@ -6,6 +6,7 @@
 | **Implemented in** | "Run several applications of a project (0159)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
+| **Updated by** | [0170](0170-the-running-application-by-default.md) (the running application by default) |
 | **Related** | [0028](0028-one-command-and-one-directory.md) (one command, one directory), [0018](0018-endpoints-per-checkout.md) (endpoints per checkout), [0038](0038-bridge-before-the-application.md) (the bridge before the application), [rough edges](../rough-edges.md#open) (2026-12-27) |
 
 ## Summary
