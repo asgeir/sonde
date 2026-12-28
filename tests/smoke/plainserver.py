@@ -125,7 +125,8 @@ def run_plain_server_project(env):
 def run_plain_server_apps(env):
     """Design 0159: two applications of one project, the server and the client, named under
     "apps": each starts and stops apart, with its own state, `sonde status` lists both in the
-    configuration's order, and --app picks one for a tool too. The client needs no server
+    configuration's order, --app picks one for a tool too, and without it a tool or the log
+    takes the one running (0170). The client needs no server
     to run, so nothing here waits on the two meeting."""
     if not os.path.isfile(os.path.join(BUILD, SERVER) + EXE):
         check(os.name == "nt", "plain-server apps: built (Sonde::Embedded)")
@@ -165,6 +166,19 @@ def run_plain_server_apps(env):
                   f"plain-server apps: stopping the server leaves the client ({(out + err).strip()[:400]})")
             check(sorted(os.listdir(os.path.join(work, ".sonde", "state"))) == ["client", "server"],
                   "plain-server apps: each keeps its state in .sonde/state/NAME/")
+            # Design 0170: with the default stopped, a command without --app that needs a
+            # running copy takes the one running, and says so on standard error.
+            status, out, err = sonde(work, env, "call", "app_info", "--json")
+            try:
+                info = json.loads(out)
+            except ValueError:
+                info = {}
+            check(status == 0 and info.get("applicationName") == "plain-client"
+                  and "sonde: client, the only application running (--app picks another)" in err,
+                  f"plain-server apps: without --app, a tool reaches the one running ({(out + err).strip()[:400]})")
+            status, out, err = sonde(work, env, "log", "-n", "5")
+            check(status == 0 and "sonde: client, the only application running" in err,
+                  f"plain-server apps: without --app, sonde log reads the one running ({(out + err).strip()[:400]})")
             status, out, err = sonde(work, env, "--app", "nope", "status")
             check(status != 0 and "names server, client" in err,
                   f"plain-server apps: an unknown --app lists the names ({(out + err).strip()[:400]})")

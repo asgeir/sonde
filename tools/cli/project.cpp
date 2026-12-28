@@ -141,8 +141,22 @@ QString appsError(const QJsonObject &config, const QString &path)
     return { };
 }
 
-/// @brief @p project with its application: @p app, or else the configuration's default.
-///        Fails if @p app isn't one of the configuration's.
+/// @brief The chooser setAppChooser() set, and its answer once it has given one.
+struct AppChoice
+{
+    std::function<QString(const Project &)> chooser; ///< Picks an application.
+    std::optional<QString> chosen; ///< What it picked, asked once.
+};
+
+/// @brief The process's AppChoice.
+AppChoice &appChoice()
+{
+    static AppChoice c;
+    return c;
+}
+
+/// @brief @p project with its application: @p app, or else the chooser's (design 0170), or
+///        else the configuration's default. Fails if @p app isn't one of the configuration's.
 Project withApp(Project project, const QString &app)
 {
     const QStringList names = appNames(project);
@@ -158,7 +172,18 @@ Project withApp(Project project, const QString &app)
         fail(QStringLiteral("--app %1: %2 names %3")
                      .arg(app, nativePath(project.config()), names.join(QStringLiteral(", "))));
     }
-    project.app = app.isEmpty() ? names.first() : app;
+    if (!app.isEmpty()) {
+        project.app = app;
+        return project;
+    }
+    AppChoice &choice = appChoice();
+    if (!choice.chooser) {
+        project.app = names.first();
+        return project;
+    }
+    if (!choice.chosen)
+        choice.chosen = choice.chooser(project);
+    project.app = *choice.chosen;
     return project;
 }
 
@@ -232,6 +257,11 @@ QStringList appNames(const Project &project)
     }
     // A JSON parser that kept the order would do; QJsonObject's keys come sorted.
     return orderedKeys(f.readAll(), QLatin1StringView("apps"));
+}
+
+void setAppChooser(std::function<QString(const Project &project)> chooser)
+{
+    appChoice() = AppChoice{ std::move(chooser), std::nullopt };
 }
 
 Project findProject(const QString &explicitConfig, const QString &app)

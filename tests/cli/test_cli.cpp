@@ -32,6 +32,7 @@
 #include "testsupport.h"
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFile>
@@ -314,6 +315,63 @@ TEST(Cli, ApplicationsAreNamedUnderAppsInTheFilesOrder)
     EXPECT_TRUE(failure([] {
                     findProject(QString());
                 }).contains(QStringLiteral("can't name an application")));
+    QDir::setCurrent(before);
+}
+
+TEST(Cli, ACommandWithoutAppTakesTheRunningApplication)
+{
+    // Design 0170: the default if it runs, else the only one running; with none, the
+    // default, or for log the newest log; several others and not the default fail.
+    const QTemporaryDir tmp;
+    const QString root = Sonde::Instance::canonicalPath(tmp.path());
+    writeFile(root + QStringLiteral("/.sonde/config.json"),
+              R"({"apps": {"one": {"run": ["a"]}, "two": {"run": ["b"]},
+                           "three": {"run": ["c"]}}})");
+    const Project project{ root, { } };
+    const qint64 self = QCoreApplication::applicationPid();
+    const QByteArray alive =
+            QJsonDocument(QJsonObject{ { QStringLiteral("pid"), self },
+                                       { QStringLiteral("started"), processStartTime(self) } })
+                    .toJson();
+    const auto state = [&root](const char *app) {
+        return root + QStringLiteral("/.sonde/state/") + QLatin1StringView(app);
+    };
+    const auto running = [&](const char *app) {
+        writeFile(state(app) + QStringLiteral("/pid"), alive);
+    };
+    const auto ended = [&](const char *app) { QFile::remove(state(app) + QStringLiteral("/pid")); };
+
+    EXPECT_EQ(runningApp(project, false), QStringLiteral("one")); // none: the default
+    // A log written last, as a crash leaves it, is the one sonde log reads.
+    writeFile(state("one") + QStringLiteral("/app.log"), "old\n");
+    writeFile(state("two") + QStringLiteral("/app.log"), "crashed\n");
+    QFile two(state("two") + QStringLiteral("/app.log"));
+    ASSERT_TRUE(two.open(QIODevice::ReadWrite));
+    ASSERT_TRUE(two.setFileTime(QDateTime::currentDateTime().addSecs(60),
+                                QFileDevice::FileModificationTime));
+    two.close();
+    EXPECT_EQ(runningApp(project, true), QStringLiteral("two"));
+    EXPECT_EQ(runningApp(project, false), QStringLiteral("one"));
+
+    running("two");
+    EXPECT_EQ(runningApp(project, false), QStringLiteral("two")); // the only one running
+    running("one");
+    EXPECT_EQ(runningApp(project, false), QStringLiteral("one")); // the default, running
+    ended("one");
+    running("three");
+    EXPECT_EQ(failure([&] { runningApp(project, false); }),
+              QStringLiteral("one, the default application, isn't running, and several others "
+                             "are: two, three. Give --app NAME"));
+
+    // Through findProject(), once the chooser is set; --app still wins.
+    ended("three");
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(root);
+    setAppChooser([](const Project &p) { return runningApp(p, false); });
+    EXPECT_EQ(findProject(QString()).app, QStringLiteral("two"));
+    EXPECT_EQ(findProject(QString(), QStringLiteral("three")).app, QStringLiteral("three"));
+    setAppChooser({ });
+    EXPECT_EQ(findProject(QString()).app, QStringLiteral("one"));
     QDir::setCurrent(before);
 }
 

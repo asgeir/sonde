@@ -6,6 +6,7 @@
 #include <QtCore/QJsonObject>
 #include <QtCore/QString>
 
+#include <functional>
 #include <optional>
 
 namespace Sonde::Cli {
@@ -55,6 +56,12 @@ std::optional<Project> projectHere(const QString &explicitConfig, const QString 
 /// @brief The applications @p project's configuration names under "apps", in the order the
 ///        file gives them, the default first; empty if it has no "apps" (design 0159).
 QStringList appNames(const Project &project);
+
+/// @brief Sets how a command without --app picks one of several applications: @p chooser
+///        gets the project, without its application, and returns the name. Unset, the
+///        default, the first; `sonde` sets it for the commands that use a running copy
+///        (design 0170). The chooser is called at most once, and its answer kept.
+void setAppChooser(std::function<QString(const Project &project)> chooser);
 
 /// @brief The keys of the object @p member of the JSON object in @p json, in the order the
 ///        text gives them (QJsonObject sorts them). Empty if there is no such object.
