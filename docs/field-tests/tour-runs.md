@@ -505,10 +505,15 @@ What it found, checked in the transcripts and the trace:
   item yourself?", it added Kumquat at once, before the guide called `app_handover`, so Sonde
   recorded no steps of its own. The guide took the user's report as the turn. `TOUR.md`
   doesn't say what to do then.
-- **Chapter 4 assumes its Kumquat is the first,** but the user had added one in chapter 2.
-- **Chapter 8's screenshot was taken mid-climb** and described as the end: `state_record`
-  covers 3 s of a run of about 10 s, so the guide reported "14 and still rising", and the user
-  saw 34.
+- **Chapter 8's screenshot was taken mid-climb:** `state_record` covers 3 s of a run of about
+  10 s, so the guide reported "14 and still rising", and by the time the user read it the
+  run had ended at 34. The user took it as out of date.
+- **Not a finding:** the guide's feedback said chapter 4 assumes its Kumquat is the first.
+  `TOUR.md` doesn't, and the guide said rightly that it was a second one, as the user had
+  added a Kumquat in chapter 2.
+
+The first two are fixed in `TOUR.md` in "Fix what tour run 13 found in TOUR.md"
+(2026-12-29), which no run has tried yet.
 
 From the guide's feedback, not yet checked: `app_status` during a stall repeats the stacks in
 its text and in `currentStall`; the `Changed:` lists of chapters 3 and 4 put size hints

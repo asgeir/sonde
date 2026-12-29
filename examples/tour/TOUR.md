@@ -36,7 +36,9 @@ instead, and leave this file aside.
   starts on them, and nothing is recorded until you hand over. If they say yes, call
   `app_handover` first, and only then tell them what to do. If they have already said that
   they want this turn, or every turn, don't ask: hand over when the chapter comes to it. If
-  they don't want it, go on. Once they hand it back, the panel stays, saying "Agent
+  they don't want it, go on. If they do it before you hand over, nothing is recorded: say so
+  in a sentence, say what changed from what you read, and go on; offer the hand-over again
+  only if they want to see their steps. Once they hand it back, the panel stays, saying "Agent
   working": close it with `app_handover {"to": "close"}`.
 - **Some of what the application shows lasts a moment:** the status bar's messages, three
   seconds, and the summary of chapter 6, until the number of items next changes. Don't tell
@@ -280,7 +282,9 @@ own.
 - `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
   "items"}, "series": ["items.done"], "durationMs": 3000}`
 - `window_screenshot {"window": W}`, to see the chart yourself: once the recording has
-  answered, not alongside it, or it shows the chart before the climb
+  answered, not alongside it, or it shows the chart before the climb. The run takes about
+  ten seconds, so it has ended by the time the user reads you: say what the screenshot
+  showed as a moment ("at 14 then, still rising"), and that it ends at the item count
 - `ui_close {"window": W}`, with the window `ui_open` gave, in a later turn, once the user
   says that they saw it climb. If they didn't, offer to do it again, as below
 
