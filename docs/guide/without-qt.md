@@ -210,6 +210,7 @@ ImGui, as a real mouse's would:
 Sonde::Surface surface;
 surface.name = "main";
 surface.size = [&] { return Sonde::SurfaceSize{ widthInPoints, heightInPoints, density }; };
+std::deque<std::string> texts;   // what pushed text events point at
 surface.input = [&](const Sonde::InputEvent &e) {
     SDL_Event ev{};
     switch (e.kind) {
@@ -240,6 +241,14 @@ surface.input = [&](const Sonde::InputEvent &e) {
         ev.key.mod = (e.shift ? SDL_KMOD_LSHIFT : 0) | (e.control ? SDL_KMOD_LCTRL : 0)
                      | (e.alt ? SDL_KMOD_LALT : 0) | (e.meta ? SDL_KMOD_LGUI : 0);
         ev.key.down = e.kind == Sonde::InputEvent::Kind::KeyDown;
+        break;
+    case Sonde::InputEvent::Kind::Text:
+        if (!SDL_HasEvent(SDL_EVENT_TEXT_INPUT))
+            texts.clear();   // the game has read every one pushed
+        texts.push_back(e.text);   // SDL keeps the pointer, not the text
+        ev.type = SDL_EVENT_TEXT_INPUT;
+        ev.text.windowID = SDL_GetWindowID(window);
+        ev.text.text = texts.back().c_str();
         break;
     default:
         return false;   // not taken: the reply says so
@@ -284,8 +293,11 @@ for the modifiers. Each event of a chord has its modifiers set too, which a game
 input, or Dear ImGui, reads from `key.mod` rather than from the modifier keys' events, and
 ImGui wants the scancode as well, as in the example. `frames` holds each key down longer. `input_text`
 gives a `Text` event for each run of text, for a text field (`SDL_EVENT_TEXT_INPUT`), and
-presses Return and Tab for `\n` and `\t`. A pushed text event points at its string, so keep
-a copy alive until the game has read it, at least until the next frame.
+presses Return and Tab for `\n` and `\t`. `SDL_PushEvent()` copies the event but not its
+text: the event points at the string it was given, and the game reads it when it polls
+the event. So the example keeps a copy, and drops its copies once no text event is left in
+SDL's queue, as `pump()` runs before the game polls rather than while it handles an event.
+A `std::deque` keeps each string where it is as more are added.
 
 A chord may have several keys, `W+D`. `"hold": true` leaves the keys down after the call,
 so an agent can walk diagonally, or hold W while it presses Space; `"release": true` lets
