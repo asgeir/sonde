@@ -16,6 +16,23 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-29: the guide's SDL input function has no `Text` case, so `input_text` reaches
+  no SDL application that copies it.** From Mote's list: the effects editor's New field
+  is the first text field in Mote, and `sonde --app showcase call input_text
+  '{"window":"window","text":"spark_test"}'` answered "The application didn't take: text",
+  as Mote's input function refuses text (its design 0007, D4), so New then refused an empty
+  name. Mote's workaround was to make the effect from Lua. Mote's refusal is Mote's
+  decision, but it follows Sonde's example in
+  [without-qt.md](guide/without-qt.md#input-for-a-window-you-draw-sondesurface), which handles
+  moves, buttons and keys and returns false for everything else. The prose below it says
+  to keep a pushed text event's string alive "at least until the next frame", but shows
+  no code, and SDL's documentation doesn't back that up: `SDL_PushEvent()` copies the event,
+  and says nothing about what `text.text` points at (checked in SDL 3.4.20's
+  `SDL_events.h`). Mote stopped there: "how SDL3 wants a pushed event's text owned needs
+  checking first". A fix: read SDL's `SDL_events.c` for what a pushed text event's string
+  must outlive, then add a `Text` case to the guide's example that does it, checked by an
+  SDL test application driven through Sonde.
+
 - **2026-12-29: Sonde's clicks reach an SDL application's world but not its ImGui
   panels.** From Mote's list: `sonde --app sandbox call input_click
   '{"window":"window","x":1043,"y":70}'` on a radio button in the sandbox's Brush panel,
