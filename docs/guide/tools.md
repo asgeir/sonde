@@ -816,7 +816,8 @@ Logged:
 The most telling changes come first: the values people read (text, a
 title, a count, the current item, whether something is shown or enabled, and
 the class's user property, such as a check box's `checked`), then objects
-that are new or gone, then other values, and sizes and positions last. Focus
+that are new or gone, then other values, and sizes, positions and size hints
+last. Focus
 is left out, since the reply already says where it went. Windows that open
 or close are named, `+ window ... (opened)`, but not compared. An input that
 changed nothing says "Nothing changed in the window." That is about the
@@ -956,7 +957,9 @@ when the application pauses its own clock.
 come first, as its message, and again in `notes`:
 
 - smaller than its `minimumSizeHint`, or held at its minimum or maximum
-  size;
+  size, and what set that limit: the widget's own layout, by its
+  `sizeConstraint`, or the widget itself, by `setMinimumHeight()` and the like
+  or in a `.ui` file;
 - clipped by an ancestor, or extends outside its parent;
 - overlapped by what is drawn over it, from anywhere in the window, which
   gets the clicks there (`itemsAbove` for Qt Quick, `siblingsAbove` for

@@ -10,7 +10,9 @@ Read this for why something is the size it is, and what sticks out of its parent
 come first, as its message, and again in `notes`:
 
 - smaller than its `minimumSizeHint`, or held at its minimum or maximum
-  size;
+  size, and what set that limit: the widget's own layout, by its
+  `sizeConstraint`, or the widget itself, by `setMinimumHeight()` and the like
+  or in a `.ui` file;
 - clipped by an ancestor, or extends outside its parent;
 - overlapped by what is drawn over it, from anywhere in the window, which
   gets the clicks there (`itemsAbove` for Qt Quick, `siblingsAbove` for

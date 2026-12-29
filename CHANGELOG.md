@@ -7,6 +7,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **An input's `minimumSizeHint` changes come last,** with the other size hints, sizes and
+  positions. A case-sensitive match left them among the values people read, ahead of a
+  scroll bar's or a selection's change
+  ([tools.md](docs/guide/tools.md#what-did-that-change)).
+
+- **`layout_explain` says what set a limit a widget is held at:** its own layout, by its
+  `sizeConstraint`, or the widget itself, by `setMinimumHeight()` and the like or in a `.ui`
+  file ([tools.md](docs/guide/tools.md#why-is-it-that-size)).
+
 - **A stall's other threads are sampled without waiting for those that block the signal,**
   on Linux. Each such thread cost 50 ms, and Mesa starts all of its threads that way, so in
   an application drawing with Mesa the event while a stall lasts came 1.3 s late, and a

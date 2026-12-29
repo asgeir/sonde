@@ -1364,10 +1364,12 @@ int rankOf(const DiffEntry &e, const Snapshot &to)
     }
     // Sizes, positions and shapes, such as contentWidth, cursorRectangle, minimumSize, a
     // press's pressX and a focus frame's radius while it animates.
-    static const std::array<QLatin1StringView, 9> shapeEndings{
+    // Both cases of a size hint: sizeHint, and minimumSizeHint, which ends otherwise.
+    static const std::array<QLatin1StringView, 10> shapeEndings{
         QLatin1StringView("Width"),     QLatin1StringView("Height"), QLatin1StringView("Rect"),
         QLatin1StringView("Rectangle"), QLatin1StringView("Radius"), QLatin1StringView("radius"),
         QLatin1StringView("Point"),     QLatin1StringView("Size"),   QLatin1StringView("sizeHint"),
+        QLatin1StringView("SizeHint"),
     };
     if (geometry.contains(p) || p == QLatin1StringView("pressX") || p == QLatin1StringView("pressY")
         || p == QLatin1StringView("advance")
