@@ -1012,6 +1012,14 @@ expand a skipped matrix job, so `test (Linux, ...)` never reports when it is ski
   is, not for a clean one. A push with `--no-verify`, or from Linux or Windows, posts
   nothing: add the label `macos` instead. A status that comes after ci-ok ran needs
   ci-ok run again; with code changes it rarely does, as ci-ok waits for the other jobs.
+- **A hosted macOS job cancelled without running a step,** after about 15 minutes, got
+  no runner: GitHub had no macOS arm64 machine free. Its annotations say so: "The job
+  was not acquired by Runner of type hosted even after multiple attempts", and "Due to
+  capacity constraints, jobs targeting macOS arm64 runners may experience longer queue
+  times". No setting of the repository or the account changes it. Run the failed jobs
+  again later, from the run's page ("Re-run failed jobs"). On 2026-12-29 every master
+  push's macOS job was cancelled this way, five in a row, until a re-run started by hand
+  found a runner.
 - **Rules on `master`:** a change reaches `master` only through a pull
   request, merged with "Squash and merge" or "Rebase and merge" (no merge
   commits: the history stays linear), once ci-ok passes (every job passed, or was
@@ -1208,7 +1216,8 @@ Releases are made from `master`, once its CI is green:
    merge it with "Rebase and merge" once its checks pass. Then tag the
    commit it made on `master` `vX.Y.Z`, annotated "Sonde X.Y.Z", and push the
    tag.
-9. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z".
+9. **Publish the GitHub release** once CI is green, titled "Sonde X.Y.Z". A macOS job
+   that got no runner is [run again](#continuous-integration) until one takes it.
    Use the changelog section as the notes, with its links made absolute to
    the tag (`https://github.com/asgeir/sonde/blob/vX.Y.Z/...`). Publishing
    puts the documentation of that version on the website.
