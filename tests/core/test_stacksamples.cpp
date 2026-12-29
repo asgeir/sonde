@@ -81,8 +81,22 @@ protected:
     {
         installStateTools(server);
         stalls = new StallEventSource(300ms);
-        QObject::connect(stalls, &EventSource::eventOccurred, stalls,
-                         [this](const Event &e) { events << e; });
+        // Kept in the order they were emitted, as the server records them: one from the
+        // sampler thread reaches this thread queued, and one emitted here after it, such as
+        // the end of the stall it was reported in, could pass it. Each is numbered on the
+        // thread that emits it.
+        QObject::connect(
+                stalls, &EventSource::eventOccurred, stalls,
+                [this](const Event &e) {
+                    const std::uint64_t n = emitted++;
+                    QMetaObject::invokeMethod(stalls, [this, e, n] {
+                        const auto at =
+                                std::upper_bound(order.cbegin(), order.cend(), n) - order.cbegin();
+                        order.insert(at, n);
+                        events.insert(at, e);
+                    });
+                },
+                Qt::DirectConnection);
         server.addEventSource(stalls);
         name = uniqueName(QStringLiteral("samples"));
     }
@@ -135,9 +149,9 @@ protected:
     Event block(int ms, int waitMs, const std::function<void()> &beforeBlock,
                 const std::function<bool()> &until)
     {
-        events.clear();
+        clearEvents();
         spin(250);
-        events.clear();
+        clearEvents();
         if (beforeBlock)
             beforeBlock();
         sondeTestBlockTheMainThread(ms, until);
@@ -152,9 +166,39 @@ protected:
         return it == events.cend() ? Event() : *it;
     }
 
+    /// @brief Blocks the main thread for @p ms, then waits up to 5 s for the event that ends
+    ///        the stall; whether it came. Every event emitted before it is then in events,
+    ///        the one reported while the stall lasted included.
+    bool blockAndCollect(int ms)
+    {
+        spin(250);
+        clearEvents();
+        sondeTestBlockTheMainThread(ms, { });
+        const bool ended = waitUntil(
+                [&] {
+                    return std::any_of(events.cbegin(), events.cend(), [ms](const Event &e) {
+                        return !e.data.value(QStringLiteral("ongoing")).toBool()
+                                && e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
+                    });
+                },
+                5000);
+        // An event from the sampler thread emitted before the end was posted before it.
+        QCoreApplication::sendPostedEvents(stalls);
+        return ended;
+    }
+
+    /// @brief Forgets the events reported so far.
+    void clearEvents()
+    {
+        events.clear();
+        order.clear();
+    }
+
     Server server; ///< The server under test.
     StallEventSource *stalls = nullptr; ///< Its stalls source (the server owns it).
-    QList<Event> events; ///< The stall events reported.
+    QList<Event> events; ///< The stall events reported, in the order they were emitted.
+    QList<std::uint64_t> order; ///< Each event's number, as emitted.
+    std::atomic<std::uint64_t> emitted{ 0 }; ///< Events emitted so far, on any thread.
     QString name; ///< The local socket's name.
 };
 
@@ -1281,24 +1325,6 @@ private:
     QMutex *m_mutex; ///< Held by the main thread.
 };
 
-/// @brief Blocks the main thread for @p ms, then waits for the stall's event that ends it;
-///        @p events gets every stall event, the ones while it lasted included.
-/// @return Whether the event that ends it came.
-bool blockAndCollect(QList<Event> &events, int ms)
-{
-    spin(250);
-    events.clear();
-    sondeTestBlockTheMainThread(ms, { });
-    return waitUntil(
-            [&] {
-                return std::any_of(events.cbegin(), events.cend(), [ms](const Event &e) {
-                    return !e.data.value(QStringLiteral("ongoing")).toBool()
-                            && e.data.value(QStringLiteral("blockedMs")).toInt() >= ms / 2;
-                });
-            },
-            5000);
-}
-
 /// @brief The event of @p events reported while its stall lasted, or an empty one.
 Event ongoingIn(const QList<Event> &events)
 {
@@ -1365,7 +1391,7 @@ TEST_F(StackSamplesTest, AStallThatLastsIsReportedWhileItLasts)
 {
     stalls->setOngoingAfter(800ms);
     ASSERT_TRUE(server.listenLocal(name));
-    ASSERT_TRUE(blockAndCollect(events, 1800));
+    ASSERT_TRUE(blockAndCollect(1800));
     const Event ongoing = ongoingIn(events);
     ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
     EXPECT_GE(ongoing.data.value(QStringLiteral("blockedMs")).toInt(), 800);
@@ -1392,7 +1418,7 @@ TEST_F(StackSamplesTest, AStallThatEndsWhileItsThreadsAreNamedIsStillReported)
     QThread idle; // a thread to name, which a process without a server thread may lack
     idle.setObjectName(QStringLiteral("sonde-idle"));
     idle.start();
-    const bool collected = blockAndCollect(events, 1800);
+    const bool collected = blockAndCollect(1800);
     idle.quit();
     idle.wait();
     ASSERT_TRUE(collected);
@@ -1424,7 +1450,7 @@ TEST_F(StackSamplesTest, ADeadlockShowsTheOtherThreadWaiting)
     {
         const QMutexLocker locker(&mutex);
         waiter.start(); // it waits on the mutex for as long as this block lasts
-        ASSERT_TRUE(blockAndCollect(events, 1800));
+        ASSERT_TRUE(blockAndCollect(1800));
     }
     waiter.wait();
     idle.quit();
@@ -1469,7 +1495,7 @@ TEST_F(StackSamplesTest, MainThreadSamplingLeavesTheOtherThreadsAlone)
     stalls->setOngoingAfter(800ms);
     server.setStackSampling(StackSampling::MainThread);
     ASSERT_TRUE(server.listenLocal(name));
-    ASSERT_TRUE(blockAndCollect(events, 1800));
+    ASSERT_TRUE(blockAndCollect(1800));
     const Event ongoing = ongoingIn(events);
     ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
     EXPECT_FALSE(ongoing.data.contains(QStringLiteral("threads")));
@@ -1583,7 +1609,7 @@ TEST_F(StackSamplesTest, AStallListsAThreadThatBlocksTheSignal)
     stalls->setOngoingAfter(800ms);
     ASSERT_TRUE(server.listenLocal(name));
     const SpinningThread blocking(true);
-    ASSERT_TRUE(blockAndCollect(events, 1800));
+    ASSERT_TRUE(blockAndCollect(1800));
     const Event ongoing = ongoingIn(events);
     ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
     const auto threads = ongoing.data.value(QStringLiteral("threads")).toArray();
