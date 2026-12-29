@@ -29,6 +29,7 @@ and tour)" (2026-12-08) was merged.
 | 10 | 1–9 | The user stopping, with chapter 10 agreed but not given | 24 | 11.6 | $1.15 + $0.35 |
 | 11 | 1–11, with 11 before 10 | The guide stopping the application | 18 | 10.4 | $1.07 + $0.26 |
 | 12 | 1–11 | The user stopping, after chapter 11 | 19 | 13.0 | $1.24 + $0.49 |
+| 13 | 1–11 | The user stopping, after chapter 11 | 17 | 9.6 | $1.05 + $0.15 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
@@ -473,6 +474,47 @@ The rest is fixed in `TOUR.md` in "Fix what tour run 12 found in TOUR.md" (2026-
 no run has tried yet. For the window the user couldn't see, the tour now has the guide ask
 them to bring it up, which a real user's window behind another may need; the harness's user
 now takes a screenshot before saying what is or isn't on screen.
+
+## Run 13: after run 12's fixes
+
+It gave every chapter, with no tool errors, and what run 12 found held:
+- **The user looked before saying what was on screen:** its first answer after the start
+  came after a screenshot, and said it could see the application.
+- **Chapter 9's freeze turn went as designed (0171):** the user started the freeze from the
+  Tour menu, clicked two rows while it lasted, wrote in the panel's reply box and handed back
+  with the button. The terminal kept the keyboard throughout; the only time it wasn't active
+  was when the application started, as on a desktop. The `stalls` event with
+  `"ongoing": true` came while the freeze lasted.
+- **`TOUR.md`'s fixes from run 12 held:** chapter 1 went through the MCP tools; chapter 4's
+  trace waited for the `QTimer`'s `timeout()` and the empty `messageChanged`; the guide said
+  that the status bar's message and chapter 6's Summary window last too short to see; and it
+  named the dial `dial` in `qml_eval`.
+- **The user found the bug,** and the guide found its cause, turned it off and checked Remove.
+
+What it found, checked in the transcripts and the trace:
+- **The ongoing event came 3.3 s into the freeze, not 2.1 s:** 25 of the application's
+  threads weren't sampled, "as it didn't take the signal in time", 50 ms each. They are
+  Mesa's (`llvmpipe-0` to `llvmpipe-11`, 12 queue threads named after the application, and
+  `sonde-t:disk$0`), and Mesa starts its threads with every signal blocked: in the tour's
+  image, the Quick demo's Mesa threads have `SigBlk` `fffffffe3ffbfaff`, Qt's threads none.
+  So a capture of an application drawing with Mesa takes about 1.3 s, and a stall that ends
+  before it gets no event while it lasts, the case design
+  [0172](../design/0172-an-ongoing-stall-decided-when-sampled.md) left open. Recorded in
+  [rough edges](../rough-edges.md#open).
+- **The user acted before the hand-over,** in chapters 2 and 7: asked "Do you want to add an
+  item yourself?", it added Kumquat at once, before the guide called `app_handover`, so Sonde
+  recorded no steps of its own. The guide took the user's report as the turn. `TOUR.md`
+  doesn't say what to do then.
+- **Chapter 4 assumes its Kumquat is the first,** but the user had added one in chapter 2.
+- **Chapter 8's screenshot was taken mid-climb** and described as the end: `state_record`
+  covers 3 s of a run of about 10 s, so the guide reported "14 and still rising", and the user
+  saw 34.
+
+From the guide's feedback, not yet checked: `app_status` during a stall repeats the stacks in
+its text and in `currentStall`; the `Changed:` lists of chapters 3 and 4 put size hints
+before the details panel's text; `input_drag` on the slider said "No QDrag started", which
+reads like a failure though the slider moved; and `layout_explain` doesn't say what sets the
+name field's minimum height of 26.
 
 ## About the harness
 
