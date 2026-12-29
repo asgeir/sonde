@@ -141,11 +141,14 @@ void onPortObject(const ToolCall &call, const Server &server, QObject *o,
     const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
     // As in runOnObjectThread(): owned by the queue or freed on return.
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-    const auto request = std::make_shared<Detail::PortRequestState>();
+    const auto request = std::make_shared<Detail::PortRequestState>(
+            (value ? QStringLiteral("%1 of %2 on %3").arg(call.toolName(), name, describeBrief(o))
+                   : QStringLiteral("%1 on %2").arg(call.toolName(), describeBrief(o)))
+                    .toStdString());
     const bool posted =
             port->post({ [port, id, name = name.toStdString(), value, home, call,
                           standIn = QPointer<QObject>(o), then = std::move(then), request] {
-                            if (!request->start())
+                            if (!port->begin(request))
                                 return; // the call gave up on it
                             bool written = false;
                             std::string thrown;
@@ -176,7 +179,7 @@ void onPortObject(const ToolCall &call, const Server &server, QObject *o,
         call.fail(QStringLiteral("The thread has ended"));
         return;
     }
-    Detail::failIfNotPumped(call, server, context, o, *port, request);
+    Detail::failIfNotPumped(call, server, context, o, port, request);
 }
 
 /// @brief Resolves the "object" argument, or explains why it can't.
@@ -1587,11 +1590,14 @@ void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
     const QObject *context = call.context();
     const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks)
-    const auto request = std::make_shared<Detail::PortRequestState>();
+    const auto request = std::make_shared<Detail::PortRequestState>(
+            QStringLiteral("%1 of %2 on %3")
+                    .arg(call.toolName(), method, describeBrief(o))
+                    .toStdString());
     const bool posted = port->post(
             { [port, id, name = method.toStdString(), values, byName, home, call,
                standIn = QPointer<QObject>(o), method, qmlEval, request] {
-                 if (!request->start())
+                 if (!port->begin(request))
                      return; // the call gave up on it: a method runs once at most
                  const auto invoked = port->invokeObject(id, name, values, byName);
                  port->readObject(id); // a method may change its values
@@ -1624,7 +1630,7 @@ void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
         call.fail(QStringLiteral("The thread has ended"));
         return;
     }
-    Detail::failIfNotPumped(call, server, context, o, *port, request);
+    Detail::failIfNotPumped(call, server, context, o, port, request);
 }
 
 /// @brief @p named in @p m's order, if its keys are exactly @p m's parameter names, all
@@ -1759,32 +1765,111 @@ void installObjectInvoke(Server &server)
 
 } // namespace
 
-/// @brief Fails @p call if it hasn't finished within @p server's guiResponseTimeout: the
-///        thread of @p port, which shows @p o, didn't pump (design 0062). @p context is the
-///        call's, taken before the request was posted.
+namespace {
+
+/// @brief How often, at most, a call whose port request runs hears of it (design 0174).
+constexpr std::chrono::milliseconds kRunningProgressEvery{ 5000 };
+
+/// @brief How often a call whose port request runs for at most @p limit hears of it: a
+///        sixth of the limit, so five times before it, but at least every
+///        kRunningProgressEvery, and at most every 10 ms. 0 waits forever.
+std::chrono::milliseconds progressEvery(std::chrono::milliseconds limit)
+{
+    constexpr std::chrono::milliseconds kShortest{ 10 };
+    return limit > std::chrono::milliseconds::zero()
+            ? std::clamp(limit / 6, kShortest, kRunningProgressEvery)
+            : kRunningProgressEvery;
+}
+
+/// @brief @p ms as seconds, to a tenth.
+QString secondsText(std::chrono::milliseconds ms)
+{
+    return QString::number(static_cast<double>(ms.count()) / 1000.0, 'f', 1);
+}
+
+/// @brief What a port's request is, for a call that waits behind it: @p what, or "another
+///        request".
+QString requestText(const Detail::PortRequestState &request)
+{
+    return request.what().empty() ? QStringLiteral("another request")
+                                  : QString::fromStdString(request.what());
+}
+
+/// @brief What the port watchRun() watches runs on, and what to say of it.
+struct RunWatch
+{
+    ToolCall call; ///< The call that posted it.
+    const QObject *context = nullptr; ///< The call's.
+    QString who; ///< The object, briefly.
+    QString thread; ///< The port's name.
+    std::shared_ptr<Detail::PortRequestState> request; ///< The request.
+    std::chrono::milliseconds limit{ 0 }; ///< blockedCallTimeout; 0 waits forever.
+};
+
+/// @brief In @p delay, and then while @p w's request runs: progress every
+///        kRunningProgressEvery, and the call's answer once it has run for the limit
+///        (design 0174). Ends with the call.
+void watchRun(const std::shared_ptr<const RunWatch> &w, std::chrono::milliseconds delay)
+{
+    QTimer::singleShot(delay, Qt::PreciseTimer, w->context, [w] {
+        if (w->call.isFinished() || w->request->abandoned())
+            return;
+        const bool limited = w->limit > std::chrono::milliseconds::zero();
+        if (!w->request->started()) { // waiting to start: failIfNotPumped() decides that
+            watchRun(w, progressEvery(w->limit));
+            return;
+        }
+        const std::chrono::milliseconds ran = w->request->runningFor();
+        if (limited && ran >= w->limit) {
+            // It can't be stopped; whatever it returns later is dropped: the call is answered.
+            w->call.fail(QStringLiteral("%1's request has run on thread %2 for %3 s and goes "
+                                        "on: it can't be stopped from here. Don't repeat it; "
+                                        "check its effect in the thread's objects.")
+                                 .arg(w->who, w->thread, secondsText(ran)));
+            return;
+        }
+        w->call.reportProgress(
+                static_cast<double>(ran.count()) / 1000.0, -1,
+                QStringLiteral("Running on thread %1 for %2 s").arg(w->thread, secondsText(ran)));
+        const std::chrono::milliseconds every = progressEvery(w->limit);
+        watchRun(w, limited ? std::min(every, w->limit - ran) : every);
+    });
+}
+
+} // namespace
+
 void Detail::failIfNotPumped(const ToolCall &call, const Server &server, const QObject *context,
-                             const QObject *o, const Detail::PortState &port,
+                             const QObject *o, const std::shared_ptr<PortState> &port,
                              const std::shared_ptr<PortRequestState> &request)
 {
-    const std::chrono::milliseconds limit = server.limits().guiResponseTimeout;
-    if (limit <= std::chrono::milliseconds::zero())
-        return;
-    QTimer::singleShot(
-            limit, context, [call, who = describeBrief(o), name = port.name, limit, request] {
-                const QString seconds =
-                        QString::number(static_cast<double>(limit.count()) / 1000.0, 'f', 1);
-                const QString thread = QString::fromStdString(name);
-                // Given up before it ran, it never runs: a retry doesn't do it twice.
-                call.fail(request->abandon() ? QStringLiteral("%1 is shown by thread %2, which "
-                                                              "didn't pump its port within %3 s: "
-                                                              "it may be busy, or waiting with no "
-                                                              "wake set. The request was dropped "
-                                                              "and won't run later.")
-                                                       .arg(who, thread, seconds)
-                                             : QStringLiteral("%1's request started on thread %2 "
-                                                              "but hasn't finished within %3 s.")
-                                                       .arg(who, thread, seconds));
-            });
+    const ServerLimits limits = server.limits();
+    const QString who = describeBrief(o);
+    const QString thread = QString::fromStdString(port->name);
+    const std::chrono::milliseconds pumpLimit = limits.guiResponseTimeout;
+    if (pumpLimit > std::chrono::milliseconds::zero()) {
+        QTimer::singleShot(pumpLimit, context, [call, who, thread, port, pumpLimit, request] {
+            // Started in time, it runs on (design 0174); given up before, it never runs, so a
+            // retry doesn't do it twice.
+            if (!request->abandon())
+                return;
+            const std::shared_ptr<const PortRequestState> busy = port->running();
+            call.fail(busy ? QStringLiteral("%1 is shown by thread %2, which is still running "
+                                            "%3, started %4 s ago, and didn't pump its port "
+                                            "within %5 s. The request was dropped and won't "
+                                            "run later.")
+                                      .arg(who, thread, requestText(*busy),
+                                           secondsText(busy->runningFor()), secondsText(pumpLimit))
+                           : QStringLiteral("%1 is shown by thread %2, which didn't pump its port "
+                                            "within %3 s: it may be busy, or waiting with no "
+                                            "wake set. The request was dropped and won't run "
+                                            "later.")
+                                      .arg(who, thread, secondsText(pumpLimit)));
+        });
+    }
+    const std::chrono::milliseconds runLimit = limits.blockedCallTimeout;
+    watchRun(std::make_shared<const RunWatch>(
+                     RunWatch{ call, context, who, thread, request, runLimit }),
+             progressEvery(runLimit));
 }
 
 namespace {
@@ -1873,7 +1958,7 @@ void Detail::readPortObjects(const QList<QPointer<QObject>> &standIns, const Ser
         // Each runs on its port's thread, and comes back here through the server's link.
         const bool posted = r.port->post(
                 { [port = r.port, ids = r.ids, request = r.request, home, state, i] {
-                     if (!request->start())
+                     if (!port->begin(request))
                          return; // given up
                      for (const std::uint64_t id : ids)
                          port->readObject(id);

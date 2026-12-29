@@ -179,6 +179,9 @@ for [the tour](using.md#the-tour).
   rows that `model_read` reads and methods that `object_invoke` calls, on the
   thread, which may return values such as a result and a reason
   ([removing, tables and methods](extending.md#removing-tables-and-methods))
+- **A slow port method takes its time:** a request the thread has started runs
+  on, with progress every 5 s, and a call waiting behind it names it
+  ([threads without an event loop](extending.md#threads-without-an-event-loop))
 - **Input for a window drawn without Qt GUI,** such as a game's SDL window: a
   `Surface` on a thread port takes the input tools, one event a pump, aimed in pixels,
   in its own spaces such as world cells, or at places it names; with its frames for

@@ -12,12 +12,14 @@
 #include <QtCore/QVariant>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <vector>
 
 QT_BEGIN_NAMESPACE
@@ -30,6 +32,8 @@ class ToolCall;
 } // namespace Sonde
 
 namespace Sonde::Detail {
+
+class PortRequestState;
 
 /// @brief A ThreadPort's state, shared with Sonde. The thread's own calls (pump(),
 ///        addObject()) and Sonde's (post(), the values) meet under mutex.
@@ -49,6 +53,13 @@ public:
     bool post(Request &&request);
     /// @brief Runs what has come in (ThreadPort::pump()).
     void pump();
+    /// @brief On the port's thread, inside a request's run: starts @p request
+    ///        (PortRequestState::start()), and notes it as what the port is running until
+    ///        that run returns (design 0174). @return false: it was given up, and must not
+    ///        run.
+    bool begin(const std::shared_ptr<PortRequestState> &request);
+    /// @brief The request begin() noted, if one is running now. Any thread.
+    std::shared_ptr<const PortRequestState> running();
     /// @brief Ends it: drops what is waiting (ThreadPort's destructor).
     void end();
 
@@ -178,6 +189,7 @@ public:
     std::mutex mutex; ///< Guards what follows.
     bool ended = false; ///< The port has ended.
     std::deque<Request> queue; ///< Waiting requests.
+    std::shared_ptr<const PortRequestState> current; ///< What begin() noted, while it runs.
     /// @brief A function setWake() set, and how many calls of it are running, outside the
     ///        lock. Each setWake() makes a new one, so it waits for the calls of the one it
     ///        replaces only, not for those of the new one.
@@ -245,14 +257,23 @@ std::optional<std::pair<std::shared_ptr<PortState>, std::uint64_t>>
 portObjectOf(const QObject *object);
 
 /// @brief Whether a request posted to a port has started on its thread, or was given up
-///        first: one or the other, never both. Any thread.
+///        first: one or the other, never both; and since when it runs. Any thread.
 class PortRequestState
 {
 public:
+    using Clock = std::chrono::steady_clock; ///< What its times are measured on.
+
+    PortRequestState() = default;
+    /// @brief A request that is @p what, as a call that waits behind it names it: such as
+    ///        "object_invoke of step on sim_stats" (design 0174).
+    explicit PortRequestState(std::string what) : m_what(std::move(what)) { }
+
     /// @brief On the port's thread, before the request runs. @return false: it was given
     ///        up, and must not run.
     bool start()
     {
+        // Before the state, so that whoever sees it started sees when.
+        m_startedAt.store(Clock::now().time_since_epoch().count(), std::memory_order_relaxed);
         int pending = Pending;
         return m_state.compare_exchange_strong(pending, Started);
     }
@@ -262,18 +283,38 @@ public:
         int pending = Pending;
         return m_state.compare_exchange_strong(pending, Abandoned);
     }
+    /// @brief Whether it has started.
+    bool started() const { return m_state.load() == Started; }
+    /// @brief Whether it was given up.
+    bool abandoned() const { return m_state.load() == Abandoned; }
+    /// @brief How long it has run, if it has started; else zero.
+    std::chrono::milliseconds runningFor() const
+    {
+        if (!started())
+            return std::chrono::milliseconds::zero();
+        const Clock::time_point at{ Clock::duration{
+                m_startedAt.load(std::memory_order_relaxed) } };
+        return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - at);
+    }
+    /// @brief What it is; may be empty.
+    const std::string &what() const { return m_what; }
 
 private:
     enum : int { Pending, Started, Abandoned }; ///< Where the request is.
     std::atomic<int> m_state{ Pending }; ///< Pending until start() or abandon() wins.
+    std::atomic<Clock::rep> m_startedAt{ 0 }; ///< When start() was called.
+    const std::string m_what; ///< See what().
 };
 
-/// @brief Fails @p call if it hasn't finished within @p server's guiResponseTimeout: the
-///        thread of @p port, which shows @p o, didn't pump (design 0062), and the request is
-///        given up so that it never runs later; or it started and hasn't finished. @p context
-///        is the call's, taken before the request was posted.
+/// @brief Watches @p request, which @p call posted to @p port, whose thread shows @p o
+///        (design 0174). If it hasn't started within @p server's guiResponseTimeout, the
+///        thread didn't pump (design 0062): the request is given up, so that it never runs
+///        later, and @p call fails, naming what the port is running if it is. Once started, it
+///        runs on: @p call gets progress every 5 s, and if it runs for blockedCallTimeout,
+///        @p call fails, saying that it goes on. @p context is the call's, taken before the
+///        request was posted.
 void failIfNotPumped(const ToolCall &call, const Server &server, const QObject *context,
-                     const QObject *o, const PortState &port,
+                     const QObject *o, const std::shared_ptr<PortState> &port,
                      const std::shared_ptr<PortRequestState> &request);
 /// @brief Reads the port objects that stand-ins @p standIns show, each on its port's thread,
 ///        and refreshes the stand-ins; then runs @p then here, with the names of the threads

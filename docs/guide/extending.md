@@ -433,9 +433,17 @@ void DecoderLoop::run()
   their work to it.
 - **If the thread doesn't pump** within `guiResponseTimeout` (5 s), the call
   fails and says so, and its request is dropped: a later `pump()` doesn't run
-  it, so a retried `object_set` or method call happens once. A request that
-  had started when the time ran out finishes, and the call says it is slow.
-  If the thread ends first, the call fails with "The thread has ended".
+  it, so a retried `object_set` or method call happens once. If the thread
+  was still running an earlier request, such as a slow method, the call
+  names it. If the thread ends first, the call fails with "The thread has
+  ended".
+- **A request that has started may take its time,** as a slow method may:
+  the call waits for it, with a progress notification every 5 s for a
+  client that asked for progress. After `blockedCallTimeout` (30 s), Sonde
+  answers the call: an error saying the request is still running and goes
+  on, so not to repeat it. Its result is then dropped; what it does still
+  happens (design
+  [0174](../design/0174-a-port-request-that-takes-its-time.md)).
 
 **A thread that must never wait,** such as an audio callback, publishes a
 `Sonde::Snapshot` instead:
