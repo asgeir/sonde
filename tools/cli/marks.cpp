@@ -13,6 +13,7 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QMap>
+#include <QtCore/QSet>
 #include <QtCore/QThread>
 
 #include <algorithm>
@@ -233,6 +234,7 @@ struct Leg
     QString from; ///< Its first mark's name.
     QString to; ///< Its last mark's name.
     std::vector<qint64> durations; ///< One per id that has both, sorted.
+    int backwards = 0; ///< Ids whose last mark came before the first, left out.
 };
 
 /// @brief Prints a line for each name in @p marks: how many, and in which application.
@@ -277,6 +279,7 @@ struct Matched
     std::vector<Leg> legs; ///< Each leg, then the whole.
     QMap<QString, int> stoppedAt; ///< Ids that began but didn't reach the last name, by where.
     QMap<QString, QHash<QString, qint64>> byId; ///< Each id's first time of each name.
+    int repeated = 0; ///< Ids with a name more than once, left out of the legs.
 };
 
 /// @brief The last of @p names an id reached, if it began but didn't reach the last.
@@ -293,10 +296,30 @@ std::optional<QString> stoppedAt(const QHash<QString, qint64> &times, const QStr
     return reached;
 }
 
+/// @brief Adds one id's @p times to each of @p legs it has both marks of: its duration, or
+///        one more backwards if its last mark came first.
+void timeLegs(const QHash<QString, qint64> &times, std::vector<Leg> &legs)
+{
+    for (Leg &leg : legs) {
+        if (!times.contains(leg.from) || !times.contains(leg.to))
+            continue;
+        const qint64 took = times.value(leg.to) - times.value(leg.from);
+        if (took < 0) {
+            ++leg.backwards; // marks named in another order, or a mark taken late
+        } else {
+            leg.durations.push_back(took);
+        }
+    }
+}
+
 /// @brief The marks of @p marks named in @p names, matched by id into legs.
 Matched match(const std::vector<Mark> &marks, const QStringList &names)
 {
     Matched out;
+    // An id with one of the names more than once can't be paired: which start goes with
+    // which end? Mote's marks all had the id 0, and a frame's end paired with another's
+    // start gave a leg of -57 ms.
+    QSet<QString> repeated;
     for (const Mark &m : marks) {
         if (!names.contains(m.name))
             continue;
@@ -304,18 +327,21 @@ Matched match(const std::vector<Mark> &marks, const QStringList &names)
         if (it == out.byId.end())
             it = out.byId.insert(m.id, { });
         const auto time = it->constFind(m.name);
+        if (time != it->cend())
+            repeated.insert(m.id);
         if (time == it->cend() || m.ns < *time)
             it->insert(m.name, m.ns);
     }
+    out.repeated = static_cast<int>(repeated.size());
     for (qsizetype i = 0; i + 1 < names.size(); ++i)
         out.legs.push_back({ names.at(i), names.at(i + 1), { } });
     if (names.size() > 2)
         out.legs.push_back({ names.constFirst(), names.constLast(), { } });
-    for (const auto &times : std::as_const(out.byId)) {
-        for (Leg &leg : out.legs) {
-            if (times.contains(leg.from) && times.contains(leg.to))
-                leg.durations.push_back(times.value(leg.to) - times.value(leg.from));
-        }
+    for (auto it = out.byId.cbegin(); it != out.byId.cend(); ++it) {
+        if (repeated.contains(it.key()))
+            continue;
+        const auto &times = it.value();
+        timeLegs(times, out.legs);
         if (const auto reached = stoppedAt(times, names))
             out.stoppedAt.insert(*reached, out.stoppedAt.value(*reached) + 1);
     }
@@ -416,6 +442,8 @@ void printJson(const std::vector<App> &apps, const Matched &matched, const QStri
         QJsonObject l{ { QStringLiteral("from"), leg.from },
                        { QStringLiteral("to"), leg.to },
                        { QStringLiteral("count"), static_cast<qint64>(leg.durations.size()) } };
+        if (leg.backwards > 0)
+            l.insert(QStringLiteral("backwards"), leg.backwards);
         if (!leg.durations.empty()) {
             l.insert(QStringLiteral("p50Ns"), percentile(leg.durations, 0.5));
             l.insert(QStringLiteral("p90Ns"), percentile(leg.durations, 0.9));
@@ -442,6 +470,7 @@ void printJson(const std::vector<App> &apps, const Matched &matched, const QStri
     const QJsonObject out{ { QStringLiteral("apps"), appsOut },
                            { QStringLiteral("legs"), legsOut },
                            { QStringLiteral("stoppedAt"), stopped },
+                           { QStringLiteral("repeatedIds"), matched.repeated },
                            { QStringLiteral("t0Ns"),
                              QString::number(matched.byId.isEmpty() ? 0 : t0) },
                            { QStringLiteral("ids"), ids },
@@ -481,6 +510,19 @@ void printTable(const Matched &matched, const QString &last)
         print(QStringLiteral("unmatched: %1 ids reached %2 but not %3")
                       .arg(it.value())
                       .arg(it.key(), last));
+    }
+    for (const Leg &leg : matched.legs) {
+        if (leg.backwards > 0) {
+            print(QStringLiteral("backwards: %1 ids reached %2 before %3, left out of that leg")
+                          .arg(leg.backwards)
+                          .arg(leg.to, leg.from));
+        }
+    }
+    if (matched.repeated > 0) {
+        print(QStringLiteral("repeated: %1 ids had a mark of the same name more than once, and "
+                             "are left out, as their marks can't be paired: give each pass an "
+                             "id of its own")
+                      .arg(matched.repeated));
     }
 }
 

@@ -27,6 +27,8 @@
 #include "trustcommand.h"
 
 #include <sonde/instance.h>
+#include <sonde/introspectiontools.h>
+#include <sonde/marks.h>
 #include <sonde/server.h>
 
 #include "testsupport.h"
@@ -1703,6 +1705,55 @@ TEST(LocalCalls, EveryCommandThatTalksToAnApplicationTakesTheOptionsAfterIt)
                     << exit.status << ")";
         }
     }
+}
+
+TEST(LocalCalls, MarksLeaveOutIdsThatRepeatAndLegsThatRunBackwards)
+{
+    // From Mote: marks that all had the id 0 gave a leg of -57 ms, a frame's end paired
+    // with another's start, and nothing said why. Here "0" has its end, a start and an end
+    // again, as when reading began mid-frame; "1" ends before it starts, as when the names
+    // are given in the wrong order; "2" is a plain pass.
+    Sonde::Server server;
+    installIntrospectionTools(server);
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-marks"));
+    ASSERT_TRUE(server.listenLocal(name));
+    const std::string start = name.toStdString() + ".start";
+    const std::string end = name.toStdString() + ".end";
+    Sonde::mark(end, "0");
+    Sonde::mark(start, "0");
+    Sonde::mark(end, "0");
+    Sonde::mark(end, "1");
+    Sonde::mark(start, "1");
+    Sonde::mark(start, "2");
+    Sonde::mark(end, "2");
+    const QDeadlineTimer deadline(5000);
+    while (!server.hasTool(QStringLiteral("mark_read")) && !deadline.hasExpired())
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    ASSERT_TRUE(server.hasTool(QStringLiteral("mark_read")));
+
+    const QString legs = QString::fromStdString(start + "," + end);
+    const std::string table =
+            printed([&] { marksCommand(localOptions(name), { QStringLiteral("--legs"), legs }); });
+    // One leg, of "2" alone: neither a negative time nor a pairing across ids.
+    EXPECT_NE(table.find(" → " + end + "        1 "), std::string::npos) << table;
+    EXPECT_NE(table.find("backwards: 1 ids reached " + end + " before " + start), std::string::npos)
+            << table;
+    EXPECT_NE(table.find("repeated: 1 ids had a mark of the same name more than once"),
+              std::string::npos)
+            << table;
+    EXPECT_EQ(table.find(" -"), std::string::npos) << table;
+
+    const QJsonObject json =
+            QJsonDocument::fromJson(QByteArray::fromStdString(printed([&] {
+                marksCommand(localOptions(name),
+                             { QStringLiteral("--legs"), legs, QStringLiteral("--json") });
+            }))).object();
+    const QJsonObject leg = json.value(QStringLiteral("legs")).toArray().at(0).toObject();
+    const std::string text = QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString();
+    EXPECT_EQ(leg.value(QStringLiteral("count")).toInt(), 1) << text;
+    EXPECT_EQ(leg.value(QStringLiteral("backwards")).toInt(), 1) << text;
+    EXPECT_GE(leg.value(QStringLiteral("p50Ns")).toInteger(), 0) << text;
+    EXPECT_EQ(json.value(QStringLiteral("repeatedIds")).toInt(), 1) << text;
 }
 
 TEST(LocalCalls, ImagesTakeTheNextNumberInTheirDirectory)
