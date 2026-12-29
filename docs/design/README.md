@@ -187,6 +187,7 @@ supersedes it.
 | [0172](0172-an-ongoing-stall-decided-when-sampled.md) | An ongoing stall, decided when it is sampled | Implemented | 2026-12-28 |
 | [0173](0173-threads-that-block-the-signal.md) | Threads that block the signal | Implemented | 2026-12-29 |
 | [0174](0174-a-port-request-that-takes-its-time.md) | A port request that takes its time | Implemented | 2026-12-29 |
+| [0175](0175-arguments-for-sonde-start.md) | Arguments for `sonde start` | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
