@@ -30,6 +30,7 @@ and tour)" (2026-12-08) was merged.
 | 11 | 1–11, with 11 before 10 | The guide stopping the application | 18 | 10.4 | $1.07 + $0.26 |
 | 12 | 1–11 | The user stopping, after chapter 11 | 19 | 13.0 | $1.24 + $0.49 |
 | 13 | 1–11 | The user stopping, after chapter 11 | 17 | 9.6 | $1.05 + $0.15 |
+| 14 | 1–11 | The user stopping, after chapter 11 | 16 | 11.8 | $1.28 + $0.22 |
 
 Run 4 was later the same evening, on master after "Act on an inactive window without
 taking the keyboard (0078)" (2026-12-08), with the reply texts and the trace fix of
@@ -528,6 +529,40 @@ From the guide's feedback on Sonde's replies, checked afterwards:
 - **`input_drag`'s "No QDrag started" on the slider:** as designed (0140), which chose that
   line for a slider: it goes on to say every check held.
 
+## Run 14: after run 13's fixes
+
+It gave every chapter, with no tool errors, and handed the window over in chapters 2, 7, 9
+and 11. What run 13's fixes were for held:
+- **Chapter 9's ongoing stall came at 2.0 s** (`blockedMs` 2013), where run 13's came at
+  3.3, and Mesa's 25 threads were one line, "not sampled, as it blocks the signal"
+  ([0173](../design/0173-threads-that-block-the-signal.md)).
+- **The user didn't act before the hand-over:** each of the four turns was handed over
+  first, so the new sentence in `TOUR.md` wasn't needed.
+- **Chapter 8's screenshot was told as a moment:** "at 16 and still rising… it has
+  finished by the time you read this and should sit at 34", and the user saw 34.
+- **Size hints came last** in every input's `Changed:` list; `layout_explain` said
+  `tagsRow`'s minimum was "set on the widget, not by a layout".
+
+What it found, checked in the transcripts:
+- **The guide gave chapter 8's item count from memory,** 36, and the user read 34 on the
+  chart. The chapter could have it read the count first.
+- **The user took the guide's items for their own:** chapter 2 adds Tamarind and Yuzu before
+  the user's turn, and the user, who added Pomelo, didn't know which were whose until
+  chapter 3. The guide too said once that the user had added Tamarind.
+- **Chapter 7's Reset dial:** the user expected it to put the slider back too. The chapter
+  doesn't say what it does.
+- **Chapter 9's held clicks:** the user's clicks looked lost until the guide explained.
+  `TOUR.md` has the guide point it out afterwards, not say it before the turn.
+- **Chapter 11's check removes a real item:** the guide added a throwaway one to remove
+  instead, which `TOUR.md` could suggest. Banana, which the bug removed, stayed removed.
+
+All five are fixed in `TOUR.md` in "Write up tour run 14" (2026-12-29), which no run has tried
+yet.
+
+Reported again, and left as they are: the stall replies' size (`app_status` 13.4 kB,
+`event_wait` 11.9 kB), the size hints in `state_diff`, which ranks nothing, the `Logged:`
+order ([0131](../design/0131-what-an-input-logged.md)), and a recorded step's `cell_click`.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,
@@ -564,5 +599,12 @@ From the guide's feedback on Sonde's replies, checked afterwards:
   `sonde-dev` builds only the bridge and two demos by default, so the container had no
   `sonde` command. Since "Build all of sonde-dev for the tour run" (2026-12-28), `run.py`
   builds all of it.
+- Run 14 took three attempts, the first two at almost no cost. In the first, the user agent
+  pressed Ctrl+C before anything else, which ended the terminal's script and closed its
+  window; the screen stayed black. Since "Write up tour run 14" (2026-12-29),
+  `terminal.sh` ignores Ctrl+C, as Claude Code's terminal clears the line instead. In the
+  second, the container's desktop didn't start within 30 s; it didn't happen again in six
+  starts by hand, and as the container goes when it ends, nothing showed why. `run.py` now
+  keeps the container's log in that error.
 - The application's platform is `xcb` and its paths are the container's, while the
   guide's shell is on the host. It puzzled one guide, but did no harm.

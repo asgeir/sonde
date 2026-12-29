@@ -113,6 +113,8 @@ waiting for the result rather than sleeping.
   `action_list` lists every command with its shortcut and menu, closed menus included.
 - Hovering names the object under the pointer, and what reacted to it.
 - New items go at the end of the table, out of sight. Tell the user, who will look for them.
+- Tamarind and Yuzu are yours, added by these calls: say so, so that the user knows which
+  items are theirs once they have added one, and don't call yours theirs later.
 
 **User's turn:** ask "Do you want to add an item yourself?" Then `app_handover {"to":
 "show", "message": "Add an item of your own, then press Hand to agent."}`, then `event_wait
@@ -253,7 +255,8 @@ and [Who closed that window?](../../docs/guide/tools.md#who-closed-that-window)
 - The dial's `value` is bound to the slider, so dragging the slider turns the dial.
 - `object_at` finds the dial inside the `QQuickWidget`, and its ancestors go on through
   the widget to the window.
-- "Reset dial" assigns the dial a value, which ends the binding: `qml_binding` no longer
+- "Reset dial" sets the dial to 0 and leaves the slider where it is. Say so before the user's
+  turn, as they may expect it to reset both. It assigns the dial a value, which ends the binding: `qml_binding` no longer
   lists `value` as bound, and the dial stays where it is when the slider moves. A bug of
   this kind is hard to see in the source; Sonde shows it in the running application.
 
@@ -276,7 +279,8 @@ own.
 - `ui_open {"template": "strip-chart", "objects": {"items": "items"}, "params": {"series":
   ["items.done", "items.count"]}}`
 - End your turn here: tell the user that you will press "Process all" and that the chart
-  then climbs. Their terminal or the tour's window may lie over the chart: ask them to move
+  then climbs. Give the number of items only as the chart or `model_read` says it, not as
+  you counted along: items come and go in the earlier chapters. Their terminal or the tour's window may lie over the chart: ask them to move
   it to where they see all of it, and to say when they are watching it. Nothing you write
   reaches them in time if you click in the same turn
 - `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
@@ -344,7 +348,8 @@ another thread.
 **User's turn:** ask "Do you want to try a longer freeze yourself?" Then take the last sequence
 number, N. `app_handover {"to": "show", "message": "Choose Freeze for 10 seconds in the
 Tour menu, then click one row after another until the window answers. Then press Hand to
-agent."}`, and tell them the same. Then:
+agent."}`, and tell them the same, and that nothing will seem to happen to their clicks
+until the freeze ends: Qt keeps them, and the window answers them then. Then:
 - `event_wait {"sources": ["stalls"], "sinceSequence": N, "timeoutMs": 600000}` answers while
   the window is still frozen, with `"ongoing": true`: `freezeOnPurpose` is what the main thread
   is in. `app_status {}` answers then too
@@ -405,7 +410,8 @@ showed what.
 a filter typed, the table's row numbers aren't the model's, and the bug skips the
 mapping. Then `object_invoke` the same action again to take the bug out, and show that it
 is gone: with a filter typed, select a row and remove it, and the item that goes is the one
-selected. That shows something only where the row's number in the table isn't its number in
+selected. Remove an item you add for it, such as "Test berry", not one of the user's: say
+so, and offer to add back what the bug removed. That shows something only where the row's number in the table isn't its number in
 `items`: compare them with `model_read` first, and type another filter if they are the same.
 Say that you turned a switch and changed no source; in an application of the user's, this is
 where you would.
