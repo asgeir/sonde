@@ -7,6 +7,7 @@
 | **Created** | 2026-12-28 |
 | **Updated** | 2026-12-28 |
 | **Updates** | [0061](0061-stalls-while-they-last-and-every-thread.md) (the event while a stall lasts) |
+| **Updated by** | [0173](0173-threads-that-block-the-signal.md) (threads that block the signal) |
 | **Related** | [0016](0016-main-thread-stack-samples.md) (stack samples of the main thread), [0032](0032-threadsanitizer-in-ci.md) (ThreadSanitizer in CI) |
 
 ## Summary

@@ -11,7 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item is below.
+- **Threads that block the signal**
+  ([0173](design/0173-threads-that-block-the-signal.md)): on Linux, the stall sampler waits
+  50 ms for each thread that blocks its signal, as Mesa's do, so a capture of an application
+  drawing with Mesa took 1.3 s in tour run 13. Accepted; not yet implemented.
 
 ## Next
 
