@@ -392,6 +392,11 @@ thread called "sonde-io":
   block says how it ended (design
   [0058](https://github.com/asgeir/sonde/blob/v1.30.2/docs/design/0058-a-call-that-blocks-the-main-thread.md)). Resource
   reads work the same way.
+- The same holds for a thread that pumps a `ThreadPort`
+  ([extending.md](https://github.com/asgeir/sonde/blob/v1.30.2/docs/guide/extending.md#threads-without-an-event-loop)): 5 s for it to
+  start a request, and once started, 30 s before Sonde answers that the
+  request goes on (design
+  [0174](https://github.com/asgeir/sonde/blob/v1.30.2/docs/design/0174-a-port-request-that-takes-its-time.md)).
 - The `app_status` tool answers on the worker thread, even during a block:
   whether the main thread is responding, how long it has been blocked, how
   many calls are waiting for it, where the main thread is now

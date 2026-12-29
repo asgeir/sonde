@@ -179,6 +179,13 @@ public:
         m_cv.wait(lock, [this] { return !m_task; });
     }
 
+    /// @brief With @p held, it doesn't pump until called again without.
+    void holdPumps(bool held)
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_held = held;
+    }
+
     /// @brief Removes @p id once a request is waiting, before pumping it. Pumps first, on
     ///        the thread: a walk of the tree posts a refresh of the port's objects, and a
     ///        refresh left from an earlier call would otherwise count as the request.
@@ -217,6 +224,8 @@ private:
                 port.removeObject(*m_removeWhenAsked);
                 m_removeWhenAsked.reset();
             }
+            if (m_held)
+                continue;
             lock.unlock();
             port.pump();
             lock.lock();
@@ -228,8 +237,48 @@ private:
     std::function<void(ThreadPort &)> m_task; ///< To run on the thread.
     std::optional<PortObjectId> m_removeWhenAsked; ///< To remove at the next request.
     ThreadPort *m_port = nullptr; ///< Set once the port is up.
+    bool m_held = false; ///< holdPumps().
     bool m_stop = false; ///< The destructor was called.
     std::thread m_thread; ///< The thread.
+};
+
+/// @brief A port method that runs until the test lets it end (design 0174).
+class Gate
+{
+public:
+    /// @brief The method: notes that it started, and waits to be opened; then returns 1.
+    Value run()
+    {
+        std::unique_lock lock(m_mutex);
+        m_started = true;
+        m_cv.notify_all();
+        // Never forever: a failed test opens it with its destructor, or not at all.
+        m_cv.wait_for(lock, 30s, [this] { return m_open; });
+        m_finished = true;
+        m_cv.notify_all();
+        return { 1 };
+    }
+    /// @brief Waits until it has started. @return false after 10 s.
+    bool waitStarted()
+    {
+        std::unique_lock lock(m_mutex);
+        return m_cv.wait_for(lock, 10s, [this] { return m_started; });
+    }
+    /// @brief Lets it end, and waits until it has. @return false after 10 s.
+    bool open()
+    {
+        std::unique_lock lock(m_mutex);
+        m_open = true;
+        m_cv.notify_all();
+        return m_cv.wait_for(lock, 10s, [this] { return m_finished; });
+    }
+
+private:
+    std::mutex m_mutex; ///< Guards what follows.
+    std::condition_variable m_cv; ///< Started, opened or finished.
+    bool m_started = false; ///< run() was called.
+    bool m_open = false; ///< open() was called.
+    bool m_finished = false; ///< run() is returning.
 };
 
 /// @brief A port object of class "Item" called @p name, with one value, "n".
@@ -266,12 +315,52 @@ protected:
         client->initialize();
     }
 
-    /// @brief Gives a thread @p limit to answer a request.
-    void limitTo(std::chrono::milliseconds limit)
+    /// @brief Gives a thread @p limit to answer a request, and one it started @p runLimit
+    ///        to finish (design 0174).
+    void limitTo(std::chrono::milliseconds limit, std::chrono::milliseconds runLimit = 30s)
     {
         ServerLimits limits;
         limits.guiResponseTimeout = limit;
+        limits.blockedCallTimeout = runLimit;
         server.setLimits(limits);
+    }
+
+    /// @brief Calls object_invoke of "wait" on "gated", on @p thread, with @p meta, and returns
+    ///        the request's id once @p gate has started. Deterministic for any limit: the
+    ///        thread holds its pumps until the request is posted, and the limits' timers, which
+    ///        run in this thread's loop, can't run from then until the method has started.
+    int startGated(ScriptedThread &thread, Gate &gate, const QJsonObject &meta = { })
+    {
+        const auto port = Detail::portNamed("scripted");
+        thread.holdPumps(true);
+        QJsonObject params{ { QStringLiteral("name"), QStringLiteral("object_invoke") },
+                            { QStringLiteral("arguments"),
+                              QJsonObject{
+                                      { QStringLiteral("object"), QStringLiteral("gated") },
+                                      { QStringLiteral("method"), QStringLiteral("wait") } } } };
+        if (!meta.isEmpty())
+            params.insert(QStringLiteral("_meta"), meta);
+        const int id = client->sendRequest(QStringLiteral("tools/call"), params);
+        QElapsedTimer waited;
+        waited.start();
+        while (port->pending.load() == 0 && waited.elapsed() < 10000)
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        thread.holdPumps(false);
+        EXPECT_TRUE(gate.waitStarted());
+        return id;
+    }
+
+    /// @brief Adds port object "gated", whose method "wait" runs @p gate, on @p thread.
+    static void addGated(ScriptedThread &thread, Gate &gate)
+    {
+        thread.onThread([&gate](ThreadPort &port) {
+            port.addObject({ "Worker",
+                             "gated",
+                             [] { return Values{ }; },
+                             { },
+                             { },
+                             { { "wait", { }, [&gate](const Values &) { return gate.run(); } } } });
+        });
     }
 
     /// @brief Calls @p tool and returns its result.
@@ -433,6 +522,103 @@ TEST_F(ThreadPortTest, ARequestTheCallGaveUpOnNeverRuns)
             resultText(call(QStringLiteral("object_inspect"),
                             { { QStringLiteral("object"), QStringLiteral("counter-loop") } }));
     EXPECT_TRUE(inspected.contains(QStringLiteral("count = 2"))) << inspected.toStdString();
+}
+
+TEST_F(ThreadPortTest, AStartedRequestRunsOnPastThePumpLimit)
+{
+    // Design 0174: the limit is for the thread to pump; once it has, the request may take
+    // as long as it needs.
+    limitTo(300ms);
+    ScriptedThread thread;
+    Gate gate;
+    addGated(thread, gate);
+    const int id = startGated(thread, gate);
+    QElapsedTimer ran;
+    ran.start();
+    while (ran.elapsed() < 600) // past the limit, with its timer run
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    EXPECT_FALSE(client->hasResponse(id));
+    ASSERT_TRUE(gate.open());
+    const QJsonObject r = client->waitForResponse(id).value(QStringLiteral("result")).toObject();
+    EXPECT_FALSE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_EQ(resultText(r), QStringLiteral("Invoked wait -> 1"));
+}
+
+TEST_F(ThreadPortTest, ARequestThatRunsPastTheRunLimitIsAnsweredAndGoesOn)
+{
+    limitTo(30s, 300ms);
+    ScriptedThread thread;
+    Gate gate;
+    addGated(thread, gate);
+    const int id = startGated(thread, gate);
+    const QJsonObject r = client->waitForResponse(id).value(QStringLiteral("result")).toObject();
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(
+            QStringLiteral(" Worker#gated's request has run on thread scripted for ")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("and goes on: it can't be stopped from "
+                                                      "here. Don't repeat it")))
+            << resultText(r).toStdString();
+    // It goes on, and ends; its result is dropped, as the answer said.
+    ASSERT_TRUE(gate.open());
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("gated") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral("Worker"))) << inspected.toStdString();
+    EXPECT_FALSE(client->hasResponse(id));
+}
+
+TEST_F(ThreadPortTest, ARunningRequestSendsProgress)
+{
+    limitTo(30s, 600ms); // progress every 100 ms
+    ScriptedThread thread;
+    Gate gate;
+    addGated(thread, gate);
+    const qsizetype before = client->notifications().size();
+    const int id = startGated(thread, gate, { { QStringLiteral("progressToken"), 7 } });
+    // The answer comes at the limit, after progress: the method waits for the test.
+    const QJsonObject r = client->waitForResponse(id).value(QStringLiteral("result")).toObject();
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    ASSERT_TRUE(gate.open());
+    QList<double> progress;
+    for (qsizetype i = before; i < client->notifications().size(); ++i) {
+        const QJsonObject n = client->notifications().at(i);
+        if (n.value(QStringLiteral("method")) != QStringLiteral("notifications/progress"))
+            continue;
+        const QJsonObject p = n.value(QStringLiteral("params")).toObject();
+        EXPECT_EQ(p.value(QStringLiteral("progressToken")).toInt(), 7);
+        EXPECT_TRUE(p.value(QStringLiteral("message"))
+                            .toString()
+                            .startsWith(QStringLiteral("Running on thread scripted for ")))
+                << p.value(QStringLiteral("message")).toString().toStdString();
+        progress << p.value(QStringLiteral("progress")).toDouble();
+    }
+    ASSERT_FALSE(progress.isEmpty());
+    EXPECT_TRUE(std::is_sorted(progress.begin(), progress.end()));
+    EXPECT_EQ(std::adjacent_find(progress.begin(), progress.end()), progress.end());
+}
+
+TEST_F(ThreadPortTest, ACallWaitingBehindARunningRequestNamesIt)
+{
+    limitTo(300ms);
+    ScriptedThread thread;
+    Gate gate;
+    addGated(thread, gate);
+    const int first = startGated(thread, gate);
+    const QJsonObject r = call(QStringLiteral("object_inspect"),
+                               { { QStringLiteral("object"), QStringLiteral("gated") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(
+            QStringLiteral(" Worker#gated is shown by thread scripted, which is still running "
+                           "object_invoke of wait on ")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).endsWith(QStringLiteral(
+            "and didn't pump its port within 0.3 s. The request was dropped and won't run later.")))
+            << resultText(r).toStdString();
+    ASSERT_TRUE(gate.open());
+    const QJsonObject done =
+            client->waitForResponse(first).value(QStringLiteral("result")).toObject();
+    EXPECT_EQ(resultText(done), QStringLiteral("Invoked wait -> 1"));
 }
 
 TEST_F(ThreadPortTest, APortObjectShowsItsOwnValuesAndNothingOfQObject)

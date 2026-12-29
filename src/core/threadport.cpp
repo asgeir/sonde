@@ -412,9 +412,33 @@ void PortState::pump()
     // Nothing that a request throws reaches the thread's own loop (design 0102); the
     // application's functions are caught where they are called, with their message.
     for (const Request &r : taken) {
-        if (r.run)
-            (void)guarded(r.run);
+        if (!r.run)
+            continue;
+        // What begin() notes lasts for this run only; a run may pump again, inside.
+        std::shared_ptr<const PortRequestState> outer;
+        {
+            const std::scoped_lock lock(mutex);
+            outer = current;
+        }
+        (void)guarded(r.run);
+        const std::scoped_lock lock(mutex);
+        current = std::move(outer);
     }
+}
+
+bool PortState::begin(const std::shared_ptr<PortRequestState> &request)
+{
+    if (!request->start())
+        return false;
+    const std::scoped_lock lock(mutex);
+    current = request;
+    return true;
+}
+
+std::shared_ptr<const PortRequestState> PortState::running()
+{
+    const std::scoped_lock lock(mutex);
+    return current;
 }
 
 void PortState::end()

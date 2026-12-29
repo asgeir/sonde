@@ -456,10 +456,11 @@ bool readPortRows(const ToolCall &call, const Server &server)
     // Back to the server's thread through its link, as onPortObject() does.
     const std::shared_ptr<HomeLink> home = ServerPrivate::get(&server)->homeLink;
     // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): owned by the queue
-    const auto request = std::make_shared<PortRequestState>();
+    const auto request = std::make_shared<PortRequestState>(
+            QStringLiteral("%1 on %2").arg(call.toolName(), describeBrief(o)).toStdString());
     const bool posted =
             port->post({ [port, id, args, home, call, standIn = QPointer<QObject>(o), request] {
-                            if (!request->start())
+                            if (!port->begin(request))
                                 return; // the call gave up on it
                             auto read = pickPortRows(*port, id, args);
                             home->post([call, standIn, args, picked = std::move(read.first),
@@ -479,7 +480,7 @@ bool readPortRows(const ToolCall &call, const Server &server)
         call.fail(QStringLiteral("The thread has ended"));
         return true;
     }
-    failIfNotPumped(call, server, context, o, *port, request);
+    failIfNotPumped(call, server, context, o, port, request);
     return true;
 }
 

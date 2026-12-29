@@ -3,6 +3,20 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **A slow port method is no longer reported as failed after 5 s.** A request that a
+  thread port had started, such as `object_invoke` of a method that steps a simulation
+  600 ticks, failed after 5 s though it went on and finished. Now the 5 s
+  (`guiResponseTimeout`) are only for the thread to start the request; once started, it
+  may run for `blockedCallTimeout` (30 s), with a progress notification every 5 s to a
+  client that asked for progress. Past that, the call is answered with an error that says
+  the request goes on and is not to be repeated. A call that waits behind a running
+  request names it
+  ([extending.md](docs/guide/extending.md#threads-without-an-event-loop)).
+
 ## 1.30.2 (2026-12-29)
 
 ### Fixed

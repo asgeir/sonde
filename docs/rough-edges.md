@@ -16,16 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-29: a call that outlasts the 5 s wait is reported as failed, but goes on.**
-  From Mote's list: `sonde --app showcase call object_invoke
-  '{"object":"sim_stats","method":"step","args":{"ticks":600}}'` answered "request started
-  on thread game-loop but hasn't finished within 5.0 s", yet the 600 ticks ran, and the next
-  calls waited behind it. The answer reads as a failure of something that succeeded, and
-  `sonde call` has no way to wait longer; Mote now steps 100 ticks at a time. A fix needs a
-  design: a `--timeout` for `sonde call`, or a longer wait for a method that says it is
-  slow, and an answer that says the call goes on.
-  Designed in [0174](design/0174-a-port-request-that-takes-its-time.md): the 5 s were the
-  server's, not `sonde call`'s, which waits up to 330 s; a started request now runs on.
 - **2026-12-29: `sonde start` can't pass arguments to the program.** From Mote's list: its
   showcase needs `--scene showcase`, and a repeatable shot `--paused` too, and `sonde start`
   offers only `--no-build`. Mote's workaround is an app of its own in `.sonde/config.json`
@@ -66,6 +56,18 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-29: a call that outlasts the 5 s wait is reported as failed, but goes on.**
+  From Mote's list: `sonde --app showcase call object_invoke
+  '{"object":"sim_stats","method":"step","args":{"ticks":600}}'` answered "request started
+  on thread game-loop but hasn't finished within 5.0 s", yet the 600 ticks ran, and the next
+  calls waited behind it. The answer reads as a failure of something that succeeded, and
+  `sonde call` has no way to wait longer; Mote now steps 100 ticks at a time. A fix needs a
+  design: a `--timeout` for `sonde call`, or a longer wait for a method that says it is
+  slow, and an answer that says the call goes on.
+  Fixed by design [0174](design/0174-a-port-request-that-takes-its-time.md), in "Let a port
+  request that has started take its time" (2026-12-29): the 5 s were the server's, not
+  `sonde call`'s, which waits up to 330 s. A started request now runs on for 30 s, with
+  progress, and is then answered as going on; a call behind it names it.
 - **2026-12-29: Sonde's clicks reach an SDL application's world but not its ImGui
   panels.** From Mote's list: `sonde --app sandbox call input_click
   '{"window":"window","x":1043,"y":70}'` on a radio button in the sandbox's Brush panel,

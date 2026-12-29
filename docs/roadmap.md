@@ -11,11 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A port request that takes its time**
-  ([0174](design/0174-a-port-request-that-takes-its-time.md)): a request a thread port has
-  started no longer fails at 5 s; Sonde answers after 30 s that it goes on, sends progress
-  meanwhile, and a call waiting behind it says what the port is busy with. Accepted, to
-  implement.
+Nothing: the next item is below.
 
 ## Next
 

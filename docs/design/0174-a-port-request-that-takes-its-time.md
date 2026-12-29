@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Let a port request that has started take its time" (2026-12-29) |
 | **Created** | 2026-12-29 |
 | **Updated** | 2026-12-29 |
 | **Updates** | [0062](0062-threads-without-an-event-loop.md) (how long a port's request may take) |
@@ -224,6 +225,27 @@ port, with a method that sleeps, through `build/sonde`.
 - **Raising `guiResponseTimeout`.** An application can, today; but it would also delay
   the honest failure of a thread that doesn't pump, and it has to be done by every
   application with a slow method.
+
+## Implementation notes
+
+In "Let a port request that has started take its time" (2026-12-29):
+
+- **The port notes what it runs.** D5 needs the request a port is running.
+  `PortState::begin()` starts a request and notes it as the port's current one, and
+  `pump()` puts back what was there once the request's run returns, so a run that pumps
+  again inside doesn't lose it. The three tools' requests, and readPortObjects()'s reads,
+  start through it; the others (a surface's, runOnObjectThread()'s) don't, and a call
+  waiting behind one of them gets the old message.
+- **Progress comes every sixth of `blockedCallTimeout`, at most every 5 s.** At the default
+  30 s that is the 5 s the design says; with a short limit, as the tests set, the call
+  hears of it five times before the answer, and a test needn't wait 5 s for it.
+- **The request's own description is in D5's message:** "which is still running
+  object_invoke of step on @0x… SimStats#sim_stats, started 11.9 s ago". When the object is
+  the same as the waiting call's, it is named twice; it often isn't.
+- **Checked through Sonde** on a scratch program with a 10 ms-a-tick `step` on a thread
+  port, as Mote's showcase: `step` of 600 ticks answered "Invoked step -> 600" after 7.2 s;
+  `object_inspect` behind a step of 3,500 ticks failed after 5 s, naming it; that step was
+  answered at 30.0 s as going on, and the tick count was 4,100 once it had finished.
 
 ## References
 

@@ -87,6 +87,11 @@ thread called "sonde-io":
   block says how it ended (design
   [0058](../design/0058-a-call-that-blocks-the-main-thread.md)). Resource
   reads work the same way.
+- The same holds for a thread that pumps a `ThreadPort`
+  ([extending.md](extending.md#threads-without-an-event-loop)): 5 s for it to
+  start a request, and once started, 30 s before Sonde answers that the
+  request goes on (design
+  [0174](../design/0174-a-port-request-that-takes-its-time.md)).
 - The `app_status` tool answers on the worker thread, even during a block:
   whether the main thread is responding, how long it has been blocked, how
   many calls are waiting for it, where the main thread is now
@@ -268,8 +273,8 @@ What Sonde does to protect you:
   | `requestTimeout` | 30 s, to send a whole HTTP request |
   | `maxConcurrentToolCalls` | 16 per session, tool calls, resource reads and Sonde's own methods together; 2026-07-28 requests over HTTP have no session, and share one limit |
   | `sessionIdleTimeout` | 30 min (0: sessions never expire) |
-  | `guiResponseTimeout` | 5 s (WorkerThread mode: time for the main thread to start a call; 0 waits forever) |
-  | `blockedCallTimeout` | 30 s (WorkerThread mode: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call; 0 waits forever) |
+  | `guiResponseTimeout` | 5 s (WorkerThread mode: time for the main thread to start a call; in either mode, for a thread port to start a request; 0 waits forever) |
+  | `blockedCallTimeout` | 30 s (WorkerThread mode: how long the main thread may be blocked while a call it started is in flight, before Sonde answers the call; in either mode, how long a request a thread port started may run before Sonde answers; 0 waits forever) |
   | `approvalTimeout` | 2 min (how long a client waits for the application's approval; 0 waits forever) |
   | `maxPendingWriteBytes` | 64 MiB per connection (0: no limit) |
 
