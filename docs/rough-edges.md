@@ -24,6 +24,8 @@ engine in plain C++ with Sonde::Embedded.
   `sonde call` has no way to wait longer; Mote now steps 100 ticks at a time. A fix needs a
   design: a `--timeout` for `sonde call`, or a longer wait for a method that says it is
   slow, and an answer that says the call goes on.
+  Designed in [0174](design/0174-a-port-request-that-takes-its-time.md): the 5 s were the
+  server's, not `sonde call`'s, which waits up to 330 s; a started request now runs on.
 - **2026-12-29: `sonde start` can't pass arguments to the program.** From Mote's list: its
   showcase needs `--scene showcase`, and a repeatable shot `--paused` too, and `sonde start`
   offers only `--no-build`. Mote's workaround is an app of its own in `.sonde/config.json`
