@@ -30,7 +30,7 @@ version, with what an agent most often gets wrong.
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
-QT_QPA_PLATFORM=offscreen ctest --test-dir build -j8
+QT_QPA_PLATFORM=offscreen ctest --test-dir build -j8 --output-on-failure
 python3 tests/smoke_test.py build
 python3 tools/check.py pre-push     # everything the pre-push hook runs
 mise run gcc                        # the newest GCC, optimised, and the unit tests (needs Docker)
