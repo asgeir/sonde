@@ -127,6 +127,16 @@ check(app_info().text.includes("sonde-widgets-demo"), "after the second restart"
     started = re.findall(r"^started pid (\d+)$", out, re.M)
     check(status == 0 and len(started) == 2 and started[0] != started[1],
           f"a script's restart() twice starts two copies (status {status}): {out.strip()[-400:]} {err.strip()[-400:]}")
+    # Design 0175: a script gives the application arguments, and may skip the build.
+    status, out, err = run_script(work, env, """
+start({ args: ["--local", "a b"], build: false });
+check(JSON.stringify(app_info().arguments.slice(1)) === '["--local","a b"]', "its arguments");
+""", "startargs.js", name="startargs.js")
+    check(status == 0 and re.search(r"^started pid \d+: \S+ --local 'a b'$", out, re.M),
+          f"a script's start({{ args, build }}) (status {status}): {out.strip()[-400:]} {err.strip()[-400:]}")
+    status, out, err = run_script(work, env, "start({ arg: [] });", "startwrong.js", name="startwrong.js")
+    check(status == 3 and "start() takes args and build, not 'arg'" in err,
+          f"start() with a wrong option is a usage error (status {status}): {err.strip()[-400:]}")
     status, out, _ = sonde(work, env, "start", "--no-build")
     check(status == 0 and "ready:" in out, f"start again after the script (status {status}): {out.strip()[-300:]}")
 

@@ -36,11 +36,11 @@ declare function sleep(ms: number): void;
 /** The script's own arguments: what follows its file name in `sonde run SCRIPT ARG...`. */
 declare const args: string[];
 
-/** Builds and starts the application, as `sonde start` does, and waits until it is ready. A failed build ends the script with exit status 2. The application is stopped when the script ends. */
-declare function start(): void;
+/** Builds and starts the application, as `sonde start` does, and waits until it is ready. A failed build ends the script with exit status 2. The application is stopped when the script ends. `args` go to the application after "run"'s, as `sonde start -- ARGS` gives them; `build: false` starts it without building, as `--no-build` does. */
+declare function start(options?: { args?: string[]; build?: boolean }): void;
 
 /** The same as start(). */
-declare function restart(): void;
+declare function restart(options?: { args?: string[]; build?: boolean }): void;
 
 /** Stops the application, as `sonde stop` does. */
 declare function stop(): void;

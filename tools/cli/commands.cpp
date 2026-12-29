@@ -34,6 +34,10 @@ void addRunCommands(QList<CommandDoc> &list)
     ArgumentSpec start = bare(QStringLiteral("start"));
     start.flags.append(
             { QStringLiteral("--no-build"), QStringLiteral("start without building first") });
+    // Only after "--" (design 0175): applicationCommand() refuses a bare word before it.
+    start.positional = QStringLiteral("-- ARGS");
+    start.positionalHelp = QStringLiteral("after --, arguments for the application, after "
+                                          "\"run\"'s, for this start only");
     ArgumentSpec restart = start;
     restart.prog = QStringLiteral("sonde restart");
     ArgumentSpec log = bare(QStringLiteral("log"));
@@ -43,9 +47,9 @@ void addRunCommands(QList<CommandDoc> &list)
     const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
     add({ QStringLiteral("start"),
           run,
-          { { QStringLiteral("start"),
+          { { QStringLiteral("start [--no-build] [-- ARGS ...]"),
               QStringLiteral("build, stop any copy started earlier, start, wait until Sonde "
-                             "listens") } },
+                             "listens; ARGS go to the application") } },
           start,
           Completion::None,
           { },
@@ -54,10 +58,12 @@ void addRunCommands(QList<CommandDoc> &list)
                          "with \"env\" and the endpoints in SONDE_LOCAL and SONDE_HTTP, and waits "
                          "until each endpoint accepts connections (\"readyTimeout\" seconds, 30 "
                          "by default). On a build error it prints the end of the build's output "
-                         "and exits with 2.") });
+                         "and exits with 2. Arguments after -- are added after \"run\"'s, for "
+                         "this start only: sonde start -- --scene demo.") });
     add({ QStringLiteral("restart"),
           run,
-          { { QStringLiteral("restart"), QStringLiteral("the same as start") } },
+          { { QStringLiteral("restart [--no-build] [-- ARGS ...]"),
+              QStringLiteral("the same as start") } },
           restart,
           Completion::None,
           { },

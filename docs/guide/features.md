@@ -270,6 +270,9 @@ for [the tour](using.md#the-tour).
 - **Building, starting and stopping the application** for the agent
   (`sonde start`, `sonde stop`, `sonde status`, `sonde log`;
   [describe the application](agent-loop.md#2-describe-the-application-to-sonde))
+- **Arguments for one start:** `sonde start -- ARGS`, a script's
+  `start({ args })`, and `sonde status` saying what the running copy was started with
+  ([describe the application](agent-loop.md#2-describe-the-application-to-sonde))
 - **Several applications in a project,** such as a server and its client, side by side
   (`"apps"`, `--app`, and the running one without it;
   [several applications](agent-loop.md#several-applications))

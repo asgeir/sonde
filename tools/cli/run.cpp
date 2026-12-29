@@ -20,6 +20,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QProcess>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QThread>
 #include <QtNetwork/QLocalSocket>
@@ -106,12 +107,14 @@ QString relayPidFile(const Project &project)
 }
 
 /// @brief Records @p pid, with when it started, in @p path.
-void writePidTo(const QString &path, qint64 pid)
+void writePidTo(const QString &path, qint64 pid, const QStringList &args = { })
 {
     QFile f(path);
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
-        const QJsonObject record{ { QStringLiteral("pid"), pid },
-                                  { QStringLiteral("started"), processStartTime(pid) } };
+        QJsonObject record{ { QStringLiteral("pid"), pid },
+                            { QStringLiteral("started"), processStartTime(pid) } };
+        if (!args.isEmpty())
+            record.insert(QStringLiteral("args"), QJsonArray::fromStringList(args));
         f.write(pyJson(record).toUtf8());
     }
 }
@@ -138,9 +141,41 @@ std::optional<qint64> readPidFrom(const QString &path)
 }
 
 /// @brief Records @p pid, with when it started, as the one `sonde` started.
-void writePid(const Project &project, qint64 pid)
+void writePid(const Project &project, qint64 pid, const QStringList &args)
 {
-    writePidTo(pidFile(project), pid);
+    writePidTo(pidFile(project), pid, args);
+}
+
+/// @brief The arguments the copy `sonde` started was given after "run"'s (design 0175), as
+///        its record keeps them.
+QStringList recordedArgs(const Project &project)
+{
+    QFile f(pidFile(project));
+    if (!f.open(QIODevice::ReadOnly))
+        return { };
+    QStringList args;
+    const QJsonObject record = QJsonDocument::fromJson(f.readAll()).object();
+    for (const auto &a : record.value(QStringLiteral("args")).toArray())
+        args.append(a.toString());
+    return args;
+}
+
+/// @brief @p args as a shell would take them back: each with a space, a quote or another
+///        character a shell reads in single quotes.
+QString shellText(const QStringList &args)
+{
+    static const QRegularExpression plain(QStringLiteral(R"(^[A-Za-z0-9_@%+=:,./-]+$)"));
+    QStringList out;
+    for (const QString &a : args) {
+        if (plain.match(a).hasMatch()) {
+            out.append(a);
+        } else {
+            QString quoted = a;
+            quoted.replace(u'\'', QStringLiteral("'\\''"));
+            out.append(u'\'' + quoted + u'\'');
+        }
+    }
+    return out.join(u' ');
 }
 
 /// @brief The pid `sonde` started, if that process is still the one running under it.
@@ -373,9 +408,9 @@ QProcessEnvironment applicationEnvironment(const QJsonObject &config)
 /// @brief Starts the application with its output in @p log, through a relay of `sonde`'s own
 ///        (design 0128), so the application waits on a pipe, never on the disk; exits with 1
 ///        if either can't start.
-QProcess *startApplication(const QJsonObject &config, const Project &project, const QString &log)
+QProcess *startApplication(const QJsonObject &config, const Project &project, const QString &log,
+                           const QStringList &command)
 {
-    const QStringList command = runCommand(config, project.root);
     const QProcessEnvironment env = applicationEnvironment(config);
     finishRelay(project, true);
     {
@@ -521,7 +556,7 @@ void refuseSharedEndpoint(const Project &project, const Endpoints &ends)
 
 } // namespace
 
-void start(const QJsonObject &config, const Project &project, bool build)
+void start(const QJsonObject &config, const Project &project, bool build, const QStringList &extra)
 {
     project.makeState();
     // The images belong to the run that made them (design 0067).
@@ -548,10 +583,13 @@ void start(const QJsonObject &config, const Project &project, bool build)
 
     const double timeout = readyTimeout(config);
     const QString log = appLog(project);
-    QProcess *process = startApplication(config, project, log);
+    const QStringList command = runCommand(config, project.root) + extra;
+    QProcess *process = startApplication(config, project, log, command);
     const qint64 pid = process->processId();
-    writePid(project, pid);
-    print(QStringLiteral("started pid %1").arg(pid));
+    writePid(project, pid, extra);
+    // With arguments of its own, the whole command: what this copy was started with.
+    print(extra.isEmpty() ? QStringLiteral("started pid %1").arg(pid)
+                          : QStringLiteral("started pid %1: %2").arg(pid).arg(shellText(command)));
 
     const QDeadlineTimer deadline(static_cast<qint64>(timeout * 1000));
     while (!deadline.hasExpired()) {
@@ -759,6 +797,8 @@ void status(const QJsonObject &config, const Project &project, const QString &na
         lines << QStringLiteral("running, pid %1: %2")
                          .arg(*pid)
                          .arg(ends.describe().join(QStringLiteral(", ")));
+        if (const QStringList args = recordedArgs(project); !args.isEmpty())
+            lines << QStringLiteral("started with: ") + shellText(args);
     } else {
         lines << QStringLiteral("not running (as far as sonde knows; a copy started elsewhere, "
                                 "e.g. by your IDE, isn't tracked)");

@@ -24,9 +24,10 @@ QString tail(const QString &path, int lines);
 QStringList runCommand(const QJsonObject &config, const QString &root);
 
 /// @brief `sonde start`: builds (if @p build), stops any copy started earlier, starts the
-///        application and waits until Sonde listens. Exits with 1 if it doesn't, 2 if the
-///        build fails.
-void start(const QJsonObject &config, const Project &project, bool build);
+///        application, with @p extra after "run"'s arguments (design 0175), and waits until
+///        Sonde listens. Exits with 1 if it doesn't, 2 if the build fails.
+void start(const QJsonObject &config, const Project &project, bool build,
+           const QStringList &extra = { });
 
 /// @brief `sonde stop`: stops the copy `sonde` started, saying so unless @p quiet.
 /// @return The pid of the copy it stopped, if one was running.

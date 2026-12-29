@@ -16,12 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-29: `sonde start` can't pass arguments to the program.** From Mote's list: its
-  showcase needs `--scene showcase`, and a repeatable shot `--paused` too, and `sonde start`
-  offers only `--no-build`. Mote's workaround is an app of its own in `.sonde/config.json`
-  that always starts paused. A fix needs a design, as it changes the `sonde` command: Mote
-  proposes `sonde start -- ARGS...`, added to the app's `run`.
-  Designed in [0175](design/0175-arguments-for-sonde-start.md), as Mote proposed.
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -57,6 +51,14 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-29: `sonde start` can't pass arguments to the program.** From Mote's list: its
+  showcase needs `--scene showcase`, and a repeatable shot `--paused` too, and `sonde start`
+  offers only `--no-build`. Mote's workaround is an app of its own in `.sonde/config.json`
+  that always starts paused. A fix needs a design, as it changes the `sonde` command: Mote
+  proposes `sonde start -- ARGS...`, added to the app's `run`.
+  Fixed by design [0175](design/0175-arguments-for-sonde-start.md), as Mote proposed, in
+  "Give the application arguments for one start" (2026-12-29): `sonde start -- --scene showcase --paused`, and `start({ args })` in a
+  script.
 - **2026-12-29: a call that outlasts the 5 s wait is reported as failed, but goes on.**
   From Mote's list: `sonde --app showcase call object_invoke
   '{"object":"sim_stats","method":"step","args":{"ticks":600}}'` answered "request started

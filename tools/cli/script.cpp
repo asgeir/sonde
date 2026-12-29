@@ -50,6 +50,26 @@ constexpr const char *kPrelude = R"JS(
 
     const show = (value) => typeof value === "string" ? value : JSON.stringify(value);
 
+    // start() and restart(): nothing, or { args, build } (design 0175). A mistake ends the
+    // script as a usage error does.
+    const startWith = (name, options) => {
+        const wrong = (why) => native.start(true, "[]", `${name}() ${why}`);
+        if (options === undefined)
+            return native.start(true, "[]", "");
+        if (options === null || typeof options !== "object" || Array.isArray(options))
+            return wrong("takes { args, build }, or nothing");
+        for (const key of Object.keys(options)) {
+            if (key !== "args" && key !== "build")
+                return wrong(`takes args and build, not '${key}'`);
+        }
+        const args = options.args === undefined ? [] : options.args;
+        if (!Array.isArray(args) || !args.every((a) => typeof a === "string"))
+            return wrong("takes args as an array of strings");
+        if (options.build !== undefined && typeof options.build !== "boolean")
+            return wrong("takes build as true or false");
+        return native.start(options.build !== false, JSON.stringify(args), "");
+    };
+
     const globals = {
         ToolError,
         check(value, message) {
@@ -67,8 +87,8 @@ constexpr const char *kPrelude = R"JS(
         },
         log(...values) { native.log(values.map(show).join(" ")); },
         sleep(ms) { native.sleep(Number(ms) || 0); },
-        start() { native.start(true); },
-        restart() { native.start(true); },
+        start(options) { startWith("start", options); },
+        restart(options) { startWith("restart", options); },
         stop() { native.stop(); },
     };
     for (const [name, value] of Object.entries(globals)) {
@@ -196,7 +216,7 @@ private:
         add("fail", &Runner::nativeFail, 1);
         add("log", &Runner::nativeLog, 1);
         add("sleep", &Runner::nativeSleep, 1);
-        add("start", &Runner::nativeStart, 1);
+        add("start", &Runner::nativeStart, 3);
         add("stop", &Runner::nativeStop, 0);
         JS_SetPropertyStr(m_ctx, global, "__sonde", native);
 
@@ -410,15 +430,27 @@ private:
         return JS_UNDEFINED;
     }
 
-    /// @brief `__sonde.start(build)`: `sonde start`; a failure ends the script with its status.
+    /// @brief `__sonde.start(build, args, wrong)`: `sonde start`, with @c args, a JSON array of
+    ///        strings, after "run"'s (design 0175); a failure ends the script with its status.
+    ///        A non-empty @c wrong is the prelude's: the script called it wrongly.
     static JSValue nativeStart(JSContext *ctx, JSValueConst /*thisValue*/, int argc,
                                JSValueConst *argv)
     {
         Runner *self = of(ctx);
+        if (argc > 2) {
+            if (const QString wrong = self->string(argv[2]); !wrong.isEmpty())
+                return self->end(3, wrong);
+        }
         const bool build = argc == 0 || JS_ToBool(ctx, argv[0]) != 0;
+        QStringList extra;
+        if (argc > 1) {
+            const QJsonArray args = QJsonDocument::fromJson(self->string(argv[1]).toUtf8()).array();
+            for (const auto &a : args)
+                extra.append(a.toString());
+        }
         try {
             const Project project = findProject(self->m_options.config, self->m_options.app);
-            start(loadConfig(project), project, build);
+            start(loadConfig(project), project, build, extra);
         } catch (const Exit &e) {
             return self->end(e.status, e.message);
         }
