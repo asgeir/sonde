@@ -454,9 +454,11 @@ What it found, checked in the transcripts and the trace:
   [0171](../design/0171-the-hand-over-panel-and-the-keyboard.md). Replayed there afterwards,
   the freeze turn left the terminal active, the agent in control and the last row selected.
 - **The user said it couldn't see the tour window** after the start, and `raise()` and
-  `showNormal()` changed nothing. In the container's layout the window and the terminal don't
-  overlap, so this wasn't the stacking the guide guessed. We haven't checked what the user's
-  first screenshot showed.
+  `showNormal()` changed nothing. The window was on screen all along: the user agent answered
+  from its last screenshot, taken after it pressed Return at 16:33:04, before the guide
+  started the application, and took no new one. Its next, at 16:33:37, shows the window clear
+  of the terminal, where Sonde said it was. The harness only showed the user the screen after
+  its own actions, and told it to look when the agent said something should have changed.
 - **Chapter 4's trace stopped too soon** for the `QTimer`'s `timeout()` and the empty
   `messageChanged` that `TOUR.md` tells the guide to point out: 1.2 s after the click, where
   the message lasts 3 s. `TOUR.md` doesn't say to wait for them.
@@ -469,7 +471,8 @@ What it found, checked in the transcripts and the trace:
 
 The rest is fixed in `TOUR.md` in "Fix what tour run 12 found in TOUR.md" (2026-12-28), which
 no run has tried yet. For the window the user couldn't see, the tour now has the guide ask
-them to bring it up; why they couldn't see it is still unchecked.
+them to bring it up, which a real user's window behind another may need; the harness's user
+now takes a screenshot before saying what is or isn't on screen.
 
 ## About the harness
 
@@ -491,6 +494,10 @@ them to bring it up; why they couldn't see it is still unchecked.
   (2026-12-26), a call that says its chapter by itself counts there too.
   It also had chapter 3's hand-over, which was the guide's own idea, in chapter 9: a call that
   only follows another chapter's turn now counts for less.
+- **In run 12 the user agent said what was on screen without looking:** it saw the screen
+  only after its own actions, so its view was from before the application started. Since
+  "Have the tour's user look before saying what is on screen" (2026-12-29), its part tells it
+  to take a screenshot first.
 - The user agent acted on its own as well as at hand-overs: in run 1 it added an item
   before the guide handed it the window, so Sonde didn't record its steps as the user's.
 - A run takes 5 to 10 minutes, not the hour the trial run with a person took, and costs
