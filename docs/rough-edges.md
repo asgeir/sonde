@@ -39,14 +39,6 @@ engine in plain C++ with Sonde::Embedded.
   offers only `--no-build`. Mote's workaround is an app of its own in `.sonde/config.json`
   that always starts paused. A fix needs a design, as it changes the `sonde` command: Mote
   proposes `sonde start -- ARGS...`, added to the app's `run`.
-- **2026-12-28: `object_set` doesn't say why it couldn't set a port object's property.**
-  From Mote's list: `sonde --app roguelike call object_set
-  '{"object":"sight","property":"following","value":8}'` answered "couldn't set
-  'following'". The property is read-only in Mote's port, which is Mote's to change. Sonde
-  learns only that the port's write returned false (`onPortObject()` in
-  `src/core/introspectiontools.cpp`), so it can't say why, but it could say who refused:
-  "the port refused it: it may be read-only there". Letting a port say why would change the
-  port API, which needs a design.
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -81,6 +73,19 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-28: `object_set` doesn't say why it couldn't set a port object's property.**
+  From Mote's list: `sonde --app roguelike call object_set
+  '{"object":"sight","property":"following","value":8}'` answered "couldn't set
+  'following'". The property is read-only in Mote's port, which is Mote's to change. Sonde
+  learns only that the port's write returned false (`onPortObject()` in
+  `src/core/introspectiontools.cpp`), so it can't say why, but it could say who refused:
+  "the port refused it: it may be read-only there". Letting a port say why would change the
+  port API, which needs a design.
+  Fixed in "Say when a thread's port refused a value" (2026-12-29): the answer now says the
+  application's port refused it, as its write function returned false or it has none, so
+  the value may be read-only there. Letting a port say why is left for a design, if one is
+  needed.
 
 - **2026-12-29: the guide's SDL input function has no `Text` case, so `input_text` reaches
   no SDL application that copies it.** From Mote's list: the effects editor's New field
