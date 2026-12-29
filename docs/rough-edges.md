@@ -16,6 +16,45 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-29: Sonde's clicks reach an SDL application's world but not its ImGui
+  panels.** From Mote's list: `sonde --app sandbox call input_click
+  '{"window":"window","x":1043,"y":70}'` on a radio button in the sandbox's Brush panel,
+  and `input_drag` with `"frames":3`, left the button unchanged and painted under the panel
+  instead. Mote's surface pushes real SDL events, and each reaches
+  `ImGui_ImplSDL3_ProcessEvent`, so the cause isn't known yet. Mote's guess, not checked
+  here: ImGui's SDL3 backend reads the real cursor position each frame, which overrides
+  the pushed one. If so, the guide's SDL example, which Mote follows, leads every
+  application with ImGui into it, and the fix is in the example and the guide. To do:
+  reproduce it with the example and ImGui.
+- **2026-12-29: a call that outlasts the 5 s wait is reported as failed, but goes on.**
+  From Mote's list: `sonde --app showcase call object_invoke
+  '{"object":"sim_stats","method":"step","args":{"ticks":600}}'` answered "request started
+  on thread game-loop but hasn't finished within 5.0 s", yet the 600 ticks ran, and the next
+  calls waited behind it. The answer reads as a failure of something that succeeded, and
+  `sonde call` has no way to wait longer; Mote now steps 100 ticks at a time. A fix needs a
+  design: a `--timeout` for `sonde call`, or a longer wait for a method that says it is
+  slow, and an answer that says the call goes on.
+- **2026-12-29: `sonde start` can't pass arguments to the program.** From Mote's list: its
+  showcase needs `--scene showcase`, and a repeatable shot `--paused` too, and `sonde start`
+  offers only `--no-build`. Mote's workaround is an app of its own in `.sonde/config.json`
+  that always starts paused. A fix needs a design, as it changes the `sonde` command: Mote
+  proposes `sonde start -- ARGS...`, added to the app's `run`.
+- **2026-12-28: `object_set` doesn't say why it couldn't set a port object's property.**
+  From Mote's list: `sonde --app roguelike call object_set
+  '{"object":"sight","property":"following","value":8}'` answered "couldn't set
+  'following'". The property is read-only in Mote's port, which is Mote's to change. Sonde
+  learns only that the port's write returned false (`onPortObject()` in
+  `src/core/introspectiontools.cpp`), so it can't say why, but it could say who refused:
+  "the port refused it: it may be read-only there". Letting a port say why would change the
+  port API, which needs a design.
+- **2026-12-28: `sonde marks` gives negative times when a mark's id repeats, and doesn't
+  say why.** From Mote's list: timing a frame with marks that all used the id 0, `sonde
+  --app roguelike marks --legs extra.start,extra.glow,extra.done --for 2` gave
+  "extra.start → extra.glow 1 -57 ms" as its median, pairing one frame's start with
+  another's end. With an id a frame, the same call gave 44 pairs and 11 ms. A fix: when a
+  leg ends before it starts, or an id comes again before its leg ended, say so, as the
+  "unmatched" line does, and leave such pairs out of the times.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
