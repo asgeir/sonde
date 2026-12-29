@@ -299,6 +299,25 @@ the event. So the example keeps a copy, and drops its copies once no text event 
 SDL's queue, as `pump()` runs before the game polls rather than while it handles an event.
 A `std::deque` keeps each string where it is as more are added.
 
+**Dear ImGui** takes the pushed events, but its SDL3 backend also puts the real cursor's
+place in every frame, in `ImGui_ImplSDL3_NewFrame()`, while the window has the keyboard
+focus and the real mouse isn't over it, as is usual while an agent drives (checked in
+ImGui 1.93.1). A pushed event doesn't move SDL's mouse, so a click would land where the
+real cursor is, outside the window. Keep where Sonde's pointer is, set in the input
+function for each move, press and release, and give it to ImGui again after the backend's
+`NewFrame()`:
+
+```cpp
+std::optional<ImVec2> sondePointer;   // in surface.input: = ImVec2(float(e.x), float(e.y))
+...
+ImGui_ImplSDL3_NewFrame();
+if (sondePointer && !SDL_GetMouseFocus())   // as the backend put the real cursor in
+    ImGui::GetIO().AddMousePosEvent(sondePointer->x, sondePointer->y);
+ImGui::NewFrame();
+```
+
+While the real mouse is over the window, SDL's own events drive ImGui, as they should.
+
 A chord may have several keys, `W+D`. `"hold": true` leaves the keys down after the call,
 so an agent can walk diagonally, or hold W while it presses Space; `"release": true` lets
 go of the keys given, or of all of them without `keys`, last pressed first. The surface

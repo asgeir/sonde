@@ -7,6 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **The guide shows how Sonde's clicks reach Dear ImGui.** ImGui's SDL3 backend puts the
+  real cursor's place in each frame while the real mouse is outside the window, so a click
+  from Sonde landed there. The guide gives ImGui Sonde's pointer again after the backend's
+  frame starts
+  ([without-qt.md](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface)).
+
 - **`object_set` says when a thread's port refused a value.** It answered only "couldn't
   set 'name'", which didn't say whether Sonde or the application had refused it
   ([extending.md](docs/guide/extending.md#threads-without-an-event-loop)).

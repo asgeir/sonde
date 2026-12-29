@@ -16,16 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-29: Sonde's clicks reach an SDL application's world but not its ImGui
-  panels.** From Mote's list: `sonde --app sandbox call input_click
-  '{"window":"window","x":1043,"y":70}'` on a radio button in the sandbox's Brush panel,
-  and `input_drag` with `"frames":3`, left the button unchanged and painted under the panel
-  instead. Mote's surface pushes real SDL events, and each reaches
-  `ImGui_ImplSDL3_ProcessEvent`, so the cause isn't known yet. Mote's guess, not checked
-  here: ImGui's SDL3 backend reads the real cursor position each frame, which overrides
-  the pushed one. If so, the guide's SDL example, which Mote follows, leads every
-  application with ImGui into it, and the fix is in the example and the guide. To do:
-  reproduce it with the example and ImGui.
 - **2026-12-29: a call that outlasts the 5 s wait is reported as failed, but goes on.**
   From Mote's list: `sonde --app showcase call object_invoke
   '{"object":"sim_stats","method":"step","args":{"ticks":600}}'` answered "request started
@@ -73,6 +63,24 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-29: Sonde's clicks reach an SDL application's world but not its ImGui
+  panels.** From Mote's list: `sonde --app sandbox call input_click
+  '{"window":"window","x":1043,"y":70}'` on a radio button in the sandbox's Brush panel,
+  and `input_drag` with `"frames":3`, left the button unchanged and painted under the panel
+  instead. Mote's surface pushes real SDL events, and each reaches
+  `ImGui_ImplSDL3_ProcessEvent`, so the cause isn't known yet. Mote's guess, not checked
+  here: ImGui's SDL3 backend reads the real cursor position each frame, which overrides
+  the pushed one. If so, the guide's SDL example, which Mote follows, leads every
+  application with ImGui into it, and the fix is in the example and the guide. To do:
+  reproduce it with the example and ImGui.
+  Reproduced with an SDL 3.4 and ImGui 1.93.1 program on macOS, the window focused and the
+  real mouse outside it: ImGui's mouse stayed at the real cursor's (154, 453), below the
+  window, and `input_click` on its button counted no press. Mote's guess was right:
+  `ImGui_ImplSDL3_UpdateMouseData()` puts the real cursor in each frame when
+  `SDL_GetMouseFocus()` is null, and a pushed event doesn't change it. Fixed in "Show how
+  Sonde's clicks reach Dear ImGui" (2026-12-29): the guide gives ImGui Sonde's pointer again
+  after the backend's `NewFrame()`; then three clicks counted three presses.
 
 - **2026-12-28: `object_set` doesn't say why it couldn't set a port object's property.**
   From Mote's list: `sonde --app roguelike call object_set
