@@ -306,6 +306,10 @@ ctest --test-dir build -R 'HttpTest\.'         # tests whose name matches a rege
 ctest --test-dir build --output-on-failure     # show the output of failing tests
 ```
 
+Run the whole suite with `--output-on-failure`: a test that fails once in thousands of
+runs may not fail again, and without it its output is gone with the next run, which
+overwrites `build/Testing/Temporary/LastTest.log`.
+
 ctest runs each test case as its own process. To run a test program
 directly, which is faster when you are iterating and easier to debug:
 
