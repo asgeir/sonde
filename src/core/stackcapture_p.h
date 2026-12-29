@@ -86,6 +86,9 @@ public:
     /// @brief Tests only: turns sampling on again after samplingStopped(), once the held
     ///        handler has finished.
     static void resumeSamplingForTest();
+    /// @brief Tests only: on Linux, signal a thread even if it blocks the signal, as before
+    ///        design 0173, so a request can be made to time out.
+    static void skipMaskCheckForTest(bool skip);
 
 #if defined(Q_OS_MACOS)
     /// @brief The stack of the calling thread where a fatal signal stopped it, taken in the

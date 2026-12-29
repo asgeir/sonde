@@ -36,7 +36,10 @@
 #  include <cerrno>
 #  include <csignal>
 #  include <ctime>
+#  include <cstdio>
+#  include <cstdlib>
 #  include <execinfo.h>
+#  include <fcntl.h>
 #  include <link.h>
 #  include <poll.h>
 #  include <sys/eventfd.h>
@@ -152,6 +155,8 @@ std::atomic<bool> g_fellBack{ false }; // NOLINT: SIGURG was taken, SIGRTMIN + 3
 std::atomic<bool> g_targetSet{ false }; // NOLINT: a thread is the target
 std::atomic<bool> g_stopped{ false }; // NOLINT: a handler never finished; sampling is off
 std::atomic<bool> g_holdForTest{ false }; // NOLINT: tests keep the handler waiting
+std::atomic<bool> g_skipMaskCheck{ false }; // NOLINT: tests signal a thread that blocks it
+std::atomic<pid_t> g_lastAnswered{ 0 }; // NOLINT: the thread that answered the last request
 
 #  if defined(SONDE_EH_UNWIND)
 /// @brief The most of a stack the handler copies (design 0093, as on Windows).
@@ -490,6 +495,7 @@ QString requestSample(pid_t tid, Send send, RawStack &out, std::chrono::millisec
     out = g_buffer;
 #  endif
     g_request.store(Idle);
+    g_lastAnswered.store(tid);
     return out.count > 0 ? QString() : QStringLiteral("the stack couldn't be read");
 }
 
@@ -525,12 +531,62 @@ QList<StackCapture::OtherThread> StackCapture::otherThreads(int limit)
     return out;
 }
 
+namespace {
+
+/// @brief Whether thread @p tid of this process blocks signal @p sig, from the SigBlk line of
+///        /proc/self/task/<tid>/status (design 0173). False when it can't be read. Allocates
+///        nothing.
+bool blocksSignal(pid_t tid, int sig)
+{
+    std::array<char, 64> path{ };
+    const int length = std::snprintf(path.data(), path.size(), "/proc/self/task/%d/status",
+                                     static_cast<int>(tid));
+    if (length <= 0 || static_cast<std::size_t>(length) >= path.size())
+        return false;
+    const int fd = ::open(path.data(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    std::array<char, 4096> text{ };
+    std::size_t size = 0;
+    while (size < text.size() - 1) {
+        const ssize_t n = ::read(fd, text.data() + size, text.size() - 1 - size);
+        if (n <= 0)
+            break;
+        size += static_cast<std::size_t>(n);
+    }
+    ::close(fd);
+    const char *line = std::strstr(text.data(), "\nSigBlk:");
+    if (line == nullptr)
+        return false;
+    char *end = nullptr;
+    const unsigned long long mask = std::strtoull(line + 8, &end, 16);
+    if (end == line + 8 || sig < 1 || sig > 64)
+        return false;
+    return ((mask >> (sig - 1)) & 1ULL) != 0;
+}
+
+} // namespace
+
+void StackCapture::skipMaskCheckForTest(bool skip)
+{
+    g_skipMaskCheck.store(skip);
+}
+
 QString StackCapture::captureOther(const OtherThread &thread, RawStack &out,
                                    std::chrono::milliseconds timeout)
 {
     if (g_signal == 0)
         return QStringLiteral("sampling isn't set up");
     const auto tid = static_cast<pid_t>(thread.id);
+    // A stuck handler has stopped sampling for good: say that first, as its thread blocks the
+    // signal while it is in the handler.
+    if (g_stopped.load())
+        return stoppedReason();
+    // A thread that blocks the signal never takes it, as Mesa's don't: say so at once rather
+    // than wait out the timeout (design 0173). Not the thread that answered the last request:
+    // it may still be leaving the handler, where the kernel blocks the signal.
+    if (!g_skipMaskCheck.load() && tid != g_lastAnswered.load() && blocksSignal(tid, g_signal))
+        return QStringLiteral("it blocks the signal");
     return requestSample(
             tid, [tid] { return syscall(SYS_tgkill, getpid(), tid, g_signal) == 0 ? 0 : errno; },
             out, timeout);
@@ -848,6 +904,8 @@ void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
 
+void StackCapture::skipMaskCheckForTest(bool /*skip*/) { }
+
 SONDE_NOT_INSTRUMENTED bool StackCapture::here(const void *below, RawStack &out)
 {
     out.count = 0;
@@ -1164,6 +1222,8 @@ void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
 
+void StackCapture::skipMaskCheckForTest(bool /*skip*/) { }
+
 // ---------------------------------------------------------------------------------------
 #else
 
@@ -1218,6 +1278,8 @@ QString StackCapture::stopped()
 void StackCapture::holdHandlerForTest(bool /*hold*/) { }
 
 void StackCapture::resumeSamplingForTest() { }
+
+void StackCapture::skipMaskCheckForTest(bool /*skip*/) { }
 
 #endif
 // NOLINTEND(performance-no-int-to-ptr, cppcoreguidelines-pro-type-reinterpret-cast, cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-avoid-unchecked-container-access, cppcoreguidelines-pro-bounds-constant-array-index, cppcoreguidelines-avoid-non-const-global-variables, cppcoreguidelines-pro-type-union-access, cppcoreguidelines-pro-type-cstyle-cast, cppcoreguidelines-pro-type-vararg, modernize-avoid-c-arrays, cppcoreguidelines-avoid-c-arrays, hicpp-signed-bitwise, bugprone-signed-bitwise, readability-function-cognitive-complexity)

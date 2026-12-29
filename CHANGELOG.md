@@ -7,6 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A stall's other threads are sampled without waiting for those that block the signal,**
+  on Linux. Each such thread cost 50 ms, and Mesa starts all of its threads that way, so in
+  an application drawing with Mesa the event while a stall lasts came 1.3 s late, and a
+  shorter stall got none. Such a thread is now listed at once, "as it blocks the signal"
+  ([tools.md](docs/guide/tools.md#a-stall-that-lasts-and-every-thread)).
+
 - **A stall that lasts is no longer left unreported while it lasts** when naming the other
   threads' frames takes longer than the rest of the stall, as it did twice for a 3 s deadlock
   under ThreadSanitizer. Whether it still lasts is decided when the threads are captured,

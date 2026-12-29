@@ -1562,10 +1562,48 @@ TEST(StackCaptureLinux, AStuckHandlerStopsSamplingInsteadOfHanging)
 
 // Designs 0061 and 0090: a signal that reaches a thread the request isn't for is ignored,
 // so one thread's stack is never reported as another's.
+TEST(StackCaptureLinux, AThreadThatBlocksTheSignalIsListedAtOnce)
+{
+    // Design 0173: as Mesa's threads do. No signal is sent, so the request doesn't wait out
+    // its timeout, which is longer than the test's.
+    installHandler();
+    const SpinningThread blocking(true);
+    Detail::RawStack raw;
+    const QString why = Detail::StackCapture::captureOther(blocking.other(), raw, 600s);
+    EXPECT_EQ(why, QStringLiteral("it blocks the signal"));
+    // A thread that doesn't is still sampled.
+    const SpinningThread other(false);
+    const QString next = Detail::StackCapture::captureOther(other.other(), raw, 2s);
+    EXPECT_TRUE(next.isEmpty()) << next.toStdString();
+    EXPECT_GT(raw.count, 0);
+}
+
+TEST_F(StackSamplesTest, AStallListsAThreadThatBlocksTheSignal)
+{
+    stalls->setOngoingAfter(800ms);
+    ASSERT_TRUE(server.listenLocal(name));
+    const SpinningThread blocking(true);
+    ASSERT_TRUE(blockAndCollect(events, 1800));
+    const Event ongoing = ongoingIn(events);
+    ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
+    const auto threads = ongoing.data.value(QStringLiteral("threads")).toArray();
+    const bool listed = std::any_of(threads.begin(), threads.end(), [&](const QJsonValue &t) {
+        return t.toObject().value(QStringLiteral("id")).toVariant().toLongLong() == blocking.tid()
+                && t.toObject().value(QStringLiteral("notSampled")).toString()
+                == QLatin1StringView("it blocks the signal");
+    });
+    EXPECT_TRUE(listed) << ongoing.message.toStdString();
+    EXPECT_TRUE(ongoing.message.contains(QStringLiteral("not sampled, as it blocks the signal")))
+            << ongoing.message.toStdString();
+}
+
 TEST(StackCaptureLinux, ASignalToAnotherThreadIsIgnored)
 {
     installHandler();
-    const SpinningThread asked(true); // blocks the signal: the request times out
+    // Signalled though it blocks the signal (design 0173), so the request times out.
+    Detail::StackCapture::skipMaskCheckForTest(true);
+    const auto restore = qScopeGuard([] { Detail::StackCapture::skipMaskCheckForTest(false); });
+    const SpinningThread asked(true);
     const SpinningThread other(false);
     std::atomic<bool> done{ false };
     QString why;
