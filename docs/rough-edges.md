@@ -47,14 +47,6 @@ engine in plain C++ with Sonde::Embedded.
   `src/core/introspectiontools.cpp`), so it can't say why, but it could say who refused:
   "the port refused it: it may be read-only there". Letting a port say why would change the
   port API, which needs a design.
-- **2026-12-28: `sonde marks` gives negative times when a mark's id repeats, and doesn't
-  say why.** From Mote's list: timing a frame with marks that all used the id 0, `sonde
-  --app roguelike marks --legs extra.start,extra.glow,extra.done --for 2` gave
-  "extra.start → extra.glow 1 -57 ms" as its median, pairing one frame's start with
-  another's end. With an id a frame, the same call gave 44 pairs and 11 ms. A fix: when a
-  leg ends before it starts, or an id comes again before its leg ended, say so, as the
-  "unmatched" line does, and leave such pairs out of the times.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -89,6 +81,17 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-28: `sonde marks` gives negative times when a mark's id repeats, and doesn't
+  say why.** From Mote's list: timing a frame with marks that all used the id 0, `sonde
+  --app roguelike marks --legs extra.start,extra.glow,extra.done --for 2` gave
+  "extra.start → extra.glow 1 -57 ms" as its median, pairing one frame's start with
+  another's end. With an id a frame, the same call gave 44 pairs and 11 ms. A fix: when a
+  leg ends before it starts, or an id comes again before its leg ended, say so, as the
+  "unmatched" line does, and leave such pairs out of the times.
+  Reproduced with an id whose end came, then its start and its end again: the median was
+  -208 ns. Fixed in "Leave out the marks of an id that repeats" (2026-12-29): such an id is
+  left out and counted, and so is a leg that runs backwards.
 
 - **2026-12-29: an input's `minimumSizeHint` changes were ranked as ordinary values.** In
   tour run 13, Remove's reply listed four `minimumSizeHint` changes ahead of the scroll bar's

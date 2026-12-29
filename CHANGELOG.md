@@ -3,6 +3,15 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **`sonde marks` no longer gives negative times when a mark's id repeats.** An id with one
+  of the `--legs` names more than once paired one pass's start with another's end; it is now
+  left out, on a line that says so. A leg that ends before it starts is left out the same
+  way ([without-qt.md](docs/guide/without-qt.md#timing-a-round-trip-sonde-marks)).
+
 ## 1.30.1 (2026-12-29)
 
 ### Fixed

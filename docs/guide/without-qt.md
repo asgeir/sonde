@@ -80,6 +80,10 @@ client.send → client.update           583    157 µs    261 µs    440 µs    
 - **`--legs`** gives mark names in order. Each pair is a leg, and the last line is the
   whole. An id is counted in a leg if it has both marks; ids that started and didn't reach
   the last mark are counted by where they stopped.
+- **Give each pass an id of its own,** such as a frame's number. An id with one of the
+  names more than once can't be paired, so it is left out, on a line that says how many
+  (`repeatedIds` in `--json`). So is a leg whose end came before its start, on a line for
+  that leg (`backwards`): the names may be in the wrong order.
 - **`--for SECONDS`** reads the marks taken from now on, for that long. Without it,
   `sonde marks` reads the marks the applications keep now, and says how many older ones
   their rings had overwritten. With it, a mark that went before it was read is lost, and
