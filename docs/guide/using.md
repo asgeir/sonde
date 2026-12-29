@@ -58,7 +58,7 @@ Or fetch it at configure time:
 include(FetchContent)
 FetchContent_Declare(sonde
     GIT_REPOSITORY https://github.com/asgeir/sonde.git
-    GIT_TAG        v1.30.1)
+    GIT_TAG        v1.30.2)
 FetchContent_MakeAvailable(sonde)
 ```
 
