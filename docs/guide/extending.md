@@ -424,6 +424,10 @@ void DecoderLoop::run()
   `state_diff` read and write them inside `pump()`; between pumps the tree
   shows the values of the last one. A snapshot of a thread that doesn't pump
   in time keeps its values as last read, and says so.
+- **The write function** returns whether it set the value. When it returns
+  false, or the object has none, `object_set` fails, saying that the
+  application's port refused it: Sonde can't tell why, so have the write
+  function accept what an agent may set, and refuse the rest.
 - **A QObject that lives on that thread** is reached through the port too:
   `object_inspect`, `object_set`, `object_invoke` and `signal_watch` queue
   their work to it.

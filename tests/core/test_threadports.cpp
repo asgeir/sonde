@@ -342,6 +342,23 @@ TEST_F(ThreadPortTest, APumpedThreadsObjectIsReadAndWrittenOnItsThread)
     EXPECT_FALSE(thread.touchedElsewhere.load());
 }
 
+TEST_F(ThreadPortTest, AWriteThePortRefusesSaysThePortRefusedIt)
+{
+    // From Mote: object_set on a port object answered only "couldn't set 'following'", which
+    // left the agent to guess whether Sonde or the application said no.
+    PumpedThread thread(false);
+    thread.count = 3;
+    const QJsonObject r = call(QStringLiteral("object_set"),
+                               { { QStringLiteral("object"), QStringLiteral("counter-loop") },
+                                 { QStringLiteral("property"), QStringLiteral("count") },
+                                 { QStringLiteral("value"), QStringLiteral("many") } });
+    ASSERT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(
+            QStringLiteral("couldn't set 'count': the application's port refused it")))
+            << resultText(r).toStdString();
+    EXPECT_EQ(thread.count.load(), 3);
+}
+
 TEST_F(ThreadPortTest, AStructuredInspectReadsAPortObjectOnItsThread)
 {
     PumpedThread thread(false);

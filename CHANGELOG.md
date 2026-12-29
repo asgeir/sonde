@@ -7,6 +7,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`object_set` says when a thread's port refused a value.** It answered only "couldn't
+  set 'name'", which didn't say whether Sonde or the application had refused it
+  ([extending.md](docs/guide/extending.md#threads-without-an-event-loop)).
+
 - **The guide shows an SDL application taking `input_text`.** Its SDL example had no case
   for text, so an application built from it refused Sonde's text. It now pushes
   `SDL_EVENT_TEXT_INPUT`, and keeps each string as long as SDL needs it

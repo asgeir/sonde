@@ -1365,22 +1365,27 @@ void objectSetProperty(const ToolCall &call, const Server &server)
                               .arg(QString::fromLatin1(name)));
             return;
         }
-        onPortObject(call, server, o, portObject->first, portObject->second,
-                     QString::fromLatin1(name), v, [call, o, name](bool written) {
-                         if (!written) {
-                             const QString n = QString::fromLatin1(name);
-                             call.fail(standInNames(o).contains(n)
-                                               ? QStringLiteral("%1 couldn't set '%2'")
-                                                         .arg(describeBrief(o), n)
-                                               : notAStandInsProperty(o, n));
-                             return;
-                         }
-                         call.finish(ToolResult::text(
-                                 QStringLiteral("%1.%2 = %3")
-                                         .arg(describe(o), QString::fromLatin1(name),
-                                              echoText(o->property(name.constData()),
-                                                       Echoed::Property))));
-                     });
+        onPortObject(
+                call, server, o, portObject->first, portObject->second, QString::fromLatin1(name),
+                v, [call, o, name](bool written) {
+                    if (!written) {
+                        const QString n = QString::fromLatin1(name);
+                        call.fail(standInNames(o).contains(n)
+                                          ? QStringLiteral("%1 couldn't set '%2': the "
+                                                           "application's port refused it (its "
+                                                           "write function returned false, or it "
+                                                           "has none), so it may be read-only "
+                                                           "there, or not take this value")
+                                                    .arg(describeBrief(o), n)
+                                          : notAStandInsProperty(o, n));
+                        return;
+                    }
+                    call.finish(
+                            ToolResult::text(QStringLiteral("%1.%2 = %3")
+                                                     .arg(describe(o), QString::fromLatin1(name),
+                                                          echoText(o->property(name.constData()),
+                                                                   Echoed::Property))));
+                });
         return;
     }
     const int idx = o->metaObject()->indexOfProperty(name.constData());
