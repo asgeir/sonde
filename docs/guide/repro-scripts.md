@@ -55,7 +55,10 @@ git bisect run sonde run --bisect repro.js        # finds the commit that broke 
 - **Helpers:** `log(...)` prints a line on standard error; `sleep(ms)`
   waits, when nothing can be waited for; `args` is the script's own
   arguments (`sonde run repro.js SAVE10`); `start()`, `restart()` and
-  `stop()` do what `sonde start`, `restart` and `stop` do. So `start()`
+  `stop()` do what `sonde start`, `restart` and `stop` do.
+  `start({ args: ["--scene", "demo"], build: false })` gives the application
+  arguments after `run`'s, as `sonde start -- ARGS` does, and starts it
+  without building, as `--no-build` does; either may be left out. So `start()`
   first stops an instance of the application that is already running, and
   says so ("stopped pid 4127, the copy started earlier"); one you were
   working in is gone: leave `start()` out to run against it instead. An application the script started is stopped when it ends,

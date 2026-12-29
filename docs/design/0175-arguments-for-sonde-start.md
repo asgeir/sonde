@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Give the application arguments for one start" (2026-12-29) |
 | **Created** | 2026-12-29 |
 | **Updated** | 2026-12-29 |
 | **Related** | [0159](0159-several-applications-in-a-project.md) (an application of its own in `"apps"`), [rough edges](../rough-edges.md) |
@@ -168,6 +169,25 @@ to Fixed.
   that, and a one-off start still needs the command line.
 - **An environment variable** (`SONDE_ARGS`). Invisible in the command, and it would need
   quoting rules of its own.
+
+## Implementation notes
+
+In "Give the application arguments for one start" (2026-12-29):
+
+- **`--app` after `--` was taken as `sonde`'s.** `sonde` takes `--app NAME` from anywhere
+  on the line, so `sonde start -- --app x` chose an application called `x`. It now stops at
+  the first `--`, which the smoke test checks.
+- **The tests are in the smoke test, not `test_cli.cpp`.** They start the widgets demo
+  through `sonde`, which `test_cli.cpp` doesn't, and read the arguments back with
+  `app_info`, whose `arguments` the demo's own command-line parser had accepted: its
+  `--local`, and after its own `--`, any word. The demo refuses options it doesn't know,
+  which is how the first try showed the arguments arrive.
+- **`start()` in a script never took `build`.** The native function did, but the
+  prelude's `start()` passed `true` always; `start({ build: false })` now reaches it. The
+  prelude checks the options and hands the native function a JSON array.
+- **The printed command quotes as a shell would read it back:** `--local 'a b'`.
+- **`examples/repro-scripts/sonde.d.ts`** declares the new `start()` and `restart()`, as
+  `sonde types` writes them.
 
 ## References
 

@@ -54,10 +54,13 @@ int runExternal(const QString &command, const QStringList &rest)
     return process.exitStatus() == QProcess::NormalExit ? process.exitCode() : 1;
 }
 
-/// @brief Takes `--app NAME` out of @p rest, anywhere in it, into @p options.
+/// @brief Takes `--app NAME` out of @p rest, anywhere in it before a `--`, into @p options:
+///        what follows `--` is the application's (design 0175).
 void takeAppOption(QStringList &rest, Options &options)
 {
     for (qsizetype i = 0; i < rest.size(); ++i) {
+        if (rest.at(i) == QLatin1StringView("--"))
+            return;
         if (rest.at(i) != QLatin1StringView("--app"))
             continue;
         if (i + 1 >= rest.size())
@@ -83,7 +86,18 @@ void applicationCommand(const Options &options, const QString &command, const QS
 {
     const bool starts =
             command == QLatin1StringView("start") || command == QLatin1StringView("restart");
-    const Arguments arguments = parseArguments(Sonde::Cli::command(command)->spec, rest);
+    const ArgumentSpec &spec = Sonde::Cli::command(command)->spec;
+    // The application's own arguments come after "--", and only there (design 0175): a word
+    // before it, such as a mistyped option's value, is sonde's, and refused.
+    const qsizetype dashes = starts ? rest.indexOf(QStringLiteral("--")) : -1;
+    const Arguments arguments = parseArguments(spec, dashes < 0 ? rest : rest.first(dashes));
+    if (starts && !arguments.positionals.isEmpty()) {
+        usageError(spec,
+                   QStringLiteral("unrecognized arguments: %1 (the application's arguments go "
+                                  "after --)")
+                           .arg(arguments.positionals.join(u' ')));
+    }
+    const QStringList extra = dashes < 0 ? QStringList() : rest.mid(dashes + 1);
     if (command == QLatin1StringView("status") && options.app.isEmpty()) {
         // Every application, the default first (design 0159).
         const Project here = findProject(options.config);
@@ -100,7 +114,7 @@ void applicationCommand(const Options &options, const QString &command, const QS
     const Project project = findProject(options.config, options.app);
     const QJsonObject config = loadConfig(project);
     if (starts) {
-        start(config, project, !arguments.flags.contains(QStringLiteral("--no-build")));
+        start(config, project, !arguments.flags.contains(QStringLiteral("--no-build")), extra);
     } else if (command == QLatin1StringView("stop")) {
         stop(project);
     } else if (command == QLatin1StringView("status")) {

@@ -131,6 +131,24 @@ started pid 63104
 ready: local socket myapp-mcp-amber-falcon-tide, http://127.0.0.1:9318/mcp
 ```
 
+To start it once with arguments of its own, give them after `--`: they go
+after `run`'s, for that start only (design
+[0175](../design/0175-arguments-for-sonde-start.md)). `sonde start` says what
+it started, and `sonde status` says it too while that copy runs:
+
+```bash
+build/sonde start --no-build -- --scene demo --paused
+```
+
+```
+started pid 63117: build/myapp --scene demo --paused
+ready: local socket myapp-mcp-amber-falcon-tide, http://127.0.0.1:9318/mcp
+```
+
+`restart` takes them the same way. Nothing is remembered: a `start` or
+`restart` without them runs `run` as it is. A word before `--` is
+`sonde`'s, so a mistyped option fails instead of reaching the application.
+
 The other commands are `stop`, `sonde status` (whether it is running, its
 process id and endpoints, and who holds the local socket name), `log -n 100`, `endpoint` (this checkout's
 endpoints, with no application needed) and `bridge` (step 3). On Windows,

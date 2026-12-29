@@ -114,6 +114,30 @@ def run_launcher():
             expect_sonde(work, env, "status", what="status names the endpoints",
                          out=re.compile(rf"running, pid \d+: local socket {re.escape(local)}, "
                                         rf"http://127\.0\.0\.1:{port}/mcp\n"))
+            # Design 0175: arguments for one start, after "run"'s, only after "--"; --app
+            # after it is the application's, not sonde's. The demo takes --local (which
+            # SONDE_LOCAL overrides) and, after its own "--", any word.
+            given = ["--local", "a b", "--", "--app", "x"]
+            status, out = run("restart", "--no-build", "--", *given)
+            check(status == 0 and re.search(r"^started pid \d+: \S+ --local 'a b' -- --app x$", out, re.M),
+                  f"restart -- ARGS says what it started (status {status}): {out.strip()[-500:]}")
+            status, out = run("app_info", "--json", tool=True)
+            arguments = json.loads(out).get("arguments", []) if status == 0 else []
+            check(arguments[1:] == given,
+                  f"the arguments after -- reach the application: {out.strip()[:400]}")
+            expect_sonde(work, env, "status", what="status says what the copy was started with",
+                         out=re.compile(r"running, pid \d+: .*\nstarted with: --local 'a b' -- --app x\n"))
+            expect_sonde(work, env, "start", "--no-build", "stray", status=2,
+                         err=re.compile(r"usage: sonde start .*\nsonde start: error: unrecognized arguments: stray "
+                                        r"\(the application's arguments go after --\)\n"))
+            status, out = run("restart", "--no-build")
+            check(status == 0 and re.search(r"^started pid \d+$", out, re.M),
+                  f"restart without them starts without them (status {status}): {out.strip()[-500:]}")
+            status, out = run("app_info", "--json", tool=True)
+            arguments = json.loads(out).get("arguments", []) if status == 0 else []
+            check(len(arguments) == 1, f"nothing is remembered from the start before: {out.strip()[:400]}")
+            expect_sonde(work, env, "status", what="status without arguments has no such line",
+                         out=lambda t: "started with" not in t)
             status, out = run("log", "-n", "200")
             check(status == 0 and "MCP (local)" in out, f"log shows the application's output: {out[-200:]}")
             expect_sonde(work, env, "log", "-n", "x", status=2,

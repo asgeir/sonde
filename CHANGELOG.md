@@ -5,6 +5,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **`sonde start -- ARGS` gives the application arguments for one start.** They go after
+  `"run"`'s, for that start only; `restart` takes them too, and a repro script's
+  `start({ args, build })`. `sonde start` prints the command it started, and `sonde status`
+  says what the running copy was started with
+  ([agent-loop.md](docs/guide/agent-loop.md#2-describe-the-application-to-sonde)).
+
 ### Fixed
 
 - **A slow port method is no longer reported as failed after 5 s.** A request that a

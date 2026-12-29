@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Arguments for `sonde start`**
-  ([0175](design/0175-arguments-for-sonde-start.md)): `sonde start -- ARGS` and
-  `restart -- ARGS` add to `"run"` for one start, scripts' `start({ args, build })`, and
-  `sonde status` shows them. Accepted, to implement.
+Nothing: the next item is below.
 
 ## Next
 
