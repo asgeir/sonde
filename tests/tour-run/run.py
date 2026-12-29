@@ -263,7 +263,14 @@ exec docker exec -i -w "$folder" {self.container} {SONDE_IN_CONTAINER} "$@"
         # Ready when Openbox has made the terminal the active window.
         while self.exec("xdotool", "getactivewindow").returncode != 0:
             if time.time() > deadline:
-                raise RuntimeError("the container's desktop didn't start")
+                # What the desktop said, which goes with the container once it ends (--rm).
+                state = subprocess.run(["docker", "inspect", "-f", "{{.State.Status}}",
+                                        self.container], capture_output=True, text=True)
+                log = subprocess.run(["docker", "logs", "--tail", "20", self.container],
+                                     capture_output=True, text=True)
+                raise RuntimeError("the container's desktop didn't start; the container is "
+                                   f"{(state.stdout or state.stderr).strip()!r}, and its "
+                                   f"log ends:\n{(log.stdout + log.stderr)[-2000:]}")
             time.sleep(0.2)
 
     def exec(self, *command):
