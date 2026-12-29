@@ -185,7 +185,7 @@ supersedes it.
 | [0170](0170-the-running-application-by-default.md) | The running application by default | Implemented | 2026-12-28 |
 | [0171](0171-the-hand-over-panel-and-the-keyboard.md) | The hand-over panel and the keyboard | Implemented | 2026-12-28 |
 | [0172](0172-an-ongoing-stall-decided-when-sampled.md) | An ongoing stall, decided when it is sampled | Implemented | 2026-12-28 |
-| [0173](0173-threads-that-block-the-signal.md) | Threads that block the signal | Accepted | |
+| [0173](0173-threads-that-block-the-signal.md) | Threads that block the signal | Implemented | 2026-12-29 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

@@ -16,16 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-29: threads that block every signal cost the stall sampler 50 ms each.** In tour
-  run 13, the `stalls` event while chapter 9's freeze lasted came at 3.3 s, not 2.1 s: 25
-  threads were listed as not sampled, "as it didn't take the signal in time". They are
-  Mesa's, which starts its threads with every signal blocked (`SigBlk` `fffffffe3ffbfaff` in
-  `/proc/<pid>/task/<tid>/status`, seen with the Quick demo in the tour's image under
-  llvmpipe). Each waits out `kThreadTimeout`, so the capture took about 1.3 s, and a stall
-  that ends first gets no event while it lasts (the open question of design
-  [0172](design/0172-an-ongoing-stall-decided-when-sampled.md)). A fix: before signalling a
-  thread on Linux, read its `SigBlk`, and list one that blocks the signal at once, saying so.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -60,6 +50,19 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-29: threads that block every signal cost the stall sampler 50 ms each.** In tour
+  run 13, the `stalls` event while chapter 9's freeze lasted came at 3.3 s, not 2.1 s: 25
+  threads were listed as not sampled, "as it didn't take the signal in time". They are
+  Mesa's, which starts its threads with every signal blocked (`SigBlk` `fffffffe3ffbfaff` in
+  `/proc/<pid>/task/<tid>/status`, seen with the Quick demo in the tour's image under
+  llvmpipe). Each waits out `kThreadTimeout`, so the capture took about 1.3 s, and a stall
+  that ends first gets no event while it lasts (the open question of design
+  [0172](design/0172-an-ongoing-stall-decided-when-sampled.md)). A fix: before signalling a
+  thread on Linux, read its `SigBlk`, and list one that blocks the signal at once, saying so.
+  Fixed by design [0173](design/0173-threads-that-block-the-signal.md), "List a thread that
+  blocks the signal at once" (2026-12-29): in the tour's image, the Quick demo's event while a
+  5 s freeze lasted came at 2004 ms, not 3351 ms.
 
 - **2026-12-28: twice, on CI's TSan job, a 3 s deadlock was never reported while it lasted.**
   In the stream-player smoke test, without `SONDE_THREADED`, `object_invoke` of

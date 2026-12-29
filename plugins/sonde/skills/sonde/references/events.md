@@ -259,8 +259,11 @@ Other threads, at 2.0 s:
 - **Sooner or later:** `app_stall_arm`'s `ongoingAfterMs`, or
   `StallEventSource::setOngoingAfter()` (0 never).
 - **Limits:** at most 64 threads, 64 frames each, 50 ms each. A thread that
-  doesn't answer in time (on Linux, one that blocks the signal) is listed as
-  not sampled, in a line for each reason. So, under ThreadSanitizer on Linux, is a thread waiting on a
+  doesn't answer in time is listed as not sampled, in a line for each reason.
+  On Linux, a thread that blocks Sonde's signal is listed at once, "as it
+  blocks the signal", without the wait: Mesa's threads do, so an application
+  that draws with Mesa has a dozen or more (design
+  [0173](https://github.com/asgeir/sonde/blob/v1.30.0/docs/design/0173-threads-that-block-the-signal.md)). So, under ThreadSanitizer on Linux, is a thread waiting on a
   lock: TSan holds the signal back until the thread wakes. A thread TSan gives
   the signal late has a sample from that later moment, with TSan's own frames
   at its top.

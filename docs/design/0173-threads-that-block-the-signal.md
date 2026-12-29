@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "List a thread that blocks the signal at once" (2026-12-29) |
 | **Created** | 2026-12-29 |
 | **Updated** | 2026-12-29 |
 | **Updates** | [0061](0061-stalls-while-they-last-and-every-thread.md) (every thread's stack), [0172](0172-an-ongoing-stall-decided-when-sampled.md) (its open question) |
@@ -147,6 +148,26 @@ has it under "Fixed".
   registers, so it can't find the stack pointer.
 - **Unblocking the signal in those threads:** Sonde would have to run code in them, and Mesa
   blocks signals on purpose.
+
+## Implementation notes
+
+Implemented in "List a thread that blocks the signal at once" (2026-12-29).
+
+- **Not the thread that answered the last request.** The kernel blocks the signal while a
+  thread runs its handler, and Sonde's handler says its sample is ready just before it
+  returns. A request right after, to the same thread, could read the mask while it was
+  still leaving the handler: `SamplesOfAThreadRegisteringFramesAllComplete`, 2000 samples of
+  one thread in a row, failed after 555. The check now skips the thread that answered the
+  last request, which evidently takes the signal. `SA_NODEFER` would have kept the signal
+  unblocked in the handler, but let a request right after run the handler inside the last
+  one.
+- **A stopped sampler says so first:** a thread stuck in Sonde's handler blocks the signal
+  too, and `AStuckHandlerStopsSamplingInsteadOfHanging` expects "stack samples are off".
+- **The test hook** is `StackCapture::skipMaskCheckForTest()`, which
+  `ASignalToAnotherThreadIsIgnored` uses to make a request time out.
+- **Measured** in the tour's image, the Quick demo frozen for 5 s with `app_freeze`: the event
+  while it lasted came at 2004 ms, where it came at 3351 ms before, and its 25 Mesa threads
+  are one line, "not sampled, as it blocks the signal".
 
 ## Open questions
 
