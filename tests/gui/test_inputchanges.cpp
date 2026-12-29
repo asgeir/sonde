@@ -175,6 +175,21 @@ TEST_F(InputChanges, AClickSaysWhatItChangedMostTellingFirst)
     EXPECT_GE(countOf(r), qMin(changes.size(), 10)) << "the count, at least the lines shown";
 }
 
+TEST_F(InputChanges, AMinimumSizeHintComesAfterOtherValues)
+{
+    // The press changes the label's text, so its minimumSizeHint, and its tool tip, an
+    // ordinary value: the size hint goes after it, as sizeHint does, whatever its case.
+    QObject::connect(button, &QPushButton::clicked, status,
+                     [this] { status->setToolTip(QStringLiteral("pressed")); });
+    const QStringList changes =
+            changesOf(call(QStringLiteral("input_click"),
+                           { { QStringLiteral("object"), QStringLiteral("button") } }));
+    const auto tip = indexOf(changes, QStringLiteral("QLabel#status: toolTip"));
+    const auto hint = indexOf(changes, QStringLiteral("QLabel#status: minimumSizeHint"));
+    EXPECT_GE(tip, 0) << changes.join(u'\n').toStdString();
+    EXPECT_TRUE(hint == -1 || hint > tip) << changes.join(u'\n').toStdString();
+}
+
 TEST_F(InputChanges, FocusIsLeftOutSinceTheReplyGivesItAlready)
 {
     const QJsonObject r = call(QStringLiteral("input_click"),

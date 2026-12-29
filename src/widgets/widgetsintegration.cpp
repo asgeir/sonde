@@ -278,6 +278,32 @@ QString heldNote(const char *limit, const QSize &size, const std::pair<bool, boo
     return { };
 }
 
+/// @brief What set @p w's minimum (@p minimum) or maximum size, in @p dimension ("Width",
+///        "Height" or "Size"): its own layout, by its size constraint, or the widget itself, as
+///        QLayout::activate() sets a limit only so.
+QString limitSetBy(const QWidget *w, bool minimum, const QString &dimension)
+{
+    const QLayout *layout = w->layout();
+    const QLayout::SizeConstraint c = layout ? layout->sizeConstraint() : QLayout::SetNoConstraint;
+    const bool byConstraint = c == QLayout::SetFixedSize || c == QLayout::SetMinAndMaxSize
+            || c == (minimum ? QLayout::SetMinimumSize : QLayout::SetMaximumSize);
+    if (byConstraint)
+        return QStringLiteral(", set by its own layout's sizeConstraint");
+    if (minimum && layout && c == QLayout::SetDefaultConstraint && w->isWindow())
+        return QStringLiteral(", set by its own layout, as it is a window, or on the window");
+    return QStringLiteral(", set on the widget, not by a layout: set%1%2(), setFixed%2() or a "
+                          ".ui file")
+            .arg(minimum ? QStringLiteral("Minimum") : QStringLiteral("Maximum"), dimension);
+}
+
+/// @brief The dimension @p held names, for a setter: "Width", "Height" or "Size".
+QString dimensionOf(const std::pair<bool, bool> &held)
+{
+    if (held.first && held.second)
+        return QStringLiteral("Size");
+    return held.first ? QStringLiteral("Width") : QStringLiteral("Height");
+}
+
 /// @brief Notes that explain a widget's size: limits it is held at, a size below its minimum hint.
 QJsonArray sizeNotes(const QWidget *w)
 {
@@ -290,20 +316,17 @@ QJsonArray sizeNotes(const QWidget *w)
     }
     // Each dimension on its own: a widget held in one only is free in the other.
     const QSize max = w->maximumSize();
-    if (const QString note =
-                heldNote("maximum", max,
-                         { max.width() < QWIDGETSIZE_MAX && size.width() >= max.width(),
-                           max.height() < QWIDGETSIZE_MAX && size.height() >= max.height() });
-        !note.isEmpty()) {
-        notes.append(note);
-    }
+    const std::pair<bool, bool> heldMax{
+        max.width() < QWIDGETSIZE_MAX && size.width() >= max.width(),
+        max.height() < QWIDGETSIZE_MAX && size.height() >= max.height()
+    };
+    if (const QString note = heldNote("maximum", max, heldMax); !note.isEmpty())
+        notes.append(note + limitSetBy(w, false, dimensionOf(heldMax)));
     const QSize min = w->minimumSize();
-    if (const QString note = heldNote("minimum", min,
-                                      { min.width() > 0 && size.width() <= min.width(),
-                                        min.height() > 0 && size.height() <= min.height() });
-        !note.isEmpty()) {
-        notes.append(note);
-    }
+    const std::pair<bool, bool> heldMin{ min.width() > 0 && size.width() <= min.width(),
+                                         min.height() > 0 && size.height() <= min.height() };
+    if (const QString note = heldNote("minimum", min, heldMin); !note.isEmpty())
+        notes.append(note + limitSetBy(w, true, dimensionOf(heldMin)));
     if (!w->isVisible()) {
         notes.append(w->isHidden() ? QStringLiteral("hidden")
                                    : QStringLiteral("not visible: a parent is hidden"));

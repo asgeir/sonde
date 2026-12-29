@@ -51,6 +51,20 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-29: an input's `minimumSizeHint` changes were ranked as ordinary values.** In
+  tour run 13, Remove's reply listed four `minimumSizeHint` changes ahead of the scroll bar's
+  `maximum` and `sliderPosition`, and the guide called the size hints noise. `rankOf()` in
+  `src/core/statetools.cpp` matched the ending `sizeHint`, case-sensitively, so
+  `minimumSizeHint` never matched. Fixed in "Rank a minimumSizeHint with the size hints, and
+  say what set a held limit" (2026-12-29). `state_diff` still lists its changes unranked, in
+  object order, as design 0130 ranks only an input's.
+- **2026-12-29: `layout_explain` didn't say what set the limit a widget is held at.** In tour
+  run 13, the tour's `tagsRow` was "held at its minimum height (26)", and the guide had to
+  guess where 26 came from (`setMinimumHeight(26)` in the tour's `main.cpp`). Qt's layouts
+  set a widget's limits only through their `sizeConstraint`, or for a window, so the note
+  now says which. Fixed in "Rank a minimumSizeHint with the size hints, and say what set a
+  held limit" (2026-12-29).
+
 - **2026-12-29: threads that block every signal cost the stall sampler 50 ms each.** In tour
   run 13, the `stalls` event while chapter 9's freeze lasted came at 3.3 s, not 2.1 s: 25
   threads were listed as not sampled, "as it didn't take the signal in time". They are

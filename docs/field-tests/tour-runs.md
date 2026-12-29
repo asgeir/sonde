@@ -499,8 +499,9 @@ What it found, checked in the transcripts and the trace:
   image, the Quick demo's Mesa threads have `SigBlk` `fffffffe3ffbfaff`, Qt's threads none.
   So a capture of an application drawing with Mesa takes about 1.3 s, and a stall that ends
   before it gets no event while it lasts, the case design
-  [0172](../design/0172-an-ongoing-stall-decided-when-sampled.md) left open. Recorded in
-  [rough edges](../rough-edges.md#open).
+  [0172](../design/0172-an-ongoing-stall-decided-when-sampled.md) left open. Fixed in "List
+  a thread that blocks the signal at once" (2026-12-29), design
+  [0173](../design/0173-threads-that-block-the-signal.md).
 - **The user acted before the hand-over,** in chapters 2 and 7: asked "Do you want to add an
   item yourself?", it added Kumquat at once, before the guide called `app_handover`, so Sonde
   recorded no steps of its own. The guide took the user's report as the turn. `TOUR.md`
@@ -512,14 +513,20 @@ What it found, checked in the transcripts and the trace:
   `TOUR.md` doesn't, and the guide said rightly that it was a second one, as the user had
   added a Kumquat in chapter 2.
 
-The first two are fixed in `TOUR.md` in "Fix what tour run 13 found in TOUR.md"
-(2026-12-29), which no run has tried yet.
+The hand-over and chapter 8 are fixed in `TOUR.md` in "Fix what tour run 13 found in
+TOUR.md" (2026-12-29), which no run has tried yet.
 
-From the guide's feedback, not yet checked: `app_status` during a stall repeats the stacks in
-its text and in `currentStall`; the `Changed:` lists of chapters 3 and 4 put size hints
-before the details panel's text; `input_drag` on the slider said "No QDrag started", which
-reads like a failure though the slider moved; and `layout_explain` doesn't say what sets the
-name field's minimum height of 26.
+From the guide's feedback on Sonde's replies, checked afterwards:
+
+- **Size hints in the `Changed:` lists,** reported since run 6: a bug, `minimumSizeHint`
+  ranked as an ordinary value, fixed in "Rank a minimumSizeHint with the size hints, and say
+  what set a held limit" (2026-12-29). Chapter 4's list came from `state_diff`, which doesn't
+  rank.
+- **`layout_explain` and the minimum height of 26:** it now says what set a held limit.
+- **`app_status` repeats the stacks:** as designed (0040): the text folds frames, and
+  `currentStall` has them all, for a script.
+- **`input_drag`'s "No QDrag started" on the slider:** as designed (0140), which chose that
+  line for a slider: it goes on to say every check held.
 
 ## About the harness
 

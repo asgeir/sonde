@@ -6,6 +6,8 @@
 
 #include <QtWidgets/QFormLayout>
 #include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QVBoxLayout>
+#include <QtWidgets/QLabel>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -86,6 +88,11 @@ TEST_F(GuiTest, WidgetLayoutFacts)
     EXPECT_TRUE(notes.contains(QStringLiteral("held at its minimum width (20)")))
             << notes.toStdString();
     EXPECT_FALSE(notes.contains(QStringLiteral("height"))) << notes.toStdString();
+    // And who set it: the widget, as its layout can't (design note in limitSetBy()).
+    EXPECT_TRUE(notes.contains(QStringLiteral("held at its minimum width (20), set on the "
+                                              "widget, not by a layout: setMinimumWidth(), "
+                                              "setFixedWidth() or a .ui file")))
+            << notes.toStdString();
 
     EXPECT_TRUE(notesOf(layoutOf(client.get(), QStringLiteral("hiddenLabel")))
                         .contains(QStringLiteral("hidden")));
@@ -98,6 +105,26 @@ TEST_F(GuiTest, WidgetLayoutFacts)
     EXPECT_TRUE(text(QStringLiteral("layout_explain"),
                      { { QStringLiteral("object"), QStringLiteral("QShortcut") } })
                         .contains(QStringLiteral("is not a widget or Qt Quick item")));
+}
+
+TEST_F(GuiTest, AMinimumItsOwnLayoutSetsIsSaidToBeTheLayouts)
+{
+    // A box whose layout holds it at the minimum its contents need, as a sizeConstraint does.
+    // It is in no layout of the form's, so nothing gives it more.
+    auto *box = new QWidget(form.get());
+    box->setObjectName(QStringLiteral("box"));
+    auto *inner = new QVBoxLayout(box);
+    inner->setSizeConstraint(QLayout::SetMinimumSize);
+    inner->addWidget(new QLabel(QStringLiteral("a label that needs some room")));
+    inner->activate();
+    box->resize(box->minimumSize());
+    box->show();
+    QCoreApplication::processEvents();
+    ASSERT_EQ(box->size(), box->minimumSize());
+    const QString notes = notesOf(layoutOf(client.get(), QStringLiteral("box")));
+    EXPECT_TRUE(notes.contains(QStringLiteral("set by its own layout's sizeConstraint")))
+            << notes.toStdString();
+    EXPECT_FALSE(notes.contains(QStringLiteral("set on the widget"))) << notes.toStdString();
 }
 
 TEST_F(GuiTest, WidgetsDrawnOverFromAnotherSubtreeAreListed)
