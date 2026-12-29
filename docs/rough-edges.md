@@ -21,6 +21,7 @@ engine in plain C++ with Sonde::Embedded.
   offers only `--no-build`. Mote's workaround is an app of its own in `.sonde/config.json`
   that always starts paused. A fix needs a design, as it changes the `sonde` command: Mote
   proposes `sonde start -- ARGS...`, added to the app's `run`.
+  Designed in [0175](design/0175-arguments-for-sonde-start.md), as Mote proposed.
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
