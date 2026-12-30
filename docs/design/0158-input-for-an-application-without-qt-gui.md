@@ -320,6 +320,12 @@ D1 B and C, D2 B and C, D3 B and C, D4 B and C, D5 B and C, D6 B, above.
   naming the first. And `input_keys` had no limit on a sequence's length: a call now
   delivers at most 100,000 events and pumps.
 
+- **What changed is read a pump after the last event,** in "Read a surface input's changes a
+  pump later" (2026-12-30). Read in the same pump, it missed the last event's effect in a
+  game that pumps just before it polls, as the guide says to: SDL queues a pushed event for
+  the next `SDL_PollEvent()` ([rough edges](../rough-edges.md)). The extra pump counts as a
+  step, so a thread that stops before it fails the call as before.
+
 ## Open questions
 
 - Gamepads and touch: not covered until an application asks; Mote needs neither.
