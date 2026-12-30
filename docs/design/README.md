@@ -188,6 +188,7 @@ supersedes it.
 | [0173](0173-threads-that-block-the-signal.md) | Threads that block the signal | Implemented | 2026-12-29 |
 | [0174](0174-a-port-request-that-takes-its-time.md) | A port request that takes its time | Implemented | 2026-12-29 |
 | [0175](0175-arguments-for-sonde-start.md) | Arguments for `sonde start` | Implemented | 2026-12-29 |
+| [0176](0176-gamepad-input-for-a-surface.md) | Gamepad input for a surface | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

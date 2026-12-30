@@ -26,6 +26,7 @@ engine in plain C++ with Sonde::Embedded.
   needs a design, as it adds to the public API: `InputEvent` kinds for a gamepad's buttons
   and axes, and for one added and removed, which an embedding application turns into SDL's
   gamepad events as it does keys; and how a stick held over time is sent.
+  Designed in [0176](design/0176-gamepad-input-for-a-surface.md).
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
