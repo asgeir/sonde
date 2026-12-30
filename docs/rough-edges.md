@@ -16,6 +16,17 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-29: the input tools can't send a gamepad.** From Mote's list: the roguelike's
+  actions (Mote's design 0045) bind gamepad buttons, sticks and triggers as well as keys,
+  but `InputEvent` has only the kinds Move, Press, Release, Wheel, KeyDown, KeyUp and Text,
+  so `input_keys` and `input_click` reach the keyboard and mouse bindings and nothing
+  drives `pad:south`, `pad:left_x`, or a gamepad plugged in or out. Mote's workaround is
+  methods of its own that hold an action rather than a control: they show what the game
+  does with a gamepad's input, but not that SDL's gamepad events reach the actions. A fix
+  needs a design, as it adds to the public API: `InputEvent` kinds for a gamepad's buttons
+  and axes, and for one added and removed, which an embedding application turns into SDL's
+  gamepad events as it does keys; and how a stick held over time is sent.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -50,6 +61,16 @@ engine in plain C++ with Sonde::Embedded.
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
 
 ## Fixed
+
+- **2026-12-29: a port method seems to return one value, not a record.** From Mote's
+  list: the `saves` object's `write(name)` would say how big the save was and how long it
+  took, and returns the text "3956947 bytes in 230.0 ms", as Mote read `Value`, which holds
+  one value, and `PortMethod::call`, which returns one. Mote proposed letting a `Value` hold
+  `Values`. That exists: `PortMethod::callForValues` returns `Values`, which `object_invoke`
+  shows as a map (design [0160](design/0160-a-port-method-that-returns-values.md), 1.28.0),
+  and the [extending guide](guide/extending.md) shows it, but neither `Value`'s comment nor
+  `call`'s in the header pointed to it. Fixed in "Bring Mote's gamepad and record rough
+  edges here" (2026-12-30): both now name `callForValues`.
 
 - **2026-12-29: `sonde start` can't pass arguments to the program.** From Mote's list: its
   showcase needs `--scene showcase`, and a repeatable shot `--paused` too, and `sonde start`

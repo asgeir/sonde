@@ -29,7 +29,8 @@ class SnapshotState;
 /// Constructed from any of those, from every other integer type (std::size_t and
 /// std::uint64_t included), and from C strings and std::string_view, without the ambiguity a
 /// bare std::variant has with an int. An unsigned value above INT64_MAX is held as its
-/// decimal string, so that it is shown exactly (design 0102).
+/// decimal string, so that it is shown exactly (design 0102). For more than one, such as a
+/// method's result and a reason, see Values and PortMethod::callForValues.
 class SONDE_CORE_EXPORT Value
 {
 public:
@@ -111,7 +112,8 @@ struct PortMethod
     std::string name; ///< Its name.
     std::vector<std::string> arguments = { }; ///< Its arguments' names, in order.
     /// @brief Calls it with the arguments by name; returns its result, or nothing. To fail,
-    ///        throw a std::exception: its what() is the tool's error.
+    ///        throw a std::exception: its what() is the tool's error. To return several values
+    ///        by name, a record, set callForValues instead.
     std::function<Value(const Values &arguments)> call = { };
     /// @brief Instead of call(), for a method with more than one thing to say, such as a
     ///        result and a reason (`{ { "ok", false }, { "error", why } }`): returns them by
