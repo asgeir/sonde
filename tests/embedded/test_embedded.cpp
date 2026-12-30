@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <chrono>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <stdexcept>
 #include <thread>
@@ -191,7 +192,8 @@ struct Took
 ///        a frame, counting frames in @p frame, as a game loop would; returns what it prints,
 ///        and its exit status in @p status, if given.
 std::string callWhilePumping(Sonde::ThreadPort &port, int &frame, const std::string &name,
-                             const std::string &args, int *status = nullptr)
+                             const std::string &args, int *status = nullptr,
+                             const std::function<void()> &afterPump = { })
 {
     std::atomic<bool> done{ false };
     std::string out;
@@ -202,6 +204,8 @@ std::string callWhilePumping(Sonde::ThreadPort &port, int &frame, const std::str
     while (!done.load()) {
         ++frame;
         port.pump();
+        if (afterPump)
+            afterPump(); // the game's own event handling, as SDL's after SDL_PollEvent()
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
     call.join();
@@ -601,6 +605,44 @@ yo"}')");
     out = callWhilePumping(port, frame, name, R"(input_move '{"x":1,"y":1}')");
     EXPECT_NE(out.find("shows no surface"), std::string::npos) << out;
     EXPECT_TRUE(took.empty());
+    server.stop();
+}
+
+TEST(Embedded, ASurfaceInputsChangeIsReadOnceTheGameHandledIt)
+{
+    // A game that pumps just before it polls its events, as the guide says, handles an event
+    // after the pump that delivered it: SDL_PushEvent() queues it for SDL_PollEvent(). What
+    // the input changed is read a pump after the last event, so it includes the last one's
+    // effect (rough edges, 2026-12-30).
+    const std::string name = socketName("changedlate");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    int queued = 0; // pushed, not yet polled
+    int handled = 0; // polled and handled
+    Sonde::Surface surface;
+    surface.name = "main";
+    surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    surface.input = [&](const Sonde::InputEvent &) {
+        ++queued;
+        return true;
+    };
+    port.addSurface(surface);
+    port.addObject(
+            { "Game", "game", [&handled] { return Sonde::Values{ { "handled", handled } }; } });
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    const auto poll = [&] {
+        handled += queued;
+        queued = 0;
+    };
+    const std::string out =
+            callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":10}')", nullptr, poll);
+    // A move, a press and a release: all three handled when the reply reads the objects.
+    EXPECT_NE(out.find("Changed in thread game-loop's port objects:\n  game.handled: 0 → 3"),
+              std::string::npos)
+            << out;
     server.stop();
 }
 

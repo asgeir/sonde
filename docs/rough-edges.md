@@ -16,15 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-30: a surface input's "Changed" misses the last event's effect.** Checking
-  0176's guide code in an SDL program, `sonde --local padcheck input_gamepad
-  '{"buttons":"south","axes":{"left_x":-1,"right_trigger":1},"hold":true}'` said
-  `game.right_trigger: 0 (new)`, though the game read 32767 a frame later. Sonde reads the
-  port's objects "after the last event" in the same pump that delivers it, and a game that
-  pumps just before it polls its events, as the guide says to, hasn't seen that event yet:
-  SDL applies it at the next `SDL_PollEvent()`. The same holds for a pushed key or click.
-  A fix: read the objects after one more pump, so the reply waits a frame longer.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -60,6 +51,15 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-30: a surface input's "Changed" misses the last event's effect.** Checking
+  0176's guide code in an SDL program, `sonde --local padcheck input_gamepad
+  '{"buttons":"south","axes":{"left_x":-1,"right_trigger":1},"hold":true}'` said
+  `game.right_trigger: 0 (new)`, though the game read 32767 a frame later. Sonde reads the
+  port's objects "after the last event" in the same pump that delivers it, and a game that
+  pumps just before it polls its events, as the guide says to, hasn't seen that event yet:
+  SDL applies it at the next `SDL_PollEvent()`. The same holds for a pushed key or click.
+  A fix: read the objects after one more pump, so the reply waits a frame longer.
+  Fixed so in "Read a surface input's changes a pump later" (2026-12-30).
 - **2026-12-29: the input tools can't send a gamepad.** From Mote's list: the roguelike's
   actions (Mote's design 0045) bind gamepad buttons, sticks and triggers as well as keys,
   but `InputEvent` has only the kinds Move, Press, Release, Wheel, KeyDown, KeyUp and Text,

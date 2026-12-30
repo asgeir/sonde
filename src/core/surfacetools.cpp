@@ -1627,6 +1627,33 @@ bool deliverStep(PortState &port, const std::string &surface, const InputEvent &
     return true;
 }
 
+/// @brief Reads @p port's objects for what @p delivery changed, in the pump after its last
+///        event's, then calls @p finished on the server's thread. A game that pumps just
+///        before it polls its events handles an event after the pump that gave it (SDL
+///        queues a pushed event for SDL_PollEvent()), so the last event's effect shows only
+///        by then. The pump counts as a step: a thread that stops pumping before it fails
+///        the call, as for an event.
+void readAfter(const std::shared_ptr<PortState> &port, const std::string &surface,
+               const std::shared_ptr<Delivery> &delivery, const std::shared_ptr<HomeLink> &home,
+               const std::function<void()> &finished)
+{
+    // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): as object_invoke's post()
+    const bool posted = port->post({ [=] {
+                                        if (!startStep(*port, surface, *delivery))
+                                            return;
+                                        auto read = port->readAll();
+                                        {
+                                            const std::scoped_lock lock(delivery->mutex);
+                                            delivery->after = std::move(read);
+                                        }
+                                        home->post(finished);
+                                    },
+                                     [=] { home->post(finished); } });
+    // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
+    if (!posted)
+        home->post(finished); // every event was delivered: answer, without what changed
+}
+
 /// @brief Runs step @p index of @p delivery on @p port's thread, then queues the next, which
 ///        runs in the next pump(); after the last, or a failure, calls @p finished on the
 ///        server's thread. The first step of a mouse tool finds where it aims (placeSteps()).
@@ -1665,12 +1692,7 @@ void runStep(const std::shared_ptr<PortState> &port, const std::string &surface,
                                 return;
                             }
                             if (index + 1 == delivery->steps.size()) {
-                                auto read = port->readAll();
-                                {
-                                    const std::scoped_lock lock(delivery->mutex);
-                                    delivery->after = std::move(read);
-                                }
-                                home->post(finished);
+                                readAfter(port, surface, delivery, home, finished);
                                 return;
                             }
                             // Queued while this pump runs, so it runs in the next one.
@@ -1823,7 +1845,8 @@ void watchDelivery(const ToolCall &call, const std::shared_ptr<Delivery> &delive
                                  "next pump.")
                           .arg(thread, surface)
                           .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1)
-                          .arg(now));
+                          // The pump after the last event, which reads what changed, is no event.
+                          .arg(std::min(now, delivery->steps.size())));
     };
     QTimer::singleShot(limit, call.context(), [check] { (*check)(0); });
 }
