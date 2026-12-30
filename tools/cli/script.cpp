@@ -199,6 +199,36 @@ private:
             }
         }
         m_heldIn.clear();
+        // And unplugs the gamepads it plugged in (design 0176), which lets go of what they hold.
+        for (const QJsonObject &where : std::as_const(m_padsIn)) {
+            QJsonObject args = where;
+            args.insert(QStringLiteral("connect"), false);
+            try {
+                client().request(QStringLiteral("tools/call"),
+                                 { { QStringLiteral("name"), QStringLiteral("input_gamepad") },
+                                   { QStringLiteral("arguments"), args } });
+            } catch (const Exit &) { // NOLINT(bugprone-empty-catch): gone with the application
+            } catch (const std::exception &) { // NOLINT(bugprone-empty-catch): likewise
+            }
+        }
+        m_padsIn.clear();
+    }
+
+    /// @brief Notes from an input_gamepad call with @p args, which answered @p text, whether it
+    ///        plugged a gamepad in or unplugged one, for letGo().
+    void notePad(const QJsonObject &args, const QString &text)
+    {
+        QJsonObject where;
+        if (args.contains(QStringLiteral("window")))
+            where.insert(QStringLiteral("window"), args.value(QStringLiteral("window")));
+        where.insert(QStringLiteral("gamepad"), args.value(QStringLiteral("gamepad")).toInt(0));
+        if (text.startsWith(QLatin1String("Disconnected gamepad"))) {
+            m_padsIn.removeAll(where);
+        } else if ((text.startsWith(QLatin1String("Connected gamepad"))
+                    || text.contains(QLatin1String(", connecting it first in surface")))
+                   && !m_padsIn.contains(where)) {
+            m_padsIn.append(where);
+        }
     }
 
     /// @brief The Runner of @p ctx.
@@ -389,6 +419,8 @@ private:
             if (result.value(QStringLiteral("isError")).toBool()) {
                 answer.insert(QStringLiteral("error"),
                               QStringLiteral("%1: %2").arg(name, output.text));
+            } else if (name == QLatin1StringView("input_gamepad")) {
+                self->notePad(args.object(), output.text);
             }
         } catch (const Exit &e) {
             answer.insert(QStringLiteral("error"), QStringLiteral("%1: %2").arg(name, e.message));
@@ -481,6 +513,7 @@ private:
     std::optional<Client> m_client; ///< See client().
     bool m_started = false; ///< Whether the script started the application and didn't stop it.
     QList<QJsonObject> m_heldIn; ///< The windows where input_keys held keys down.
+    QList<QJsonObject> m_padsIn; ///< The gamepads input_gamepad plugged in, and where.
     std::optional<int> m_endStatus; ///< Set when the script was ended (see end()).
     QString m_endMessage; ///< Printed when it was.
 };

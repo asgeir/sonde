@@ -187,6 +187,9 @@ for [the tour](using.md#the-tour).
   in its own spaces such as world cells, or at places it names; with its frames for
   `window_screenshot`, and its clock in each reply; one without input is for
   screenshots only ([Sonde::Surface](without-qt.md#input-for-a-window-you-draw-sondesurface))
+- **A gamepad for such a window** (`input_gamepad`): buttons by position and sticks and
+  triggers by value, held across calls, plugged in at the first use; an SDL game makes
+  it a virtual gamepad of SDL's own ([a gamepad](without-qt.md#a-gamepad))
 - **A log for code that isn't Qt** (`Sonde::log()`;
   [logging](without-qt.md#logging-sondelog)), and instructions of the
   application's own for an embedded server

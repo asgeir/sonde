@@ -592,6 +592,11 @@ yo"}')");
                       R"(input_keys '{"keys":")" + chords + R"(","repeat":100,"frames":600}')");
     EXPECT_NE(out.find("more than 100000 events and pumps"), std::string::npos) << out;
 
+    // No surface takes gamepads, so there is no input_gamepad (design 0176).
+    out = sondeOutput(name, R"(input_gamepad '{"buttons":"south"}' 2>&1)");
+    EXPECT_NE(out.find("Unknown tool: input_gamepad"), std::string::npos) << out;
+    EXPECT_TRUE(took.empty());
+
     port.removeSurface("main");
     out = callWhilePumping(port, frame, name, R"(input_move '{"x":1,"y":1}')");
     EXPECT_NE(out.find("shows no surface"), std::string::npos) << out;
@@ -741,6 +746,185 @@ TEST(Embedded, ASurfaceWithoutInputIsForScreenshotsOnly)
     EXPECT_EQ(out,
               "No surface takes input; the surfaces are for window_screenshot only: "
               "'cells'\n");
+    server.stop();
+}
+
+TEST(Embedded, ASurfaceTakesGamepads)
+{
+    // Design 0176: a surface that takes gamepads gets input_gamepad's events, one a pump: the
+    // gamepad connected at its first use, buttons by position, axes with their values, held
+    // across calls until released, and unplugged with connect false. A surface that doesn't
+    // take gamepads gets none.
+    const std::string name = socketName("gamepad");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    using Kind = Sonde::InputEvent::Kind;
+    std::vector<Took> took;
+    Sonde::Surface menu;
+    menu.name = "menu";
+    menu.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    std::vector<Sonde::InputEvent> menuTook;
+    menu.input = [&](const Sonde::InputEvent &e) {
+        menuTook.push_back(e);
+        return true;
+    };
+    port.addSurface(menu);
+    Sonde::Surface game;
+    game.name = "game";
+    game.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    game.gamepads = 2;
+    game.input = [&](const Sonde::InputEvent &e) {
+        took.push_back({ frame, e });
+        return true;
+    };
+    port.addSurface(game);
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    std::string out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(out.find("'game' (thread game-loop): 320 × 200 logical pixels, device pixel ratio "
+                       "1; takes 2 gamepads (input_gamepad)"),
+              std::string::npos)
+            << out;
+    EXPECT_EQ(out.find("connected:"), std::string::npos) << out;
+
+    // A press, with no window named: the one surface that takes gamepads. The gamepad is
+    // connected first, a pump before its button; the button stays down 2 pumps.
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"buttons":"south","frames":2}')");
+    EXPECT_NE(out.find("Pressed south on gamepad 0, connecting it first in surface 'game': 3 "
+                       "events over 4 pumps"),
+              std::string::npos)
+            << out;
+    EXPECT_NE(out.find("Connected: gamepad 0 holds nothing (input_gamepad with release lets "
+                       "go, with connect false unplugs)."),
+              std::string::npos)
+            << out;
+    ASSERT_EQ(took.size(), 3U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::GamepadAdded);
+    EXPECT_EQ(took.at(0).event.gamepad, 0);
+    EXPECT_EQ(took.at(1).event.kind, Kind::GamepadDown);
+    EXPECT_EQ(took.at(1).event.gamepadControl, "a"); // SDL's name for the bottom button
+    EXPECT_EQ(took.at(1).frame, took.at(0).frame + 1);
+    EXPECT_EQ(took.at(2).event.kind, Kind::GamepadUp);
+    EXPECT_EQ(took.at(2).event.gamepadControl, "a");
+    EXPECT_EQ(took.at(2).frame, took.at(1).frame + 2);
+
+    // Held across calls: a button and a stick. SDL's names and a binding's "pad:" are taken.
+    took.clear();
+    out = callWhilePumping(
+            port, frame, name,
+            R"(input_gamepad '{"buttons":"pad:b","axes":{"leftx":-0.5},"hold":true}')");
+    EXPECT_NE(out.find("Holding east, left_x -0.50 on gamepad 0 in surface 'game'"),
+              std::string::npos)
+            << out;
+    EXPECT_NE(out.find("Connected: gamepad 0 holds east, left_x -0.50"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::GamepadDown);
+    EXPECT_EQ(took.at(0).event.gamepadControl, "b");
+    EXPECT_EQ(took.at(1).event.kind, Kind::GamepadAxis);
+    EXPECT_EQ(took.at(1).event.gamepadControl, "leftx");
+    EXPECT_DOUBLE_EQ(took.at(1).event.value, -0.5);
+    out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(out.find("connected: gamepad 0 holds east, left_x -0.50"), std::string::npos) << out;
+    // Another tool's reply says so too.
+    out = callWhilePumping(port, frame, name, R"(input_move '{"window":"game","x":1,"y":1}')");
+    EXPECT_NE(out.find("Connected: gamepad 0 holds east, left_x -0.50"), std::string::npos) << out;
+
+    // Releasing one, then the rest.
+    took.clear();
+    out = callWhilePumping(port, frame, name,
+                           R"(input_gamepad '{"axes":{"left_x":0},"release":true}')");
+    EXPECT_NE(out.find("Released left_x on gamepad 0"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 1U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::GamepadAxis);
+    EXPECT_DOUBLE_EQ(took.at(0).event.value, 0);
+    out = callWhilePumping(port, frame, name,
+                           R"(input_gamepad '{"buttons":"south","release":true}')");
+    EXPECT_NE(out.find("'south' isn't held: gamepad 0 holds east"), std::string::npos) << out;
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"release":true}')");
+    EXPECT_NE(out.find("Released east on gamepad 0"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 1U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::GamepadUp);
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"release":true}')");
+    EXPECT_NE(out.find("Gamepad 0 holds nothing to release"), std::string::npos) << out;
+
+    // A trigger, pressed: set, then back to 0.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"axes":{"right_trigger":1}}')");
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(0).event.gamepadControl, "righttrigger");
+    EXPECT_DOUBLE_EQ(took.at(0).event.value, 1);
+    EXPECT_DOUBLE_EQ(took.at(1).event.value, 0);
+
+    // What isn't allowed delivers nothing.
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"buttons":"jump"}')");
+    EXPECT_NE(out.find("'jump' isn't a gamepad button: the buttons are south, east"),
+              std::string::npos)
+            << out;
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"buttons":"left_x"}')");
+    EXPECT_NE(out.find("'left_x' is an axis: give it in axes"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"axes":{"left_x":2}}')");
+    EXPECT_NE(out.find("left_x is from -1 to 1, not 2"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"axes":{"left_trigger":-0.5}}')");
+    EXPECT_NE(out.find("left_trigger is from 0 to 1, not -0.5"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"gamepad":2,"buttons":"south"}')");
+    EXPECT_NE(out.find("gamepad is from 0 to 1: the surface takes 2 gamepads"), std::string::npos)
+            << out;
+    out = callWhilePumping(port, frame, name,
+                           R"(input_gamepad '{"window":"menu","buttons":"south"}')");
+    EXPECT_NE(out.find("Surface 'menu' takes no gamepads. The surfaces that take gamepads are "
+                       "'game'."),
+              std::string::npos)
+            << out;
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"gamepad":1,"release":true}')");
+    EXPECT_NE(out.find("Gamepad 1 isn't connected: it holds nothing"), std::string::npos) << out;
+    EXPECT_TRUE(took.empty());
+
+    // A second gamepad, connected on its own; then unplugged while it holds a button, which is
+    // let go first.
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"gamepad":1,"connect":true}')");
+    EXPECT_NE(out.find("Connected gamepad 1"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"gamepad":1,"connect":true}')");
+    EXPECT_NE(out.find("Gamepad 1 is already connected"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name,
+                           R"(input_gamepad '{"gamepad":1,"buttons":"start","hold":true}')");
+    EXPECT_NE(out.find("gamepad 0 holds nothing; gamepad 1 holds start"), std::string::npos) << out;
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"gamepad":1,"connect":false}')");
+    EXPECT_NE(out.find("Disconnected gamepad 1"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::GamepadUp);
+    EXPECT_EQ(took.at(0).event.gamepadControl, "start");
+    EXPECT_EQ(took.at(1).event.kind, Kind::GamepadRemoved);
+    EXPECT_EQ(took.at(1).event.gamepad, 1);
+    out = callWhilePumping(port, frame, name, R"(input_gamepad '{"connect":false}')");
+    out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_EQ(out.find("connected:"), std::string::npos) << out;
+
+    // A repro script unplugs, at its end, the gamepads it plugged in, letting go first.
+    const QString script = QDir::temp().filePath(
+            QStringLiteral("sonde-gamepad-%1.js").arg(QCoreApplication::applicationPid()));
+    {
+        QFile f(script);
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(R"(input_gamepad({ buttons: "north", hold: true });)"
+                "\n");
+    }
+    took.clear();
+    out = callWhilePumping(port, frame, name, "run \"" + script.toStdString() + "\" 2>&1");
+    QFile::remove(script);
+    ASSERT_EQ(took.size(), 4U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::GamepadAdded);
+    EXPECT_EQ(took.at(1).event.kind, Kind::GamepadDown);
+    EXPECT_EQ(took.at(2).event.kind, Kind::GamepadUp);
+    EXPECT_EQ(took.at(2).event.gamepadControl, "y");
+    EXPECT_EQ(took.at(3).event.kind, Kind::GamepadRemoved);
+
+    for (const Sonde::InputEvent &e : menuTook)
+        EXPECT_NE(e.kind, Kind::GamepadAdded); // only the move went to the other surface
     server.stop();
 }
 

@@ -205,6 +205,8 @@ TEST_F(GuiTest, DocsListEveryToolAndNoOther)
         registered.insert(t.toObject().value(QStringLiteral("name")).toString());
     // Listed only once the process has taken a timing mark, which this one hasn't (0068).
     registered.insert(QStringLiteral("mark_read"));
+    // Listed only where a surface takes gamepads, which a Qt application has none of (0176).
+    registered.insert(QStringLiteral("input_gamepad"));
 
     /// @brief A tool table: its file, its header line, and the column of tool names.
     struct Table

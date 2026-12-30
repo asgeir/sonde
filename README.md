@@ -220,7 +220,7 @@ an application can leave out what it doesn't use (see
 | `layout` | `layout_explain`, `layout_overflow` |
 | `model` | `model_read`, `model_locate` |
 | `action` | `action_list` |
-| `input` | `input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text` |
+| `input` | `input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`, `input_text`; `input_gamepad` on a [surface](docs/guide/without-qt.md#a-gamepad) that takes gamepads |
 | `state` | `state_wait`, `state_snapshot`, `state_diff`, `state_record` |
 | `signal` | `signal_watch`, `signal_unwatch`, `signal_trace_start`, `signal_trace_stop` |
 | `event` | `event_read`, `event_wait` |

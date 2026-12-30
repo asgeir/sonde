@@ -662,6 +662,7 @@ Values PortState::cachedValues(std::uint64_t id)
 
 void PortState::addSurface(Surface surface)
 {
+    const bool takesGamepads = surface.gamepads > 0 && surface.input;
     {
         const std::scoped_lock lock(mutex);
         const auto same = std::find_if(surfaces.begin(), surfaces.end(),
@@ -672,7 +673,7 @@ void PortState::addSurface(Surface surface)
             surfaces.push_back(std::move(surface));
         }
     }
-    portHasSurface();
+    portHasSurface(takesGamepads);
 }
 
 void PortState::removeSurface(const std::string &surfaceName)
@@ -697,13 +698,13 @@ std::vector<std::string> PortState::surfaceNames()
     return names;
 }
 
-std::vector<std::pair<std::string, bool>> PortState::surfaceInputs()
+std::vector<PortState::SurfaceInputs> PortState::surfaceInputs()
 {
     const std::scoped_lock lock(mutex);
-    std::vector<std::pair<std::string, bool>> out;
+    std::vector<SurfaceInputs> out;
     out.reserve(surfaces.size());
     for (const Surface &s : surfaces)
-        out.emplace_back(s.name, static_cast<bool>(s.input));
+        out.push_back({ s.name, static_cast<bool>(s.input), s.input ? s.gamepads : 0 });
     return out;
 }
 

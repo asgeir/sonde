@@ -201,7 +201,7 @@ build/sonde --local ps-server model_read '{"object":"clients","compact":true}' -
 
 A game, or anything else that draws its own window without Qt GUI, can take Sonde's input
 tools (`input_click`, `input_move`, `input_drag`, `input_scroll`, `input_keys`,
-`input_text`) and `window_list`, as a Qt application does. Give its thread port a surface: a name, its size in logical pixels,
+`input_text`, and `input_gamepad` for a [gamepad](#a-gamepad)) and `window_list`, as a Qt application does. Give its thread port a surface: a name, its size in logical pixels,
 and a function that takes an input event into the application's own input handling
 (design 0158). An SDL game pushes it onto SDL's queue, so it reaches the game, and Dear
 ImGui, as a real mouse's would:
@@ -327,6 +327,81 @@ modifier is set in every later event's modifiers. Every input tool's reply ends 
 keys don't repeat: a game that reads key state, as most do, sees them down until they go
 ([design 0163](../design/0163-keys-held-down.md)). They are let go when the surface is
 removed, and at the end of a `sonde run` script.
+
+#### A gamepad
+
+A surface that sets `gamepads`, how many gamepads it takes, gets `input_gamepad` too
+([design 0176](../design/0176-gamepad-input-for-a-surface.md)). It presses buttons and
+moves sticks and triggers, one event a pump, and the first use plugs the gamepad in. Its
+events have the kinds `GamepadAdded`, `GamepadRemoved`, `GamepadDown`, `GamepadUp` and
+`GamepadAxis`, with the gamepad's number in `gamepad`, the control in `gamepadControl` as
+`SDL_GetGamepadButtonFromString()` and `SDL_GetGamepadAxisFromString()` take it, and an
+axis's value in `value`: -1 to 1 for a stick, right and down positive, and 0 to 1 for a
+trigger. A surface without `gamepads` never gets them.
+
+An SDL game turns them into a virtual gamepad of SDL's own. SDL then sends the gamepad
+events itself at its next `SDL_PollEvent()`, and `SDL_GetGamepadButton()` and
+`SDL_GetGamepadAxis()` read them, so the game can't tell it from a real one; a pushed
+event, as for the mouse and keys, would change no state and name no gamepad SDL knows. Add
+these cases to the input function above:
+
+```cpp
+std::array<SDL_Joystick *, 1> pads{};   // one for each of surface.gamepads
+surface.gamepads = int(pads.size());
+...
+    case Sonde::InputEvent::Kind::GamepadAdded: {
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;   // SDL maps it as a gamepad itself
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        desc.name = "Sonde gamepad";
+        pads.at(e.gamepad) = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&desc));
+        return pads.at(e.gamepad) != nullptr;
+    }
+    case Sonde::InputEvent::Kind::GamepadRemoved: {
+        const SDL_JoystickID id = SDL_GetJoystickID(pads.at(e.gamepad));
+        SDL_CloseJoystick(pads.at(e.gamepad));
+        pads.at(e.gamepad) = nullptr;
+        return SDL_DetachVirtualJoystick(id);
+    }
+    case Sonde::InputEvent::Kind::GamepadDown:
+    case Sonde::InputEvent::Kind::GamepadUp:
+        return SDL_SetJoystickVirtualButton(
+                pads.at(e.gamepad), SDL_GetGamepadButtonFromString(e.gamepadControl.c_str()),
+                e.kind == Sonde::InputEvent::Kind::GamepadDown);
+    case Sonde::InputEvent::Kind::GamepadAxis: {
+        const SDL_GamepadAxis axis = SDL_GetGamepadAxisFromString(e.gamepadControl.c_str());
+        const bool trigger = axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER
+                || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+        // A stick from -32767 to 32767; a trigger, on the joystick, from -32768 at rest.
+        const double v = trigger ? -32768 + e.value * 65535 : e.value * 32767;
+        return SDL_SetJoystickVirtualAxis(pads.at(e.gamepad), axis, Sint16(v));
+    }
+```
+
+The buttons are named by where they are, as SDL's `SDL_GamepadButton` names them: `south`,
+`east`, `west`, `north`, `back`, `guide`, `start`, `left_stick`, `right_stick`,
+`left_shoulder`, `right_shoulder`, `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`, and
+the rarer ones; the axes are `left_x`, `left_y`, `right_x`, `right_y`, `left_trigger` and
+`right_trigger`. SDL's own names (`a`, `leftx`) and a binding's (`pad:south`) are taken too.
+`south` is A on an Xbox pad and B on a Nintendo one: what a binding means is the position.
+
+```bash
+sonde --local mote input_gamepad '{"buttons":"south","axes":{"left_x":-1},"hold":true}'
+```
+
+```text
+Holding south, left_x -1.00 on gamepad 0, connecting it first in surface 'main': 3 events over 3 pumps of its thread. The application took each. Sonde can't see where in the application an event went: check its effect in the surface's port objects. Connected: gamepad 0 holds south, left_x -1.00 (input_gamepad with release lets go, with connect false unplugs).
+```
+
+Without `hold`, the call lets go after `frames` pumps (1 by default): buttons up and axes
+back to 0, in the reverse order. With it, they stay, as `input_keys` holds keys, until
+`"release": true` lets go of the controls given, or of all without any. `gamepad` picks
+one, from 0. A gamepad stays plugged in until `"connect": false`, which lets go of what it
+holds first, or until the surface goes; `"connect": true` alone plugs it in. Every input
+tool's reply says which gamepads are connected and what they hold, and so does
+`window_list`. A `sonde run` script unplugs, at its end, the gamepads it plugged in.
 
 #### Aiming in the game's own terms
 

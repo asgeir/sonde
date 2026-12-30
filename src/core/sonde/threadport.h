@@ -179,6 +179,13 @@ struct InputEvent
         KeyDown, ///< key went down.
         KeyUp, ///< key went up.
         Text, ///< text was typed, as a text-input event (SDL_EVENT_TEXT_INPUT) carries it.
+        /// @brief Gamepad @p gamepad was plugged in. Only to a surface that takes gamepads
+        ///        (Surface::gamepads), as are the other gamepad kinds (design 0176).
+        GamepadAdded,
+        GamepadRemoved, ///< Gamepad @p gamepad was unplugged.
+        GamepadDown, ///< Button @p gamepadControl of gamepad @p gamepad went down.
+        GamepadUp, ///< Button @p gamepadControl of gamepad @p gamepad went up.
+        GamepadAxis, ///< Axis @p gamepadControl of gamepad @p gamepad moved to @p value.
     };
     Kind kind = Kind::Move; ///< What happened.
     double x = 0; ///< Logical pixels from the surface's left edge.
@@ -198,6 +205,17 @@ struct InputEvent
     bool control = false; ///< Whether Ctrl is held.
     bool alt = false; ///< Whether Alt (Option) is held.
     bool meta = false; ///< Whether Meta (Command, the Windows key) is held.
+    /// @brief The gamepad kinds: which gamepad, from 0 to Surface::gamepads - 1.
+    int gamepad = 0;
+    /// @brief GamepadDown, GamepadUp, GamepadAxis: the button or axis, as
+    ///        SDL_GetGamepadButtonFromString() and SDL_GetGamepadAxisFromString() take it:
+    ///        "a" (the bottom face button), "b" (right), "x" (left), "y" (top), "start",
+    ///        "dpup", "leftshoulder", ...; "leftx", "lefty", "rightx", "righty",
+    ///        "lefttrigger", "righttrigger".
+    std::string gamepadControl = { };
+    /// @brief GamepadAxis: a stick's position, -1 to 1 (right and down positive), or a
+    ///        trigger's, 0 to 1.
+    double value = 0;
 };
 
 /// @brief A Surface's size: logical pixels, which events and screenshots count in, and how
@@ -274,6 +292,9 @@ struct Surface
     /// @brief Optional: the application's own clock now, such as its frame and tick; an
     ///        input's reply gives it at the first event and at the last.
     std::function<Values()> now = { };
+    /// @brief Optional: how many gamepads it takes. Above 0, input_gamepad gives it the
+    ///        gamepad kinds of InputEvent, which input() must then handle (design 0176).
+    int gamepads = 0;
 };
 
 /// @brief A way into a thread without an event loop (design 0062). Made on the thread, which
