@@ -325,6 +325,11 @@ D1 B and C, D2 B and C, D3 B and C, D4 B and C, D5 B and C, D6 B, above.
   game that pumps just before it polls, as the guide says to: SDL queues a pushed event for
   the next `SDL_PollEvent()` ([rough edges](../rough-edges.md)). The extra pump counts as a
   step, so a thread that stops before it fails the call as before.
+- **A late read is no failure,** in "Fix what the 1.31.0 review found" (2026-12-30). The
+  release review found that the extra pump made a thread that stops just after the last
+  event fail the call, saying events were dropped, and let go of a key it held, though
+  every event had been delivered. Now, when only the read is late, the call is answered
+  without it, saying so, and what it holds stays held.
 
 ## Open questions
 
