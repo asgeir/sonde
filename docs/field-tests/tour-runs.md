@@ -563,6 +563,48 @@ Reported again, and left as they are: the stall replies' size (`app_status` 13.4
 `event_wait` 11.9 kB), the size hints in `state_diff`, which ranks nothing, the `Logged:`
 order ([0131](../design/0131-what-an-input-logged.md)), and a recorded step's `cell_click`.
 
+## Run 15: Sonde 1.31.0, after run 14's fixes
+
+It gave every chapter, with no tool errors, in 17 exchanges and 11.4 minutes, for $1.61,
+and the guide stopped the application at the end. What run 14's fixes were for held:
+- **Chapter 8's count came from the chart:** the guide said it "ends at the item count,
+  33", and the user read 33.
+- **Whose items were whose:** the guide called Tamarind and Yuzu its own and Durian the
+  user's.
+- **Chapter 7's Reset dial** was explained before the user's turn, and the user saw it
+  leave the slider where it was.
+- **Chapter 11's check removed "Test berry",** an item the guide added for it. The bug had
+  already removed Apple, when the user tried Remove; the guide put it back.
+
+The report counted four of chapter 7's calls as left out. They weren't: the user asked to
+try the slider first, so the guide handed over before dragging, and left out its own drag,
+Reset dial and `object_set`, as `TOUR.md` says.
+
+What it found, checked in the transcripts and the trace:
+- **Chapter 4's trace began after the message's timer had fired:** the timer starts when
+  Kumquat is added, and `event_wait`, `signal_unwatch` and `signal_trace_start` took more
+  than its three seconds. The guide said the trace ended before it, which wasn't what
+  happened.
+- **Chapter 8's recording began at 4 items done:** the click on "Process all" answers only
+  after chapter 9's second-long freeze, while the worker has started.
+- **Chapter 9's ongoing stall came at 2.0 s;** `TOUR.md` said about three.
+- **Chapter 9's check of the user's clicks came before they named them:** the `handover`
+  event came first, and the guide said it couldn't tell. Their recorded steps clicked rows
+  21, 23 and 25, and the user named Papaya, Pear and Plum afterwards.
+
+All four are fixed in `TOUR.md` in "Write up tour run 15" (2026-12-30), which no run has
+tried yet.
+
+From the guide's feedback on Sonde's replies, checked afterwards:
+- **`isActiveWindow true -> false` in almost every input's `Changed:`** (30 replies; also in
+  runs 13 and 14, never `false -> true`): Sonde's own doing. The keyboard tools make the
+  window active inside Qt for the call
+  ([0079](../design/0079-activating-a-window-inside-qt.md)), and the change is read across
+  that. Recorded in [rough edges](../rough-edges.md).
+
+Reported again, and left as they are: the stall replies' size (`app_status` 11.3 kB,
+`event_wait` 9.9 kB), and size hints in `state_diff`, which ranks nothing.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,

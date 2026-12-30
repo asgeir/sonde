@@ -155,11 +155,12 @@ waiting for the result rather than sleeping.
   snapshot gave)
 - `signal_watch {"object": "items", "signal": "itemAdded"}`, `input_text {"object":
   "nameEdit", "text": "Kumquat\n"}`, then `event_wait {"sources": ["signals"],
-  "sinceSequence": N, "timeoutMs": 2000}` with the `lastSequence` the watch gave; then
-  `signal_unwatch {"watch": W}`
-- `signal_trace_start {"object": "tourWindow"}`, `input_click {"object": "addButton"}`,
-  then `signal_trace_stop {"trace": T}`, no sooner than three seconds after Kumquat was
-  added, so the message's timer is in the trace
+  "sinceSequence": N, "timeoutMs": 2000}` with the `lastSequence` the watch gave
+- At once, in the same turn: `signal_trace_start {"object": "tourWindow"}`, `input_click
+  {"object": "addButton"}`, then `signal_trace_stop {"trace": T}`, no sooner than three
+  seconds after Kumquat was added, so the message's timer is in the trace. The timer starts
+  when Kumquat is added: a call in between can let it fire before the trace begins
+- `signal_unwatch {"watch": W}`
 
 **Point out:**
 - The diff lists the properties that changed, with their old and new values: the details
@@ -172,8 +173,8 @@ waiting for the result rather than sleeping.
   that it is refused, and why. A signal emitted inside the
   click's handler is indented under `clicked`: the status bar's message, here. A `QTimer`'s
   `timeout()` and an empty `messageChanged` aren't the click's: they are the message about
-  Kumquat going away after its three seconds. If the trace ended before them, say that it
-  did, rather than describe them.
+  Kumquat going away after its three seconds. If they aren't in the trace, because it began
+  after the timer fired or ended before it, say which, rather than describe them.
 
 **Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
 [What fired?](../../docs/guide/tools.md#what-fired-signal_trace_start)
@@ -284,7 +285,9 @@ own.
   it to where they see all of it, and to say when they are watching it. Nothing you write
   reaches them in time if you click in the same turn
 - `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
-  "items"}, "series": ["items.done"], "durationMs": 3000}`
+  "items"}, "series": ["items.done"], "durationMs": 3000}`. The click answers only after
+  the second-long freeze of chapter 9, while the worker has begun, so the recording starts
+  a few items in: say where it starts, not that it shows the run from 0
 - `window_screenshot {"window": W}`, to see the chart yourself: once the recording has
   answered, not alongside it, or it shows the chart before the climb. The run takes about
   ten seconds, so it has ended by the time the user reads you: say what the screenshot
@@ -335,7 +338,7 @@ another thread.
   duration still shows.
 - `processor` lives on the thread `tour-worker`. Sonde reads it on that thread, and says
   so.
-- A stall that lasts gives two events: one after about three seconds with `"ongoing": true`,
+- A stall that lasts gives two events: one after about two seconds with `"ongoing": true`,
   while the window is still frozen, and one when it ends. Calls that need the main thread
   wait between them.
 - The clicks made during the freeze aren't lost: Qt handles them once it ends, and the last
@@ -357,7 +360,8 @@ until the freeze ends: Qt keeps them, and the window answers them then. Then:
   they did: with N, as they may have handed it back already
 - `object_inspect {"object": "selectedName", "properties": ["text"]}`: the last row they clicked.
   If it isn't one of the rows they say they clicked, say so, and don't claim that it shows
-  the clicks were kept
+  the clicks were kept. If they haven't said yet, read the rows their recorded steps
+  clicked with `model_read`, and compare with those, saying that you did
 
 **Guide:** [Stack samples](../../docs/guide/tools.md#where-the-main-thread-was-stack-samples),
 [A stall on purpose](../../docs/guide/tools.md#a-stall-on-purpose-app_freeze) and
