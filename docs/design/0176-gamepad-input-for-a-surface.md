@@ -278,7 +278,10 @@ All in "Give a surface a gamepad (0176)" (2026-12-30).
   already connected, and `release` when it holds nothing, fail and say so, rather than
   deliver nothing; `connect: false` takes no buttons, axes, `hold` or `release`.
 - **A delivery given up** lets go of the buttons and axes it held, as for keys, but leaves
-  its gamepad connected.
+  its gamepad connected. The 1.31.0 review found that it could forget the gamepad was
+  connected when the thread pumped again just as the delivery was given up, so that the
+  next call plugged it in a second time; fixed in "Fix what the 1.31.0 review found"
+  (2026-12-30).
 - **A repro script** unplugs only the gamepads whose replies said they were plugged in by
   it, and forgets one it unplugged itself.
 - **Checked in an SDL 3.4 program** with the guide's code: `SDL_EVENT_GAMEPAD_ADDED`, button

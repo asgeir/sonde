@@ -25,7 +25,8 @@ documents in [docs/design/](docs/design/README.md) say why.
 - **A surface input's "Changed" now includes the last event's effect.** What an input
   changed in the port's objects was read in the same pump as its last event, before a game
   that polls its events after `pump()` had handled it, so a release or an axis's new value
-  was missing. It is now read in the next pump
+  was missing. It is now read in the next pump, or left out if the thread doesn't pump
+  again within the time limit
   ([without-qt.md](docs/guide/without-qt.md#seeing-it-and-when-it-happened)).
 
 - **A slow port method is no longer reported as failed after 5 s.** A request that a

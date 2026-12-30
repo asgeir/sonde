@@ -1022,6 +1022,65 @@ TEST(Embedded, ASurfaceWhoseThreadStopsGetsNoMoreEvents)
     server.stop();
 }
 
+TEST(Embedded, ASurfaceWhoseThreadStopsAfterTheLastEventIsAnswered)
+{
+    // A loop that stops pumping just after the last event, as one that loads a level on that
+    // key would: every event was delivered, so the call is answered after the time limit,
+    // without what changed, and the key it held stays held, rather than given up.
+    const std::string name = socketName("stalledlast");
+    Sonde::ThreadPort port("game-loop");
+    std::vector<Sonde::InputEvent> took;
+    Sonde::Surface surface;
+    surface.name = "main";
+    surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    surface.input = [&](const Sonde::InputEvent &e) {
+        took.push_back(e);
+        return true;
+    };
+    port.addSurface(surface);
+    port.addObject({ "Game", "game", [&took] {
+                        return Sonde::Values{ { "events", static_cast<int>(took.size()) } };
+                    } });
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    std::atomic<bool> done{ false };
+    std::string out;
+    std::thread call([&] {
+        out = sondeOutput(name, R"(input_keys '{"keys":"w","hold":true}')");
+        done.store(true);
+    });
+    while (took.empty()) { // the key down, the only event
+        port.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    call.join(); // without another pump
+    EXPECT_TRUE(done.load());
+    EXPECT_EQ(out.find("didn't pump"), std::string::npos) << out;
+    EXPECT_NE(out.find("Keys still held: W (input_keys with release lets go)."), std::string::npos)
+            << out;
+    EXPECT_NE(out.find("What changed in thread game-loop's port objects isn't known: it hasn't "
+                       "pumped since the last event."),
+              std::string::npos)
+            << out;
+    for (int i = 0; i < 10; ++i)
+        port.pump();
+    ASSERT_EQ(took.size(), 1U); // not let up
+    EXPECT_EQ(took.at(0).kind, Sonde::InputEvent::Kind::KeyDown);
+
+    // The key is still held, and the surface is free.
+    int frame = 0;
+    const std::string listed = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(listed.find("keys held: W"), std::string::npos) << listed;
+    const std::string released =
+            callWhilePumping(port, frame, name, R"(input_keys '{"release":true}')");
+    EXPECT_NE(released.find("The application took each"), std::string::npos) << released;
+    ASSERT_EQ(took.size(), 2U);
+    EXPECT_EQ(took.at(1).kind, Sonde::InputEvent::Kind::KeyUp);
+    server.stop();
+}
+
 TEST(Embedded, DoesNothingWithoutAPlaceToListen)
 {
 #if defined(_WIN32)

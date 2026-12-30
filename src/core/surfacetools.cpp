@@ -417,6 +417,9 @@ struct Delivery
     ///        delivery given up releases (on the port's thread).
     std::vector<InputEvent> held;
     std::size_t started = 0; ///< Steps started on the port's thread.
+    /// @brief The thread didn't pump for the read after the last event in time: the call was
+    ///        answered without it, and the read doesn't run.
+    bool readSkipped = false;
     std::vector<StepDone> done; ///< Steps finished, with their events.
     std::optional<QString> failed; ///< Why it stopped before the last step.
 };
@@ -1565,7 +1568,14 @@ bool startStep(PortState &port, const std::string &surface, Delivery &delivery)
             ++delivery.started;
             return true;
         }
-        givenUp = std::exchange(delivery.held, { });
+        givenUp = delivery.held;
+        // A gamepad stays connected (design 0176), and forgetHeld() reads which from here,
+        // whether it runs before this or after.
+        delivery.held.erase(std::remove_if(delivery.held.begin(), delivery.held.end(),
+                                           [](const InputEvent &e) {
+                                               return e.kind != InputEvent::Kind::GamepadAdded;
+                                           }),
+                            delivery.held.end());
     }
     letGo(port, surface, givenUp);
     return false;
@@ -1641,6 +1651,11 @@ void readAfter(const std::shared_ptr<PortState> &port, const std::string &surfac
     const bool posted = port->post({ [=] {
                                         if (!startStep(*port, surface, *delivery))
                                             return;
+                                        {
+                                            const std::scoped_lock lock(delivery->mutex);
+                                            if (delivery->readSkipped)
+                                                return; // answered without it
+                                        }
                                         auto read = port->readAll();
                                         {
                                             const std::scoped_lock lock(delivery->mutex);
@@ -1798,44 +1813,70 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
                         .arg(p);
     }
     // A port with no objects has nothing to say changed or didn't.
-    if (delivery.before && delivery.after && !(delivery.before->empty() && delivery.after->empty()))
+    if (delivery.before && delivery.after
+        && !(delivery.before->empty() && delivery.after->empty())) {
         text += changesText(*delivery.before, *delivery.after, thread);
+    } else if (delivery.readSkipped && delivery.before && !delivery.before->empty()) {
+        text += QStringLiteral("\nWhat changed in thread %1's port objects isn't known: it "
+                               "hasn't pumped since the last event.")
+                        .arg(thread);
+    }
     text += events.report().text;
     return failed ? ToolResult::error(text) : ToolResult::text(text);
 }
 
+/// @brief What watchDelivery() does when it stops: @p forget what is held and @p unclaim the
+///        surface, for a delivery given up; or call @p finished, when only the read after the
+///        last event is late.
+struct WatchEnds
+{
+    std::function<void()> forget; ///< See forgetHeld().
+    std::function<void()> unclaim; ///< Gives the surface back.
+    std::function<void()> finished; ///< Answers the call, as the delivery's end does.
+};
+
 /// @brief Gives up @p delivery for @p call when a whole @p limit passes with no step of it
-///        started, as for a thread that stops pumping; then @p unclaim. Server's thread.
+///        started, as for a thread that stops pumping, with @p ends. If every event was
+///        delivered, and only the read after the last is late, the call is answered without
+///        it instead: nothing was dropped, and what is held stays held. Server's thread.
 void watchDelivery(const ToolCall &call, const std::shared_ptr<Delivery> &delivery,
                    std::chrono::milliseconds limit, const QString &surface, const QString &thread,
-                   const std::function<void()> &forget, const std::function<void()> &unclaim)
+                   const WatchEnds &ends)
 {
     if (limit <= std::chrono::milliseconds::zero())
         return;
     const auto check = std::make_shared<std::function<void(std::size_t)>>();
     // It goes on after a call that was cancelled, which still holds the surface.
-    *check = [call, delivery, limit, surface, thread, forget, unclaim, weak = std::weak_ptr(check),
+    *check = [call, delivery, limit, surface, thread, ends, weak = std::weak_ptr(check),
               context = QPointer<const QObject>(call.context())](std::size_t before) {
         if (!context)
             return;
         std::size_t now = 0;
+        bool readLate = false;
         {
             const std::scoped_lock lock(delivery->mutex);
             if (delivery->over)
                 return;
             now = delivery->started;
-            if (now == before) {
+            readLate = now == before && now >= delivery->steps.size();
+            if (readLate) {
+                delivery->readSkipped = true;
+            } else if (now == before) {
                 delivery->abandoned = true;
                 delivery->over = true;
             }
+        }
+        if (readLate) {
+            ends.finished();
+            return;
         }
         if (now != before) {
             // The timer holds the check until it fires: the check holds only itself weakly.
             QTimer::singleShot(limit, context, [c = weak.lock(), now] { (*c)(now); });
             return;
         }
-        forget();
-        unclaim();
+        ends.forget();
+        ends.unclaim();
         if (call.isFinished())
             return;
         call.fail(QStringLiteral("Thread %1, which shows surface '%2', didn't pump its port "
@@ -1845,8 +1886,7 @@ void watchDelivery(const ToolCall &call, const std::shared_ptr<Delivery> &delive
                                  "next pump.")
                           .arg(thread, surface)
                           .arg(static_cast<double>(limit.count()) / 1000.0, 0, 'f', 1)
-                          // The pump after the last event, which reads what changed, is no event.
-                          .arg(std::min(now, delivery->steps.size())));
+                          .arg(now));
     };
     QTimer::singleShot(limit, call.context(), [check] { (*check)(0); });
 }
@@ -1999,8 +2039,8 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
         const auto forget = forgetHeld(port, name, keys, pads, delivery);
         const auto home = ServerPrivate::get(&server)->homeLink;
         runStep(found->port, found->name, plan, 0, delivery, home, finished);
-        watchDelivery(call, delivery, server.limits().guiResponseTimeout, surface, thread, forget,
-                      unclaim);
+        watchDelivery(call, delivery, server.limits().guiResponseTimeout, surface, thread,
+                      { forget, unclaim, finished });
     };
 }
 
