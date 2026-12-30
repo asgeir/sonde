@@ -16,17 +16,14 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-29: the input tools can't send a gamepad.** From Mote's list: the roguelike's
-  actions (Mote's design 0045) bind gamepad buttons, sticks and triggers as well as keys,
-  but `InputEvent` has only the kinds Move, Press, Release, Wheel, KeyDown, KeyUp and Text,
-  so `input_keys` and `input_click` reach the keyboard and mouse bindings and nothing
-  drives `pad:south`, `pad:left_x`, or a gamepad plugged in or out. Mote's workaround is
-  methods of its own that hold an action rather than a control: they show what the game
-  does with a gamepad's input, but not that SDL's gamepad events reach the actions. A fix
-  needs a design, as it adds to the public API: `InputEvent` kinds for a gamepad's buttons
-  and axes, and for one added and removed, which an embedding application turns into SDL's
-  gamepad events as it does keys; and how a stick held over time is sent.
-  Designed in [0176](design/0176-gamepad-input-for-a-surface.md).
+- **2026-12-30: a surface input's "Changed" misses the last event's effect.** Checking
+  0176's guide code in an SDL program, `sonde --local padcheck input_gamepad
+  '{"buttons":"south","axes":{"left_x":-1,"right_trigger":1},"hold":true}'` said
+  `game.right_trigger: 0 (new)`, though the game read 32767 a frame later. Sonde reads the
+  port's objects "after the last event" in the same pump that delivers it, and a game that
+  pumps just before it polls its events, as the guide says to, hasn't seen that event yet:
+  SDL applies it at the next `SDL_PollEvent()`. The same holds for a pushed key or click.
+  A fix: read the objects after one more pump, so the reply waits a frame longer.
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
@@ -63,6 +60,18 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-29: the input tools can't send a gamepad.** From Mote's list: the roguelike's
+  actions (Mote's design 0045) bind gamepad buttons, sticks and triggers as well as keys,
+  but `InputEvent` has only the kinds Move, Press, Release, Wheel, KeyDown, KeyUp and Text,
+  so `input_keys` and `input_click` reach the keyboard and mouse bindings and nothing
+  drives `pad:south`, `pad:left_x`, or a gamepad plugged in or out. Mote's workaround is
+  methods of its own that hold an action rather than a control: they show what the game
+  does with a gamepad's input, but not that SDL's gamepad events reach the actions. A fix
+  needs a design, as it adds to the public API: `InputEvent` kinds for a gamepad's buttons
+  and axes, and for one added and removed, which an embedding application turns into SDL's
+  gamepad events as it does keys; and how a stick held over time is sent.
+  Fixed by design [0176](design/0176-gamepad-input-for-a-surface.md), in "Give a surface a
+  gamepad (0176)" (2026-12-30): `input_gamepad`, and a virtual SDL gamepad in the guide.
 - **2026-12-29: a port method seems to return one value, not a record.** From Mote's
   list: the `saves` object's `write(name)` would say how big the save was and how long it
   took, and returns the text "3956947 bytes in 230.0 ms", as Mote read `Value`, which holds

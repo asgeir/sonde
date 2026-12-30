@@ -266,6 +266,7 @@ Every tool, in one line each:
 | `input_scroll` | Turn the mouse wheel |
 | `input_keys` | Press keys or shortcuts, e.g. `Return`, `Ctrl+S`, `Ctrl+K, Ctrl+C`; hold keys down with `hold` |
 | `input_text` | Type a string |
+| `input_gamepad` | Press a gamepad's buttons and move its sticks and triggers; only on a [surface](without-qt.md#a-gamepad) that takes gamepads, listed once one does |
 | `ui_open` | Open a window of the agent's own, written in QML and bound to live application objects (Sonde::Quick; see [QML windows](qml-windows.md)) |
 | `ui_close` | Close such a window |
 | `ui_template_list` | List the saved QML windows and components, or read one (see [templates](qml-windows.md#saved-windows-templates)) |

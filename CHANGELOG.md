@@ -12,6 +12,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   `start({ args, build })`. `sonde start` prints the command it started, and `sonde status`
   says what the running copy was started with
   ([agent-loop.md](docs/guide/agent-loop.md#2-describe-the-application-to-sonde)).
+- **A gamepad for a surface: `input_gamepad`.** A `Sonde::Surface` that sets `gamepads`
+  gets five new kinds of `InputEvent` (a gamepad added and removed, a button down and up,
+  an axis's value), and the tool that sends them: buttons by position (`south`,
+  `left_shoulder`), sticks and triggers by value, one event a pump, held across calls with
+  `hold` as `input_keys` holds keys, and plugged in at the first use. The guide's SDL
+  example turns them into a virtual gamepad of SDL's own, so the game sees real gamepad
+  events and state ([without-qt.md](docs/guide/without-qt.md#a-gamepad)).
 
 ### Fixed
 

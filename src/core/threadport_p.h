@@ -152,9 +152,15 @@ public:
     void removeSurface(const std::string &name);
     /// @brief The names of its surfaces, in the order added. Any thread.
     std::vector<std::string> surfaceNames();
-    /// @brief Its surfaces' names, in the order added, each with whether it has an input
-    ///        function (design 0169). Any thread.
-    std::vector<std::pair<std::string, bool>> surfaceInputs();
+    /// @brief What the tools need to know of a surface to find it.
+    struct SurfaceInputs
+    {
+        std::string name; ///< Its name.
+        bool input = false; ///< It has an input function (design 0169).
+        int gamepads = 0; ///< How many gamepads it takes (design 0176).
+    };
+    /// @brief Its surfaces, in the order added, each with what it takes. Any thread.
+    std::vector<SurfaceInputs> surfaceInputs();
     /// @brief How a call of a surface's function went.
     struct SurfaceCall
     {
@@ -327,8 +333,8 @@ void readPortObjects(const QList<QPointer<QObject>> &standIns, const Server &ser
 ///        give it rows (design 0102). Any thread.
 void portObjectHasRows();
 /// @brief Notes that a port has a surface: the input tools appear where Qt GUI's don't
-///        (design 0158). Any thread.
-void portHasSurface();
+///        (design 0158), and input_gamepad if it @p takesGamepads (design 0176). Any thread.
+void portHasSurface(bool takesGamepads);
 /// @brief The live ports that have a surface, in the order made (design 0158). Any thread.
 std::vector<std::shared_ptr<PortState>> portsWithSurfaces();
 

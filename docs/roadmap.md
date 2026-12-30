@@ -11,9 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **Gamepad input for a surface**
-  ([0176](design/0176-gamepad-input-for-a-surface.md)): `input_gamepad`, for a surface
-  that takes gamepads, from Mote's [rough edges](rough-edges.md#open).
+Nothing: the next item is below.
 
 ## Next
 

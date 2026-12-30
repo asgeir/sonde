@@ -33,25 +33,29 @@ namespace Sonde::Detail {
 
 namespace {
 
-/// @brief Whether a port has had a surface, and what waits for one; process-wide.
+/// @brief Whether a port has had a surface, or one that takes gamepads, and what waits for
+///        one; process-wide.
 struct SurfacesSeen
 {
     std::mutex mutex; ///< Guards what follows.
-    bool seen = false; ///< A surface has been added.
-    std::vector<std::function<void()>> waiting; ///< Called at the first surface.
+    bool seen = false; ///< Such a surface has been added.
+    std::vector<std::function<void()>> waiting; ///< Called at the first.
 };
 
-/// @brief The process's SurfacesSeen. Never destroyed: a surface may be added during exit.
-SurfacesSeen &surfacesSeen()
+/// @brief The process's SurfacesSeen, for any surface or, with @p gamepads, for one that
+///        takes gamepads (design 0176). Never destroyed: a surface may be added during exit.
+SurfacesSeen &surfacesSeen(bool gamepads)
 {
-    static auto *s = new SurfacesSeen;
-    return *s;
+    static auto *any = new SurfacesSeen;
+    static auto *pads = new SurfacesSeen;
+    return gamepads ? *pads : *any;
 }
 
-/// @brief Calls @p callback at the first surface, or now if there has been one.
-void whenSurface(std::function<void()> callback)
+/// @brief Calls @p callback at the first surface, or the first that takes gamepads with
+///        @p gamepads, or now if there has been one.
+void whenSurface(bool gamepads, std::function<void()> callback)
 {
-    SurfacesSeen &s = surfacesSeen();
+    SurfacesSeen &s = surfacesSeen(gamepads);
     {
         const std::scoped_lock lock(s.mutex);
         if (!s.seen) {
@@ -68,6 +72,7 @@ struct Found
     std::shared_ptr<PortState> port; ///< The port it is on.
     std::string name; ///< Its name.
     bool takesInput = false; ///< Whether it has an input function (design 0169).
+    int gamepads = 0; ///< How many gamepads it takes (design 0176).
 };
 
 /// @brief The names of @p surfaces, for an error: "'window', 'world'", or "none".
@@ -86,6 +91,10 @@ struct HeldOn
     ///        doesn't have its keys.
     std::weak_ptr<PortState> port;
     std::vector<InputEvent> keys; ///< In the order they went down.
+    /// @brief Its gamepads' state, from input_gamepad (design 0176): GamepadAdded for each
+    ///        one connected, GamepadDown for each button held, and GamepadAxis for each axis
+    ///        held away from 0.
+    std::vector<InputEvent> pads;
 };
 
 /// @brief The keys held down on each surface by input_keys' hold (design 0163), by port and
@@ -104,8 +113,10 @@ HeldKeys &heldKeys()
     return *h;
 }
 
-/// @brief The keys held down on surface @p name of @p port.
-std::vector<InputEvent> heldOn(const std::shared_ptr<PortState> &port, const std::string &name)
+/// @brief What is held on surface @p name of @p port: its keys, or with @p pads its
+///        gamepads' state.
+std::vector<InputEvent> heldOn(const std::shared_ptr<PortState> &port, const std::string &name,
+                               bool pads = false)
 {
     HeldKeys &h = heldKeys();
     const std::scoped_lock lock(h.mutex);
@@ -116,22 +127,46 @@ std::vector<InputEvent> heldOn(const std::shared_ptr<PortState> &port, const std
         h.keys.erase(at); // an ended port's, at the address this one has now
         return { };
     }
-    return at->second.keys;
+    return pads ? at->second.pads : at->second.keys;
 }
 
-/// @brief Sets the keys held down on surface @p name of @p port to the key downs in @p held.
-void setHeld(const std::shared_ptr<PortState> &port, const std::string &name,
-             const std::vector<InputEvent> &held)
+/// @brief Whether @p event is a gamepad's.
+bool isGamepad(const InputEvent &event)
 {
-    std::vector<InputEvent> keys;
-    std::copy_if(held.begin(), held.end(), std::back_inserter(keys),
-                 [](const InputEvent &e) { return e.kind == InputEvent::Kind::KeyDown; });
+    using Kind = InputEvent::Kind;
+    switch (event.kind) {
+    case Kind::GamepadAdded:
+    case Kind::GamepadRemoved:
+    case Kind::GamepadDown:
+    case Kind::GamepadUp:
+    case Kind::GamepadAxis:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// @brief Sets what is held on surface @p name of @p port from @p held: its key downs, or
+///        with @p pads its gamepads' state.
+void setHeld(const std::shared_ptr<PortState> &port, const std::string &name,
+             const std::vector<InputEvent> &held, bool pads = false)
+{
+    std::vector<InputEvent> kept;
+    std::copy_if(held.begin(), held.end(), std::back_inserter(kept), [pads](const InputEvent &e) {
+        return pads ? isGamepad(e) : e.kind == InputEvent::Kind::KeyDown;
+    });
     HeldKeys &h = heldKeys();
     const std::scoped_lock lock(h.mutex);
-    if (keys.empty()) {
+    const auto at = h.keys.find({ port.get(), name });
+    HeldOn on;
+    if (at != h.keys.end() && at->second.port.lock() == port)
+        on = at->second;
+    on.port = port;
+    (pads ? on.pads : on.keys) = std::move(kept);
+    if (on.keys.empty() && on.pads.empty()) {
         h.keys.erase({ port.get(), name });
     } else {
-        h.keys[{ port.get(), name }] = { port, std::move(keys) };
+        h.keys[{ port.get(), name }] = std::move(on);
     }
 }
 
@@ -163,7 +198,40 @@ void forgetGoneSurfaces(const std::vector<Found> &all)
 enum class Needs {
     Any, ///< Any surface: window_screenshot.
     Input, ///< One with an input function: the input tools (design 0169).
+    Gamepads, ///< One that takes gamepads: input_gamepad (design 0176).
 };
+
+/// @brief For input_gamepad: the surface @p window names, of @p all, if it is one of @p pads,
+///        those that take gamepads; with none named, the only one of those.
+std::optional<Found> findGamepadSurface(const QString &window, const std::vector<Found> &all,
+                                        const std::vector<Found> &pads, QString *error)
+{
+    const QString those = pads.empty()
+            ? QStringLiteral("No surface takes gamepads now.")
+            : QStringLiteral("The surfaces that take gamepads are %1.").arg(surfaceList(pads));
+    if (window.isEmpty()) {
+        if (pads.size() == 1)
+            return pads.front();
+        if (all.empty()) {
+            *error = QStringLiteral("The application shows no surface now");
+        } else if (pads.empty()) {
+            *error = those;
+        } else {
+            *error = QStringLiteral("Name a window: ") + those;
+        }
+        return std::nullopt;
+    }
+    for (const Found &f : all) {
+        if (QString::fromStdString(f.name) != window)
+            continue;
+        if (f.gamepads > 0)
+            return f;
+        *error = QStringLiteral("Surface '%1' takes no gamepads. %2").arg(window, those);
+        return std::nullopt;
+    }
+    *error = QStringLiteral("No surface '%1': the surfaces are %2").arg(window, surfaceList(all));
+    return std::nullopt;
+}
 
 /// @brief The surface @p window names; with none named, the only one, of those that take
 ///        input if @p needs says so. @p error says why there is none.
@@ -171,14 +239,19 @@ std::optional<Found> findSurface(const QString &window, Needs needs, QString *er
 {
     std::vector<Found> all;
     std::vector<Found> taking; // those that take input
+    std::vector<Found> pads; // those that take gamepads
     for (const auto &port : portsWithSurfaces()) {
-        for (const auto &[n, input] : port->surfaceInputs()) {
-            all.push_back({ port, n, input });
-            if (input)
+        for (const auto &s : port->surfaceInputs()) {
+            all.push_back({ port, s.name, s.input, s.gamepads });
+            if (s.input)
                 taking.push_back(all.back());
+            if (s.gamepads > 0)
+                pads.push_back(all.back());
         }
     }
     forgetGoneSurfaces(all);
+    if (needs == Needs::Gamepads)
+        return findGamepadSurface(window, all, pads, error);
     const std::vector<Found> &candidates = needs == Needs::Input ? taking : all;
     if (window.isEmpty()) {
         if (candidates.size() == 1)
@@ -791,7 +864,7 @@ std::optional<KeyMode> keyMode(const QJsonObject &args, QString *error)
 /// @brief input_keys' steps: each chord of the sequence, @p repeat times; with "hold", left
 ///        down, and with "release", let up, from the keys @p held (design 0163).
 std::optional<Planned> planKeys(const QJsonObject &args, const std::vector<InputEvent> &held,
-                                QString *error)
+                                int /*gamepads*/, QString *error)
 {
     if (refuseQtOnly(args, error))
         return std::nullopt;
@@ -837,10 +910,373 @@ std::optional<Planned> planKeys(const QJsonObject &args, const std::vector<Input
     return p;
 }
 
+/// @brief A gamepad's button or axis: its name by position, as input_gamepad takes it and
+///        replies give it, and SDL's, as an InputEvent carries it (design 0176).
+struct PadControl
+{
+    const char *name; ///< By position: "south", "left_x".
+    const char *sdl; ///< As SDL_GetGamepadButtonFromString() takes it: "a", "leftx".
+    bool axis = false; ///< An axis rather than a button.
+    bool trigger = false; ///< An axis from 0 to 1 rather than -1 to 1.
+};
+
+/// @brief Every button and axis, in SDL's order.
+constexpr std::array<PadControl, 32> kPadControls{ {
+        { "south", "a" },
+        { "east", "b" },
+        { "west", "x" },
+        { "north", "y" },
+        { "back", "back" },
+        { "guide", "guide" },
+        { "start", "start" },
+        { "left_stick", "leftstick" },
+        { "right_stick", "rightstick" },
+        { "left_shoulder", "leftshoulder" },
+        { "right_shoulder", "rightshoulder" },
+        { "dpad_up", "dpup" },
+        { "dpad_down", "dpdown" },
+        { "dpad_left", "dpleft" },
+        { "dpad_right", "dpright" },
+        { "misc1", "misc1" },
+        { "right_paddle1", "paddle1" },
+        { "left_paddle1", "paddle2" },
+        { "right_paddle2", "paddle3" },
+        { "left_paddle2", "paddle4" },
+        { "touchpad", "touchpad" },
+        { "misc2", "misc2" },
+        { "misc3", "misc3" },
+        { "misc4", "misc4" },
+        { "misc5", "misc5" },
+        { "misc6", "misc6" },
+        { "left_x", "leftx", true },
+        { "left_y", "lefty", true },
+        { "right_x", "rightx", true },
+        { "right_y", "righty", true },
+        { "left_trigger", "lefttrigger", true, true },
+        { "right_trigger", "righttrigger", true, true },
+} };
+
+/// @brief The control @p name names: by position ("south", "left_x"), as SDL names it ("a",
+///        "leftx"), or as a game's binding might ("pad:south"), in any case; or nullptr.
+const PadControl *padControl(QString name)
+{
+    name = name.trimmed().toLower();
+    if (name.startsWith(QLatin1String("pad:")))
+        name.remove(0, 4);
+    for (const PadControl &c : kPadControls) {
+        if (name == QLatin1String(c.name) || name == QLatin1String(c.sdl))
+            return &c;
+    }
+    return nullptr;
+}
+
+/// @brief The name by position of the control SDL calls @p sdl, for a reply.
+QString padName(const std::string &sdl)
+{
+    for (const PadControl &c : kPadControls) {
+        if (sdl == c.sdl)
+            return QString::fromLatin1(c.name);
+    }
+    return QString::fromStdString(sdl);
+}
+
+/// @brief The names of the buttons, or with @p axes of the axes, for an error.
+QString padNames(bool axes)
+{
+    QStringList names;
+    for (const PadControl &c : kPadControls) {
+        if (c.axis == axes)
+            names << QString::fromLatin1(c.name);
+    }
+    return names.join(QStringLiteral(", "));
+}
+
+/// @brief What gamepad @p gamepad holds, from @p held: "south, left_x 0.80", or empty.
+QString padHolds(const std::vector<InputEvent> &held, int gamepad)
+{
+    QStringList parts;
+    for (const InputEvent &e : held) {
+        if (e.gamepad != gamepad)
+            continue;
+        if (e.kind == InputEvent::Kind::GamepadDown)
+            parts << padName(e.gamepadControl);
+        if (e.kind == InputEvent::Kind::GamepadAxis)
+            parts << QStringLiteral("%1 %2").arg(padName(e.gamepadControl)).arg(e.value, 0, 'f', 2);
+    }
+    return parts.join(QStringLiteral(", "));
+}
+
+/// @brief What @p held says of each gamepad connected, for a reply or window_list:
+///        "gamepad 0 holds south, left_x 0.80; gamepad 1 holds nothing", or empty for none.
+QString padsText(const std::vector<InputEvent> &held)
+{
+    QStringList pads;
+    for (const InputEvent &e : held) {
+        if (e.kind != InputEvent::Kind::GamepadAdded)
+            continue;
+        const QString holds = padHolds(held, e.gamepad);
+        pads << QStringLiteral("gamepad %1 holds %2")
+                        .arg(e.gamepad)
+                        .arg(holds.isEmpty() ? QStringLiteral("nothing") : holds);
+    }
+    return pads.join(QStringLiteral("; "));
+}
+
+/// @brief A gamepad event of @p kind for gamepad @p gamepad's control @p sdl, at @p value.
+InputEvent padEvent(InputEvent::Kind kind, int gamepad, const std::string &sdl = { },
+                    double value = 0)
+{
+    InputEvent e;
+    e.kind = kind;
+    e.gamepad = gamepad;
+    e.gamepadControl = sdl;
+    e.value = value;
+    return e;
+}
+
+/// @brief What input_gamepad was given: buttons, and axes with their values.
+struct PadInput
+{
+    std::vector<const PadControl *> buttons; ///< In the order given.
+    std::vector<std::pair<const PadControl *, double>> axes; ///< Likewise.
+    QStringList names; ///< What the reply calls them: "south", "left_x 0.80".
+};
+
+/// @brief The buttons and axes of input_gamepad's @p args; std::nullopt, with @p error, if
+///        one isn't, or a value is out of its range. Values are left out with @p release.
+std::optional<PadInput> padInput(const QJsonObject &args, bool release, QString *error)
+{
+    PadInput in;
+    const QString buttons = args.value(QStringLiteral("buttons")).toString().trimmed();
+    if (!buttons.isEmpty()) {
+        for (const QString &b : buttons.split(QLatin1Char('+'))) {
+            const PadControl *c = padControl(b);
+            if (c == nullptr || c->axis) {
+                *error = QStringLiteral("'%1' isn't a gamepad button: the buttons are %2%3")
+                                 .arg(b.trimmed(), padNames(false),
+                                      c != nullptr ? QStringLiteral(", and '%1' is an axis: give "
+                                                                    "it in axes")
+                                                             .arg(b.trimmed())
+                                                   : QString());
+                return std::nullopt;
+            }
+            in.buttons.push_back(c);
+            in.names << QString::fromLatin1(c->name);
+        }
+    }
+    const QJsonObject axes = args.value(QStringLiteral("axes")).toObject();
+    for (auto it = axes.begin(); it != axes.end(); ++it) {
+        const PadControl *c = padControl(it.key());
+        if (c == nullptr || !c->axis) {
+            *error = QStringLiteral("'%1' isn't a gamepad axis: the axes are %2")
+                             .arg(it.key(), padNames(true));
+            return std::nullopt;
+        }
+        if (release) {
+            in.axes.emplace_back(c, 0);
+            in.names << QString::fromLatin1(c->name);
+            continue;
+        }
+        const double low = c->trigger ? 0 : -1;
+        if (!it.value().isDouble()) {
+            *error = QStringLiteral("%1 is a number from %2 to 1")
+                             .arg(QString::fromLatin1(c->name))
+                             .arg(low);
+            return std::nullopt;
+        }
+        const double v = it.value().toDouble();
+        if (v < low || v > 1) {
+            *error = QStringLiteral("%1 is from %2 to 1, not %3")
+                             .arg(QString::fromLatin1(c->name))
+                             .arg(low)
+                             .arg(v);
+            return std::nullopt;
+        }
+        in.axes.emplace_back(c, v);
+        in.names << QStringLiteral("%1 %2").arg(QString::fromLatin1(c->name)).arg(v, 0, 'f', 2);
+    }
+    return in;
+}
+
+/// @brief Whether @p held has gamepad @p gamepad connected.
+bool padConnected(const std::vector<InputEvent> &held, int gamepad)
+{
+    return std::any_of(held.begin(), held.end(), [gamepad](const InputEvent &e) {
+        return e.kind == InputEvent::Kind::GamepadAdded && e.gamepad == gamepad;
+    });
+}
+
+/// @brief Adds to @p steps letting go of what gamepad @p gamepad holds in @p held, last
+///        first: buttons up and axes back to 0.
+void padLetGo(std::vector<Step> &steps, const std::vector<InputEvent> &held, int gamepad)
+{
+    for (auto e = held.rbegin(); e != held.rend(); ++e) {
+        if (e->gamepad != gamepad)
+            continue;
+        if (e->kind == InputEvent::Kind::GamepadDown)
+            steps.emplace_back(padEvent(InputEvent::Kind::GamepadUp, gamepad, e->gamepadControl));
+        if (e->kind == InputEvent::Kind::GamepadAxis)
+            steps.emplace_back(padEvent(InputEvent::Kind::GamepadAxis, gamepad, e->gamepadControl));
+    }
+}
+
+/// @brief input_gamepad's steps for "release": the controls in @p in, or all that gamepad
+///        @p gamepad holds without any.
+std::optional<Planned> planPadRelease(const PadInput &in, const std::vector<InputEvent> &held,
+                                      int gamepad, QString *error)
+{
+    const QString holds = padHolds(held, gamepad);
+    if (holds.isEmpty()) {
+        *error = padConnected(held, gamepad)
+                ? QStringLiteral("Gamepad %1 holds nothing to release").arg(gamepad)
+                : QStringLiteral("Gamepad %1 isn't connected: it holds nothing").arg(gamepad);
+        return std::nullopt;
+    }
+    Planned p;
+    if (in.buttons.empty() && in.axes.empty()) {
+        padLetGo(p.steps, held, gamepad);
+        p.heading = QStringLiteral("Released %1 on gamepad %2").arg(holds).arg(gamepad);
+        return p;
+    }
+    const auto isHeld = [&](InputEvent::Kind kind, const char *sdl) {
+        return std::any_of(held.begin(), held.end(), [&](const InputEvent &e) {
+            return e.kind == kind && e.gamepad == gamepad && e.gamepadControl == sdl;
+        });
+    };
+    for (const PadControl *c : in.buttons) {
+        if (!isHeld(InputEvent::Kind::GamepadDown, c->sdl)) {
+            *error = QStringLiteral("'%1' isn't held: gamepad %2 holds %3")
+                             .arg(QString::fromLatin1(c->name))
+                             .arg(gamepad)
+                             .arg(holds);
+            return std::nullopt;
+        }
+    }
+    for (const auto &[c, v] : in.axes) {
+        if (!isHeld(InputEvent::Kind::GamepadAxis, c->sdl)) {
+            *error = QStringLiteral("'%1' isn't held: gamepad %2 holds %3")
+                             .arg(QString::fromLatin1(c->name))
+                             .arg(gamepad)
+                             .arg(holds);
+            return std::nullopt;
+        }
+    }
+    for (auto a = in.axes.crbegin(); a != in.axes.crend(); ++a)
+        p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadAxis, gamepad, a->first->sdl));
+    for (auto b = in.buttons.crbegin(); b != in.buttons.crend(); ++b)
+        p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadUp, gamepad, (*b)->sdl));
+    p.heading = QStringLiteral("Released %1 on gamepad %2")
+                        .arg(in.names.join(QStringLiteral(", ")))
+                        .arg(gamepad);
+    return p;
+}
+
+/// @brief input_gamepad's steps for "connect": false: let go of what gamepad @p gamepad holds
+///        in @p held, then unplug it; an error if it isn't connected, or the call asked for
+///        more, as @p more says.
+std::optional<Planned> planUnplug(bool more, const std::vector<InputEvent> &held, int gamepad,
+                                  QString *error)
+{
+    if (more) {
+        *error = QStringLiteral("connect: false takes nothing else: it lets go of what the "
+                                "gamepad holds, then unplugs it");
+        return std::nullopt;
+    }
+    if (!padConnected(held, gamepad)) {
+        *error = QStringLiteral("Gamepad %1 isn't connected").arg(gamepad);
+        return std::nullopt;
+    }
+    Planned p;
+    padLetGo(p.steps, held, gamepad);
+    p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadRemoved, gamepad));
+    p.heading = QStringLiteral("Disconnected gamepad %1").arg(gamepad);
+    return p;
+}
+
+/// @brief input_gamepad's steps with no buttons or axes: plugging gamepad @p gamepad in, if
+///        @p connect asks and it isn't @p connected; otherwise an error.
+std::optional<Planned> planPlugIn(bool connect, bool connected, int gamepad, QString *error)
+{
+    if (!connect) {
+        *error = QStringLiteral("Give buttons, such as 'south', or axes, such as "
+                                "{\"left_x\": 1}; or connect");
+        return std::nullopt;
+    }
+    if (connected) {
+        *error = QStringLiteral("Gamepad %1 is already connected").arg(gamepad);
+        return std::nullopt;
+    }
+    Planned p;
+    p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadAdded, gamepad));
+    p.heading = QStringLiteral("Connected gamepad %1").arg(gamepad);
+    return p;
+}
+
+/// @brief input_gamepad's steps (design 0176): the gamepad connected first if it isn't; its
+///        buttons down and axes set, one event a pump, kept @p frames pumps; then, unless
+///        held, let go in the reverse order. Or, with "release", let go; with "connect":
+///        false, unplugged. @p held is the surface's gamepads' state, and @p gamepads how
+///        many it takes.
+std::optional<Planned> planGamepad(const QJsonObject &args, const std::vector<InputEvent> &held,
+                                   int gamepads, QString *error)
+{
+    const std::optional<KeyMode> chosen = keyMode(args, error);
+    if (!chosen)
+        return std::nullopt;
+    const KeyMode mode = *chosen;
+    const int gamepad = args.value(QStringLiteral("gamepad")).toInt(0);
+    if (gamepad < 0 || gamepad >= gamepads) {
+        *error = gamepads == 1
+                ? QStringLiteral("The surface takes one gamepad: gamepad 0")
+                : QStringLiteral("gamepad is from 0 to %1: the surface takes %2 gamepads")
+                          .arg(gamepads - 1)
+                          .arg(gamepads);
+        return std::nullopt;
+    }
+    const std::optional<PadInput> in = padInput(args, mode == KeyMode::Release, error);
+    if (!in)
+        return std::nullopt;
+    const bool none = in->buttons.empty() && in->axes.empty();
+    const bool connected = padConnected(held, gamepad);
+    const QJsonValue connect = args.value(QStringLiteral("connect"));
+    if (connect.isBool() && !connect.toBool())
+        return planUnplug(!none || mode != KeyMode::Press, held, gamepad, error);
+    if (mode == KeyMode::Release)
+        return planPadRelease(*in, held, gamepad, error);
+    if (none)
+        return planPlugIn(connect.toBool(), connected, gamepad, error);
+    const int frames = args.value(QStringLiteral("frames")).toInt(1);
+    if (frames < 1 || frames > 600) {
+        *error = QStringLiteral("frames is from 1 to 600");
+        return std::nullopt;
+    }
+    Planned p;
+    if (!connected)
+        p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadAdded, gamepad));
+    for (const PadControl *c : in->buttons)
+        p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadDown, gamepad, c->sdl));
+    for (const auto &[c, v] : in->axes)
+        p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadAxis, gamepad, c->sdl, v));
+    holdFor(p.steps, frames);
+    if (mode == KeyMode::Press) {
+        for (auto a = in->axes.crbegin(); a != in->axes.crend(); ++a)
+            p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadAxis, gamepad, a->first->sdl));
+        for (auto b = in->buttons.crbegin(); b != in->buttons.crend(); ++b)
+            p.steps.emplace_back(padEvent(InputEvent::Kind::GamepadUp, gamepad, (*b)->sdl));
+    }
+    p.heading = QStringLiteral("%1 %2 on gamepad %3%4")
+                        .arg(mode == KeyMode::Hold ? QStringLiteral("Holding")
+                                                   : QStringLiteral("Pressed"),
+                             in->names.join(QStringLiteral(", ")))
+                        .arg(gamepad)
+                        .arg(connected ? QString() : QStringLiteral(", connecting it first"));
+    return p;
+}
+
 /// @brief input_text's steps: a text event for each run of text, and Return and Tab pressed
 ///        for a newline and a tab.
 std::optional<Planned> planText(const QJsonObject &args, const std::vector<InputEvent> & /*held*/,
-                                QString *error)
+                                int /*gamepads*/, QString *error)
 {
     if (refuseQtOnly(args, error))
         return std::nullopt;
@@ -892,6 +1328,16 @@ QString kindName(InputEvent::Kind kind)
         return QStringLiteral("key up");
     case InputEvent::Kind::Text:
         return QStringLiteral("text");
+    case InputEvent::Kind::GamepadAdded:
+        return QStringLiteral("gamepad added");
+    case InputEvent::Kind::GamepadRemoved:
+        return QStringLiteral("gamepad removed");
+    case InputEvent::Kind::GamepadDown:
+        return QStringLiteral("button down");
+    case InputEvent::Kind::GamepadUp:
+        return QStringLiteral("button up");
+    case InputEvent::Kind::GamepadAxis:
+        return QStringLiteral("axis");
     }
     return { };
 }
@@ -1014,10 +1460,53 @@ QString changesText(const std::vector<std::pair<std::string, Values>> &before,
     return text;
 }
 
+/// @brief Notes in @p held what gamepad @p event changed: a gamepad connected or not, a
+///        button down or up, an axis away from 0 or back (design 0176).
+void noteGamepad(std::vector<InputEvent> &held, const InputEvent &event)
+{
+    using Kind = InputEvent::Kind;
+    const auto erase = [&held](auto &&match) {
+        held.erase(std::remove_if(held.begin(), held.end(), match), held.end());
+    };
+    const auto same = [&event](Kind kind) {
+        return [&event, kind](const InputEvent &h) {
+            return h.kind == kind && h.gamepad == event.gamepad
+                    && h.gamepadControl == event.gamepadControl;
+        };
+    };
+    switch (event.kind) {
+    case Kind::GamepadAdded:
+        if (std::none_of(held.begin(), held.end(), same(Kind::GamepadAdded)))
+            held.push_back(event);
+        return;
+    case Kind::GamepadRemoved:
+        erase([&event](const InputEvent &h) { return h.gamepad == event.gamepad; });
+        return;
+    case Kind::GamepadDown:
+        if (std::none_of(held.begin(), held.end(), same(Kind::GamepadDown)))
+            held.push_back(event);
+        return;
+    case Kind::GamepadUp:
+        erase(same(Kind::GamepadDown));
+        return;
+    case Kind::GamepadAxis:
+        erase(same(Kind::GamepadAxis));
+        if (event.value != 0)
+            held.push_back(event);
+        return;
+    default:
+        return;
+    }
+}
+
 /// @brief Notes in @p held that @p event put a key or a button down, or let one up.
 void noteHeld(std::vector<InputEvent> &held, const InputEvent &event)
 {
     using Kind = InputEvent::Kind;
+    if (isGamepad(event)) {
+        noteGamepad(held, event);
+        return;
+    }
     if (event.kind == Kind::Press || event.kind == Kind::KeyDown) {
         // A key pressed again while held is a repeat: still one key down (design 0163).
         const bool already = std::any_of(held.begin(), held.end(), [&](const InputEvent &h) {
@@ -1041,10 +1530,25 @@ void noteHeld(std::vector<InputEvent> &held, const InputEvent &event)
 ///        up mustn't leave the application holding a key or a button.
 void letGo(PortState &port, const std::string &surface, const std::vector<InputEvent> &held)
 {
+    using Kind = InputEvent::Kind;
     for (auto e = held.rbegin(); e != held.rend(); ++e) {
         InputEvent up = *e;
-        up.kind = up.kind == InputEvent::Kind::KeyDown ? InputEvent::Kind::KeyUp
-                                                       : InputEvent::Kind::Release;
+        switch (up.kind) {
+        case Kind::KeyDown:
+            up.kind = Kind::KeyUp;
+            break;
+        case Kind::Press:
+            up.kind = Kind::Release;
+            break;
+        case Kind::GamepadDown:
+            up.kind = Kind::GamepadUp;
+            break;
+        case Kind::GamepadAxis:
+            up.value = 0;
+            break;
+        default:
+            continue; // a gamepad stays connected (design 0176)
+        }
         bool taken = false;
         (void)port.deliver(surface, up, taken);
     }
@@ -1082,6 +1586,19 @@ QString eventWhere(const InputEvent &event)
         return QStringLiteral(" of '%1'").arg(QString::fromStdString(event.key));
     case InputEvent::Kind::Text:
         break;
+    case InputEvent::Kind::GamepadAdded:
+    case InputEvent::Kind::GamepadRemoved:
+        return QStringLiteral(" of gamepad %1").arg(event.gamepad);
+    case InputEvent::Kind::GamepadDown:
+    case InputEvent::Kind::GamepadUp:
+        return QStringLiteral(" of gamepad %1's %2")
+                .arg(event.gamepad)
+                .arg(padName(event.gamepadControl));
+    case InputEvent::Kind::GamepadAxis:
+        return QStringLiteral(" of gamepad %1's %2 to %3")
+                .arg(event.gamepad)
+                .arg(padName(event.gamepadControl))
+                .arg(event.value, 0, 'f', 2);
     }
     return { };
 }
@@ -1204,7 +1721,7 @@ QString doneText(const QString &surface, const Planned &planned, const Delivery 
 ///        function threw on any of its events, starting with the first (design 0168).
 ToolResult reply(const QString &surface, const QString &thread, const Planned &planned,
                  const Delivery &delivery, const InputEvents &events,
-                 const std::vector<InputEvent> &held)
+                 const std::vector<InputEvent> &held, const std::vector<InputEvent> &pads)
 {
     QStringList taken;
     QStringList refused;
@@ -1252,6 +1769,11 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
     if (!held.empty()) {
         text += QStringLiteral(" Keys still held: %1 (input_keys with release lets go).")
                         .arg(heldNames(held));
+    }
+    if (const QString p = padsText(pads); !p.isEmpty()) {
+        text += QStringLiteral(" Connected: %1 (input_gamepad with release lets go, with "
+                               "connect false unplugs).")
+                        .arg(p);
     }
     // A port with no objects has nothing to say changed or didn't.
     if (delivery.before && delivery.after && !(delivery.before->empty() && delivery.after->empty()))
@@ -1308,8 +1830,9 @@ void watchDelivery(const ToolCall &call, const std::shared_ptr<Delivery> &delive
 
 /// @brief What makes a tool's steps from its arguments; std::nullopt, with the error, if they
 ///        aren't valid.
-using Planner = std::function<std::optional<Planned>(
-        const QJsonObject &args, const std::vector<InputEvent> &held, QString *error)>;
+using Planner = std::function<std::optional<Planned>(const QJsonObject &args,
+                                                     const std::vector<InputEvent> &held,
+                                                     int gamepads, QString *error)>;
 
 /// @brief Adds the modifiers that @p held keys down to each of @p steps: a click with Shift
 ///        held is a shift-click (design 0163).
@@ -1333,6 +1856,64 @@ void withHeldModifiers(std::vector<Step> &steps, const std::vector<InputEvent> &
     }
 }
 
+/// @brief Where a delivery went: the surface, its thread, and its port.
+struct DeliveredTo
+{
+    QString surface; ///< The surface's name, for the reply.
+    QString thread; ///< Its thread's name, for the reply.
+    std::shared_ptr<PortState> port; ///< Its port.
+    std::string name; ///< The surface's name, for what is held.
+};
+
+/// @brief Ends @p delivery of @p plan: notes what it left held, with @p keepHeld (the keys, or
+///        with @p pads the gamepads' state), gives the surface back with @p unclaim, then
+///        answers @p call, so that a call sent on its answer finds the surface free. Server's
+///        thread.
+void finishDelivery(const ToolCall &call, const DeliveredTo &to, const Planned &plan,
+                    Delivery &delivery, const InputEvents &events, bool keepHeld, bool pads,
+                    const std::function<void()> &unclaim)
+{
+    {
+        const std::scoped_lock lock(delivery.mutex);
+        delivery.over = true;
+        if (keepHeld)
+            setHeld(to.port, to.name, delivery.held, pads);
+    }
+    unclaim();
+    const std::vector<InputEvent> nowHeld = heldOn(to.port, to.name);
+    const std::vector<InputEvent> nowPads = heldOn(to.port, to.name, true);
+    const std::scoped_lock lock(delivery.mutex);
+    if (call.isFinished())
+        return;
+    if (delivery.failed) {
+        call.finish(ToolResult::error(*delivery.failed));
+        return;
+    }
+    call.finish(reply(to.surface, to.thread, plan, delivery, events, nowHeld, nowPads));
+}
+
+/// @brief What a delivery given up does with what is held on surface @p name of @p port: lets
+///        go of all the keys, the ones held before it included, with @p keys; with @p pads,
+///        of the gamepads' buttons and axes, though a gamepad it connected stays connected.
+std::function<void()> forgetHeld(const std::shared_ptr<PortState> &port, const std::string &name,
+                                 bool keys, bool pads, const std::shared_ptr<Delivery> &delivery)
+{
+    return [port, name, keys, pads, delivery] {
+        if (keys)
+            setHeld(port, name, { });
+        if (!pads)
+            return;
+        std::vector<InputEvent> connected;
+        {
+            const std::scoped_lock lock(delivery->mutex);
+            std::copy_if(
+                    delivery->held.begin(), delivery->held.end(), std::back_inserter(connected),
+                    [](const InputEvent &e) { return e.kind == InputEvent::Kind::GamepadAdded; });
+        }
+        setHeld(port, name, connected, true);
+    };
+}
+
 /// @brief The handler of a tool whose steps @p planner makes.
 AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
 {
@@ -1340,8 +1921,12 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
     return [&server, tool = std::move(tool), planner = std::move(planner)](const ToolCall &call) {
         QString error;
         const QJsonObject args = call.arguments();
-        const auto found =
-                findSurface(args.value(QStringLiteral("window")).toString(), Needs::Input, &error);
+        // input_keys carries the keys held, and input_gamepad the gamepads' state: its delivery
+        // lets them up, or holds more, and what it leaves down stays held (designs 0163, 0176).
+        const bool keys = tool == QLatin1String("input_keys");
+        const bool pads = tool == QLatin1String("input_gamepad");
+        const auto found = findSurface(args.value(QStringLiteral("window")).toString(),
+                                       pads ? Needs::Gamepads : Needs::Input, &error);
         if (!found) {
             call.finish(ToolResult::error(error));
             return;
@@ -1360,8 +1945,8 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
         const auto unclaim = [port = found->port, name = found->name, claim = *claim] {
             releaseSurface(port.get(), name, claim);
         };
-        const std::vector<InputEvent> held = heldOn(found->port, found->name);
-        auto planned = planner(args, held, &error);
+        const std::vector<InputEvent> held = heldOn(found->port, found->name, pads);
+        auto planned = planner(args, held, found->gamepads, &error);
         if (planned && planned->steps.size() > kMaxSteps) {
             error = QStringLiteral("That is more than %1 events and pumps").arg(kMaxSteps);
             planned.reset();
@@ -1371,13 +1956,11 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
             call.finish(ToolResult::error(error));
             return;
         }
-        withHeldModifiers(planned->steps, held);
+        if (!pads)
+            withHeldModifiers(planned->steps, held);
         const auto delivery = std::make_shared<Delivery>();
         delivery->steps = planned->steps; // before the first post: the port's thread's after
-        // input_keys carries the keys held: its delivery lets them up, or holds more, and what
-        // it leaves down stays held (design 0163).
-        const bool keys = tool == QLatin1String("input_keys");
-        if (keys)
+        if (keys || pads)
             delivery->held = held;
         const auto plan = std::make_shared<const Planned>(std::move(*planned));
         const QString surface = QString::fromStdString(found->name);
@@ -1385,30 +1968,12 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
         const QString thread = QString::fromStdString(found->port->name);
         const auto port = found->port;
         const std::string name = found->name;
-        const auto finished = [call, surface, thread, plan, delivery, events, unclaim, port, name,
-                               keys] {
-            {
-                const std::scoped_lock lock(delivery->mutex);
-                delivery->over = true;
-                if (keys)
-                    setHeld(port, name, delivery->held);
-            }
-            unclaim();
-            const std::vector<InputEvent> nowHeld = heldOn(port, name);
-            const std::scoped_lock lock(delivery->mutex);
-            if (call.isFinished())
-                return;
-            if (delivery->failed) {
-                call.finish(ToolResult::error(*delivery->failed));
-                return;
-            }
-            call.finish(reply(surface, thread, *plan, *delivery, events, nowHeld));
+        const std::function<void()> finished = [call, surface, thread, plan, delivery, events,
+                                                unclaim, port, name, keys, pads] {
+            finishDelivery(call, { surface, thread, port, name }, *plan, *delivery, events,
+                           keys || pads, pads, unclaim);
         };
-        // A delivery given up lets up all it holds, the keys held before it included.
-        const auto forget = [port, name, keys] {
-            if (keys)
-                setHeld(port, name, { });
-        };
+        const auto forget = forgetHeld(port, name, keys, pads, delivery);
         const auto home = ServerPrivate::get(&server)->homeLink;
         runStep(found->port, found->name, plan, 0, delivery, home, finished);
         watchDelivery(call, delivery, server.limits().guiResponseTimeout, surface, thread, forget,
@@ -1454,12 +2019,13 @@ void addMouseTool(Server &server, const char *name, const char *title, const QSt
     def.title = QString::fromLatin1(title);
     def.description = description;
     def.inputSchema = mouseSchema(extra);
-    server.addAsyncTool(
-            def,
-            inputHandler(server, def.name,
-                         [tool = def.name](const QJsonObject &args,
-                                           const std::vector<InputEvent> & /*held*/,
-                                           QString *error) { return plan(tool, args, error); }));
+    server.addAsyncTool(def,
+                        inputHandler(server, def.name,
+                                     [tool = def.name](const QJsonObject &args,
+                                                       const std::vector<InputEvent> & /*held*/,
+                                                       int /*gamepads*/, QString *error) {
+                                         return plan(tool, args, error);
+                                     }));
 }
 
 /// @brief What window_list says of @p surface: its size, spaces and places. On its thread.
@@ -1473,8 +2039,14 @@ QString surfaceText(const Surface &surface, const std::string &thread)
                     .arg(size.width)
                     .arg(size.height)
                     .arg(size.devicePixelRatio);
-    if (!surface.input)
+    if (!surface.input) {
         text += QStringLiteral("; takes no input: for window_screenshot only");
+    } else if (surface.gamepads > 0) {
+        text += QStringLiteral("; takes %1 (input_gamepad)")
+                        .arg(surface.gamepads == 1
+                                     ? QStringLiteral("a gamepad")
+                                     : QStringLiteral("%1 gamepads").arg(surface.gamepads));
+    }
     QStringList spaces;
     for (const SurfaceSpace &space : surface.spaces)
         spaces << QStringLiteral("'%1'").arg(QString::fromStdString(space.name));
@@ -1582,6 +2154,8 @@ void listSurfaces(const ToolCall &call, Server &server)
                                  texts.last() +=
                                          QStringLiteral("\n  keys held: %1").arg(heldNames(held));
                              }
+                             if (const QString p = padsText(heldOn(port, n, true)); !p.isEmpty())
+                                 texts.last() += QStringLiteral("\n  connected: %1").arg(p);
                          });
                          if (used.outcome == PortState::SurfaceCall::Outcome::Threw) {
                              texts << QStringLiteral("'%1': its functions threw: %2")
@@ -1880,6 +2454,45 @@ void addKeyboardTools(Server &server)
     }
 }
 
+/// @brief Adds input_gamepad, at the first surface that takes gamepads (design 0176).
+void addGamepadTool(Server &server)
+{
+    ToolDefinition def;
+    def.name = QStringLiteral("input_gamepad");
+    if (server.hasTool(def.name))
+        return;
+    def.title = QStringLiteral("Use a gamepad");
+    def.description = QStringLiteral(
+            "Press a gamepad's buttons and move its sticks and triggers, on a surface that takes "
+            "gamepads, one event a pump; the first use plugs it in. Buttons by position: "
+            "'south', 'left_shoulder+south'; axes: {\"left_x\": 1}, -1 to 1, triggers 0 to 1.");
+    def.inputSchema = Schema::object({
+            { QStringLiteral("window"),
+              Schema::property(JsonType::String,
+                               QStringLiteral("Surface; may be left out if one takes "
+                                              "gamepads.")) },
+            { QStringLiteral("gamepad"),
+              Schema::property(JsonType::Integer, QStringLiteral("Which, from 0; default 0.")) },
+            { QStringLiteral("buttons"),
+              Schema::property(JsonType::String, QStringLiteral("Chord: 'south', 'east+north'.")) },
+            { QStringLiteral("axes"),
+              Schema::property(JsonType::Object,
+                               QStringLiteral("Values by axis: left_x, left_y, right_x, "
+                                              "right_y, left_trigger, right_trigger.")) },
+            { QStringLiteral("frames"),
+              Schema::property(JsonType::Integer,
+                               QStringLiteral("Pumps they stay down or set; default 1.")) },
+            { QStringLiteral("hold"),
+              Schema::property(JsonType::Boolean, QStringLiteral("Keep them.")) },
+            { QStringLiteral("release"),
+              Schema::property(JsonType::Boolean, QStringLiteral("Let go; none named: all.")) },
+            { QStringLiteral("connect"),
+              Schema::property(JsonType::Boolean,
+                               QStringLiteral("true plugs it in; false lets go and unplugs.")) },
+    });
+    server.addAsyncTool(def, inputHandler(server, def.name, planGamepad));
+}
+
 /// @brief Adds the tools for surfaces, where Qt GUI hasn't added its own.
 void addSurfaceTools(Server &server)
 {
@@ -1934,19 +2547,23 @@ void addSurfaceTools(Server &server)
 
 } // namespace
 
-void portHasSurface()
+void portHasSurface(bool takesGamepads)
 {
-    std::vector<std::function<void()>> callbacks;
-    {
-        SurfacesSeen &s = surfacesSeen();
-        const std::scoped_lock lock(s.mutex);
-        if (s.seen)
-            return;
-        s.seen = true;
-        callbacks.swap(s.waiting);
+    for (const bool gamepads : { false, true }) {
+        if (gamepads && !takesGamepads)
+            continue;
+        std::vector<std::function<void()>> callbacks;
+        {
+            SurfacesSeen &s = surfacesSeen(gamepads);
+            const std::scoped_lock lock(s.mutex);
+            if (s.seen)
+                continue;
+            s.seen = true;
+            callbacks.swap(s.waiting);
+        }
+        for (const auto &c : callbacks)
+            c();
     }
-    for (const auto &c : callbacks)
-        c();
 }
 
 void installSurfaceTools(Server &server)
@@ -1964,18 +2581,26 @@ void installSurfaceTools(Server &server)
         const std::scoped_lock lock(target->mutex);
         target->server = nullptr;
     });
-    whenSurface([target] {
-        const std::scoped_lock lock(target->mutex);
-        if (target->server == nullptr)
-            return;
-        QMetaObject::invokeMethod(
-                target->server,
-                [server = QPointer<Server>(target->server)] {
-                    if (server)
-                        addSurfaceTools(*server);
-                },
-                Qt::QueuedConnection);
-    });
+    // input_gamepad at the first surface that takes gamepads (design 0176).
+    for (const bool gamepads : { false, true }) {
+        whenSurface(gamepads, [target, gamepads] {
+            const std::scoped_lock lock(target->mutex);
+            if (target->server == nullptr)
+                return;
+            QMetaObject::invokeMethod(
+                    target->server,
+                    [server = QPointer<Server>(target->server), gamepads] {
+                        if (!server)
+                            return;
+                        if (gamepads) {
+                            addGamepadTool(*server);
+                        } else {
+                            addSurfaceTools(*server);
+                        }
+                    },
+                    Qt::QueuedConnection);
+        });
+    }
 }
 
 } // namespace Sonde::Detail

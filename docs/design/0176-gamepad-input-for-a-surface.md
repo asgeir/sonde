@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Give a surface a gamepad (0176)" (2026-12-30) |
 | **Created** | 2026-12-30 |
 | **Updated** | 2026-12-30 |
 | **Updates** | [0158](0158-input-for-an-application-without-qt-gui.md) (input for a surface) |
@@ -266,6 +267,26 @@ surface.input = [&](const Sonde::InputEvent &e) {
 ## Alternatives considered
 
 D1 B and C, D2 B, D3 B, D4 B and C, D5 B, D6 B and C, D7 B, above.
+
+## Implementation notes
+
+All in "Give a surface a gamepad (0176)" (2026-12-30).
+
+- **The member is `gamepadControl`,** not `control`: `InputEvent` already has `control`,
+  whether Ctrl is held.
+- **The tool's errors** where the design left them open: `connect: true` for a gamepad
+  already connected, and `release` when it holds nothing, fail and say so, rather than
+  deliver nothing; `connect: false` takes no buttons, axes, `hold` or `release`.
+- **A delivery given up** lets go of the buttons and axes it held, as for keys, but leaves
+  its gamepad connected.
+- **A repro script** unplugs only the gamepads whose replies said they were plugged in by
+  it, and forgets one it unplugged itself.
+- **Checked in an SDL 3.4 program** with the guide's code: `SDL_EVENT_GAMEPAD_ADDED`, button
+  and axis events and `SDL_GetGamepadButton()`/`SDL_GetGamepadAxis()` all followed the tool,
+  a trigger at 1 read 32767, and its rest 0. A virtual gamepad's buttons and axes map one to
+  one onto SDL's gamepad enums when `nbuttons` and `naxes` are the enums' counts. The check
+  also showed that an input's "Changed in … port objects" is read before a game that polls
+  after `pump()` has seen the last event ([rough edges](../rough-edges.md)).
 
 ## Open questions
 
