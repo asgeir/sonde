@@ -16,6 +16,15 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-30: an input's "Changed" lists the window going inactive, which Sonde caused.**
+  In tour run 15, 30 input replies, most of the keyboard tools', said `isActiveWindow true
+  -> false (the same in 42 objects in it)`, and runs 13 and 14 did too, never `false ->
+  true`. The tour's window is in the background, behind the terminal: the keyboard tools
+  make it active inside Qt for the call
+  ([0079](design/0079-activating-a-window-inside-qt.md)), and what changed is read across
+  that, active before and inactive after. It is noise in every reply, and says the input
+  deactivated the window. A fix: read the before state before activating, or leave out
+  what activating inside Qt changes, as it is undone by the call's end.
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
