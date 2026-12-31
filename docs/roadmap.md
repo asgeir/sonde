@@ -11,7 +11,9 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item is below.
+- **How long a call took** ([0178](design/0178-how-long-a-call-took.md)):
+  `object_invoke` with `"timed": true` says how long the method ran, measured in the
+  application. From Mote's rough edges.
 
 ## Next
 
