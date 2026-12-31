@@ -29,7 +29,7 @@ engine in plain C++ with Sonde::Embedded.
   checking an arrow a few cells beside the player in a 1280 × 768 window, each screenshot
   was cropped and enlarged by hand, four times. `window_screenshot` takes only `window` and
   `maxSize`. Mote's proposal: a region (`x`, `y`, `width`, `height`), or an `object` to take
-  it around, with a margin. Needs a design.
+  it around, with a margin. Design [0182](design/0182-a-screenshot-of-a-region.md).
 
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
