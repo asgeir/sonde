@@ -190,6 +190,7 @@ supersedes it.
 | [0175](0175-arguments-for-sonde-start.md) | Arguments for `sonde start` | Implemented | 2026-12-29 |
 | [0176](0176-gamepad-input-for-a-surface.md) | Gamepad input for a surface | Implemented | 2026-12-30 |
 | [0177](0177-a-port-methods-overloads.md) | A port method's overloads | Implemented | 2026-12-31 |
+| [0178](0178-how-long-a-call-took.md) | How long a call took | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
