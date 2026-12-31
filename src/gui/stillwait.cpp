@@ -178,11 +178,11 @@ public:
     {
         m_elapsed.start();
         m_settle.setSingleShot(true);
-        m_settle.setTimerType(Qt::PreciseTimer); // never before settleMs
+        m_settle.setTimerType(Qt::PreciseTimer);
         connect(&m_settle, &QTimer::timeout, this, [this] { settled(); });
         QCoreApplication::instance()->installEventFilter(this);
         QTimer::singleShot(m_timeoutMs, this, [this] { finish(false); });
-        m_settle.start(m_settleMs);
+        restartSettle();
     }
     ~StillWatch() override
     {
@@ -203,7 +203,7 @@ public:
         if (!label || m_done)
             return false;
         if (receiver->isWindowType()) {
-            m_settle.start(m_settleMs);
+            restartSettle();
             m_scrolling = false; // a new input: settle before looking at the views again
             if (m_events.size() < kMaxStillEvents) {
                 m_events.append(
@@ -239,7 +239,7 @@ private:
     ///        reaches one.
     void noteShortcut(QObject *receiver, const QShortcutEvent *event)
     {
-        m_settle.start(m_settleMs);
+        restartSettle();
         m_scrolling = false;
         if (m_events.size() >= kMaxStillEvents) {
             ++m_unrecorded;
@@ -251,9 +251,22 @@ private:
                   QGuiApplication::focusWindow(), receiverOf(receiver), true });
     }
 
+    /// @brief Starts the settle again, from an input now.
+    void restartSettle()
+    {
+        m_quiet.start();
+        m_settle.start(m_settleMs);
+    }
+
     /// @brief The settle time passed with no input: wait for the views to stop scrolling.
     void settled()
     {
+        // A timer may fire a millisecond early by the clock the reply's waitedMs is read on, as
+        // Windows' does: then wait out the rest, so the quiet is never shorter than asked.
+        if (const qint64 quiet = m_quiet.elapsed(); !m_scrolling && quiet < m_settleMs) {
+            m_settle.start(static_cast<int>(m_settleMs - quiet));
+            return;
+        }
         if (!m_scrolling) {
             m_scrolling = true;
             m_scrollWait.start();
@@ -379,6 +392,7 @@ private:
     int m_settleMs; ///< Quiet time with no input.
     int m_timeoutMs; ///< Longest wait.
     QElapsedTimer m_elapsed; ///< Since the call arrived.
+    QElapsedTimer m_quiet; ///< Since the last input, or the call if none.
     QElapsedTimer m_scrollWait; ///< Since the settle first passed.
     QTimer m_settle; ///< Restarted at each input; then polls the scrolling views.
     QList<Event> m_events; ///< The input events, in order.
