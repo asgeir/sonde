@@ -57,7 +57,9 @@ title, a count, the current item, whether something is shown or enabled, and
 the class's user property, such as a check box's `checked`), then objects
 that are new or gone, then other values, and sizes, positions and size hints
 last. Focus
-is left out, since the reply already says where it went. Windows that open
+is left out, since the reply already says where it went, and so is a window
+that Sonde made active inside Qt for the call, in the background: it is
+inactive again afterwards, as it was before. Windows that open
 or close are named, `+ window ... (opened)`, but not compared. An input that
 changed nothing says "Nothing changed in the window." That is about the
 window only: a click that placed an order may change nothing in it, and

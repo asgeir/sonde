@@ -3,6 +3,16 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Fixed
+
+- **An input to a window in the background no longer lists `isActiveWindow true ->
+  false`.** The keyboard tools make such a window active inside Qt for the call, and the
+  reply read what changed after giving that back, so almost every reply said the window
+  went inactive, in each object of it. It is now read before
+  ([tools.md](docs/guide/tools.md#what-did-that-change)). Found in tour run 15.
+
 ## 1.31.0 (2026-12-30)
 
 ### Added

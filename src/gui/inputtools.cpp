@@ -720,6 +720,23 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     // The fields first: a summary may give back the activation it borrowed (Qt Quick in the
     // background), which moves the focus the fields report, and the text must agree.
     const QJsonObject more = fields ? fields() : QJsonObject();
+    // What the input changed in its window (design 0130), less what the reply has already:
+    // what scrolled, and a modal window that opened. Read before the summary too, with the
+    // activation still lent, as it was when the state was read before the input: giving it
+    // back is no change of the input's (tour run 15).
+    QWindow *opened = nullptr;
+    if (QWindow *modal = QGuiApplication::modalWindow(); modal && modal != modalBefore)
+        opened = modal;
+    QSet<std::pair<QString, QString>> scrolled;
+    for (const auto &v : more.value(QStringLiteral("scrolled")).toArray()) {
+        const QJsonObject c = v.toObject();
+        const QString object = c.value(QStringLiteral("object")).toString();
+        scrolled.insert({ object, c.value(QStringLiteral("property")).toString() });
+        // A slider's sliderPosition follows its value.
+        scrolled.insert({ object, QStringLiteral("sliderPosition") });
+    }
+    const Detail::InputChanges::Report report =
+            changes.state.report(scrolled, windowChanges(changes, opened));
     QString text = summary();
     const bool isError = failed && failed();
     if (!moving.isEmpty()) {
@@ -734,26 +751,12 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     QJsonObject structured = inactive.structured;
     for (auto it = more.begin(); it != more.end(); ++it)
         structured.insert(it.key(), it.value());
-    const QWindow *opened = nullptr;
-    if (QWindow *modal = QGuiApplication::modalWindow(); modal && modal != modalBefore) {
+    if (opened) {
         text += QStringLiteral("\nA modal window opened and is waiting for an answer: %1. Its "
                                "controls are reachable with the input tools.")
-                        .arg(Gui::describeWindow(modal));
-        structured.insert(QStringLiteral("waiting"), waitingFor(modal));
-        opened = modal;
+                        .arg(Gui::describeWindow(opened));
+        structured.insert(QStringLiteral("waiting"), waitingFor(opened));
     }
-    // What the input changed in its window (design 0130), less what the reply has already:
-    // what scrolled, and a modal window that opened.
-    QSet<std::pair<QString, QString>> scrolled;
-    for (const auto &v : more.value(QStringLiteral("scrolled")).toArray()) {
-        const QJsonObject c = v.toObject();
-        const QString object = c.value(QStringLiteral("object")).toString();
-        scrolled.insert({ object, c.value(QStringLiteral("property")).toString() });
-        // A slider's sliderPosition follows its value.
-        scrolled.insert({ object, QStringLiteral("sliderPosition") });
-    }
-    const Detail::InputChanges::Report report =
-            changes.state.report(scrolled, windowChanges(changes, opened));
     // After "Scrolled:", nothing *else* changed.
     text += !scrolled.isEmpty() && report.compared && report.changes == 0
             ? QString(report.text)

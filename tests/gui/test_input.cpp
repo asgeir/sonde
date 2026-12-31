@@ -715,6 +715,10 @@ TEST_F(GuiTest, KeysFromTheBackgroundActInsideQtOnly)
             << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("Note:"))) << t.toStdString();
     EXPECT_EQ(QGuiApplication::focusWindow(), nullptr);
+    // What changed is the text, not the window's activation, which Sonde lent the call and
+    // took back (tour run 15).
+    EXPECT_TRUE(t.contains(QStringLiteral("Kiwi"))) << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("isActiveWindow"))) << t.toStdString();
 
     // The mouse tools leave the window as it is, and say so only in the structured content
     // (design 0099).
