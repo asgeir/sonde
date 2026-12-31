@@ -578,10 +578,12 @@ queue, and Sonde leaves out each one that matches an event it gave that surface 
 seen back yet. When nothing records, `reportInput()` returns at once. Moves aren't
 recorded: a press and its release make an `input_click`, or an `input_drag` when the
 pointer moved 4 pixels or more; on a place, the click names the place (`object`), with `x`
-and `y` within it unless it was near its middle. A key that types text gives way to its
-`Text` event, and text runs into one `input_text`; other keys make `input_keys`, a run of
-them one sequence; the wheel makes `input_scroll`, and a gamepad's button `input_gamepad`.
-From the test, a click on the place `start`, a right click near its corner, a drag, typing,
+and `y` within it unless it was near its middle. A key that types text gives way to the
+`Text` event that follows it, and text runs into one `input_text`; a key with no `Text`
+after it, as in a game that doesn't take text input, and other keys make `input_keys`, a
+run of them one sequence; the wheel makes `input_scroll`, and a gamepad's button
+`input_gamepad`. With more than one surface, each step names its `window`. From the test,
+a click on the place `start`, a right click near its corner, a drag, typing, a game's `W`,
 two keys, the wheel and a gamepad's button make this script, which `sonde run` replays:
 
 ```js
@@ -589,7 +591,7 @@ input_click({ object: "start" });
 input_click({ object: "start", button: "right", x: 2, y: 2 });
 input_drag({ toX: 50, toY: 60, x: 10, y: 20 });
 input_text({ text: "Hi" });
-input_keys({ keys: "Return, Ctrl+S" });
+input_keys({ keys: "W, Return, Ctrl+S" });
 input_scroll({ deltaY: 2, x: 10, y: 20 });
 input_gamepad({ buttons: "south" });
 ```
@@ -622,7 +624,8 @@ The user handed control to the agent: "that one", and showed you 1 step(s):
 ```
 
 If the port ends during the user's turn, control goes back to the agent, and the event
-says the thread ended.
+says the thread ended. `setHandover({})` stops showing turns: a user's turn goes back to
+the agent, and `app_handover` refuses until a function is set again.
 
 ### Logging: Sonde::log()
 

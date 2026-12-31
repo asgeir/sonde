@@ -1193,6 +1193,12 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
     port.reportInput("main", text);
     text.text = "i";
     port.reportInput("main", text);
+    // ... a letter that types nothing, as in a game that takes no text input, is a key ...
+    key = userEvent(Kind::KeyDown);
+    key.key = "W";
+    port.reportInput("main", key);
+    key.kind = Kind::KeyUp;
+    port.reportInput("main", key);
     // ... keys, merged into a sequence ...
     key = userEvent(Kind::KeyDown);
     key.key = "Return";
@@ -1226,7 +1232,7 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
                            "input_click({ object: \"start\", button: \"right\", x: 2, y: 2 });\n"
                            "input_drag({ toX: 50, toY: 60, x: 10, y: 20 });\n"
                            "input_text({ text: \"Hi\" });\n"
-                           "input_keys({ keys: \"Return, Ctrl+S\" });\n"
+                           "input_keys({ keys: \"W, Return, Ctrl+S\" });\n"
                            "input_scroll({ deltaY: 2, x: 10, y: 20 });\n"
                            "input_gamepad({ buttons: \"south\" });\n"),
               std::string::npos)
@@ -1260,7 +1266,7 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
     EXPECT_DOUBLE_EQ(presses.at(6).deltaY, -2);
     EXPECT_EQ(presses.at(7).gamepadControl, "a");
     EXPECT_EQ(typed, "Hi");
-    EXPECT_EQ(keys, "Return;Left Ctrl;S;");
+    EXPECT_EQ(keys, "W;Return;Left Ctrl;S;");
     std::filesystem::remove_all(dir);
     server.stop();
 }
@@ -1280,6 +1286,10 @@ TEST(Embedded, AHandOverIsShownByTheApplicationThatDrawsItsWindow)
         return std::vector<Sonde::SurfacePlace>{ { "start", 100, 150, 60, 20 } };
     };
     port.addSurface(surface);
+    // A second surface: the steps name their window.
+    surface.name = "map";
+    surface.places = nullptr;
+    port.addSurface(surface);
     std::vector<Sonde::PortHandover> turns;
     port.setHandover([&turns](const Sonde::PortHandover &turn) { turns.push_back(turn); });
     Sonde::EmbeddedServer server("embedded-test", "1.0");
@@ -1298,26 +1308,53 @@ TEST(Embedded, AHandOverIsShownByTheApplicationThatDrawsItsWindow)
     EXPECT_EQ(turns.at(0).message, "Show me");
 
     // The agent's acting tools wait for their turn.
-    out = callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":20}')", &status);
+    out = callWhilePumping(port, frame, name, R"(input_click '{"window":"main","x":10,"y":20}')",
+                           &status);
     EXPECT_NE(status, 0) << out;
     EXPECT_NE(out.find("The user has control"), std::string::npos) << out;
 
     using Kind = Sonde::InputEvent::Kind;
+    // A double click: one step, though the steps name their window.
     port.reportInput("main", userEvent(Kind::Press, 130, 160));
     port.reportInput("main", userEvent(Kind::Release, 130, 160));
+    Sonde::InputEvent second = userEvent(Kind::Press, 130, 160);
+    second.clicks = 2;
+    port.reportInput("main", second);
+    second.kind = Kind::Release;
+    port.reportInput("main", second);
     port.handBack("that one");
 
     out = callWhilePumping(
             port, frame, name,
             R"(event_wait '{"sources":["handover"],"sinceSequence":0,"timeoutMs":10000}')");
     // As JSON: the event's message, with the steps in the data too.
-    EXPECT_NE(out.find(R"(The user handed control to the agent: \"that one\", and showed you 1 )"
-                       R"(step(s):\n  input_click({\"object\":\"start\"}))"),
-              std::string::npos)
+    EXPECT_NE(
+            out.find(
+                    R"(The user handed control to the agent: \"that one\", and showed you 1 )"
+                    R"(step(s):\n  input_click({\"count\":2,\"object\":\"start\",\"window\":\"main\"}))"),
+            std::string::npos)
             << out;
     EXPECT_NE(out.find(R"("call": "input_click")"), std::string::npos) << out;
-    out = callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":20}')", &status);
+    out = callWhilePumping(port, frame, name, R"(input_click '{"window":"main","x":10,"y":20}')",
+                           &status);
     EXPECT_EQ(status, 0) << out;
+
+    // An application that stops showing turns gives the agent control back, and
+    // app_handover then refuses.
+    out = callWhilePumping(port, frame, name, R"(app_handover '{"to":"user"}')", &status);
+    EXPECT_EQ(status, 0) << out;
+    port.setHandover({ });
+    out = callWhilePumping(port, frame, name, R"(input_click '{"window":"main","x":10,"y":20}')",
+                           &status);
+    EXPECT_EQ(status, 0) << out;
+    out = callWhilePumping(port, frame, name, R"(app_handover '{"to":"user"}')", &status);
+    EXPECT_NE(status, 0) << out;
+    EXPECT_NE(out.find("No thread shows the turns now"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(event_read '{"sources":["handover"]}')");
+    EXPECT_NE(out.find("The application stopped showing turns, so control went back to the "
+                       "agent"),
+              std::string::npos)
+            << out;
     server.stop();
 }
 

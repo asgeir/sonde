@@ -1174,8 +1174,11 @@ void ThreadPort::setHandover(std::function<void(const PortHandover &)> handover)
     }
     // The one it replaces goes outside the lock.
     handover = nullptr;
-    if (set)
+    if (set) {
         Detail::portHasHandover(d);
+    } else {
+        Detail::portStoppedTurns(d);
+    }
 }
 
 void ThreadPort::handBack(const std::string &reply)

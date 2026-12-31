@@ -11,7 +11,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   itself,** without Qt GUI: the application reports its user's input with
   `ThreadPort::reportInput()`, and the steps are the surface's input tools' calls, on its
   places or at its pixels; `setHandover()` gives the application `app_handover`, which it
-  shows in its own UI, and `handBack()` ends the user's turn
+  shows in its own UI, `handBack()` ends the user's turn, and `setHandover({})` stops
+  showing turns
   ([without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns),
   design 0183). From Mote's list.
 
