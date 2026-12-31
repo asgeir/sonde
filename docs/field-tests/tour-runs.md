@@ -605,6 +605,45 @@ From the guide's feedback on Sonde's replies, checked afterwards:
 Reported again, and left as they are: the stall replies' size (`app_status` 11.3 kB,
 `event_wait` 9.9 kB), and size hints in `state_diff`, which ranks nothing.
 
+## Run 16: after run 15's fixes and the activation fix
+
+It gave every chapter, with no tool errors from Sonde, in 16 exchanges and 14.2 minutes,
+for $1.66. The user said stop at the end, before the guide stopped the application. A
+first attempt ran nothing: Claude Code's login had expired, and the harness passed the
+error between the agents for 120 exchanges. A failed turn now ends the run ("End a tour
+run when an agent's turn fails", 2026-12-31).
+
+What run 15's fixes were for:
+- **No input reply listed `isActiveWindow`,** though 16 calls made the window active
+  inside Qt. Run 15 had it in 30 replies ("Read an input's changes before lending the
+  activation back", 2026-12-31).
+- **Chapter 9's ongoing stall** came as `TOUR.md` now says, and the guide checked the
+  user's clicks against the row selected.
+- **Chapter 4's trace still missed the timer.** Starting it "at once" wasn't enough: each
+  call takes seconds, so Loquat's message had gone before the trace began, and the stop
+  came before the click's own message went. `TOUR.md` now traces for 10 seconds and
+  stops at least three seconds after the click, so the timer in the trace is the click's
+  own. Tried by hand on the tour: the trace has the `timeout()` and the empty
+  `messageChanged`.
+
+What it found, checked in the transcripts:
+- **Chapter 4's "Kumquat" was the user's:** they had added one in chapter 2, and the guide
+  chose Loquat. `TOUR.md` now says to choose another fruit then.
+- **Chapter 7's steps gave window coordinates,** and the user compared x=710 with the
+  screen's x=900. The guide's account was right (the window is at x=190), and the user's
+  "none of that matched" forgot its own click on Reset dial. `TOUR.md` now says to name
+  what was clicked rather than give the numbers. The report counted Reset dial and
+  `object_set` as left out; the user had done the first, as `TOUR.md` allows.
+- **Chapter 8's chart went behind the terminal** when the user clicked it to answer.
+  `TOUR.md` now says so when it asks them to place the chart.
+- **Chapter 10's failing check didn't run:** the guide wrote it outside the tour folder,
+  where the harness's `sonde run`, in its container, can't see it. `TOUR.md` now says how
+  to show exit status 4 with the script in the folder.
+
+Reported again, and left as they are: the stall replies' size (`app_status` 10 kB) and
+size hints in an input's `Changed:`. The user missed what lasts a second or two, the
+Summary dialog and the status messages; the guide said they may go by fast.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,

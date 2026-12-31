@@ -119,6 +119,8 @@ waiting for the result rather than sleeping.
 **User's turn:** ask "Do you want to add an item yourself?" Then `app_handover {"to":
 "show", "message": "Add an item of your own, then press Hand to agent."}`, then `event_wait
 {"sources": ["handover"], "timeoutMs": 600000}`. Their steps come back as tool calls; show them.
+A step's `x` and `y` are in the window, not on the screen the user sees: name what was
+clicked, rather than give a number they will compare with the screen.
 
 **Guide:** [Driving the application](../../docs/guide/tools.md#driving-the-application)
 
@@ -154,12 +156,12 @@ waiting for the result rather than sleeping.
   (`model_locate`, then `input_click`), then `state_diff {"from": "s1"}` (the name the
   snapshot gave)
 - `signal_watch {"object": "items", "signal": "itemAdded"}`, `input_text {"object":
-  "nameEdit", "text": "Kumquat\n"}`, then `event_wait {"sources": ["signals"],
+  "nameEdit", "text": "Kumquat\n"}` (or another fruit, if the user has added a Kumquat),
+  then `event_wait {"sources": ["signals"],
   "sinceSequence": N, "timeoutMs": 2000}` with the `lastSequence` the watch gave
-- At once, in the same turn: `signal_trace_start {"object": "tourWindow"}`, `input_click
+- `signal_trace_start {"object": "tourWindow", "durationMs": 10000}`, `input_click
   {"object": "addButton"}`, then `signal_trace_stop {"trace": T}`, no sooner than three
-  seconds after Kumquat was added, so the message's timer is in the trace. The timer starts
-  when Kumquat is added: a call in between can let it fire before the trace begins
+  seconds after the click, so the timer of the click's own status message is in the trace
 - `signal_unwatch {"watch": W}`
 
 **Point out:**
@@ -172,9 +174,9 @@ waiting for the result rather than sleeping.
   trace began, which emptied the name field, so this click adds nothing: tell the user
   that it is refused, and why. A signal emitted inside the
   click's handler is indented under `clicked`: the status bar's message, here. A `QTimer`'s
-  `timeout()` and an empty `messageChanged` aren't the click's: they are the message about
-  Kumquat going away after its three seconds. If they aren't in the trace, because it began
-  after the timer fired or ended before it, say which, rather than describe them.
+  `timeout()` and an empty `messageChanged` come later, not from the click: the timer
+  that takes its message away after three seconds. If they aren't in the trace, because
+  it was stopped sooner, say so, rather than describe them.
 
 **Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
 [What fired?](../../docs/guide/tools.md#what-fired-signal_trace_start)
@@ -282,7 +284,8 @@ own.
 - End your turn here: tell the user that you will press "Process all" and that the chart
   then climbs. Give the number of items only as the chart or `model_read` says it, not as
   you counted along: items come and go in the earlier chapters. Their terminal or the tour's window may lie over the chart: ask them to move
-  it to where they see all of it, and to say when they are watching it. Nothing you write
+  it to where they see all of it, and to say when they are watching it. Clicking the
+  terminal to answer brings it to the front, so the chart has to be clear of it too. Nothing you write
   reaches them in time if you click in the same turn
 - `input_click {"object": "processButton"}`, then `state_record {"objects": {"items":
   "items"}, "series": ["items.done"], "durationMs": 3000}`. The click answers only after
@@ -384,7 +387,9 @@ and run it: `../../build/sonde run add.js`, then `echo $?`.
 
 **Point out:**
 - Each tool is a function of the same name. `check` fails the script, with exit status
-  4, when what it is given is false.
+  4, when what it is given is false. To show it, change the script in this folder to look
+  for a name that isn't there, and run it again: `sonde run` may not see a script outside
+  this folder, as when it runs in a container.
 - This script runs against the window as it is now. One for a bug report or CI begins
   with `start()`, which, as `sonde start` does, first stops the instance that is
   running: here, the one this tour uses. Don't add it to this script.
