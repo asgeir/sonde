@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | |
+| **Status** | Implemented |
+| **Implemented in** | "Let a port object, method and surface say what they are for (0181)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Related** | [0102](0102-what-the-non-qt-api-lacks.md) (port objects and methods), [0158](0158-input-for-an-application-without-qt-gui.md) (surfaces), [0177](0177-a-port-methods-overloads.md) (a port method's overloads), [0027](0027-tool-names-and-token-cost.md) (what replies cost) |
@@ -136,6 +136,19 @@ member still compiles with `-Wmissing-field-initializers` (the tests' own initia
   short, and a skill is the place for more.
 
 ## Implementation notes
+
+"Let a port object, method and surface say what they are for (0181)" (2026-12-31):
+
+- **As data, only the object's.** `object_inspect`'s data has an object's `description`,
+  but no method's: its data leaves methods out for every object (design 0071), and adding
+  them for port objects alone is a change of its own. `window_list` has no data form, so a
+  surface's and a space's are in its text only.
+- **An object's line comes after "children"**, with the other lines a port adds, as
+  `description: ...`, rather than right after the header.
+- **`object_invoke`'s errors** list the methods' signatures alone, without descriptions,
+  as before.
+- **The plain-server example** describes its `clients` table and `drop`, and the smoke test
+  checks that `object_inspect` shows both; checked by hand there too.
 
 ## Open questions
 

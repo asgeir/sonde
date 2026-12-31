@@ -792,6 +792,39 @@ TEST(Embedded, ASurfaceWithoutInputIsForScreenshotsOnly)
     server.stop();
 }
 
+TEST(Embedded, ASurfaceSaysWhatItsPixelsStandFor)
+{
+    // Design 0181: window_list shows a surface's description after its size, and a space's
+    // after its name.
+    const std::string name = socketName("described");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    Sonde::Surface world;
+    world.name = "world";
+    world.size = [] { return Sonde::SurfaceSize{ 640, 384, 8 }; };
+    world.input = [](const Sonde::InputEvent &) { return true; };
+    world.description = "a logical pixel is a world cell";
+    Sonde::SurfaceSpace tiles{ "tiles", [](double x, double y) {
+                                  return Sonde::SurfacePoint{ x * 16, y * 16 };
+                              } };
+    tiles.description = "a tile is 16 cells";
+    world.spaces = { tiles, Sonde::SurfaceSpace{ "screen", [](double x, double y) {
+                                                    return Sonde::SurfacePoint{ x / 8, y / 8 };
+                                                } } };
+    port.addSurface(world);
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    const std::string out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(out.find("'world' (thread game-loop): 640 × 384 logical pixels, device pixel "
+                       "ratio 8: a logical pixel is a world cell\n"
+                       "  spaces (\"space\"): 'tiles' (a tile is 16 cells), 'screen'"),
+              std::string::npos)
+            << out;
+    server.stop();
+}
+
 TEST(Embedded, ASurfaceTakesGamepads)
 {
     // Design 0176: a surface that takes gamepads gets input_gamepad's events, one a pump: the

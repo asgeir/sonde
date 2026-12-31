@@ -437,6 +437,20 @@ Surfaces, which input_* aim at with "window": in logical pixels, in a space, or 
   places ("object"): 'start' (100, 150) 60 × 20
 ```
 
+A surface and each space can say what they stand for, in one line `window_list` shows after
+the size and after the space's name (design [0181](../design/0181-what-an-object-is-for.md)).
+An agent then knows what a logical pixel is before it aims. On a test's surface:
+
+```cpp
+surface.description = "a logical pixel is a world cell";
+tiles.description = "a tile is 16 cells";   // a Sonde::SurfaceSpace
+```
+
+```text
+'world' (thread game-loop): 640 × 384 logical pixels, device pixel ratio 8: a logical pixel is a world cell
+  spaces ("space"): 'tiles' (a tile is 16 cells), 'screen'
+```
+
 `"space": "world"` aims `x` and `y` at a cell, and a drag's `toX` and `toY` too. `object`
 aims at a place's middle, or at `x`, `y` from its top-left corner; `toObject` ends a drag at
 one. The reply says where each was found:
@@ -552,7 +566,9 @@ sonde.setInstructions("Its loop's thread is server-loop: settings has the settin
 ```
 
 Before `start()`. Sonde adds it to what it tells every client when it connects, after its
-own instructions: `sonde describe` shows it.
+own instructions: `sonde describe` shows it. What one object, method, surface or space is for goes in its own
+`description`, which `object_inspect` and `window_list` show beside it
+([design 0181](../design/0181-what-an-object-is-for.md)).
 
 ### A gRPC server's completion queue
 

@@ -2091,7 +2091,8 @@ void addMouseTool(Server &server, const char *name, const char *title, const QSt
                                      }));
 }
 
-/// @brief What window_list says of @p surface: its size, spaces and places. On its thread.
+/// @brief What window_list says of @p surface: its size, description, spaces and places (design
+///        0181). On its thread.
 QString surfaceText(const Surface &surface, const std::string &thread)
 {
     const SurfaceSize size = surface.size ? surface.size() : SurfaceSize();
@@ -2102,6 +2103,8 @@ QString surfaceText(const Surface &surface, const std::string &thread)
                     .arg(size.width)
                     .arg(size.height)
                     .arg(size.devicePixelRatio);
+    if (!surface.description.empty())
+        text += QStringLiteral(": ") + QString::fromStdString(surface.description);
     if (!surface.input) {
         text += QStringLiteral("; takes no input: for window_screenshot only");
     } else if (surface.gamepads > 0) {
@@ -2111,8 +2114,13 @@ QString surfaceText(const Surface &surface, const std::string &thread)
                                      : QStringLiteral("%1 gamepads").arg(surface.gamepads));
     }
     QStringList spaces;
-    for (const SurfaceSpace &space : surface.spaces)
-        spaces << QStringLiteral("'%1'").arg(QString::fromStdString(space.name));
+    for (const SurfaceSpace &space : surface.spaces) {
+        spaces << (space.description.empty()
+                           ? QStringLiteral("'%1'").arg(QString::fromStdString(space.name))
+                           : QStringLiteral("'%1' (%2)")
+                                     .arg(QString::fromStdString(space.name),
+                                          QString::fromStdString(space.description)));
+    }
     if (!spaces.isEmpty())
         text += QStringLiteral("\n  spaces (\"space\"): ") + spaces.join(QStringLiteral(", "));
     const std::vector<SurfacePlace> places =

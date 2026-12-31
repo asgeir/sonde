@@ -7,6 +7,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **A port object, a method, a surface and a space can say what they are for,** in an
+  optional `description`: `object_inspect` shows an object's and its methods', and
+  `window_list` a surface's and its spaces', so an agent knows what an object holds or what
+  a logical pixel stands for ([extending.md](docs/guide/extending.md#removing-tables-and-methods),
+  [without-qt.md](docs/guide/without-qt.md#aiming-in-the-games-own-terms), design 0181).
+  From Mote's list.
+
 - **`object_invoke` gives the method's value as data,** `value` in its structured content, so
   a repro script reads `object_invoke({...}).value` rather than parsing the text; a value
   longer than 200 characters is only there, and the text says how long it is

@@ -123,6 +123,9 @@ struct PortMethod
     ///        name, which object_invoke shows as a map (design 0160). A throw still fails
     ///        the call, for a method that couldn't run. If both are set, Sonde calls this.
     std::function<Values(const Values &arguments)> callForValues = { };
+    /// @brief Optional: one line saying what it does and returns, which object_inspect shows
+    ///        after its signature (design 0181).
+    std::string description = { };
 };
 
 /// @brief Something a ThreadPort shows: its class, its name, and how to read and write its
@@ -142,6 +145,9 @@ struct PortObject
     std::function<std::optional<PortRows>(int first, int count)> rows = { };
     /// @brief Optional: methods object_invoke calls (design 0102).
     std::vector<PortMethod> methods = { };
+    /// @brief Optional: one line saying what it is for and what its values hold, which
+    ///        object_inspect shows (design 0181).
+    std::string description = { };
 };
 
 /// @brief Which object of a ThreadPort, from addObject(), for removeObject() (design 0102).
@@ -244,6 +250,9 @@ struct SurfaceSpace
     std::string name; ///< Its name, such as "world".
     /// @brief Where point @p x, @p y of the space is on the surface now, in logical pixels.
     std::function<SurfacePoint(double x, double y)> toSurface;
+    /// @brief Optional: one line saying what a unit of the space is, which window_list shows
+    ///        (design 0181).
+    std::string description = { };
 };
 
 /// @brief Something an application names on its surface, such as a button of its own UI or
@@ -298,6 +307,9 @@ struct Surface
     /// @brief Optional: how many gamepads it takes. Above 0, input_gamepad gives it the
     ///        gamepad kinds of InputEvent, which input() must then handle (design 0176).
     int gamepads = 0;
+    /// @brief Optional: one line saying what it shows and what a logical pixel stands for,
+    ///        such as "a logical pixel is a world cell", which window_list shows (design 0181).
+    std::string description = { };
 };
 
 /// @brief A way into a thread without an event loop (design 0062). Made on the thread, which

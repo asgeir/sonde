@@ -716,6 +716,26 @@ std::vector<std::string> PortState::methodSignatures(std::uint64_t id)
     return out;
 }
 
+std::vector<std::string> PortState::methodLines(std::uint64_t id)
+{
+    const std::scoped_lock lock(mutex);
+    std::vector<std::string> out;
+    if (const auto at = find(id)) {
+        for (const PortMethod &m : entries.at(*at).object.methods) {
+            out.push_back(m.description.empty() ? signatureOf(m)
+                                                : signatureOf(m) + ": " + m.description);
+        }
+    }
+    return out;
+}
+
+std::string PortState::description(std::uint64_t id)
+{
+    const std::scoped_lock lock(mutex);
+    const auto at = find(id);
+    return at ? entries.at(*at).object.description : std::string();
+}
+
 PortState::RowsRead PortState::readRows(std::uint64_t id, int first, int count)
 {
     RowsRead out;
@@ -978,12 +998,15 @@ void installThreadPortTree()
         if (!portObject)
             return lines;
         const auto &[port, id] = *portObject;
-        // One a line: a method's arguments are parted by commas too (design 0164).
-        const std::vector<std::string> signatures = port->methodSignatures(id);
-        if (!signatures.empty())
+        if (const std::string about = port->description(id); !about.empty())
+            lines << QStringLiteral("description: ") + QString::fromStdString(about);
+        // One a line: a method's arguments are parted by commas too (design 0164), and its
+        // description follows them (design 0181).
+        const std::vector<std::string> methods = port->methodLines(id);
+        if (!methods.empty())
             lines << QStringLiteral("methods (object_invoke):");
-        for (const std::string &signature : signatures)
-            lines << QStringLiteral("  ") + QString::fromStdString(signature);
+        for (const std::string &method : methods)
+            lines << QStringLiteral("  ") + QString::fromStdString(method);
         if (port->hasRows(id))
             lines << QStringLiteral("rows: a table, read with model_read");
         return lines;

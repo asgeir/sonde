@@ -193,7 +193,7 @@ supersedes it.
 | [0178](0178-how-long-a-call-took.md) | How long a call took | Implemented | 2026-12-31 |
 | [0179](0179-a-wait-as-easy-as-sleep.md) | A wait as easy as sleep | Implemented | 2026-12-31 |
 | [0180](0180-a-methods-value-as-data.md) | A method's value as data | Implemented | 2026-12-31 |
-| [0181](0181-what-an-object-is-for.md) | What an object is for | Accepted | |
+| [0181](0181-what-an-object-is-for.md) | What an object is for | Implemented | 2026-12-31 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

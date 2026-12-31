@@ -528,6 +528,30 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
   Two of one name with the same arguments can't be told apart: `addObject()` warns, and
   `object_invoke` refuses them. Two with the same count and other names are called by
   name only.
+- **`description`,** on a `PortObject` and on a `PortMethod`, is one line saying what it is
+  for: what an object's values hold, what a method does and returns. `object_inspect` shows
+  an object's after its header, and a method's after its signature, so an agent knows what
+  to read before it writes a probe of its own (design
+  [0181](../design/0181-what-an-object-is-for.md)). The plain-server example's:
+
+  ```cpp
+  clients.description = "The connected clients, a row each: read with model_read.";
+  dropMethod.description = "Closes the client from peer, its Peer column; says why not if "
+                           "it couldn't.";
+  ```
+
+  ```text
+  @0xc5ed6c2a0 ClientTable#clients
+  inherits: ClientTable
+  stands below: @0xc5ed6c000 Sonde::Thread#server-loop
+  children: 0
+  description: The connected clients, a row each: read with model_read.
+  methods (object_invoke):
+    drop(peer): Closes the client from peer, its Peer column; says why not if it couldn't.
+  rows: a table, read with model_read
+  ```
+
+  As data, `object_inspect` gives the object's as `description`.
 - **What the functions throw** fails that one request, and says what:
   `read`, `write`, `rows` and the methods alike. It doesn't reach the
   thread's loop. Sonde built without exceptions (`-fno-exceptions`) can't

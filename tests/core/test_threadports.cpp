@@ -860,6 +860,61 @@ TEST_F(ThreadPortTest, WhatAPortObjectsFunctionsThrowDoesntReachTheThread)
 #endif
 }
 
+TEST_F(ThreadPortTest, APortObjectAndItsMethodsSayWhatTheyAreFor)
+{
+    // Design 0181: a description on the object and on a method shows in object_inspect; a
+    // method without one shows only its signature, and an overload has its own.
+    ScriptedThread thread;
+    thread.onThread([](ThreadPort &port) {
+        PortObject world{ "World", "world", [] { return Values{ { "tick", 7 } }; } };
+        world.description = "The simulation: tick is the ticks run so far.";
+        PortMethod step{ "step", { "n" }, [](const Values &) { return Value(8); } };
+        step.description = "Advances the world n ticks; returns the tick.";
+        PortMethod stepOnce{ "step", { }, [](const Values &) { return Value(8); } };
+        stepOnce.description = "Advances the world one tick.";
+        world.methods = { step, stepOnce,
+                          PortMethod{ "reset", { }, [](const Values &) { return Value(); } } };
+        port.addObject(world);
+        port.addObject({ "Plain", "plain", [] { return Values{ { "n", 1 } }; } });
+    });
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("world") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral(
+            "description: The simulation: tick is the ticks run so far.\nmethods (object_invoke):\n"
+            "  step(n): Advances the world n ticks; returns the tick.\n"
+            "  step(): Advances the world one tick.\n  reset()")))
+            << inspected.toStdString();
+    const QJsonObject data =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("world") } },
+                                     { { QStringLiteral("sonde/structured"), true } });
+    EXPECT_EQ(data.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("description"))
+                      .toString(),
+              QStringLiteral("The simulation: tick is the ticks run so far."));
+
+    // Without one, nothing is added.
+    const QString plain =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("plain") } }));
+    EXPECT_FALSE(plain.contains(QStringLiteral("description"))) << plain.toStdString();
+    const QJsonObject plainData =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("plain") } },
+                                     { { QStringLiteral("sonde/structured"), true } });
+    EXPECT_FALSE(plainData.value(QStringLiteral("structuredContent"))
+                         .toObject()
+                         .contains(QStringLiteral("description")));
+    // An error lists the signatures alone.
+    const QString none = resultText(call(QStringLiteral("object_invoke"),
+                                         { { QStringLiteral("object"), QStringLiteral("world") },
+                                           { QStringLiteral("method"), QStringLiteral("jump") } }));
+    EXPECT_TRUE(none.contains(QStringLiteral("its methods are step(n), step(), reset()")))
+            << none.toStdString();
+}
+
 TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
 {
     ScriptedThread thread;
