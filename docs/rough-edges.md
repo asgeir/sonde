@@ -25,13 +25,6 @@ engine in plain C++ with Sonde::Embedded.
   recorder; and an application that draws its own hand-over panel learns of a hand-over and
   hands control back, through the port. Needs a design.
 
-- **2026-12-31: a script gets `object_invoke`'s result only as text.** From Mote's list: in a
-  `sonde run` script, each `object_invoke` returned `{"images":[],"text":"Invoked step ->
-  238"}`, so the script parses "Invoked NAME -> " off the text, and a string comes back
-  quoted. Since 0178 the structured content has `durationMs` when `timed`, and never the
-  value. A fix: the method's value in the structured content, on both the Qt and the port
-  paths. Design [0180](design/0180-a-methods-value-as-data.md).
-
 - **2026-12-31: a screenshot is always of the whole window or surface.** From Mote's list:
   checking an arrow a few cells beside the player in a 1280 × 768 window, each screenshot
   was cropped and enlarged by hand, four times. `window_screenshot` takes only `window` and
@@ -133,6 +126,15 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: a script gets `object_invoke`'s result only as text.** From Mote's list: in a
+  `sonde run` script, each `object_invoke` returned `{"images":[],"text":"Invoked step ->
+  238"}`, so the script parses "Invoked NAME -> " off the text, and a string comes back
+  quoted. Since 0178 the structured content has `durationMs` when `timed`, and never the
+  value. A fix: the method's value in the structured content, on both the Qt and the port
+  paths. Fixed in "Give an invoked method's value as data (0180)" (2026-12-31), design
+  [0180](design/0180-a-methods-value-as-data.md): `value` in the structured content, and
+  in the text while short.
 
 - **2026-12-31: a build without `sonde run` doesn't say so.** From Mote's list: an install
   built with `-DSONDE_BUILD_SCRIPTING=OFF` answered `sonde run` with "no command 'run'",

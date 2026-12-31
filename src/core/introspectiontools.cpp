@@ -25,6 +25,7 @@
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QLocale>
 #include <QtCore/QMetaMethod>
 #include <QtCore/QMetaProperty>
 #include <QtCore/QProperty>
@@ -1501,6 +1502,36 @@ ToolResult withDuration(const QString &text, bool timed, double ms)
             .setMessage(text + ranFor(tenths(ms)));
 }
 
+/// @brief Longest value, as JSON, that the reply's text shows; a longer one is only in the
+///        structured content's `value` (design 0180), as a property's line is cut at 200.
+constexpr qsizetype kMaxValueInText = 200;
+
+/// @brief The reply to a method invoked: @p head ("Invoked step"), with its value @p value if
+///        it returned one, as `value` in the structured content and, while short, in the text
+///        (design 0180); and with how long it ran, @p ms, if @p timed (design 0178).
+ToolResult invokedReply(const QString &head, const QVariant &value, bool qmlEval, bool timed,
+                        double ms)
+{
+    if (!value.isValid())
+        return withDuration(head, timed, ms);
+    ValueBudget budget;
+    const QJsonValue json = variantToJson(value, budget);
+    const QString jsonString = jsonText(json);
+    QString text = head + QStringLiteral(" -> ")
+            + (jsonString.size() <= kMaxValueInText
+                       ? jsonString
+                       : QStringLiteral("%1 characters of JSON, in value")
+                                 .arg(QLocale(QLocale::English).toString(jsonString.size())));
+    if (budget.wasCut())
+        text += QStringLiteral("\n") + cutValuesNote(Echoed::ReturnValue, qmlEval);
+    QJsonObject fields{ { QStringLiteral("value"), json } };
+    if (timed) {
+        fields.insert(QStringLiteral("durationMs"), tenths(ms));
+        text += ranFor(tenths(ms));
+    }
+    return ToolResult::structured(fields).setMessage(text);
+}
+
 /// @brief Invokes @p m on @p o with @p values, directly: on @p o's thread. With @p timed, says
 ///        how long it ran (design 0178).
 ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &values, bool qmlEval,
@@ -1537,10 +1568,7 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
     const QString signature = QString::fromLatin1(m.methodSignature());
     if (!invoked)
         return ToolResult::error(QStringLiteral("Invoking %1 failed").arg(signature));
-    QString text = QStringLiteral("Invoked %1").arg(signature);
-    if (ret.isValid())
-        text += QStringLiteral(" -> ") + echoText(ret, Echoed::ReturnValue, qmlEval);
-    return withDuration(text, timed, ms);
+    return invokedReply(QStringLiteral("Invoked %1").arg(signature), ret, qmlEval, timed, ms);
 }
 
 /// @brief The text of what invoking @p method on port object @p o did (design 0102).
@@ -1577,17 +1605,16 @@ ToolResult invokedText(const QObject *o, const QString &method,
     case Outcome::Called:
         break;
     }
-    QString text = QStringLiteral("Invoked %1").arg(method);
+    QVariant value = Detail::toVariant(invoked.result);
     if (invoked.results) {
         // As a Qt method's QVariantMap is shown (design 0160).
         QVariantMap map;
-        for (const auto &[name, value] : *invoked.results)
-            map.insert(QString::fromStdString(name), Detail::toVariant(value));
-        text += QStringLiteral(" -> ") + echoText(map, Echoed::ReturnValue, qmlEval);
-    } else if (const QVariant result = Detail::toVariant(invoked.result); result.isValid()) {
-        text += QStringLiteral(" -> ") + echoText(result, Echoed::ReturnValue, qmlEval);
+        for (const auto &[name, v] : *invoked.results)
+            map.insert(QString::fromStdString(name), Detail::toVariant(v));
+        value = map;
     }
-    return withDuration(text, timed, invoked.durationMs);
+    return invokedReply(QStringLiteral("Invoked %1").arg(method), value, qmlEval, timed,
+                        invoked.durationMs);
 }
 
 /// @brief object_invoke on object @p id of @p port, which stand-in @p o shows: the method

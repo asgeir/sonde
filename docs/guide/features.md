@@ -88,6 +88,8 @@ for [the tour](using.md#the-tour).
 - **A wait after input from elsewhere,** in place of `sleep`, that says what
   input arrived (`state_wait`'s `still`, `sonde settle`;
   [after input from elsewhere](tools.md#after-input-from-elsewhere-sonde-settle))
+- **A method's value as data,** for a script or any client, beside the text
+  (`object_invoke`'s `value`; [a method's value as data](tools.md#a-methods-value-as-data))
 - **How long a method took,** measured in the application (`object_invoke`'s `timed`;
   [how long a method took](tools.md#how-long-a-method-took))
 - **Pointer input:** click, double click, move, drag and scroll, at a point

@@ -44,6 +44,8 @@ check(label.met && label.value.includes("Ada"), "the label");
 let caught = false;
 try { object_inspect({ object: "#noSuchObject" }); } catch (e) { caught = e instanceof ToolError; }
 check(caught, "a tool error is a ToolError");
+const rows = object_invoke({ object: "QStandardItemModel", method: "rowCount" });
+check(rows.value === 3, "a method's value as data (design 0180)");
 const my_own = (x) => x + 1;
 check(my_own(1) === 2, "a script's own name with an underscore");
 check(args.join(",") === "a,b", "args");

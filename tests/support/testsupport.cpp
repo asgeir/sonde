@@ -212,6 +212,14 @@ QString resultText(const QJsonObject &toolResult)
         const QString message = fields.take(QStringLiteral("$message")).toString();
         if (!message.isEmpty())
             parts << message;
+        // As sonde leaves them out: an invoked method's value and time, which the message
+        // shows (designs 0178, 0180).
+        if (message.startsWith(QLatin1StringView("Invoked "))) {
+            if (!message.contains(QLatin1StringView(" characters of JSON, in value")))
+                fields.remove(QStringLiteral("value"));
+            if (message.contains(QLatin1StringView(" ms")))
+                fields.remove(QStringLiteral("durationMs"));
+        }
         if (!fields.isEmpty())
             parts << QString::fromUtf8(QJsonDocument(fields).toJson(QJsonDocument::Indented));
         parts << legacyLines(fields);

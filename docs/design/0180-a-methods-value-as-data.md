@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | |
+| **Status** | Implemented |
+| **Implemented in** | "Give an invoked method's value as data (0180)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Related** | [0178](0178-how-long-a-call-took.md) (`timed`, the first structured field of `object_invoke`), [0040](0040-what-the-model-sees.md) (what the model sees: structured content and `$message`), [0035](0035-repro-scripts.md) (`sonde run`), [0102](0102-what-the-non-qt-api-lacks.md) (port methods), [0160](0160-a-port-method-that-returns-values.md) (a port method's record), [0092](0092-tools-that-do-what-they-say.md) (values cut to a budget) |
@@ -118,6 +118,18 @@ the text shows it. A `sonde run` script reads `value`.
   please; a field is what the specification gives data.
 
 ## Implementation notes
+
+"Give an invoked method's value as data (0180)" (2026-12-31):
+
+- **No output schema.** No tool of Sonde's declares one yet, and one would count against
+  the tool list's budget on every connection. `value` is described in `tools.md`.
+- **The tests' `resultText`** prints a reply as `sonde` does, so it now leaves out `value`
+  and `durationMs` where the message shows them, as `sonde` does.
+- **A method that removes its own port object** is answered "the object is no longer in
+  its thread's port", without its value, as before.
+- **Checked by hand** on the widgets demo, with a script as Mote's: `object_invoke({ object:
+  "QStandardItemModel", method: "rowCount" }).value` is the number 3. The smoke test now
+  runs the same.
 
 ## Open questions
 

@@ -894,6 +894,10 @@ TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
     };
     const QJsonObject set = invoke(QStringLiteral("setLimit"), { 64 });
     EXPECT_EQ(resultText(set), QStringLiteral("Invoked setLimit -> 128"));
+    EXPECT_EQ(set.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("value")),
+              QJsonValue(128)); // design 0180
     EXPECT_EQ(*limit, 64);
     EXPECT_NE(*calledOn, std::this_thread::get_id());
     // Its values were read again after the call.
@@ -1149,6 +1153,14 @@ TEST_F(ThreadPortTest, APortMethodCanReturnValues)
     EXPECT_EQ(resultText(reloaded),
               QStringLiteral("Invoked reload -> {\"error\":\"main.lua:45: '=' expected near "
                              "'is'\",\"ok\":false}"));
+    // The record as data too, for a script (design 0180).
+    const QJsonObject record = reloaded.value(QStringLiteral("structuredContent"))
+                                       .toObject()
+                                       .value(QStringLiteral("value"))
+                                       .toObject();
+    EXPECT_EQ(record.value(QStringLiteral("ok")), QJsonValue(false));
+    EXPECT_EQ(record.value(QStringLiteral("error")),
+              QJsonValue(QStringLiteral("main.lua:45: '=' expected near 'is'")));
     EXPECT_EQ(resultText(invoke(QStringLiteral("both"), { })),
               QStringLiteral("Invoked both -> {\"from\":\"callForValues\"}"));
     EXPECT_EQ(*calls, 0);

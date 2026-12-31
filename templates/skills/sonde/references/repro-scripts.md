@@ -48,7 +48,8 @@ git bisect run sonde run --bisect repro.js        # finds the commit that broke 
   object (what `sonde describe TOOL` lists) and returning its result: the
   tool's structured content, with its `$message` if it has one, `text` (the
   text the tool sent: for a tool with structured content, the same object as
-  JSON) and `images` (the files its images were saved to). An application's own tools
+  JSON) and `images` (the files its images were saved to). A method's value is
+  `object_invoke({...}).value`. An application's own tools
   are there too. Each call returns when the tool has finished.
 - **A tool that refuses throws** a `ToolError`, and so does one the
   application can't be reached for. A script may catch it; uncaught, it ends
