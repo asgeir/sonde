@@ -178,7 +178,8 @@ bool modifierAlone(const std::string &key)
                        [&key](const char *m) { return key.find(m) != std::string::npos; });
 }
 
-/// @brief Whether key event @p e types text, which a text event records instead.
+/// @brief Whether key event @p e may type text, which a text event that follows it records
+///        instead.
 bool typesText(const InputEvent &e)
 {
     return !e.control && !e.alt && !e.meta && (e.key.size() == 1 || e.key == "Space");
@@ -211,6 +212,10 @@ public:
     void add(const Reported &r)
     {
         const InputEvent &e = r.event;
+        // A key that may type is a key press unless its text comes next: a game that doesn't
+        // take text input gets none (SDL_StartTextInput()).
+        if (e.kind != Kind::Text || (m_typing && m_typing->surface != r.surface))
+            flushTyping();
         switch (e.kind) {
         case Kind::Press:
             m_pressed[{ r.surface, e.button }] = r;
@@ -222,10 +227,16 @@ public:
             wheel(r);
             break;
         case Kind::KeyDown:
-            if (!modifierAlone(e.key) && !typesText(e))
+            if (modifierAlone(e.key))
+                break;
+            if (typesText(e)) {
+                m_typing = r;
+            } else {
                 appendOrMerge(r, QStringLiteral("input_keys"), QStringLiteral("keys"), chordOf(e));
+            }
             break;
         case Kind::Text:
+            m_typing.reset(); // the text says what the key did
             appendOrMerge(r, QStringLiteral("input_text"), QStringLiteral("text"),
                           QString::fromStdString(e.text));
             break;
@@ -243,29 +254,47 @@ public:
         }
     }
 
-    /// @brief The steps made.
-    [[nodiscard]] const QJsonArray &steps() const { return m_steps; }
+    /// @brief The steps made, once every event is added.
+    [[nodiscard]] QJsonArray steps()
+    {
+        flushTyping();
+        return m_steps;
+    }
 
 private:
-    /// @brief The aim of pointer event @p r: at its place, else in the surface's pixels.
-    static QJsonObject aimOf(const Reported &r)
+    /// @brief The aim of pointer event @p r: at its place, else in the surface's pixels; and
+    ///        its window, as append() would add it, so a merge compares like with like.
+    [[nodiscard]] QJsonObject aimOf(const Reported &r) const
     {
+        QJsonObject aim;
         if (r.place) {
-            QJsonObject aim{ { QStringLiteral("object"), r.place->name } };
+            aim.insert(QStringLiteral("object"), r.place->name);
             if (!r.place->middle) {
                 aim.insert(QStringLiteral("x"), tenth(r.place->dx));
                 aim.insert(QStringLiteral("y"), tenth(r.place->dy));
             }
-            return aim;
+        } else {
+            aim.insert(QStringLiteral("x"), tenth(r.event.x));
+            aim.insert(QStringLiteral("y"), tenth(r.event.y));
         }
-        return { { QStringLiteral("x"), tenth(r.event.x) },
-                 { QStringLiteral("y"), tenth(r.event.y) } };
+        if (m_nameWindow)
+            aim.insert(QStringLiteral("window"), QString::fromStdString(r.surface));
+        return aim;
+    }
+
+    /// @brief The key that may type, held back for its text, as a key press.
+    void flushTyping()
+    {
+        if (const std::optional<Reported> typing = std::exchange(m_typing, std::nullopt)) {
+            appendOrMerge(*typing, QStringLiteral("input_keys"), QStringLiteral("keys"),
+                          chordOf(typing->event));
+        }
     }
 
     /// @brief A step of @p call with @p args, from @p r.
     void append(const Reported &r, const QString &call, QJsonObject args)
     {
-        if (m_nameWindow)
+        if (m_nameWindow && !args.contains(QStringLiteral("window")))
             args.insert(QStringLiteral("window"), QString::fromStdString(r.surface));
         QJsonObject step{ { QStringLiteral("call"), call }, { QStringLiteral("args"), args } };
         if (m_lastAt >= 0 && r.ms - m_lastAt >= kNotedPauseMs)
@@ -428,6 +457,7 @@ private:
     qint64 m_lastAt = -1; ///< When the last step's last event was.
     std::string m_lastSurface; ///< The last step's surface.
     std::map<std::pair<std::string, int>, Reported> m_pressed; ///< Buttons down, by surface.
+    std::optional<Reported> m_typing; ///< A key that may type, until its text comes.
     /// @brief Gamepad buttons down, by surface, gamepad and button.
     std::map<std::tuple<std::string, int, std::string>, Reported> m_padDown;
 };
@@ -617,9 +647,16 @@ QString showedSteps(const QJsonObject &recording, QJsonObject &data)
     return text;
 }
 
-/// @brief Control goes back to the agent on @p server, with @p reply; @p threadEnded if the
-///        thread that showed the turn ended. Server's thread.
-void handedBack(Server &server, const QString &reply, bool threadEnded)
+/// @brief Why control goes back to the agent.
+enum class Back {
+    User, ///< The user handed it back (ThreadPort::handBack()).
+    ThreadEnded, ///< The thread that showed the turn ended.
+    Stopped, ///< The application stopped showing turns (ThreadPort::setHandover({})).
+};
+
+/// @brief Control goes back to the agent on @p server, with @p reply, for @p why. Server's
+///        thread.
+void handedBack(Server &server, const QString &reply, Back why)
 {
     bool show = false;
     {
@@ -634,10 +671,15 @@ void handedBack(Server &server, const QString &reply, bool threadEnded)
     EventSource *source = handoverSource(server);
     if (!source)
         return;
-    QString message = threadEnded
-            ? QStringLiteral("The thread that showed the user's turn ended, so control went "
-                             "back to the agent")
-            : QStringLiteral("The user handed control to the agent");
+    const bool threadEnded = why == Back::ThreadEnded;
+    QString message = QStringLiteral("The user handed control to the agent");
+    if (threadEnded) {
+        message = QStringLiteral("The thread that showed the user's turn ended, so control went "
+                                 "back to the agent");
+    } else if (why == Back::Stopped) {
+        message = QStringLiteral("The application stopped showing turns, so control went back "
+                                 "to the agent");
+    }
     if (!reply.isEmpty())
         message += QStringLiteral(": \"%1\"").arg(reply);
     QJsonObject data{ { QStringLiteral("to"), QStringLiteral("agent") },
@@ -658,17 +700,17 @@ bool tell(const std::shared_ptr<PortState> &port, const PortHandover &turn)
     return port->post({ [port, turn] { port->callHandover(turn); }, { } });
 }
 
-/// @brief Queues, on @p t's server's thread, control going back to the agent. Under t.mutex.
-void queueHandedBack(const Turns &t, const std::string &reply, bool threadEnded)
+/// @brief Queues, on @p t's server's thread, control going back to the agent, for @p why.
+///        Under t.mutex.
+void queueHandedBack(const Turns &t, const std::string &reply, Back why)
 {
     if (!t.server || !t.userHasControl)
         return;
     QMetaObject::invokeMethod(
             t.server,
-            [server = QPointer<Server>(t.server), reply = QString::fromStdString(reply),
-             threadEnded] {
+            [server = QPointer<Server>(t.server), reply = QString::fromStdString(reply), why] {
                 if (server)
-                    handedBack(*server, reply, threadEnded);
+                    handedBack(*server, reply, why);
             },
             Qt::QueuedConnection);
 }
@@ -694,8 +736,9 @@ ToolResult handover(Server &server, const QJsonObject &args)
         const std::scoped_lock lock(t.mutex);
         port = t.port.lock();
         if (!port) {
-            return ToolResult::error(
-                    QStringLiteral("The thread whose application showed the turns has ended"));
+            return ToolResult::error(QStringLiteral(
+                    "No thread shows the turns now: the one that did ended, or the application "
+                    "stopped showing them"));
         }
         if (t.userHasControl) {
             return ToolResult::error(QStringLiteral(
@@ -895,7 +938,7 @@ void portHandedBack(const std::shared_ptr<PortState> &port, const std::string &r
     Turns &t = turns();
     const std::scoped_lock lock(t.mutex);
     if (t.port.lock() == port)
-        queueHandedBack(t, reply, false);
+        queueHandedBack(t, reply, Back::User);
 }
 
 void portEnding(const std::shared_ptr<PortState> &port)
@@ -903,7 +946,17 @@ void portEnding(const std::shared_ptr<PortState> &port)
     Turns &t = turns();
     const std::scoped_lock lock(t.mutex);
     if (t.port.lock() == port)
-        queueHandedBack(t, { }, true);
+        queueHandedBack(t, { }, Back::ThreadEnded);
+}
+
+void portStoppedTurns(const std::shared_ptr<PortState> &port)
+{
+    Turns &t = turns();
+    const std::scoped_lock lock(t.mutex);
+    if (t.port.lock() != port)
+        return;
+    queueHandedBack(t, { }, Back::Stopped);
+    t.port.reset();
 }
 
 } // namespace Sonde::Detail

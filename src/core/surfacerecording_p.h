@@ -45,5 +45,8 @@ void portHandedBack(const std::shared_ptr<PortState> &port, const std::string &r
 /// @brief @p port is ending: if its application showed the user's turn, control goes back
 ///        to the agent. Port's thread.
 void portEnding(const std::shared_ptr<PortState> &port);
+/// @brief @p port set an empty handover function: if it showed the turns, it no longer
+///        does, app_handover refuses, and a user's turn ends. Port's thread.
+void portStoppedTurns(const std::shared_ptr<PortState> &port);
 
 } // namespace Sonde::Detail

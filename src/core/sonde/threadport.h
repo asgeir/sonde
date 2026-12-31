@@ -378,7 +378,8 @@ public:
     /// @brief Gives the application app_handover (design 0183): Sonde calls @p handover on
     ///        the port's thread, in a pump, at each change of turn, for the application to
     ///        show in its own UI. Call it on the port's thread. An application that sets none
-    ///        has no app_handover, without Qt GUI.
+    ///        has no app_handover, without Qt GUI. An empty function stops showing them:
+    ///        app_handover refuses, and a user's turn goes back to the agent.
     void setHandover(std::function<void(const PortHandover &)> handover);
     /// @brief The user hands control back to the agent, with @p reply, what they say, if
     ///        any (design 0183). Call it on the port's thread. Outside the user's turn, it

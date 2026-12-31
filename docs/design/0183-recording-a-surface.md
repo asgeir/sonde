@@ -167,6 +167,15 @@ Built in "Record what the user does in a window the application draws (0183)"
   the surfaces' input tools, `object_invoke` and `object_set`.
 - **A port that ends during the user's turn** gives control back to the agent, and the
   event says so (`threadEnded`), as the Qt panel's window closing does.
+- **The release review found three gaps,** fixed in "Fix what the review of surface
+  recording found" (2026-12-31). A key that may type was dropped for the `Text` event
+  expected after it, but a game that doesn't call `SDL_StartTextInput()` gets none, so
+  `WASD` recorded nothing: the key is now held back and recorded as a key unless its text
+  follows. With more than one surface, a double click and a run of wheel turns didn't
+  merge, as the step's `window` wasn't in what the merge compared. And `setHandover({})`
+  left `app_handover` able to give the user a turn nothing showed: it now ends the turns.
+  How long a key or button was held, and a stick's path, aren't recorded yet: that needs a
+  design of its own.
 
 ## Open questions
 
