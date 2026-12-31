@@ -90,6 +90,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     threadport_p.h
     pngwriter.cpp
     screenshotregion_p.h
+    surfacerecording.cpp
+    surfacerecording_p.h
     surfacetools.cpp
     tablerows.cpp
     tablerows_p.h

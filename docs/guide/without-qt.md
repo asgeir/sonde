@@ -556,6 +556,74 @@ Three things to know:
 - `input_keys` and `input_text` go where the application has its keyboard focus: a surface
   names no objects to focus, so `object` is refused, and so is `dryRun`.
 
+#### Recording what the user does, and taking turns
+
+`sonde record` and `app_handover` "show" (see [Repro scripts](repro-scripts.md)) record
+what the user does as tool calls. In a Qt application Sonde sees the user's input itself;
+a window you draw tells it, with `reportInput()`: the same `InputEvent` the surface's
+input function takes, mapped back from the application's own event, in the loop that polls
+them (design [0183](../design/0183-recording-a-surface.md)):
+
+```cpp
+SDL_Event ev;
+while (SDL_PollEvent(&ev)) {
+    if (const auto e = fromSdl(ev))   // the input function's mapping, the other way
+        loop.reportInput("main", *e);
+    handle(ev);
+}
+```
+
+Report every event, the user's and Sonde's alike: Sonde's own come back through SDL's
+queue, and Sonde leaves out each one that matches an event it gave that surface and hasn't
+seen back yet. When nothing records, `reportInput()` returns at once. Moves aren't
+recorded: a press and its release make an `input_click`, or an `input_drag` when the
+pointer moved 4 pixels or more; on a place, the click names the place (`object`), with `x`
+and `y` within it unless it was near its middle. A key that types text gives way to its
+`Text` event, and text runs into one `input_text`; other keys make `input_keys`, a run of
+them one sequence; the wheel makes `input_scroll`, and a gamepad's button `input_gamepad`.
+From the test, a click on the place `start`, a right click near its corner, a drag, typing,
+two keys, the wheel and a gamepad's button make this script, which `sonde run` replays:
+
+```js
+input_click({ object: "start" });
+input_click({ object: "start", button: "right", x: 2, y: 2 });
+input_drag({ toX: 50, toY: 60, x: 10, y: 20 });
+input_text({ text: "Hi" });
+input_keys({ keys: "Return, Ctrl+S" });
+input_scroll({ deltaY: 2, x: 10, y: 20 });
+input_gamepad({ buttons: "south" });
+```
+
+A user's event identical to one Sonde gave in the same moment, a click at the same point,
+would be taken for Sonde's; it matters only while an agent drives the application during
+`sonde record`.
+
+`app_handover` comes to an application without Qt GUI when it sets a handover function.
+Sonde has no panel to show there: the application shows the turn in its own UI, and the
+user hands control back through the port:
+
+```cpp
+loop.setHandover([&](const Sonde::PortHandover &turn) {
+    ui.showTurn(turn.userHasControl, turn.message, turn.recording, turn.closed);
+});
+// The UI's "Hand back" button, on the loop's thread:
+loop.handBack(ui.replyText());
+```
+
+Sonde calls the function in a pump, on the loop's thread, at each change of turn: `user`,
+`question` and `show` give the user control, with the agent's message; `agent` says the
+agent works; `close` hides it. While the user has control, the tools that act are refused,
+as in a Qt application, and `handBack()` ends the turn. The `handover` event carries the
+reply and, after `show`, the steps:
+
+```text
+The user handed control to the agent: "that one", and showed you 1 step(s):
+  input_click({"object":"start"})
+```
+
+If the port ends during the user's turn, control goes back to the agent, and the event
+says the thread ended.
+
 ### Logging: Sonde::log()
 
 ```cpp

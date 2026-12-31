@@ -21,7 +21,10 @@
 #include <cstdio>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <stdexcept>
 #include <thread>
@@ -1079,6 +1082,242 @@ TEST(Embedded, ASurfaceTakesGamepads)
 
     for (const Sonde::InputEvent &e : menuTook)
         EXPECT_NE(e.kind, Kind::GamepadAdded); // only the move went to the other surface
+    server.stop();
+}
+
+/// @brief An InputEvent of @p kind at @p x, @p y.
+Sonde::InputEvent userEvent(Sonde::InputEvent::Kind kind, double x = 0, double y = 0)
+{
+    Sonde::InputEvent e;
+    e.kind = kind;
+    e.x = x;
+    e.y = y;
+    return e;
+}
+
+/// @brief What a file holds; empty if it can't be read.
+std::string fileText(const std::filesystem::path &path)
+{
+    std::ifstream file(path, std::ios::binary);
+    return { std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+}
+
+TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
+{
+    // Design 0183: the application reports its user's input; sonde record writes it as the
+    // surface's input tools' calls, without Sonde's own input, which comes back the same way.
+    const std::string name = socketName("recorded");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    std::vector<Sonde::InputEvent> queued; // the application's own event queue
+    Sonde::Surface surface;
+    surface.name = "main";
+    surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    surface.input = [&queued](const Sonde::InputEvent &e) {
+        queued.push_back(e);
+        return true;
+    };
+    surface.places = [] {
+        return std::vector<Sonde::SurfacePlace>{ { "start", 100, 150, 60, 20 } };
+    };
+    surface.gamepads = 1;
+    port.addSurface(surface);
+    // As SDL_PollEvent() would: what Sonde gave comes back with the user's.
+    const auto pollEvents = [&] {
+        for (const Sonde::InputEvent &e : queued)
+            port.reportInput("main", e);
+        queued.clear();
+    };
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    // Without a handover function, no app_handover.
+    const std::string tools = callWhilePumping(port, frame, name, "tools");
+    EXPECT_NE(tools.find("input_click"), std::string::npos) << tools;
+    EXPECT_EQ(tools.find("app_handover"), std::string::npos) << tools;
+
+    // Not Qt's files: Qt is the server's, on its own thread.
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / (name + "-files");
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path script = dir / "recorded.js";
+    const std::filesystem::path printed = dir / "printed.txt";
+    const std::string command = std::string("\"") + SONDE_CLI + "\" --local " + name
+            + " record --no-restart \"" + script.string() + "\" > \"" + printed.string() + "\"";
+#if defined(_WIN32)
+    FILE *record = _popen(command.c_str(), "w"); // NOLINT(bugprone-command-processor): the CLI
+#else
+    // NOLINTNEXTLINE(cert-env33-c, bugprone-command-processor): the CLI
+    FILE *record = popen(command.c_str(), "w");
+#endif
+    ASSERT_NE(record, nullptr);
+    // It prints "Recording." once the application records.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    while (fileText(printed).find("Recording.") == std::string::npos
+           && std::chrono::steady_clock::now() < deadline) {
+        port.pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    ASSERT_NE(fileText(printed).find("Recording."), std::string::npos);
+
+    // Sonde's own click, reported back: not the user's.
+    const std::string clicked = callWhilePumping(
+            port, frame, name, R"(input_click '{"x":10,"y":20}')", nullptr, pollEvents);
+    EXPECT_NE(clicked.find("The application took each"), std::string::npos) << clicked;
+    EXPECT_TRUE(queued.empty());
+
+    using Kind = Sonde::InputEvent::Kind;
+    // The user's: a click in the middle of a place, which is the place alone...
+    port.reportInput("main", userEvent(Kind::Move, 129, 161));
+    port.reportInput("main", userEvent(Kind::Press, 130, 160));
+    port.reportInput("main", userEvent(Kind::Release, 131, 160));
+    // ... a right click near its edge, at a point of it ...
+    Sonde::InputEvent right = userEvent(Kind::Press, 102, 152);
+    right.button = 3;
+    port.reportInput("main", right);
+    right.kind = Kind::Release;
+    port.reportInput("main", right);
+    // ... a drag, in the surface's pixels ...
+    port.reportInput("main", userEvent(Kind::Press, 10, 20));
+    port.reportInput("main", userEvent(Kind::Move, 30, 40));
+    port.reportInput("main", userEvent(Kind::Release, 50, 60));
+    // ... typing: the key that types text gives way to its text ...
+    Sonde::InputEvent key = userEvent(Kind::KeyDown);
+    key.key = "Left Shift";
+    key.shift = true;
+    port.reportInput("main", key);
+    key.key = "H";
+    port.reportInput("main", key);
+    Sonde::InputEvent text = userEvent(Kind::Text);
+    text.text = "H";
+    port.reportInput("main", text);
+    text.text = "i";
+    port.reportInput("main", text);
+    // ... keys, merged into a sequence ...
+    key = userEvent(Kind::KeyDown);
+    key.key = "Return";
+    port.reportInput("main", key);
+    key.key = "S";
+    key.control = true;
+    port.reportInput("main", key);
+    // ... and the wheel, turned towards the user: scrolling down.
+    Sonde::InputEvent wheel = userEvent(Kind::Wheel, 10, 20);
+    wheel.deltaY = -2;
+    port.reportInput("main", wheel);
+    // A gamepad's button, by position.
+    Sonde::InputEvent pad = userEvent(Kind::GamepadAdded);
+    port.reportInput("main", pad);
+    pad.kind = Kind::GamepadDown;
+    pad.gamepadControl = "a";
+    port.reportInput("main", pad);
+    pad.kind = Kind::GamepadUp;
+    port.reportInput("main", pad);
+
+    (void)std::fputs("\n", record);
+#if defined(_WIN32)
+    const int status = _pclose(record);
+#else
+    const int status = pclose(record);
+#endif
+    EXPECT_EQ(status, 0) << fileText(printed);
+    EXPECT_NE(fileText(printed).find("7 steps"), std::string::npos) << fileText(printed);
+    const std::string written = fileText(script);
+    EXPECT_NE(written.find("input_click({ object: \"start\" });\n"
+                           "input_click({ object: \"start\", button: \"right\", x: 2, y: 2 });\n"
+                           "input_drag({ toX: 50, toY: 60, x: 10, y: 20 });\n"
+                           "input_text({ text: \"Hi\" });\n"
+                           "input_keys({ keys: \"Return, Ctrl+S\" });\n"
+                           "input_scroll({ deltaY: 2, x: 10, y: 20 });\n"
+                           "input_gamepad({ buttons: \"south\" });\n"),
+              std::string::npos)
+            << written;
+
+    // sonde run replays it.
+    queued.clear();
+    int ran = 0;
+    const std::string run =
+            callWhilePumping(port, frame, name, "run \"" + script.string() + "\"", &ran);
+    EXPECT_EQ(ran, 0) << run;
+    std::vector<Sonde::InputEvent> presses;
+    std::string typed;
+    std::string keys;
+    for (const Sonde::InputEvent &e : queued) {
+        if (e.kind == Kind::Press || e.kind == Kind::Release || e.kind == Kind::Wheel
+            || e.kind == Kind::GamepadDown) {
+            presses.push_back(e);
+        }
+        typed += e.text;
+        if (e.kind == Kind::KeyDown)
+            keys += e.key + ";";
+    }
+    ASSERT_EQ(presses.size(), 8U) << run;
+    EXPECT_DOUBLE_EQ(presses.at(0).x, 130);
+    EXPECT_DOUBLE_EQ(presses.at(0).y, 160);
+    EXPECT_EQ(presses.at(2).button, 3);
+    EXPECT_DOUBLE_EQ(presses.at(2).x, 102);
+    EXPECT_DOUBLE_EQ(presses.at(5).x, 50); // the drag's release
+    EXPECT_EQ(presses.at(6).kind, Kind::Wheel);
+    EXPECT_DOUBLE_EQ(presses.at(6).deltaY, -2);
+    EXPECT_EQ(presses.at(7).gamepadControl, "a");
+    EXPECT_EQ(typed, "Hi");
+    EXPECT_EQ(keys, "Return;Left Ctrl;S;");
+    std::filesystem::remove_all(dir);
+    server.stop();
+}
+
+TEST(Embedded, AHandOverIsShownByTheApplicationThatDrawsItsWindow)
+{
+    // Design 0183: app_handover without Qt GUI, for an application that shows the turns in
+    // its own UI.
+    const std::string name = socketName("handover");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    Sonde::Surface surface;
+    surface.name = "main";
+    surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    surface.input = [](const Sonde::InputEvent &) { return true; };
+    surface.places = [] {
+        return std::vector<Sonde::SurfacePlace>{ { "start", 100, 150, 60, 20 } };
+    };
+    port.addSurface(surface);
+    std::vector<Sonde::PortHandover> turns;
+    port.setHandover([&turns](const Sonde::PortHandover &turn) { turns.push_back(turn); });
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    int status = 0;
+    std::string out = callWhilePumping(
+            port, frame, name, R"(app_handover '{"to":"show","message":"Show me"}')", &status);
+    EXPECT_EQ(status, 0) << out;
+    EXPECT_NE(out.find("what they do is recorded"), std::string::npos) << out;
+    port.pump(); // the handover function runs in the pump after the call was answered
+    ASSERT_EQ(turns.size(), 1U) << out;
+    EXPECT_TRUE(turns.at(0).userHasControl);
+    EXPECT_TRUE(turns.at(0).recording);
+    EXPECT_EQ(turns.at(0).message, "Show me");
+
+    // The agent's acting tools wait for their turn.
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":20}')", &status);
+    EXPECT_NE(status, 0) << out;
+    EXPECT_NE(out.find("The user has control"), std::string::npos) << out;
+
+    using Kind = Sonde::InputEvent::Kind;
+    port.reportInput("main", userEvent(Kind::Press, 130, 160));
+    port.reportInput("main", userEvent(Kind::Release, 130, 160));
+    port.handBack("that one");
+
+    out = callWhilePumping(
+            port, frame, name,
+            R"(event_wait '{"sources":["handover"],"sinceSequence":0,"timeoutMs":10000}')");
+    // As JSON: the event's message, with the steps in the data too.
+    EXPECT_NE(out.find(R"(The user handed control to the agent: \"that one\", and showed you 1 )"
+                       R"(step(s):\n  input_click({\"object\":\"start\"}))"),
+              std::string::npos)
+            << out;
+    EXPECT_NE(out.find(R"("call": "input_click")"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":20}')", &status);
+    EXPECT_EQ(status, 0) << out;
     server.stop();
 }
 

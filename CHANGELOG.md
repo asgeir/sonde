@@ -7,6 +7,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`sonde record`, "show me" and `app_handover` work in a window the application draws
+  itself,** without Qt GUI: the application reports its user's input with
+  `ThreadPort::reportInput()`, and the steps are the surface's input tools' calls, on its
+  places or at its pixels; `setHandover()` gives the application `app_handover`, which it
+  shows in its own UI, and `handBack()` ends the user's turn
+  ([without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns),
+  design 0183). From Mote's list.
+
 - **`window_screenshot` takes a region:** `x`, `y`, `width` and `height`, or `object` with a
   `margin` around it, in a Qt application and on a surface, where the rectangle may be in a
   `space` and the object is a place. A region is taken at the device pixels, so a small one

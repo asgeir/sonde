@@ -312,6 +312,20 @@ struct Surface
     std::string description = { };
 };
 
+/// @brief What app_handover tells an application without Qt GUI that shows the turns itself
+///        (design 0183), through ThreadPort::setHandover().
+struct PortHandover
+{
+    /// @brief The user's turn: show it, with the agent's message, and a way to hand back
+    ///        (ThreadPort::handBack()). Otherwise the agent works, and says so in message.
+    bool userHasControl = false;
+    bool question = false; ///< The user's turn is to answer the agent's question.
+    /// @brief The user's turn is recorded ("show me"): say so, as what they type is kept.
+    bool recording = false;
+    bool closed = false; ///< The agent is done with turns: hide what shows them.
+    std::string message = { }; ///< The agent's message.
+};
+
 /// @brief A way into a thread without an event loop (design 0062). Made on the thread, which
 ///        calls pump() at points where its state is consistent; Sonde's requests for its
 ///        objects run there. Goes with the thread: requests still waiting then fail.
@@ -354,6 +368,22 @@ public:
     /// @brief Stops showing the surface called @p name. Call it on the port's thread. Once
     ///        it returns, Sonde never calls its functions again.
     void removeSurface(const std::string &name);
+    /// @brief Reports @p event, input the application's user gave surface @p surface, for
+    ///        sonde record and "show me" (design 0183): the same InputEvent the surface's
+    ///        input function takes, mapped back from the application's own event. Call it on
+    ///        the port's thread, as the application polls its events; report each the user
+    ///        gave, and those Sonde gave, which come back the same way: Sonde leaves those
+    ///        out. When nothing records, it returns at once.
+    void reportInput(const std::string &surface, const InputEvent &event);
+    /// @brief Gives the application app_handover (design 0183): Sonde calls @p handover on
+    ///        the port's thread, in a pump, at each change of turn, for the application to
+    ///        show in its own UI. Call it on the port's thread. An application that sets none
+    ///        has no app_handover, without Qt GUI.
+    void setHandover(std::function<void(const PortHandover &)> handover);
+    /// @brief The user hands control back to the agent, with @p reply, what they say, if
+    ///        any (design 0183). Call it on the port's thread. Outside the user's turn, it
+    ///        does nothing.
+    void handBack(const std::string &reply = { });
     /// @brief Runs the requests that have come in, on this thread. With none, one atomic
     ///        load. Call it only from the thread that made the port.
     void pump();

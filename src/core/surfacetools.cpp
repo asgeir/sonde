@@ -6,6 +6,7 @@
 #include "pngwriter_p.h"
 #include "server_p.h"
 #include "surfacetools_p.h"
+#include "surfacerecording_p.h"
 #include "screenshotregion_p.h"
 #include "threadport_p.h"
 #include <sonde/schema.h>
@@ -2756,6 +2757,11 @@ void addSurfaceTools(Server &server)
 
 } // namespace
 
+QString padControlName(const std::string &sdl)
+{
+    return padName(sdl);
+}
+
 void portHasSurface(bool takesGamepads)
 {
     for (const bool gamepads : { false, true }) {
@@ -2777,6 +2783,7 @@ void portHasSurface(bool takesGamepads)
 
 void installSurfaceTools(Server &server)
 {
+    installSurfaceHandover(server);
     // At the first surface, which is added on its own thread: the tools are added on the
     // server's, as model_read is at the first port object with rows.
     struct Target
@@ -2805,6 +2812,7 @@ void installSurfaceTools(Server &server)
                             addGamepadTool(*server);
                         } else {
                             addSurfaceTools(*server);
+                            addSurfaceRecording(*server);
                         }
                     },
                     Qt::QueuedConnection);
