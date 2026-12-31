@@ -139,7 +139,7 @@ QJsonObject pointerSchema(const QJsonObject &extra)
     QJsonObject props{
         { QStringLiteral("window"), Schema::property(JsonType::String, QStringLiteral("Window.")) },
         { QStringLiteral("object"),
-          Schema::property(JsonType::String, QStringLiteral("Object spec to target.")) },
+          Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
         { QStringLiteral("x"),
           Schema::property(JsonType::Number, QStringLiteral("X in 'object' or window.")) },
         { QStringLiteral("y"),
@@ -192,6 +192,48 @@ std::optional<Qt::MouseButton> parseButton(const QJsonValue &v)
     }
     return std::nullopt;
 }
+
+/// @brief @p button's name, as the tools take it: "left".
+QString buttonWord(Qt::MouseButton button)
+{
+    switch (button) {
+    case Qt::RightButton:
+        return QStringLiteral("right");
+    case Qt::MiddleButton:
+        return QStringLiteral("middle");
+    case Qt::BackButton:
+        return QStringLiteral("back");
+    case Qt::ForwardButton:
+        return QStringLiteral("forward");
+    default:
+        return QStringLiteral("left");
+    }
+}
+
+} // namespace
+
+QString Input::buttonWords(Qt::MouseButtons buttons)
+{
+    QStringList names;
+    for (const Qt::MouseButton b :
+         { Qt::LeftButton, Qt::RightButton, Qt::MiddleButton, Qt::BackButton, Qt::ForwardButton }) {
+        if (buttons.testFlag(b))
+            names << buttonWord(b);
+    }
+    return names.join(QStringLiteral(", "));
+}
+
+Qt::MouseButtons Input::heldButtons(QPointer<QWindow> *window)
+{
+    // Only input_click's hold leaves a button down between calls: every other tool lets go
+    // of what it presses before it answers. A window gone takes its buttons with it (0092).
+    const PointerState &p = pointer();
+    if (window)
+        *window = p.window;
+    return p.window ? p.buttons : Qt::MouseButtons();
+}
+
+namespace {
 
 /// @brief A resolved pointer target.
 struct Target
@@ -1382,12 +1424,85 @@ QString clickedDragLine(const std::shared_ptr<DragWatch> &watch)
     return watch->ended() ? watch->line() : QString();
 }
 
-/// @brief The input_click tool.
+/// @brief input_click with "release" (design 0185): lets go of a held button, at the point
+///        given, moving there with it down, or where the pointer is. In the window it was
+///        pressed in, as a real pointer's grab keeps it.
+void mouseRelease(const ToolCall &call)
+{
+    const QJsonObject args = call.arguments();
+    if (args.contains(QStringLiteral("count"))) {
+        call.fail(QStringLiteral("count is for a click: a release lets go once"));
+        return;
+    }
+    const auto button = parseButton(args.value(QStringLiteral("button")));
+    if (!button) {
+        call.fail(QStringLiteral("Unknown button"));
+        return;
+    }
+    const PointerState &p = pointer();
+    if (!heldButtons().testFlag(*button)) {
+        call.finish(ToolResult::text(
+                QStringLiteral("Released no button: %1 isn't held.").arg(buttonWord(*button))
+                + heldLine()));
+        return;
+    }
+    const QPointer<QWindow> w = p.window;
+    QPointF pos = p.pos;
+    if (args.contains(QStringLiteral("object")) || args.contains(QStringLiteral("x"))
+        || args.contains(QStringLiteral("y"))) {
+        QString error;
+        const auto target = resolveTarget(args, &error);
+        if (!target) {
+            call.fail(error);
+            return;
+        }
+        pos = w->mapFromGlobal(target->window->mapToGlobal(target->pos));
+    }
+    const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
+    const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
+    const ChangesBefore changes = changesBefore(call, w);
+    Target t;
+    t.window = w;
+    t.pos = pos;
+    const QString hit = hitDescription(w, pos);
+    QString delivery;
+    {
+        const DeliveryRecorder recorder(Gui::objectAt(w, pos));
+        if (pos != p.pos)
+            mouse(w, QEvent::MouseMove, pos, Qt::NoButton, mods);
+        mouse(w, QEvent::MouseButtonRelease, pos, *button, mods);
+        delivery = recorder.report();
+    }
+    dropModifiers(w, mods);
+    const Inactive inactive = pointerInactive(w);
+    finishAfterSettle(
+            call,
+            [verb = QStringLiteral("Released the %1 button").arg(buttonWord(*button)), t, hit,
+             delivery] {
+                return QStringLiteral("%1 at %2 on %3").arg(verb, pointText(t), hit) + delivery;
+            },
+            inactive, modalBefore, changes);
+}
+
+/// @brief The input_click tool: a click, or with "hold" a press left down (design 0185).
 void mouseClick(const ToolCall &call)
 {
     if (refusedDuringDrag(call))
         return;
     const QJsonObject args = call.arguments();
+    const bool hold = args.value(QStringLiteral("hold")).toBool();
+    if (hold && args.value(QStringLiteral("release")).toBool()) {
+        call.fail(QStringLiteral("Give hold or release, not both"));
+        return;
+    }
+    if (args.value(QStringLiteral("release")).toBool()) {
+        mouseRelease(call);
+        return;
+    }
+    if (hold && args.contains(QStringLiteral("count"))) {
+        call.fail(QStringLiteral("count is for a click: a button is held once"));
+        return;
+    }
     QString error;
     const auto target = resolveTarget(args, &error);
     if (!target) {
@@ -1397,6 +1512,11 @@ void mouseClick(const ToolCall &call)
     const auto button = parseButton(args.value(QStringLiteral("button")));
     if (!button) {
         call.fail(QStringLiteral("Unknown button"));
+        return;
+    }
+    if (heldButtons().testFlag(*button)) {
+        call.fail(QStringLiteral("The %1 button is held: input_click with release lets go of it")
+                          .arg(buttonWord(*button)));
         return;
     }
     const QPointer<QWindow> modalBefore = QGuiApplication::modalWindow();
@@ -1412,9 +1532,11 @@ void mouseClick(const ToolCall &call)
     static const std::array<QString, 3> verbs{ QStringLiteral("Clicked"),
                                                QStringLiteral("Double-clicked"),
                                                QStringLiteral("Triple-clicked") };
-    const QString &verb = verbs.at(static_cast<std::size_t>(count - 1));
+    const QString verb = hold ? QStringLiteral("Held the %1 button down").arg(buttonWord(*button))
+                              : verbs.at(static_cast<std::size_t>(count - 1));
     QString delivery;
-    const std::shared_ptr<DragWatch> watch = watchClick(*target, *button);
+    // A hold leaves the button down: a drag it starts is the agent's next move's (design 0185).
+    const std::shared_ptr<DragWatch> watch = hold ? nullptr : watchClick(*target, *button);
     {
         const DeliveryRecorder recorder(target->object);
         const NestedLoopAnswer early(call, [&] {
@@ -1425,6 +1547,8 @@ void mouseClick(const ToolCall &call)
             if (watch)
                 watch->guard(target->window, call);
             mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
+            if (hold)
+                break; // and left down (design 0185)
             if (watch)
                 watch->findDrag();
             mouse(target->window, QEvent::MouseButtonRelease, target->pos, *button, mods);
@@ -1987,6 +2111,11 @@ void mouseDrag(const ToolCall &call)
         call.fail(QStringLiteral("Unknown button"));
         return;
     }
+    if (heldButtons().testFlag(*button)) {
+        call.fail(QStringLiteral("The %1 button is held: input_click with release lets go of it")
+                          .arg(buttonWord(*button)));
+        return;
+    }
     const Qt::KeyboardModifiers mods = parseModifiers(args.value(QStringLiteral("modifiers")));
     const int steps = qBound(1, args.value(QStringLiteral("steps")).toInt(10), 200);
 
@@ -2208,7 +2337,8 @@ void mouseScroll(const ToolCall &call)
 void installMouseTools(Server &server)
 {
     addTool(server, "input_click", "Click",
-            QStringLiteral("Click (or double-click) at a window coordinate or on an object."),
+            QStringLiteral("Click at a window coordinate or an object, or hold or release a "
+                           "button."),
             pointerSchema({
                     { QStringLiteral("button"),
                       Schema::enumProperty({ QStringLiteral("left"), QStringLiteral("right"),
@@ -2216,18 +2346,21 @@ void installMouseTools(Server &server)
                                              QStringLiteral("forward") },
                                            QStringLiteral("Mouse button.")) },
                     { QStringLiteral("count"),
-                      Schema::property(
-                              JsonType::Integer,
-                              QStringLiteral("1 click, 2 double-click, 3 triple-click.")) },
+                      Schema::property(JsonType::Integer,
+                                       QStringLiteral("2 double, 3 triple-click.")) },
+                    { QStringLiteral("hold"), Schema::property(JsonType::Boolean, { }) },
+                    { QStringLiteral("release"),
+                      Schema::property(JsonType::Boolean,
+                                       QStringLiteral("Without a point, where it is.")) },
             }),
             mouseClick);
     addTool(server, "input_move", "Move pointer",
             QStringLiteral("Move the pointer (hover) to a window coordinate or an object."),
             pointerSchema({ }), mouseMove);
     addTool(server, "input_drag", "Drag",
-            QStringLiteral("Press, move, release: sliders, scrollbars, splitters, "
-                           "selections, items. A drag the application starts (QDrag) "
-                           "is dropped at the end, except on Windows and macOS."),
+            QStringLiteral("Press, move, release: sliders, splitters, selections. A "
+                           "QDrag the application starts is dropped at the end, except on "
+                           "Windows and macOS."),
             pointerSchema({
                     { QStringLiteral("toObject"),
                       Schema::property(JsonType::String, QStringLiteral("End spec.")) },
@@ -2377,10 +2510,16 @@ QString Input::heldLine()
                                    : QStringLiteral("%1 in %2")
                                              .arg(names.join(QStringLiteral(", ")), windowText(w)));
     }
-    if (parts.isEmpty())
-        return { };
-    return QStringLiteral("\nKeys still held: %1 (input_keys with release lets go).")
-            .arg(parts.join(QStringLiteral("; ")));
+    QString line;
+    if (!parts.isEmpty()) {
+        line = QStringLiteral("\nKeys still held: %1 (input_keys with release lets go).")
+                       .arg(parts.join(QStringLiteral("; ")));
+    }
+    if (const Qt::MouseButtons buttons = heldButtons(); buttons != Qt::NoButton) {
+        line += QStringLiteral("\nButtons still held: %1 (input_click with release lets go).")
+                        .arg(buttonWords(buttons));
+    }
+    return line;
 }
 
 QString Input::windowText(QWindow *w)
@@ -2406,6 +2545,11 @@ void Input::finishAfterSettle(const ToolCall &call, std::function<QString()> sum
         }
         if (!held.isEmpty())
             all.insert(QStringLiteral("held"), held);
+        if (const Qt::MouseButtons buttons = heldButtons(); buttons != Qt::NoButton) {
+            all.insert(
+                    QStringLiteral("heldButtons"),
+                    QJsonArray::fromStringList(buttonWords(buttons).split(QStringLiteral(", "))));
+        }
         return all;
     };
     const int settle = qBound(

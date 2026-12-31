@@ -110,6 +110,14 @@ QJsonObject windowJson(QWindow *w)
         held.append(k.name);
     if (!held.isEmpty())
         j.insert(QStringLiteral("held"), held);
+    // And the mouse buttons input_click holds down in it (design 0185).
+    QPointer<QWindow> pressedIn;
+    if (const Qt::MouseButtons buttons = Input::heldButtons(&pressedIn);
+        buttons != Qt::NoButton && pressedIn == w) {
+        j.insert(QStringLiteral("heldButtons"),
+                 QJsonArray::fromStringList(
+                         Input::buttonWords(buttons).split(QStringLiteral(", "))));
+    }
     return j;
 }
 

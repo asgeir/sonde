@@ -3,6 +3,20 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **`input_click` holds a mouse button down across calls** with `"hold": true`, and lets
+  go of it with `"release": true`, where the pointer is or at a point, in a Qt window and
+  on a surface. While it is held, moves carry it, replies end with `Buttons still held`,
+  `window_list` lists it, and a click of the same button is refused; `sonde run` lets go
+  of it at the end of a script. A recording of a surface makes a press held still for
+  250 ms or more a hold and a release
+  ([tools.md](docs/guide/tools.md#driving-the-application),
+  [without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns),
+  design 0185).
+
 ## 1.32.0 (2026-12-31)
 
 ### Added

@@ -133,6 +133,20 @@ key, mouse and wheel event to that window. Held keys don't repeat, and they
 are let go when the window goes, and at the end of a `sonde run` script
 ([design 0163](https://github.com/asgeir/sonde/blob/v1.32.0/docs/design/0163-keys-held-down.md)).
 
+**Mouse buttons held down.** With `"hold": true`, `input_click` moves to its
+point, presses the button and leaves it down after it replies: to hold a
+game's fire button while it aims, or to press, look, and let go.
+`"release": true` lets go of the button, where the pointer is, or with a
+point, moves there with it down first. While a button is held, a move
+carries it, so `input_move` drags; other keys, clicks and the wheel carry
+it in their state; and a click or drag of the same button is refused. Every
+input tool's reply ends with `Buttons still held: left`, its structured
+result has `heldButtons`, and `window_list` gives `heldButtons` for the
+window. Letting go of a button that isn't held answers at once and sends
+nothing. A held button is let go when its window goes, and at the end of a
+`sonde run` script
+([design 0185](https://github.com/asgeir/sonde/blob/v1.32.0/docs/design/0185-mouse-buttons-held-down.md)).
+
 **The window's size.** `window_resize` resizes a top-level window, waits
 for its layouts to settle, and replies with the size before and after: to
 check the application at other sizes, then with `layout_overflow`,

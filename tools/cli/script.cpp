@@ -212,6 +212,19 @@ private:
             }
         }
         m_padsIn.clear();
+        // And lets go of the mouse buttons input_click held (design 0185).
+        for (const QJsonObject &where : std::as_const(m_buttonsIn)) {
+            QJsonObject args = where;
+            args.insert(QStringLiteral("release"), true);
+            try {
+                client().request(QStringLiteral("tools/call"),
+                                 { { QStringLiteral("name"), QStringLiteral("input_click") },
+                                   { QStringLiteral("arguments"), args } });
+            } catch (const Exit &) { // NOLINT(bugprone-empty-catch): gone with the application
+            } catch (const std::exception &) { // NOLINT(bugprone-empty-catch): likewise
+            }
+        }
+        m_buttonsIn.clear();
     }
 
     /// @brief Notes from an input_gamepad call with @p args, which answered @p text, whether it
@@ -403,6 +416,18 @@ private:
             if (!self->m_heldIn.contains(where))
                 self->m_heldIn.append(where);
         }
+        if (name == QLatin1StringView("input_click")
+            && args.object().value(QStringLiteral("hold")).toBool()) {
+            // The button it holds, and where, for letGo(); a release of one with nothing held
+            // answers at once.
+            QJsonObject where;
+            for (const QString &key : { QStringLiteral("window"), QStringLiteral("button") }) {
+                if (args.object().contains(key))
+                    where.insert(key, args.object().value(key));
+            }
+            if (!self->m_buttonsIn.contains(where))
+                self->m_buttonsIn.append(where);
+        }
         QJsonObject answer;
         try {
             const QJsonObject result =
@@ -514,6 +539,7 @@ private:
     bool m_started = false; ///< Whether the script started the application and didn't stop it.
     QList<QJsonObject> m_heldIn; ///< The windows where input_keys held keys down.
     QList<QJsonObject> m_padsIn; ///< The gamepads input_gamepad plugged in, and where.
+    QList<QJsonObject> m_buttonsIn; ///< The mouse buttons input_click held, and where.
     std::optional<int> m_endStatus; ///< Set when the script was ended (see end()).
     QString m_endMessage; ///< Printed when it was.
 };

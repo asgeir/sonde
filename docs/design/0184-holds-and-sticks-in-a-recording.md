@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Record holds and stick moves (0184)" (2026-12-31), "Hold mouse buttons down (0185)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Updates** | [0183](0183-recording-a-surface.md) (recording a surface) |
@@ -128,7 +129,8 @@ Built in "Record holds and stick moves (0184)" (2026-12-31), in `StepMaker` in
   50 ms share a step.
 - **A mouse button held is still a click:** the surfaces' `input_click` takes no `hold` or
   `release`, unlike `input_keys` and `input_gamepad`, so D1 is built for keys and gamepad
-  buttons only. A mouse hold waits for the tool to take one.
+  buttons only. A mouse hold waits for the tool to take one: built with 0185 in "Hold
+  mouse buttons down (0185)" (2026-12-31), for a press held still.
 - **Replaying the test's script found a bug of 0163's:** `sonde run` lets go of the keys a
   script held at its end, and with none held the release planned no events, whose first
   step never ran; the call waited 10 seconds for the watch to give up. A plan with no
