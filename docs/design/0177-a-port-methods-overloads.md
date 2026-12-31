@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | — |
+| **Status** | Implemented |
+| **Implemented in** | "Make a port's methods of one name overloads (0177)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Updates** | [0102](0102-what-the-non-qt-api-lacks.md) (port methods), [0164](0164-arguments-by-name.md) (arguments by name) |
@@ -143,7 +143,11 @@ D1 B and C, and D2 B and C, above.
 
 ## Implementation notes
 
-None yet.
+"Make a port's methods of one name overloads (0177)" (2026-12-31): as designed. The
+warning is in `ThreadPort::addObject`, before the object is handed to the port's state; it
+reads "Sonde: port object 'world_debug' has two methods same(a): object_invoke refuses
+them". With one method of the name, the errors are those of 0164, which name the missing
+argument.
 
 ## Open questions
 

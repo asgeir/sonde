@@ -5,6 +5,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ## Unreleased
 
+### Added
+
+- **A port's methods of one name are overloads,** chosen by the names given, or by how
+  many are given in order, as a Qt method's are, so an argument can be left out: Mote's
+  `clear()` and `clear(chunks_x, chunks_y)`. Two that can't be told apart are warned about
+  when the object is added, and refused at the call; before, the second was silently
+  never called
+  ([extending.md](docs/guide/extending.md#removing-tables-and-methods), design 0177).
+
 ### Fixed
 
 - **An input to a window in the background no longer lists `isActiveWindow true ->

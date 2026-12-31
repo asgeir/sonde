@@ -99,12 +99,14 @@ public:
             NoMethod, ///< It has no method of that name.
             WrongCount, ///< It has, with another number of arguments.
             WrongNames, ///< It has, with other names; error says which (design 0164).
+            NoOverload, ///< None of its methods of that name fits; error names them (0177).
+            Ambiguous, ///< More than one fits; error says which (design 0177).
             Threw, ///< The method threw; error holds what.
         };
         Outcome outcome = Outcome::Removed; ///< How it went.
         Value result; ///< What it returned.
         std::optional<Values> results; ///< What callForValues() returned, if it was called.
-        std::string error; ///< What it threw, or which names were wrong.
+        std::string error; ///< What it threw, which names were wrong, or which overloads.
         std::vector<std::string> signatures; ///< Its methods, for the errors.
     };
     /// @brief Calls method @p method of object @p id with @p arguments, in order, or with

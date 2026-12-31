@@ -930,6 +930,129 @@ TEST_F(ThreadPortTest, APortObjectsMethodsAreCalledOnItsThread)
     EXPECT_EQ(*limit, 8);
 }
 
+namespace {
+/// @brief The warnings caught, from any thread.
+struct CaughtWarnings
+{
+    std::mutex mutex; ///< Guards messages.
+    QStringList messages; ///< The warnings, in the order they came.
+};
+
+/// @brief The warnings catchWarnings() caught.
+CaughtWarnings &caughtWarnings()
+{
+    static CaughtWarnings caught;
+    return caught;
+}
+
+/// @brief A message handler that keeps the warnings in caughtWarnings(), from any thread.
+void catchWarnings(QtMsgType type, const QMessageLogContext & /*context*/, const QString &message)
+{
+    if (type == QtWarningMsg) {
+        const std::scoped_lock lock(caughtWarnings().mutex);
+        caughtWarnings().messages << message;
+    }
+}
+} // namespace
+
+TEST_F(ThreadPortTest, APortMethodsOfOneNameAreOverloads)
+{
+    // Mote's world_debug.clear, with and without a size (design 0177).
+    ScriptedThread thread;
+    const auto calledWith = std::make_shared<std::string>();
+    {
+        const std::scoped_lock lock(caughtWarnings().mutex);
+        caughtWarnings().messages.clear();
+    }
+    const QtMessageHandler original = qInstallMessageHandler(catchWarnings);
+    thread.onThread([calledWith](ThreadPort &port) {
+        const auto record = [calledWith](const std::string &what) {
+            return [calledWith, what](const Values &) {
+                *calledWith = what;
+                return Value();
+            };
+        };
+        port.addObject({ "WorldDebug",
+                         "world_debug",
+                         [] { return Values{ }; },
+                         { },
+                         { },
+                         { { "clear", { }, record("clear()") },
+                           { "clear", { "chunks_x", "chunks_y" }, record("clear(x, y)") },
+                           { "move", { "x", "y" }, record("move(x, y)") },
+                           { "move", { "dx", "dy" }, record("move(dx, dy)") },
+                           { "same", { "a" }, record("same first") },
+                           { "same", { "a" }, record("same second") } } });
+    });
+    qInstallMessageHandler(original);
+    {
+        // Only the two that can't be told apart, when the object is added.
+        const std::scoped_lock lock(caughtWarnings().mutex);
+        const QStringList &warnings = caughtWarnings().messages;
+        ASSERT_EQ(warnings.size(), 1) << warnings.join(u'\n').toStdString();
+        EXPECT_EQ(warnings.at(0),
+                  QStringLiteral("Sonde: port object 'world_debug' has two methods same(a): "
+                                 "object_invoke refuses them"));
+    }
+    const auto invoke = [this](const QString &method, const QJsonValue &args) {
+        return call(QStringLiteral("object_invoke"),
+                    { { QStringLiteral("object"), QStringLiteral("world_debug") },
+                      { QStringLiteral("method"), method },
+                      { QStringLiteral("args"), args } });
+    };
+
+    // Each overload is reached: by name, in order, and with nothing given.
+    EXPECT_EQ(resultText(invoke(QStringLiteral("clear"), QJsonArray())),
+              QStringLiteral("Invoked clear"));
+    EXPECT_EQ(*calledWith, "clear()");
+    EXPECT_EQ(resultText(invoke(QStringLiteral("clear"),
+                                QJsonObject{ { QStringLiteral("chunks_y"), 2 },
+                                             { QStringLiteral("chunks_x"), 3 } })),
+              QStringLiteral("Invoked clear"));
+    EXPECT_EQ(*calledWith, "clear(x, y)");
+    calledWith->clear();
+    EXPECT_EQ(resultText(invoke(QStringLiteral("clear"), QJsonObject())),
+              QStringLiteral("Invoked clear"));
+    EXPECT_EQ(*calledWith, "clear()");
+    EXPECT_EQ(resultText(invoke(QStringLiteral("clear"), QJsonArray{ 3, 2 })),
+              QStringLiteral("Invoked clear"));
+    EXPECT_EQ(*calledWith, "clear(x, y)");
+
+    // None fits: each overload is named.
+    calledWith->clear();
+    const QJsonObject oneName =
+            invoke(QStringLiteral("clear"), QJsonObject{ { QStringLiteral("chunks_x"), 3 } });
+    EXPECT_TRUE(oneName.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(oneName),
+              QStringLiteral("No overload of 'clear' takes chunks_x. Candidates: clear(), "
+                             "clear(chunks_x, chunks_y)"));
+    EXPECT_EQ(resultText(invoke(QStringLiteral("clear"), QJsonArray{ 3 })),
+              QStringLiteral("No overload of 'clear' takes 1 argument(s). Candidates: clear(), "
+                             "clear(chunks_x, chunks_y)"));
+    EXPECT_TRUE(calledWith->empty());
+
+    // Same count, other names: by name only.
+    const QJsonObject inOrder = invoke(QStringLiteral("move"), QJsonArray{ 1, 2 });
+    EXPECT_TRUE(inOrder.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(inOrder),
+              QStringLiteral("'move' is ambiguous: move(x, y) and move(dx, dy) take 2 "
+                             "argument(s); give them by name"));
+    EXPECT_TRUE(calledWith->empty());
+    EXPECT_EQ(resultText(invoke(
+                      QStringLiteral("move"),
+                      QJsonObject{ { QStringLiteral("dx"), 1 }, { QStringLiteral("dy"), 2 } })),
+              QStringLiteral("Invoked move"));
+    EXPECT_EQ(*calledWith, "move(dx, dy)");
+
+    // The same names: refused either way.
+    calledWith->clear();
+    EXPECT_EQ(resultText(invoke(QStringLiteral("same"), QJsonObject{ { QStringLiteral("a"), 1 } })),
+              QStringLiteral("'same' is ambiguous: two methods are same(a)"));
+    EXPECT_EQ(resultText(invoke(QStringLiteral("same"), QJsonArray{ 1 })),
+              QStringLiteral("'same' is ambiguous: two methods are same(a)"));
+    EXPECT_TRUE(calledWith->empty());
+}
+
 TEST_F(ThreadPortTest, APortMethodCanReturnValues)
 {
     // A result and a reason, which one Value can't hold (design 0160).

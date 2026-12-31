@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A port method's overloads**
-  ([0177](design/0177-a-port-methods-overloads.md)): methods of one name chosen by the
-  arguments given, so an argument can be left out, and two that can't be told apart
-  warned about and refused. From Mote's rough edges.
+Nothing: the next item is below.
 
 ## Next
 

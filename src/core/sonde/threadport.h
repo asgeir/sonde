@@ -106,7 +106,10 @@ struct PortRows
     std::vector<PortRow> rows = { }; ///< The rows asked for, from the first asked for.
 };
 
-/// @brief A method of a PortObject, for object_invoke (design 0102).
+/// @brief A method of a PortObject, for object_invoke (design 0102). Methods of one name are
+///        overloads, chosen by the names given or, in order, by their count: an argument
+///        that may be left out is an overload without it (design 0177). Two with the same
+///        names can't be told apart, and are refused.
 struct PortMethod
 {
     std::string name; ///< Its name.
