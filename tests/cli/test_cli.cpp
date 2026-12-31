@@ -128,6 +128,13 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
     };
     EXPECT_TRUE(fieldsToPrint(dryRun).isEmpty());
 
+    // A timed object_invoke's duration, which the message ends with (design 0178).
+    const QJsonObject timed{
+        { QStringLiteral("$message"), QStringLiteral("Invoked run -> \"1\" in 48.2 ms") },
+        { QStringLiteral("durationMs"), 48.2 },
+    };
+    EXPECT_TRUE(fieldsToPrint(timed).isEmpty());
+
     // Empty values say nothing; data the message doesn't give is kept.
     const QJsonObject scroll{
         { QStringLiteral("$message"), QStringLiteral("Nothing scrolled.") },

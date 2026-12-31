@@ -9,6 +9,7 @@
 #include <QtCore/QPoint>
 #include <QtCore/QRect>
 #include <QtCore/QSize>
+#include <QtCore/QThread>
 #include <QtCore/QUrl>
 #include <QtCore/QVariant>
 
@@ -137,6 +138,12 @@ public:
 
     /// @brief Invokable that adds two numbers.
     Q_INVOKABLE int add(int a, int b) { return a + b; }
+    /// @brief Invokable that takes @p ms milliseconds, for object_invoke's timed (design 0178).
+    Q_INVOKABLE int sleepFor(int ms)
+    {
+        QThread::msleep(static_cast<unsigned long>(ms));
+        return ms;
+    }
     /// @brief Invokable overloaded on argument type.
     Q_INVOKABLE QString describe(const QString &s) { return QStringLiteral("string:") + s; }
     /// @brief Invokable with an argument that JSON cannot express.

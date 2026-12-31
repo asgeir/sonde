@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | — |
+| **Status** | Implemented |
+| **Implemented in** | "Say how long a method took (0178)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Related** | [0102](0102-what-the-non-qt-api-lacks.md) (port methods), [0164](0164-arguments-by-name.md) (arguments by name), [0174](0174-a-port-request-that-takes-its-time.md) (a port request that takes its time), [0068](0068-sonde-in-code-that-isnt-qt.md) (timing marks), [0027](0027-tool-names-and-token-cost.md) (the tool list's cost) |
@@ -138,7 +138,17 @@ D1 B and C, D2 B and C, and D3 B, above.
 
 ## Implementation notes
 
-None yet.
+"Say how long a method took (0178)" (2026-12-31):
+
+- The text gives the duration rounded to a tenth, the number `durationMs` holds, so
+  `sonde` leaves the field out of its printout, as it does a count the message gives
+  (0106).
+- An invoke that changes its window had its reply rebuilt with the changes from the
+  result's text blocks, which for structured content hold its JSON, so the reply carried
+  `{"$message": ...}`. `finishWithChanges` now takes the message. Found trying it on the
+  tour; a GUI test covers it.
+- `timed` cost the tool list 66 bytes over its budget: `object_invoke`'s description lost
+  its second example and "from JSON", and the argument's is "Time it."
 
 ## Open questions
 

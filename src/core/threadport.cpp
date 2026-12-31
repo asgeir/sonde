@@ -683,14 +683,20 @@ PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &
         out.outcome = Invoked::Outcome::Called;
         return out;
     }
-    // callForValues before call, if a method sets both (design 0160).
-    if (const auto thrown = guarded([&] {
-            if (found->callForValues) {
-                out.results = found->callForValues(named);
-            } else {
-                out.result = found->call(named);
-            }
-        })) {
+    // callForValues before call, if a method sets both (design 0160). Timed around the call
+    // alone, on the port's thread (design 0178).
+    const auto started = std::chrono::steady_clock::now();
+    const auto thrown = guarded([&] {
+        if (found->callForValues) {
+            out.results = found->callForValues(named);
+        } else {
+            out.result = found->call(named);
+        }
+    });
+    out.durationMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+                    .count();
+    if (thrown) {
         out.outcome = Invoked::Outcome::Threw;
         out.error = *thrown;
         return out;

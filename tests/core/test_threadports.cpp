@@ -1053,6 +1053,50 @@ TEST_F(ThreadPortTest, APortMethodsOfOneNameAreOverloads)
     EXPECT_TRUE(calledWith->empty());
 }
 
+TEST_F(ThreadPortTest, ATimedPortMethodSaysHowLongItRanWithoutTheWaitForThePump)
+{
+    // Measured around the method on the port's thread (design 0178): its 20 ms, but not the
+    // 200 ms the thread waits before it pumps; compared with this machine's clock.
+    ScriptedThread thread;
+    thread.onThread([](ThreadPort &port) {
+        port.addObject({ "Lua",
+                         "lua",
+                         [] { return Values{ }; },
+                         { },
+                         { },
+                         { { "work", { }, [](const Values &) {
+                                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                                return Value("done");
+                            } } } });
+    });
+    constexpr auto kHeld = std::chrono::milliseconds(200);
+    thread.holdPumps(true);
+    std::thread release([&thread, kHeld] {
+        std::this_thread::sleep_for(kHeld);
+        thread.holdPumps(false);
+    });
+    QElapsedTimer whole;
+    whole.start();
+    const QJsonObject timed = call(QStringLiteral("object_invoke"),
+                                   { { QStringLiteral("object"), QStringLiteral("lua") },
+                                     { QStringLiteral("method"), QStringLiteral("work") },
+                                     { QStringLiteral("timed"), true } });
+    const double wholeMs = static_cast<double>(whole.nsecsElapsed()) / 1e6;
+    release.join();
+    const double ms = timed.value(QStringLiteral("structuredContent"))
+                              .toObject()
+                              .value(QStringLiteral("durationMs"))
+                              .toDouble(-1);
+    EXPECT_GE(wholeMs, static_cast<double>(kHeld.count())) << resultText(timed).toStdString();
+    EXPECT_GE(ms, 20.0) << resultText(timed).toStdString();
+    EXPECT_LE(ms, wholeMs - static_cast<double>(kHeld.count())) << resultText(timed).toStdString();
+    EXPECT_EQ(timed.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("$message"))
+                      .toString(),
+              QStringLiteral("Invoked work -> \"done\" in %1 ms").arg(ms, 0, 'f', 1));
+}
+
 TEST_F(ThreadPortTest, APortMethodCanReturnValues)
 {
     // A result and a reason, which one Value can't hold (design 0160).

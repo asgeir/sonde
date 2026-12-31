@@ -108,6 +108,7 @@ public:
         std::optional<Values> results; ///< What callForValues() returned, if it was called.
         std::string error; ///< What it threw, which names were wrong, or which overloads.
         std::vector<std::string> signatures; ///< Its methods, for the errors.
+        double durationMs = 0; ///< How long the method ran, if it ran (design 0178).
     };
     /// @brief Calls method @p method of object @p id with @p arguments, in order, or with
     ///        @p byName, if given, on the thread. Thread only.

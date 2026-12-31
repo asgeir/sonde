@@ -1426,9 +1426,14 @@ bool isShown(const QObject *o)
     return visible.isValid() && visible.toBool();
 }
 
-/// @brief The text of @p result's text blocks, joined.
+/// @brief The text of @p result: its structured content's message, if it has one (a timed
+///        object_invoke's, design 0178), else its text blocks, joined.
 QString textOf(const ToolResult &result)
 {
+    if (const QJsonValue message = result.structuredContent().value(QStringLiteral("$message"));
+        message.isString()) {
+        return message.toString();
+    }
     QStringList parts;
     for (const auto &block : result.content()) {
         const QJsonObject b = block.toObject();

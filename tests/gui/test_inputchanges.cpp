@@ -254,6 +254,24 @@ TEST_F(InputChanges, ObjectSetAndObjectInvokeSayWhatTheyChanged)
             << messageOf(invoked).toStdString();
 }
 
+TEST_F(InputChanges, ATimedInvokeKeepsItsDurationWithTheChanges)
+{
+    // The changes follow the message, and the duration stays (design 0178).
+    const QJsonObject invoked = call(QStringLiteral("object_invoke"),
+                                     { { QStringLiteral("object"), QStringLiteral("button") },
+                                       { QStringLiteral("method"), QStringLiteral("click") },
+                                       { QStringLiteral("timed"), true } });
+    const QString message = messageOf(invoked);
+    EXPECT_TRUE(message.startsWith(QStringLiteral("Invoked click() in "))) << message.toStdString();
+    EXPECT_FALSE(message.contains(QStringLiteral("$message"))) << message.toStdString();
+    EXPECT_GE(indexOf(changesOf(invoked), QStringLiteral("QLabel#status: text")), 0)
+            << message.toStdString();
+    EXPECT_TRUE(invoked.value(QStringLiteral("structuredContent"))
+                        .toObject()
+                        .contains(QStringLiteral("durationMs")))
+            << message.toStdString();
+}
+
 TEST_F(InputChanges, AnotherThreadsRootIsNotRead)
 {
     // object_set on an object in no window compares the visible roots; a root of another

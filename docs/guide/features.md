@@ -85,6 +85,8 @@ for [the tour](using.md#the-tour).
   [driving the application](tools.md#driving-the-application))
 - **A method's arguments by name,** for a Qt method and a port's (`object_invoke`'s
   `args` as an object; [arguments by name](tools.md#arguments-by-name))
+- **How long a method took,** measured in the application (`object_invoke`'s `timed`;
+  [how long a method took](tools.md#how-long-a-method-took))
 - **Pointer input:** click, double click, move, drag and scroll, at a point
   or on an object, with modifiers (`input_click`, `input_move`,
   `input_drag`, `input_scroll`; [driving the application](tools.md#driving-the-application))
