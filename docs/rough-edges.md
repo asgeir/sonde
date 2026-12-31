@@ -36,14 +36,14 @@ engine in plain C++ with Sonde::Embedded.
   with Lua probes, again and again, and nothing said so when the probe was written.
   `Sonde::PortObject` and `Sonde::PortMethod` have names and argument names, but no
   description. Mote's proposal: an optional description on each, shown by `object_inspect`
-  and in the object tree. Needs a design, with the next.
+  and in the object tree. Design [0181](design/0181-what-an-object-is-for.md).
 
 - **2026-12-31: a surface can't say what its logical pixels stand for.** From Mote's list:
   Mote's `world` surface counts in cells, but `window_list` shows "640 × 384 logical
   pixels, device pixel ratio 8", so an agent took them for screen pixels and worked out a
   cell's pixel by hand. Mote's proposal: a line of text on `Sonde::Surface` that
-  `window_list` shows, such as "a logical pixel is a world cell". Needs a design, with the
-  one before.
+  `window_list` shows, such as "a logical pixel is a world cell". Design
+  [0181](design/0181-what-an-object-is-for.md).
 
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
