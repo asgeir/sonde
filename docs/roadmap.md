@@ -13,9 +13,9 @@ is the order of work; the maintainer decides it.
 
 - **Mote's rough edges of 2026-12-31**, in order: a method's value as data
   ([0180](design/0180-a-methods-value-as-data.md)) is built; a description on a port
-  object, method and surface ([0181](design/0181-what-an-object-is-for.md)) is built;
-  left: designs for a screenshot of a region, and
-  recording an application that draws its own window
+  object, method and surface ([0181](design/0181-what-an-object-is-for.md)) is built; a
+  screenshot of a region ([0182](design/0182-a-screenshot-of-a-region.md)) is accepted, to
+  build; left: a design for recording an application that draws its own window
   ([rough edges](rough-edges.md)).
 
 ## Next
