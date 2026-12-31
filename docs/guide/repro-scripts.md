@@ -224,6 +224,10 @@ it.
   it finished (a dialog, a result) gets a `state_wait` for it first. Your
   pauses of a second or more are written as commented-out `sleep()`s, with
   the time you waited: uncomment one when the bug depends on the timing.
+  In a window the application draws, a wait while a key, a gamepad's
+  button or a stick is held is part of what you did, so it is a real
+  `sleep()`, marked "held while recording"
+  ([without-qt.md](without-qt.md#recording-what-the-user-does-and-taking-turns)).
 - **Checks:** Sonde can't know what should be true, so the script ends with
   a `TODO`, and the application's own log lines after the last step as
   commented-out checks to start from.

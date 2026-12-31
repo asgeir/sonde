@@ -12,10 +12,9 @@ is the order of work; the maintainer decides it.
 ## Now
 
 - **Holds and sticks in a recording**
-  ([0184](design/0184-holds-and-sticks-in-a-recording.md)): a key or button held is a hold
-  and a release with a real wait between, and a stick's path is its turns and rests, so a
-  recording of a game replays as it was played. Found in the release review of 1.32.0,
-  before the release.
+  ([0184](design/0184-holds-and-sticks-in-a-recording.md)): built for keys, gamepad
+  buttons and sticks. Left: a mouse button held, which waits for the surfaces'
+  `input_click` to take `hold` and `release`.
 
 ## Next
 

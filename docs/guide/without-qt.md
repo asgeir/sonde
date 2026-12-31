@@ -582,9 +582,21 @@ and `y` within it unless it was near its middle. A key that types text gives way
 `Text` event that follows it, and text runs into one `input_text`; a key with no `Text`
 after it, as in a game that doesn't take text input, and other keys make `input_keys`, a
 run of them one sequence; the wheel makes `input_scroll`, and a gamepad's button
-`input_gamepad`. With more than one surface, each step names its `window`. From the test,
-a click on the place `start`, a right click near its corner, a drag, typing, a game's `W`,
-two keys, the wheel and a gamepad's button make this script, which `sonde run` replays:
+`input_gamepad`. With more than one surface, each step names its `window`.
+
+A key or a gamepad's button held for 250 ms or more is a hold: a step with `hold`, the
+steps under it, and one with `release`. The time between steps while anything is held is
+part of what the user did, so the script waits it, with a real `sleep()`; a pause with
+nothing held is written commented out, as in a Qt application. A stick or trigger makes a
+step where it turns back and where it comes to rest, and one at least every 250 ms while
+it moves; a step holds it where it went (design
+[0184](../design/0184-holds-and-sticks-in-a-recording.md)). A mouse button held is still
+a click.
+
+From the test, a click on the place `start`, a right click near its corner, a drag,
+typing, a game's `W`, two keys, the wheel, a gamepad's button, W held for 300 ms with
+Space tapped under it, and a stick flicked right and back make this script, which
+`sonde run` replays:
 
 ```js
 input_click({ object: "start" });
@@ -594,6 +606,12 @@ input_text({ text: "Hi" });
 input_keys({ keys: "W, Return, Ctrl+S" });
 input_scroll({ deltaY: 2, x: 10, y: 20 });
 input_gamepad({ buttons: "south" });
+input_keys({ hold: true, keys: "W" });
+sleep(305);  // held while recording
+input_keys({ keys: "Space" });
+input_keys({ keys: "W", release: true });
+input_gamepad({ axes: { left_x: 1 }, hold: true });
+input_gamepad({ axes: { left_x: 0 }, hold: true });
 ```
 
 A user's event identical to one Sonde gave in the same moment, a click at the same point,

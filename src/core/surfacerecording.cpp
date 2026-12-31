@@ -29,6 +29,8 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -51,6 +53,20 @@ constexpr std::size_t kMaxDelivered = 512;
 constexpr double kClickSlop = 4;
 /// @brief Most steps the handover event carries, as the Qt panel's (design 0049).
 constexpr qsizetype kMaxShownSteps = 200;
+/// @brief How long a key or gamepad button is down before it is a hold, not a tap, in
+///        milliseconds (design 0184).
+constexpr qint64 kHoldMs = 250;
+/// @brief The shortest wait under a hold that a step keeps, in milliseconds: less is the
+///        same moment.
+constexpr qint64 kHeldWaitMs = 10;
+/// @brief How near 0 a stick or trigger is at rest (design 0184).
+constexpr double kAxisRest = 0.1;
+/// @brief How far a stick comes back from where it went before that is a turn.
+constexpr double kAxisTurn = 0.1;
+/// @brief The longest a stick's movement goes without a step, in milliseconds.
+constexpr qint64 kAxisStepMs = 250;
+/// @brief How close in time moves of a gamepad's axes are to share a step, in milliseconds.
+constexpr qint64 kAxesTogetherMs = 50;
 
 /// @brief Where an event was on a place the surface names.
 struct PlaceAim
@@ -201,6 +217,147 @@ QString chordOf(const InputEvent &e)
     return parts.join(QLatin1Char('+'));
 }
 
+/// @brief What a recording's events become, found looking ahead (design 0184): the holds,
+///        and the moves of a stick that make steps. By an event's index.
+struct EventPlan
+{
+    std::set<std::size_t> holds; ///< A key or gamepad button's press that is a hold.
+    std::map<std::size_t, std::size_t> releases; ///< A hold's release, to its press.
+    std::set<std::size_t> repeats; ///< A held key's repeated press.
+    std::set<std::size_t> axisSteps; ///< An axis's move that is a step.
+};
+
+/// @brief Whether the next event of @p events after @p i on its surface is text: what key
+///        press @p i typed.
+bool textFollows(const std::vector<Reported> &events, std::size_t i)
+{
+    for (std::size_t j = i + 1; j < events.size(); ++j) {
+        if (events.at(j).surface == events.at(i).surface)
+            return events.at(j).event.kind == Kind::Text;
+    }
+    return false;
+}
+
+/// @brief Finds @p events' holds: a key that types nothing, or a gamepad button, down for
+///        kHoldMs or more.
+void findHolds(const std::vector<Reported> &events, EventPlan &plan)
+{
+    // What is down, by surface and key, or surface, gamepad and button: its press, and
+    // whether it typed.
+    std::map<std::tuple<std::string, int, std::string>, std::pair<std::size_t, bool>> down;
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        const Reported &r = events.at(i);
+        const InputEvent &e = r.event;
+        const bool pad = e.kind == Kind::GamepadDown || e.kind == Kind::GamepadUp;
+        if (!pad && e.kind != Kind::KeyDown && e.kind != Kind::KeyUp)
+            continue;
+        const auto key = pad ? std::make_tuple(r.surface, e.gamepad, e.gamepadControl)
+                             : std::make_tuple(r.surface, -1, e.key);
+        if (e.kind == Kind::KeyDown || e.kind == Kind::GamepadDown) {
+            if (down.count(key) != 0) {
+                plan.repeats.insert(i); // a key held repeats
+                continue;
+            }
+            down.emplace(key, std::make_pair(i, !pad && typesText(e) && textFollows(events, i)));
+            continue;
+        }
+        const auto it = down.find(key);
+        if (it == down.end())
+            continue; // pressed before the recording
+        const auto [press, typed] = it->second;
+        down.erase(it);
+        if (!typed && !modifierAlone(e.key) && r.ms - events.at(press).ms >= kHoldMs) {
+            plan.holds.insert(press);
+            plan.releases[i] = press;
+        }
+    }
+}
+
+/// @brief Finds the moves of a recording's sticks and triggers that make steps: where one
+///        turns back, where it comes to rest, and one at least each kAxisStepMs.
+class AxisSteps
+{
+public:
+    /// @brief For @p events, into @p plan.
+    AxisSteps(const std::vector<Reported> &events, EventPlan &plan) : m_events(events), m_plan(plan)
+    {
+    }
+
+    /// @brief Finds them.
+    void find()
+    {
+        for (std::size_t i = 0; i < m_events.size(); ++i) {
+            const Reported &r = m_events.at(i);
+            if (r.event.kind != Kind::GamepadAxis)
+                continue;
+            auto [it, added] = m_axes.try_emplace(
+                    std::make_tuple(r.surface, r.event.gamepad, r.event.gamepadControl));
+            if (added)
+                it->second.keptAt = r.ms;
+            moved(it->second, i);
+        }
+        // Where each went last, if it didn't stop there.
+        for (const auto &entry : m_axes) {
+            const Axis &a = entry.second;
+            if (a.far && value(*a.far) != a.kept)
+                m_plan.axisSteps.insert(*a.far);
+        }
+    }
+
+private:
+    /// @brief One axis's moves so far.
+    struct Axis
+    {
+        double kept = 0; ///< The value of its last step; at rest when it starts.
+        qint64 keptAt = 0; ///< When.
+        std::optional<std::size_t> far; ///< The move furthest from kept since, if any.
+    };
+
+    /// @brief Event @p i's value, 0 at rest.
+    [[nodiscard]] double value(std::size_t i) const
+    {
+        const double v = m_events.at(i).event.value;
+        return std::abs(v) < kAxisRest ? 0.0 : v;
+    }
+
+    /// @brief Event @p i of axis @p a makes a step.
+    void keep(Axis &a, std::size_t i)
+    {
+        m_plan.axisSteps.insert(i);
+        a.kept = value(i);
+        a.keptAt = m_events.at(i).ms;
+        a.far.reset();
+    }
+
+    /// @brief Axis @p a moved, in event @p i.
+    void moved(Axis &a, std::size_t i)
+    {
+        const double v = value(i);
+        // Back from the furthest by kAxisTurn: that was a turn.
+        if (a.far) {
+            const double went = value(*a.far) - a.kept;
+            const double back = v - value(*a.far);
+            if (went * back < 0 && std::abs(back) >= kAxisTurn)
+                keep(a, *a.far);
+        }
+        if (v == 0.0) {
+            if (a.kept != 0.0)
+                keep(a, i);
+            a.far.reset();
+            return;
+        }
+        if (!a.far || std::abs(v - a.kept) >= std::abs(value(*a.far) - a.kept))
+            a.far = i;
+        if (m_events.at(i).ms - a.keptAt >= kAxisStepMs)
+            keep(a, *a.far);
+    }
+
+    const std::vector<Reported> &m_events; ///< The recording's events.
+    EventPlan &m_plan; ///< Where the steps go.
+    std::map<std::tuple<std::string, int, std::string>, Axis>
+            m_axes; ///< By surface, gamepad, axis.
+};
+
 /// @brief Turns reported events into steps: the surfaces' input tools' calls (design 0183).
 class StepMaker
 {
@@ -208,14 +365,37 @@ public:
     /// @brief Steps that name their window if @p nameWindow, as with more than one surface.
     explicit StepMaker(bool nameWindow) : m_nameWindow(nameWindow) { }
 
-    /// @brief Adds what @p r makes, if anything.
-    void add(const Reported &r)
+    /// @brief The steps @p events make.
+    [[nodiscard]] QJsonArray make(const std::vector<Reported> &events)
+    {
+        findHolds(events, m_plan);
+        AxisSteps(events, m_plan).find();
+        for (std::size_t i = 0; i < events.size(); ++i) {
+            if (const auto release = m_plan.releases.find(i); release != m_plan.releases.end()) {
+                releaseHold(events.at(i), events.at(release->second));
+            } else {
+                add(events.at(i), i);
+            }
+        }
+        flushTyping();
+        return m_steps;
+    }
+
+private:
+    /// @brief Adds what @p r, the event at @p index, makes, if anything.
+    void add(const Reported &r, std::size_t index)
     {
         const InputEvent &e = r.event;
+        if (m_plan.repeats.count(index) != 0)
+            return;
         // A key that may type is a key press unless its text comes next: a game that doesn't
         // take text input gets none (SDL_StartTextInput()).
         if (e.kind != Kind::Text || (m_typing && m_typing->surface != r.surface))
             flushTyping();
+        if (m_plan.holds.count(index) != 0) {
+            hold(r);
+            return;
+        }
         switch (e.kind) {
         case Kind::Press:
             m_pressed[{ r.surface, e.button }] = r;
@@ -247,21 +427,55 @@ public:
             padUp(r);
             break;
         case Kind::GamepadAxis:
-            axis(r);
+            if (m_plan.axisSteps.count(index) != 0)
+                axis(r);
             break;
         default:
             break;
         }
     }
 
-    /// @brief The steps made, once every event is added.
-    [[nodiscard]] QJsonArray steps()
+    /// @brief A hold's press, @p r: its tool's call with "hold" (design 0184).
+    void hold(const Reported &r)
     {
-        flushTyping();
-        return m_steps;
+        const InputEvent &e = r.event;
+        if (e.kind == Kind::KeyDown) {
+            append(r, QStringLiteral("input_keys"),
+                   { { QStringLiteral("keys"), chordOf(e) }, { QStringLiteral("hold"), true } });
+        } else {
+            append(r, QStringLiteral("input_gamepad"),
+                   padArgs(e.gamepad,
+                           { { QStringLiteral("buttons"), padControlName(e.gamepadControl) },
+                             { QStringLiteral("hold"), true } }));
+        }
+        ++m_held;
     }
 
-private:
+    /// @brief A hold's release, @p r, of the hold @p press began.
+    void releaseHold(const Reported &r, const Reported &press)
+    {
+        flushTyping();
+        const InputEvent &e = press.event;
+        if (e.kind == Kind::KeyDown) {
+            append(r, QStringLiteral("input_keys"),
+                   { { QStringLiteral("keys"), chordOf(e) }, { QStringLiteral("release"), true } });
+        } else {
+            append(r, QStringLiteral("input_gamepad"),
+                   padArgs(e.gamepad,
+                           { { QStringLiteral("buttons"), padControlName(e.gamepadControl) },
+                             { QStringLiteral("release"), true } }));
+        }
+        --m_held;
+    }
+
+    /// @brief Whether something is held: a key, a gamepad's button, or a stick off rest.
+    [[nodiscard]] bool held() const
+    {
+        return m_held > 0 || std::any_of(m_axes.begin(), m_axes.end(), [](const auto &axis) {
+                   return axis.second != 0.0;
+               });
+    }
+
     /// @brief The aim of pointer event @p r: at its place, else in the surface's pixels; and
     ///        its window, as append() would add it, so a merge compares like with like.
     [[nodiscard]] QJsonObject aimOf(const Reported &r) const
@@ -297,8 +511,15 @@ private:
         if (m_nameWindow && !args.contains(QStringLiteral("window")))
             args.insert(QStringLiteral("window"), QString::fromStdString(r.surface));
         QJsonObject step{ { QStringLiteral("call"), call }, { QStringLiteral("args"), args } };
-        if (m_lastAt >= 0 && r.ms - m_lastAt >= kNotedPauseMs)
-            step.insert(QStringLiteral("pauseMs"), r.ms - m_lastAt);
+        const qint64 waited = m_lastAt >= 0 ? r.ms - m_lastAt : 0;
+        // Under a hold the wait is part of what the user did, and the replay keeps it
+        // (design 0184); otherwise only a long pause is noted.
+        if (held() && waited >= kHeldWaitMs) {
+            step.insert(QStringLiteral("pauseMs"), waited);
+            step.insert(QStringLiteral("held"), true);
+        } else if (waited >= kNotedPauseMs) {
+            step.insert(QStringLiteral("pauseMs"), waited);
+        }
         m_steps.append(step);
         m_lastAt = r.ms;
         m_lastSurface = r.surface;
@@ -308,11 +529,17 @@ private:
     ///        @p r may add to.
     std::optional<QJsonObject> lastToMerge(const Reported &r, const QString &call) const
     {
-        if (m_steps.isEmpty() || r.surface != m_lastSurface || r.ms - m_lastAt >= kNotedPauseMs)
+        // Under a hold, each step keeps its own wait.
+        if (m_steps.isEmpty() || r.surface != m_lastSurface || r.ms - m_lastAt >= kNotedPauseMs
+            || held()) {
             return std::nullopt;
+        }
         QJsonObject last = m_steps.last().toObject();
-        if (last.value(QStringLiteral("call")).toString() != call)
+        const QJsonObject args = last.value(QStringLiteral("args")).toObject();
+        if (last.value(QStringLiteral("call")).toString() != call
+            || args.contains(QStringLiteral("hold")) || args.contains(QStringLiteral("release"))) {
             return std::nullopt;
+        }
         return last;
     }
 
@@ -430,26 +657,32 @@ private:
                            padControlName(press.event.gamepadControl) } }));
     }
 
-    /// @brief An axis moved: held where it went, the last of a run of moves.
+    /// @brief An axis moved to a turn or a rest (design 0184): held where it went; with
+    ///        the gamepad's other axes that moved in the same moment.
     void axis(const Reported &r)
     {
         const QString name = padControlName(r.event.gamepadControl);
-        if (const auto last = lastToMerge(r, QStringLiteral("input_gamepad"))) {
-            QJsonObject args = last->value(QStringLiteral("args")).toObject();
-            if (args.contains(QStringLiteral("axes"))
+        const double v = std::abs(r.event.value) < kAxisRest ? 0.0 : hundredth(r.event.value);
+        const auto at = std::make_tuple(r.surface, r.event.gamepad, r.event.gamepadControl);
+        if (!m_steps.isEmpty() && r.surface == m_lastSurface && r.ms - m_lastAt < kAxesTogetherMs) {
+            const QJsonObject last = m_steps.last().toObject();
+            QJsonObject args = last.value(QStringLiteral("args")).toObject();
+            QJsonObject axes = args.value(QStringLiteral("axes")).toObject();
+            if (last.value(QStringLiteral("call")).toString() == QLatin1StringView("input_gamepad")
+                && args.contains(QStringLiteral("axes")) && !axes.contains(name)
                 && args.value(QStringLiteral("gamepad")).toInt(0) == r.event.gamepad) {
-                QJsonObject axes = args.value(QStringLiteral("axes")).toObject();
-                axes.insert(name, hundredth(r.event.value));
+                axes.insert(name, v);
                 args.insert(QStringLiteral("axes"), axes);
-                replaceLastArgs(*last, args, r);
+                replaceLastArgs(last, args, r);
+                m_axes[at] = v;
                 return;
             }
         }
         append(r, QStringLiteral("input_gamepad"),
                padArgs(r.event.gamepad,
-                       { { QStringLiteral("axes"),
-                           QJsonObject{ { name, hundredth(r.event.value) } } },
+                       { { QStringLiteral("axes"), QJsonObject{ { name, v } } },
                          { QStringLiteral("hold"), true } }));
+        m_axes[at] = v;
     }
 
     bool m_nameWindow; ///< Steps name their window.
@@ -458,6 +691,10 @@ private:
     std::string m_lastSurface; ///< The last step's surface.
     std::map<std::pair<std::string, int>, Reported> m_pressed; ///< Buttons down, by surface.
     std::optional<Reported> m_typing; ///< A key that may type, until its text comes.
+    EventPlan m_plan; ///< What the events become, found looking ahead.
+    int m_held = 0; ///< Keys and gamepad buttons held.
+    /// @brief Each axis's value as its last step left it, by surface, gamepad and axis.
+    std::map<std::tuple<std::string, int, std::string>, double> m_axes;
     /// @brief Gamepad buttons down, by surface, gamepad and button.
     std::map<std::tuple<std::string, int, std::string>, Reported> m_padDown;
 };
@@ -478,9 +715,7 @@ QJsonObject recordingSoFar()
     for (const auto &port : portsWithSurfaces())
         surfaces += port->surfaceNames().size();
     StepMaker maker(surfaces > 1);
-    for (const Reported &e : events)
-        maker.add(e);
-    QJsonObject out{ { QStringLiteral("steps"), maker.steps() },
+    QJsonObject out{ { QStringLiteral("steps"), maker.make(events) },
                      { QStringLiteral("loggedAfterLastStep"), QJsonArray() },
                      { QStringLiteral("secrets"), QJsonArray() } };
     if (notKept > 0)
@@ -593,7 +828,11 @@ QJsonObject handoverDataSchema()
               { QStringLiteral("args"),
                 property(JsonType::Object, QStringLiteral("Its arguments.")) },
               { QStringLiteral("pauseMs"),
-                property(JsonType::Integer, QStringLiteral("The user paused this long first.")) } },
+                property(JsonType::Integer, QStringLiteral("The user paused this long first.")) },
+              { QStringLiteral("held"),
+                property(JsonType::Boolean,
+                         QStringLiteral("True: something was held during the pause; replay "
+                                        "waits it.")) } },
             { QStringLiteral("call"), QStringLiteral("args") });
     return closedObject(
             { { QStringLiteral("to"),
@@ -625,8 +864,10 @@ QString showedSteps(const QJsonObject &recording, QJsonObject &data)
         const QJsonObject step = all.at(i).toObject();
         steps.append(step);
         if (const qint64 paused = step.value(QStringLiteral("pauseMs")).toInteger(); paused > 0) {
-            lines << QStringLiteral("  // paused %1 s")
-                             .arg(static_cast<double>(paused) / 1000.0, 0, 'f', 1);
+            lines << (step.value(QStringLiteral("held")).toBool()
+                              ? QStringLiteral("  // held %1 ms").arg(paused)
+                              : QStringLiteral("  // paused %1 s")
+                                        .arg(static_cast<double>(paused) / 1000.0, 0, 'f', 1));
         }
         lines << QStringLiteral("  %1(%2)")
                          .arg(step.value(QStringLiteral("call")).toString(),

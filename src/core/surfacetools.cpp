@@ -2038,6 +2038,12 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
             finishDelivery(call, { surface, thread, port, name }, *plan, *delivery, events,
                            keys || pads, pads, unclaim);
         };
+        if (plan->steps.empty()) {
+            // Nothing to deliver, as a release with nothing held: answered now, rather than
+            // when the watch gives up on a step that never runs.
+            finished();
+            return;
+        }
         const auto forget = forgetHeld(port, name, keys, pads, delivery);
         const auto home = ServerPrivate::get(&server)->homeLink;
         runStep(found->port, found->name, plan, 0, delivery, home, finished);

@@ -112,7 +112,26 @@ The options under each decision.
 
 ## Implementation notes
 
-None yet.
+Built in "Record holds and stick moves (0184)" (2026-12-31), in `StepMaker` in
+`src/core/surfacerecording.cpp`, with the `held` wait written by `reproscript.cpp`.
+
+- **The holds and a stick's steps are found looking ahead,** in a pass over the events
+  before the steps are made (`findHolds()`, `findAxisSteps()`): a press is a hold only
+  once its release is seen, and a stick's turn only once it has come back from it, and a
+  step must come out in its place among the others.
+- **A key that types is never a hold:** a key with text after it is typing, and the text
+  records it, repeats and all. A held key's repeated presses are dropped. A modifier alone
+  is never a hold either; a chord carries it.
+- **A wait under a hold is kept from 10 ms;** less is the same moment. While anything is
+  held, steps don't merge, so each keeps its own wait. Moves of a gamepad's axes within
+  50 ms share a step.
+- **A mouse button held is still a click:** the surfaces' `input_click` takes no `hold` or
+  `release`, unlike `input_keys` and `input_gamepad`, so D1 is built for keys and gamepad
+  buttons only. A mouse hold waits for the tool to take one.
+- **Replaying the test's script found a bug of 0163's:** `sonde run` lets go of the keys a
+  script held at its end, and with none held the release planned no events, whose first
+  step never ran; the call waited 10 seconds for the watch to give up. A plan with no
+  events is now answered at once.
 
 ## Open questions
 

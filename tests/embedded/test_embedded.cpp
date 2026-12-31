@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <functional>
 #include <iterator>
 #include <string>
@@ -429,12 +430,27 @@ yo"}')");
     out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"Q","release":true}')");
     EXPECT_NE(out.find("'Q' isn't held: D, Left Shift are"), std::string::npos) << out;
     EXPECT_TRUE(took.empty());
+    auto started = std::chrono::steady_clock::now();
     out = callWhilePumping(port, frame, name, R"(input_keys '{"release":true}')");
+    const auto releasing = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now() - started)
+                                   .count();
     EXPECT_NE(out.find("Released D, Left Shift"), std::string::npos) << out;
     EXPECT_EQ(out.find("Keys still held"), std::string::npos) << out;
     ASSERT_EQ(took.size(), 2U) << out;
     EXPECT_EQ(took.at(0).event.key, "Left Shift");
     EXPECT_EQ(took.at(1).event.key, "D");
+    // With none held, nothing to deliver: answered at once, not when the watch for a thread
+    // that stopped pumping gives up, as `sonde run` found at the end of a script that held
+    // keys and let them go.
+    started = std::chrono::steady_clock::now();
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"release":true}')");
+    EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()
+                                                                    - started)
+                      .count(),
+              releasing * 5 + 1)
+            << out;
+    EXPECT_NE(out.find("Released no keys: none were held"), std::string::npos) << out;
     out = callWhilePumping(port, frame, name, "window_list");
     EXPECT_EQ(out.find("keys held"), std::string::npos) << out;
 
@@ -1218,6 +1234,25 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
     port.reportInput("main", pad);
     pad.kind = Kind::GamepadUp;
     port.reportInput("main", pad);
+    // A hold (design 0184): W down for 300 ms, Space tapped under it ...
+    key = userEvent(Kind::KeyDown);
+    key.key = "W";
+    port.reportInput("main", key);
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    port.reportInput("main", key); // the key repeats while held
+    key.key = "Space";
+    port.reportInput("main", key);
+    key.kind = Kind::KeyUp;
+    port.reportInput("main", key);
+    key.key = "W";
+    port.reportInput("main", key);
+    // ... and a stick flicked right and back: its turn and its rest.
+    pad = userEvent(Kind::GamepadAxis);
+    pad.gamepadControl = "leftx";
+    for (const double v : { 0.5, 1.0, 0.98, 0.4, 0.05 }) {
+        pad.value = v;
+        port.reportInput("main", pad);
+    }
 
     (void)std::fputs("\n", record);
 #if defined(_WIN32)
@@ -1226,7 +1261,7 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
     const int status = pclose(record);
 #endif
     EXPECT_EQ(status, 0) << fileText(printed);
-    EXPECT_NE(fileText(printed).find("7 steps"), std::string::npos) << fileText(printed);
+    EXPECT_NE(fileText(printed).find("12 steps"), std::string::npos) << fileText(printed);
     const std::string written = fileText(script);
     EXPECT_NE(written.find("input_click({ object: \"start\" });\n"
                            "input_click({ object: \"start\", button: \"right\", x: 2, y: 2 });\n"
@@ -1237,6 +1272,19 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
                            "input_gamepad({ buttons: \"south\" });\n"),
               std::string::npos)
             << written;
+    // The hold and the flick (design 0184): the wait under the hold is kept, as a real
+    // sleep(); one between steps that come in the same moment may be kept too.
+    const std::regex held(R"(input_keys\(\{ hold: true, keys: "W" \}\);\n)"
+                          R"(sleep\((\d+)\);  // held while recording\n)"
+                          R"(input_keys\(\{ keys: "Space" \}\);\n)"
+                          R"((sleep\(\d+\);  // held while recording\n)?)"
+                          R"(input_keys\(\{ keys: "W", release: true \}\);\n)"
+                          R"(input_gamepad\(\{ axes: \{ left_x: 1 \}, hold: true \}\);\n)"
+                          R"((sleep\(\d+\);  // held while recording\n)?)"
+                          R"(input_gamepad\(\{ axes: \{ left_x: 0 \}, hold: true \}\);\n)");
+    std::smatch match;
+    ASSERT_TRUE(std::regex_search(written, match, held)) << written;
+    EXPECT_GE(std::stoi(match.str(1)), 300) << written;
 
     // sonde run replays it.
     queued.clear();
@@ -1255,6 +1303,8 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
         typed += e.text;
         if (e.kind == Kind::KeyDown)
             keys += e.key + ";";
+        if (e.kind == Kind::KeyUp)
+            keys += "^" + e.key + ";";
     }
     ASSERT_EQ(presses.size(), 8U) << run;
     EXPECT_DOUBLE_EQ(presses.at(0).x, 130);
@@ -1266,7 +1316,8 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
     EXPECT_DOUBLE_EQ(presses.at(6).deltaY, -2);
     EXPECT_EQ(presses.at(7).gamepadControl, "a");
     EXPECT_EQ(typed, "Hi");
-    EXPECT_EQ(keys, "W;Return;Left Ctrl;S;");
+    // W is held across Space.
+    EXPECT_EQ(keys, "W;^W;Return;^Return;Left Ctrl;S;^S;^Left Ctrl;W;Space;^Space;^W;");
     std::filesystem::remove_all(dir);
     server.stop();
 }

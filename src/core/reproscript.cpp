@@ -103,9 +103,13 @@ QStringList stepLines(const QJsonObject &recording)
         const QJsonObject step = s.toObject();
         if (step.contains(QStringLiteral("pauseMs"))) {
             const qint64 ms = step.value(QStringLiteral("pauseMs")).toInteger();
-            out << QStringLiteral("// sleep(%1);  // paused %2 s here while recording")
-                            .arg(ms)
-                            .arg(static_cast<double>(ms) / 1000.0, 0, 'f', 1);
+            // Under a hold the wait is what the user did, so the replay keeps it (design
+            // 0184); a pause for thought it leaves out.
+            out << (step.value(QStringLiteral("held")).toBool()
+                            ? QStringLiteral("sleep(%1);  // held while recording").arg(ms)
+                            : QStringLiteral("// sleep(%1);  // paused %2 s here while recording")
+                                      .arg(ms)
+                                      .arg(static_cast<double>(ms) / 1000.0, 0, 'f', 1));
         }
         if (step.contains(QStringLiteral("note")))
             out << comment(step.value(QStringLiteral("note")).toString());

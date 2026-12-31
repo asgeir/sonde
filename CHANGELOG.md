@@ -12,7 +12,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   `ThreadPort::reportInput()`, and the steps are the surface's input tools' calls, on its
   places or at its pixels; `setHandover()` gives the application `app_handover`, which it
   shows in its own UI, `handBack()` ends the user's turn, and `setHandover({})` stops
-  showing turns
+  showing turns. A key or gamepad button held is a hold and a release, with the wait
+  between kept, and a stick's movement is its turns and rests (design 0184)
   ([without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns),
   design 0183). From Mote's list.
 
@@ -58,6 +59,11 @@ documents in [docs/design/](docs/design/README.md) say why.
   ([extending.md](docs/guide/extending.md#removing-tables-and-methods), design 0177).
 
 ### Fixed
+
+- **A surface's `input_keys` or `input_gamepad` with nothing to send, such as a release with
+  nothing held, answers at once,** where it took 10 seconds; so did the end of every
+  `sonde run` script that held keys on a surface and let them go
+  ([without-qt.md](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface)).
 
 - **`sonde-bridge` says nothing listens yet at a socket file an application left behind,**
   "a socket file is there, but nothing accepts on it", rather than Qt's "Connection
