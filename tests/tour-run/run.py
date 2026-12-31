@@ -193,6 +193,10 @@ def take_turn(agent, prompt, on_tool_result=None):
             turn.parts.append(f"(refused: {event.get('tool_name')}: {message})")
         elif kind == "result":
             turn.result = event
+            if event.get("is_error"):
+                # Such as a login that has expired: passing it to the other agent as a
+                # message would run every exchange on nothing.
+                raise RuntimeError(f"a turn failed: {(event.get('result') or '')[:200]}")
             return turn
 
 
