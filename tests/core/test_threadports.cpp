@@ -179,11 +179,14 @@ public:
         m_cv.wait(lock, [this] { return !m_task; });
     }
 
-    /// @brief With @p held, it doesn't pump until called again without.
+    /// @brief With @p held, it doesn't pump until called again without. Returns once no pump
+    ///        is under way: one that had passed the check before would still take a request
+    ///        sent after this returns.
     void holdPumps(bool held)
     {
-        const std::scoped_lock lock(m_mutex);
+        std::unique_lock lock(m_mutex);
         m_held = held;
+        m_cv.wait(lock, [this] { return !m_pumping; });
     }
 
     /// @brief Removes @p id once a request is waiting, before pumping it. Pumps first, on
@@ -226,18 +229,22 @@ private:
             }
             if (m_held)
                 continue;
+            m_pumping = true;
             lock.unlock();
             port.pump();
             lock.lock();
+            m_pumping = false;
+            m_cv.notify_all();
         }
     }
 
     std::mutex m_mutex; ///< Guards what follows.
-    std::condition_variable m_cv; ///< A task, done, or stop.
+    std::condition_variable m_cv; ///< A task, done, a pump ended, or stop.
     std::function<void(ThreadPort &)> m_task; ///< To run on the thread.
     std::optional<PortObjectId> m_removeWhenAsked; ///< To remove at the next request.
     ThreadPort *m_port = nullptr; ///< Set once the port is up.
     bool m_held = false; ///< holdPumps().
+    bool m_pumping = false; ///< Between the check of m_held and the pump's end.
     bool m_stop = false; ///< The destructor was called.
     std::thread m_thread; ///< The thread.
 };
