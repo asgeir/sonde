@@ -11,10 +11,7 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A wait as easy as sleep**
-  ([0179](design/0179-a-wait-as-easy-as-sleep.md)): built (`state_wait`'s `"still": true`
-  and `sonde settle`). Left: D5's six measuring runs, three of each of 0134's two KDE
-  bugs, asked for before they run.
+Nothing at the moment.
 
 ## Next
 
