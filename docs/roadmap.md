@@ -13,8 +13,12 @@ is the order of work; the maintainer decides it.
 
 - **Holds and sticks in a recording**
   ([0184](design/0184-holds-and-sticks-in-a-recording.md)): built for keys, gamepad
-  buttons and sticks. Left: a mouse button held, which waits for the surfaces'
-  `input_click` to take `hold` and `release`.
+  buttons and sticks. Left: a mouse button held, which
+  [0185](design/0185-mouse-buttons-held-down.md) gives `input_click`.
+- **Mouse buttons held down**
+  ([0185](design/0185-mouse-buttons-held-down.md)): `hold` and `release` on `input_click`,
+  in a Qt window and on a surface; moves carry the held button; a recording of a surface
+  records a still press as a hold.
 
 ## Next
 

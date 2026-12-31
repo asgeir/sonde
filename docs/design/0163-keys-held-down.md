@@ -7,6 +7,7 @@
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
 | **Updates** | [0158](0158-input-for-an-application-without-qt-gui.md) (input for a surface) |
+| **Updated by** | [0185](0185-mouse-buttons-held-down.md) (mouse buttons held down) |
 | **Related** | [0073](0073-mcp-without-a-handshake.md) (no session), [0035](0035-repro-scripts.md) (repro scripts), [0027](0027-tool-names-and-token-cost.md) (the tool list's cost) |
 
 ## Summary
