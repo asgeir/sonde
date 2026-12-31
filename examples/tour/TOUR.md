@@ -160,8 +160,10 @@ clicked, rather than give a number they will compare with the screen.
   then `event_wait {"sources": ["signals"],
   "sinceSequence": N, "timeoutMs": 2000}` with the `lastSequence` the watch gave
 - `signal_trace_start {"object": "tourWindow", "durationMs": 10000}`, `input_click
-  {"object": "addButton"}`, then `signal_trace_stop {"trace": T}`, no sooner than three
-  seconds after the click, so the timer of the click's own status message is in the trace
+  {"object": "addButton"}`, then `event_wait {"sources": ["signals"], "contains":
+  "messageChanged(\"\")", "sinceSequence": N, "timeoutMs": 6000}`, with the
+  `sinceSequence` the trace gave: it answers when the click's status message goes, three
+  seconds on. Then `signal_trace_stop {"trace": T}`, so the message's timer is in the trace
 - `signal_unwatch {"watch": W}`
 
 **Point out:**
@@ -175,8 +177,8 @@ clicked, rather than give a number they will compare with the screen.
   that it is refused, and why. A signal emitted inside the
   click's handler is indented under `clicked`: the status bar's message, here. A `QTimer`'s
   `timeout()` and an empty `messageChanged` come later, not from the click: the timer
-  that takes its message away after three seconds. If they aren't in the trace, because
-  it was stopped sooner, say so, rather than describe them.
+  that takes its message away after three seconds, which the wait waited for. If the
+  wait timed out and they aren't in the trace, say so, rather than describe them.
 
 **Guide:** [What did that change?](../../docs/guide/tools.md#what-did-that-change) and
 [What fired?](../../docs/guide/tools.md#what-fired-signal_trace_start)

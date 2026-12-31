@@ -86,9 +86,14 @@ check(event_wait({ sources: ["signals"], contains: "Kumquat", sinceSequence: wat
 signal_unwatch({ watch: watch.watch });
 expect(event_read({ sources: ["signals"], sinceSequence: watch.lastSequence }), "ItemsModel::addItem",
        "4: and the application's function that emitted it");
-const trace = signal_trace_start({ object: "tourWindow" });
+const trace = signal_trace_start({ object: "tourWindow", durationMs: 10000 });
 input_click({ object: "addButton" });
-expect(signal_trace_stop({ trace: trace.trace }), "clicked", "4: the trace shows what fired on a click");
+check(event_wait({ sources: ["signals"], contains: 'messageChanged("")', sinceSequence: trace.lastSequence,
+                   timeoutMs: 6000 }),
+      "4: the click's status message goes after its three seconds");
+const traced = signal_trace_stop({ trace: trace.trace });
+expect(traced, "clicked", "4: the trace shows what fired on a click");
+expect(traced, "timeout()", "4: and the timer that took the message away");
 
 // 5. Layout --------------------------------------------------------------------------
 
