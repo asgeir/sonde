@@ -11,7 +11,11 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing at the moment.
+- **Mote's rough edges of 2026-12-31**, in order: a method's value as data
+  ([0180](design/0180-a-methods-value-as-data.md), accepted, to build); then designs for a
+  description on a port object, method and surface, a screenshot of a region, and
+  recording an application that draws its own window
+  ([rough edges](rough-edges.md)).
 
 ## Next
 
