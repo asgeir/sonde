@@ -16,6 +16,40 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
+  measuring runs on a KDE application, two agents read focus events with `stacks: true`,
+  which named the application's function behind the change, and then attached gdb for
+  the frames between: "11 frames in libQt6Widgets" folded the ones that explained the
+  change. Folding Qt's frames is right for most questions, but here Qt's own frames were
+  the answer. A fix: a way to ask for one event's whole stack, such
+  as `event_read` with `stacks: "full"`, named in the folded line ("11 frames in
+  libQt6Widgets; `stacks: \"full\"` shows them").
+
+- **2026-12-31: no way to list an object's event filters.** Two agents in 0179's runs
+  suspected an event filter on a view and read the source to find one, on a wrong
+  guess; nothing in Sonde says which filters an object has, or the application has. A
+  fix, if Qt's private data allows it (not yet checked): `object_inspect` lists the event
+  filters installed on an object, and `app_info` the application's.
+
+- **2026-12-31: an input's "Changed" list is too long in a large application.** All three
+  agents in 0179's runs called it noise: 100 to 120 lines a click or key in a large
+  application, of which the first few mattered. They read the reply's first line and skipped
+  the rest. A fix needs thought: rank the changes (focus, visibility and the window first,
+  then the receiver's own properties) and cut the list shorter, saying how many more.
+
+- **2026-12-31: a focus event names its window as the window is now.** In 0179's runs, a
+  focus event read later named the window by its title at the time of reading, a
+  different document's, not the title when the focus changed, which misled one agent for
+  a while. Not yet reproduced by hand. A fix, if it holds: describe the window when the
+  event is recorded, as the object is.
+
+- **2026-12-31: nothing says a second instance, or a modal dialog, is in the way.** In
+  0179's runs an application asked whether to save before it quit, so a restart left the
+  old instance running behind its dialog; one agent drove the wrong instance for a while,
+  and found the dialogs with `window_list`. A fix: `app_info` says when a modal dialog is
+  open, as the input tools' replies do; whether a second instance can serve the same
+  name, and what `sonde` then reaches, is not yet checked.
+
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -33,6 +67,11 @@ engine in plain C++ with Sonde::Embedded.
   runs with Sonde came between an input and a look. Built in "Wait for the application to
   be still after input from elsewhere (0179)" (2026-12-31); open until 0179's measuring
   runs show whether agents use it.
+  Measured (2026-12-31, three runs; 0179's implementation notes): a sleep after an input
+  0, 10 and 23 times, against 71 to 214 before, but mostly because the agents sent less
+  input from outside. Two of three used `sonde settle`, one in a script after every step;
+  of the xdotool inputs sent, most were still followed by a `sleep`, typed between keys
+  in one command. Open: the habit is smaller, not gone.
 
 - **2026-12-12: the skill's "before saying a change works" doesn't fire on its own.** In
   the KDE skill-arm rerun, every agent that called a Sonde tool loaded the skill first,
@@ -53,6 +92,9 @@ engine in plain C++ with Sonde::Embedded.
   Since "Say what an input changed in its reply (0130)", every input's reply says what
   it changed, so an agent that drives the application through Sonde sees its fix's
   effect without asking for a check ([0130](design/0130-what-an-input-changed.md)).
+  0179's measuring runs (2026-12-31): all three agents loaded the skill before their first
+  Sonde call, and the two that fixed the bug checked the fix through Sonde. Their
+  `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
 

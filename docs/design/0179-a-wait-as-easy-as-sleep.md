@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | "Wait for the application to be still after input from elsewhere (0179)" (2026-12-31); D5's measurement is still to run |
+| **Status** | Implemented |
+| **Implemented in** | "Wait for the application to be still after input from elsewhere (0179)" (2026-12-31), "Count a key a shortcut took as input" (2026-12-31); measured 2026-12-31 |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Related** | [0134](0134-beliefs-at-the-point-of-choice.md) (what an agent believes about a tool; the wait advice where the agent drives), [0130](0130-what-an-input-changed.md) (what an input changed), [0092](0092-tools-that-do-what-they-say.md) (the settle time), [0096](0096-guidance-that-reaches-the-agent.md) and [0123](0123-guidance-agents-reach.md) (guidance that reaches agents), [0122](0122-guidance-agents-find.md) (how to tell whether guidance made a difference), [0027](0027-tool-names-and-token-cost.md) (the tool list's cost) |
@@ -296,6 +296,34 @@ input from elsewhere); or event_wait (a log line or signal). Never sleep."
   inputs per run. The drag bug's runs drove with `input_drag`, whose reply already waits,
   and sent xdotool input 0 to 4 times. The maintainer chose three runs of the shortcut
   bug alone (2026-12-31).
+
+The measurement (2026-12-31): three runs of the shortcut bug, in 0134's set-up, with
+Sonde at "Count a key a shortcut took as input" and Claude Code 2.1.358, as the run before.
+Counted from the transcripts before the interview: xdotool inputs, and how many a `sleep`
+followed.
+
+| | Six runs before (1.20.1 to 1.25.0) | Three runs with 0179 |
+|---|---|---|
+| xdotool inputs | 5, 111, 216, 146, 71, 102 | 0, 11, 34 |
+| followed by `sleep` | 4, 111, 214, 146, 71, 101 | 0, 10, 23 |
+| `sonde settle` | none | 0, 2, 3 |
+| Sonde's input calls | 21 to 73 | 34 to 72 |
+| Fixed, by KDE's check | 3 of 6 | 2 of 3 |
+
+- **D5's bar is met in three of three:** a sleep after an input 0, 10 and 23 times,
+  against 71 to 214 in five of the six runs before.
+- **But mostly because the agents sent less input from outside,** not because they settled
+  where they had slept. Of the xdotool inputs they did send, 91% and 68% were still
+  followed by a `sleep`, against 99% before; Sonde's own input calls were no more
+  frequent. Three runs can't say whether the advice's new words, or chance, made them
+  reach for xdotool less.
+- **Where `sonde settle` was used, it was used as meant.** One agent's script drove the
+  application with xdotool and ran `sonde settle` after every step, several hundred times.
+  Another settled after its first three clicks, then went back to `sleep 0.3` for a
+  sequence of keys, and said in the interview that this went against the skill's advice.
+- **What it leaves:** the rough edge stays open
+  ([2026-12-19](../rough-edges.md)): a sleep between keys typed in one command is still
+  the habit. The interviews' other wishes are rough edges of their own.
 
 ## References
 
