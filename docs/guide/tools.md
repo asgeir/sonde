@@ -557,6 +557,26 @@ given, by its exact name, and no other: the error lists the names the method tak
 method's overloads, the one whose names are exactly those given is called
 ([design 0164](../design/0164-arguments-by-name.md)).
 
+### A method's value as data
+
+A method's value is in the reply's structured content as `value`, as JSON, for a Qt
+method and a port's alike; a port method's record is an object. The text shows it too
+while it is short, up to 200 characters; a longer one is only in `value`, and the text
+says how long it is: "Invoked rows -> 4,812 characters of JSON, in value". A method that
+returns nothing has no `value`
+([design 0180](../design/0180-a-methods-value-as-data.md)). On the widgets demo:
+
+```bash
+sonde object_invoke '{"object":"QStandardItemModel","method":"rowCount"}' --json
+```
+
+```json
+{"$message":"Invoked rowCount() -> 3\nNothing changed in the window.","changes":0,"value":3}
+```
+
+A repro script reads it as a value, `object_invoke({...}).value`, with no text to parse.
+`sonde` doesn't print `value` when the text shows it.
+
 ### How long a method took
 
 With `"timed": true`, `object_invoke` says how long the method ran, measured in the

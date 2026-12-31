@@ -7,6 +7,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`object_invoke` gives the method's value as data,** `value` in its structured content, so
+  a repro script reads `object_invoke({...}).value` rather than parsing the text; a value
+  longer than 200 characters is only there, and the text says how long it is
+  ([tools.md](docs/guide/tools.md#a-methods-value-as-data), design 0180). From Mote's list.
+
 - **`sonde settle`, and `state_wait`'s `"still": true`, wait in place of `sleep` after input
   sent from elsewhere** (xdotool, a test script): until the application has handled it and
   nothing scrolls, by the input tools' rule, and say what input arrived and which object it

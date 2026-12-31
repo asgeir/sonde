@@ -483,10 +483,48 @@ TEST_F(IntrospectionTest, ATimedInvokeSaysHowLongTheMethodRan)
                                     .toString();
     EXPECT_EQ(message, QStringLiteral("Invoked sleepFor(int) -> 20 in %1 ms").arg(ms, 0, 'f', 1));
 
-    // Untimed, the reply is as it was.
+    // Untimed, the reply says nothing of time: its value alone (design 0180).
     const QJsonObject untimed = invoke(false);
     EXPECT_EQ(resultText(untimed), QStringLiteral("Invoked sleepFor(int) -> 20"));
-    EXPECT_FALSE(untimed.contains(QStringLiteral("structuredContent")));
+    EXPECT_FALSE(untimed.value(QStringLiteral("structuredContent"))
+                         .toObject()
+                         .contains(QStringLiteral("durationMs")));
+}
+
+TEST_F(IntrospectionTest, AnInvokedMethodsValueIsData)
+{
+    // The value as JSON in the structured content, for a script (design 0180); the text shows
+    // it while it is short.
+    const auto invoke = [&](const char *method, const QJsonArray &args = { }) {
+        QJsonObject a{ { QStringLiteral("object"), QStringLiteral("target") },
+                       { QStringLiteral("method"), QString::fromLatin1(method) } };
+        if (!args.isEmpty())
+            a.insert(QStringLiteral("args"), args);
+        return client->callTool(QStringLiteral("object_invoke"), a);
+    };
+    const auto valueOf = [](const QJsonObject &r) {
+        return r.value(QStringLiteral("structuredContent"))
+                .toObject()
+                .value(QStringLiteral("value"));
+    };
+    EXPECT_EQ(valueOf(invoke("add", { 2, 3 })), QJsonValue(5));
+    EXPECT_EQ(valueOf(invoke("describe", { QStringLiteral("s") })),
+              QJsonValue(QStringLiteral("string:s")));
+    EXPECT_EQ(valueOf(invoke("origin")).toObject().value(QStringLiteral("x")), QJsonValue(1));
+    // A method that returns nothing has no value, and no structured content.
+    EXPECT_FALSE(invoke("poke").contains(QStringLiteral("structuredContent")));
+
+    // A long value is only in the field; the text says where.
+    const QString longText(300, u'k');
+    const QJsonObject r = invoke("describe", { longText });
+    EXPECT_EQ(valueOf(r), QJsonValue(QStringLiteral("string:") + longText));
+    const QString message = r.value(QStringLiteral("structuredContent"))
+                                    .toObject()
+                                    .value(QStringLiteral("$message"))
+                                    .toString();
+    EXPECT_EQ(message,
+              QStringLiteral("Invoked describe(QString) -> 309 characters of JSON, in value"));
+    EXPECT_TRUE(resultText(r).contains(QStringLiteral("\"value\"")));
 }
 
 TEST_F(IntrospectionTest, Invoke)

@@ -147,6 +147,21 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
     };
     EXPECT_TRUE(fieldsToPrint(timed).isEmpty());
 
+    // An invoked method's value, which the message shows while it is short; a long one is only
+    // in the field, which is kept (design 0180).
+    const QJsonObject invoked{
+        { QStringLiteral("$message"), QStringLiteral("Invoked origin() -> {\"x\":1,\"y\":2}") },
+        { QStringLiteral("value"),
+          QJsonObject{ { QStringLiteral("x"), 1 }, { QStringLiteral("y"), 2 } } },
+    };
+    EXPECT_TRUE(fieldsToPrint(invoked).isEmpty());
+    const QJsonObject longValue{
+        { QStringLiteral("$message"),
+          QStringLiteral("Invoked rows -> 4,812 characters of JSON, in value") },
+        { QStringLiteral("value"), QJsonArray{ 1, 2, 3 } },
+    };
+    EXPECT_TRUE(fieldsToPrint(longValue).contains(QStringLiteral("value")));
+
     // Empty values say nothing; data the message doesn't give is kept.
     const QJsonObject scroll{
         { QStringLiteral("$message"), QStringLiteral("Nothing scrolled.") },

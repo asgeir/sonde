@@ -244,6 +244,23 @@ bool notMet(const QJsonObject &result)
     return met.isBool() && !met.toBool();
 }
 
+namespace {
+
+/// @brief Whether field @p key, @p value, of an object_invoke's reply is one its @p message
+///        shows: how long the method ran (design 0178), or its value, unless it was long
+///        (design 0180).
+bool shownByInvoke(const QString &key, const QJsonValue &value, const QString &message)
+{
+    if (key == QLatin1StringView("durationMs")) {
+        return value.isDouble()
+                && message.contains(QStringLiteral(" in %1 ms").arg(value.toDouble(), 0, 'f', 1));
+    }
+    return key == QLatin1StringView("value") && message.startsWith(QLatin1StringView("Invoked "))
+            && !message.contains(QLatin1StringView(" characters of JSON, in value"));
+}
+
+} // namespace
+
 QJsonObject fieldsToPrint(QJsonObject fields)
 {
     const QString message = fields.take(QStringLiteral("$message")).toString();
@@ -278,9 +295,7 @@ QJsonObject fieldsToPrint(QJsonObject fields)
                     || ((it.key() == QLatin1StringView("logged")
                          || it.key() == QLatin1StringView("sinceSequence"))
                         && message.contains(QLatin1StringView("\nLogged:\n"))));
-        // How long a timed object_invoke's method ran, which its message ends with (0178).
-        const bool timed = value.isDouble() && it.key() == QLatin1StringView("durationMs")
-                && message.contains(QStringLiteral(" in %1 ms").arg(value.toDouble(), 0, 'f', 1));
+        const bool invoked = shownByInvoke(it.key(), value, message);
         // The input a state_wait for "still" received, which its "Received:" block lists (0179).
         const bool received = (it.key() == QLatin1StringView("received")
                                && message.contains(QLatin1StringView("\nReceived:\n")))
@@ -288,7 +303,7 @@ QJsonObject fieldsToPrint(QJsonObject fields)
                     && (it.key() == QLatin1StringView("met")
                         || it.key() == QLatin1StringView("waitedMs")));
         const bool shortcut = dryRun || it.key() == QLatin1StringView("ambiguousShortcut");
-        if (empty || repeated || counted || timed || received || shortcut) {
+        if (empty || repeated || counted || invoked || received || shortcut) {
             it = fields.erase(it);
         } else {
             ++it;
