@@ -456,8 +456,9 @@ yo"}')");
 
     // The guide's examples (without-qt.md, "Aiming in the game's own terms"), word for word.
     EXPECT_EQ(windows,
-              "Surfaces, which input_* aim at in logical pixels, in a space, or at a "
-              "place:\n'main' (thread game-loop): 320 × 200 logical pixels, device pixel "
+              "Surfaces, which input_* aim at with \"window\": in logical pixels, in a "
+              "space, or at a place:\n'main' (thread game-loop): 320 × 200 logical pixels, device "
+              "pixel "
               "ratio 2\n  spaces (\"space\"): 'world'\n  places (\"object\"): 'start' "
               "(100, 150) 60 × 20\n");
     EXPECT_EQ(out,

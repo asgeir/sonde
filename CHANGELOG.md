@@ -12,6 +12,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   reply read what changed after giving that back, so almost every reply said the window
   went inactive, in each object of it. It is now read before
   ([tools.md](docs/guide/tools.md#what-did-that-change)). Found in tour run 15.
+- **`window_list` says that the input tools take a surface as `window`.** It listed
+  "Surfaces, which input_* aim at", so Mote tried `"surface": "window"`, which no input
+  tool takes ([without-qt.md](docs/guide/without-qt.md#aiming-in-the-games-own-terms)).
+- **The SDL gamepad example lets presses through while the game is in the background.**
+  SDL drops a gamepad's presses while none of the program's windows has the keyboard, so
+  the example now sets `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS` while Sonde's gamepad
+  is plugged in ([without-qt.md](docs/guide/without-qt.md#a-gamepad)). Found by Mote.
 
 ## 1.31.0 (2026-12-30)
 
