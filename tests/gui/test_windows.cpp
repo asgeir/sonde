@@ -199,6 +199,77 @@ TEST_F(GuiTest, ScreenshotJpegScaledAndCropped)
     EXPECT_TRUE(resultText(r).contains(QStringLiteral("QPushButton#button")));
 }
 
+TEST_F(GuiTest, AScreenshotOfARegionIsAtTheWindowsDevicePixels)
+{
+    // Design 0182: a rectangle, or an object with a margin, at the window's own pixels; cut
+    // to the window's edge, saying so; refused wholly outside, or half given.
+    const double dpr = form->devicePixelRatio();
+    QJsonObject r = call(QStringLiteral("window_screenshot"),
+                         { { QStringLiteral("window"), QStringLiteral("form") },
+                           { QStringLiteral("x"), 2 },
+                           { QStringLiteral("y"), 3 },
+                           { QStringLiteral("width"), 10 },
+                           { QStringLiteral("height"), 8 } });
+    EXPECT_EQ(imageOf(r).size(), QSize(qRound(10 * dpr), qRound(8 * dpr)));
+    EXPECT_TRUE(resultText(r).startsWith(QStringLiteral("Region (2, 3) 10 × 8 of ")))
+            << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).contains(
+            QStringLiteral("Window coordinate = (2 + px / %1, 3 + py / %1)").arg(dpr)))
+            << resultText(r).toStdString();
+
+    const QRect around = QRect(button->mapTo(form.get(), QPoint(0, 0)), button->size())
+                                 .adjusted(-2, -2, 2, 2)
+                                 .intersected(form->rect());
+    r = call(QStringLiteral("window_screenshot"),
+             { { QStringLiteral("object"), QStringLiteral("button") },
+               { QStringLiteral("margin"), 2 } });
+    EXPECT_EQ(imageOf(r).size(), around.size() * dpr);
+    EXPECT_TRUE(resultText(r).contains(ObjectTree::describe(button) + " and 2 px around it, "))
+            << resultText(r).toStdString();
+
+    // Past the right edge: cut to it.
+    r = call(QStringLiteral("window_screenshot"),
+             { { QStringLiteral("window"), QStringLiteral("form") },
+               { QStringLiteral("x"), form->width() - 5 },
+               { QStringLiteral("y"), 0 },
+               { QStringLiteral("width"), 50 },
+               { QStringLiteral("height"), 4 } });
+    EXPECT_EQ(imageOf(r).size(), QSize(qRound(5 * dpr), qRound(4 * dpr)));
+    EXPECT_TRUE(resultText(r).contains(
+            QStringLiteral("\nCut to the window's edge: the region asked was (%1, 0) 50 × 4.")
+                    .arg(form->width() - 5)))
+            << resultText(r).toStdString();
+
+    const auto refused = [this](const QJsonObject &args) {
+        const QJsonObject reply = call(QStringLiteral("window_screenshot"), args);
+        EXPECT_TRUE(reply.value(QStringLiteral("isError")).toBool())
+                << resultText(reply).toStdString();
+        return resultText(reply);
+    };
+    EXPECT_TRUE(refused({ { QStringLiteral("window"), QStringLiteral("form") },
+                          { QStringLiteral("x"), 9000 },
+                          { QStringLiteral("y"), 0 },
+                          { QStringLiteral("width"), 5 },
+                          { QStringLiteral("height"), 5 } })
+                        .startsWith(QStringLiteral("The region (9000, 0) 5 × 5 is outside ")));
+    EXPECT_EQ(refused({ { QStringLiteral("x"), 1 }, { QStringLiteral("y"), 1 } }),
+              QStringLiteral("x, y, width and height go together: give all four, or none"));
+    EXPECT_EQ(refused({ { QStringLiteral("margin"), 4 } }),
+              QStringLiteral("margin is around object, or around x, y, width and height: give "
+                             "one"));
+    EXPECT_EQ(refused({ { QStringLiteral("object"), QStringLiteral("button") },
+                        { QStringLiteral("x"), 1 },
+                        { QStringLiteral("y"), 1 },
+                        { QStringLiteral("width"), 1 },
+                        { QStringLiteral("height"), 1 } }),
+              QStringLiteral("Give x, y, width and height, or object, not both"));
+    EXPECT_EQ(refused({ { QStringLiteral("x"), 1 },
+                        { QStringLiteral("y"), 1 },
+                        { QStringLiteral("width"), 0 },
+                        { QStringLiteral("height"), 1 } }),
+              QStringLiteral("width and height must be above 0"));
+}
+
 TEST_F(GuiTest, ScreenshotErrors)
 {
     EXPECT_TRUE(fails(QStringLiteral("window_screenshot"),

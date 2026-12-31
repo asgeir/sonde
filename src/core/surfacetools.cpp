@@ -6,6 +6,7 @@
 #include "pngwriter_p.h"
 #include "server_p.h"
 #include "surfacetools_p.h"
+#include "screenshotregion_p.h"
 #include "threadport_p.h"
 #include <sonde/schema.h>
 #include <sonde/server.h>
@@ -2252,7 +2253,71 @@ struct Shot
     RgbaImage frame; ///< The frame, rows top first, in device pixels.
     SurfaceSize size; ///< The surface's size when it gave the frame.
     std::optional<QString> failed; ///< Why there is no frame.
+    /// @brief The region asked for (design 0182), and its "space". Set before the first ask,
+    ///        and only read after.
+    Detail::ScreenshotRegion asked;
+    QString space; ///< "space", for the rectangle; empty for the surface's pixels.
+    /// @brief The region on the surface, in its logical pixels, as found in the pump that
+    ///        gave the frame; std::nullopt for the whole surface.
+    std::optional<QRectF> region;
 };
+
+/// @brief Where @p asked is on @p surface, in its logical pixels, with its margin: a place's
+///        rectangle, or the rectangle's corners in @p space (design 0182). On its thread.
+std::optional<QRectF> regionOn(const Surface &surface, const Detail::ScreenshotRegion &asked,
+                               const QString &space, QString *error)
+{
+    QRectF rect;
+    if (!asked.object.isEmpty()) {
+        const std::vector<SurfacePlace> places =
+                surface.places ? surface.places() : std::vector<SurfacePlace>();
+        const auto place = std::find_if(places.begin(), places.end(), [&](const SurfacePlace &p) {
+            return QString::fromStdString(p.name) == asked.object;
+        });
+        if (place == places.end()) {
+            // resolve() says which places there are.
+            resolve(surface, Aim{ asked.object, { }, 0, 0, false }, error);
+            return std::nullopt;
+        }
+        rect = QRectF(place->x, place->y, place->width, place->height);
+    } else if (asked.rect) {
+        const QRectF &r = *asked.rect;
+        const auto from = resolve(surface, Aim{ { }, space, r.left(), r.top(), true }, error);
+        const auto to = resolve(surface, Aim{ { }, space, r.right(), r.bottom(), true }, error);
+        if (!from || !to)
+            return std::nullopt;
+        // A space may run either way: its corners make the rectangle.
+        rect = QRectF(QPointF(std::min(from->x, to->x), std::min(from->y, to->y)),
+                      QPointF(std::max(from->x, to->x), std::max(from->y, to->y)));
+    }
+    return Detail::withMargin(rect, asked.margin);
+}
+
+/// @brief What a pump got from a surface for window_screenshot.
+struct FrameTaken
+{
+    bool hasFrame = false; ///< The surface has a frame function.
+    bool given = false; ///< It gave a frame.
+    SurfaceFrame frame; ///< The frame.
+    SurfaceSize size; ///< The surface's size as it gave it.
+    std::optional<QRectF> region; ///< Where the region asked for is, as it was drawn.
+    QString wrongRegion; ///< Why the region asked for isn't on it.
+};
+
+/// @brief Asks @p surface for a frame, and where @p shot's region is on it. On its thread.
+FrameTaken takeFrame(const Surface &surface, const Shot &shot)
+{
+    FrameTaken taken;
+    taken.hasFrame = static_cast<bool>(surface.frame);
+    if (!taken.hasFrame)
+        return taken;
+    taken.size = surface.size ? surface.size() : SurfaceSize();
+    taken.given = surface.frame(taken.frame);
+    // Where the region is as the frame was drawn (design 0182).
+    if (taken.given && shot.asked.isRegion())
+        taken.region = regionOn(surface, shot.asked, shot.space, &taken.wrongRegion);
+    return taken;
+}
 
 /// @brief @p frame as an image, rows top first; none, with @p error, if its pixels don't
 ///        match its size.
@@ -2302,17 +2367,9 @@ void askFrame(const std::shared_ptr<PortState> &port, const std::string &surface
             { [=] {
                  if (ask == 0 && !request->start())
                      return; // the call gave up on it
-                 bool given = false;
-                 bool hasFrame = false;
-                 SurfaceFrame frame;
-                 SurfaceSize size;
-                 const auto used = port->withSurface(surface, [&](const Surface &s) {
-                     hasFrame = static_cast<bool>(s.frame);
-                     if (!hasFrame)
-                         return;
-                     size = s.size ? s.size() : SurfaceSize();
-                     given = s.frame(frame);
-                 });
+                 FrameTaken taken;
+                 const auto used = port->withSurface(
+                         surface, [&](const Surface &s) { taken = takeFrame(s, *shot); });
                  using Outcome = PortState::SurfaceCall::Outcome;
                  if (used.outcome == Outcome::Removed) {
                      fail(QStringLiteral("The surface was removed"));
@@ -2323,13 +2380,13 @@ void askFrame(const std::shared_ptr<PortState> &port, const std::string &surface
                                   .arg(QString::fromStdString(used.error)));
                      return;
                  }
-                 if (!hasFrame) {
+                 if (!taken.hasFrame) {
                      fail(QStringLiteral("The surface gives no frames: it has no frame "
                                          "function. Aim by its spaces and places "
                                          "(window_list)."));
                      return;
                  }
-                 if (!given) {
+                 if (!taken.given) {
                      if (ask + 1 < kFrameAsks) {
                          askFrame(port, surface, ask + 1, request, shot, home, finished);
                          return;
@@ -2338,8 +2395,12 @@ void askFrame(const std::shared_ptr<PortState> &port, const std::string &surface
                                   .arg(kFrameAsks));
                      return;
                  }
+                 if (!taken.wrongRegion.isEmpty()) {
+                     fail(taken.wrongRegion);
+                     return;
+                 }
                  QString invalid;
-                 auto image = imageOf(std::move(frame), &invalid);
+                 auto image = imageOf(std::move(taken.frame), &invalid);
                  if (!image) {
                      fail(invalid);
                      return;
@@ -2347,7 +2408,8 @@ void askFrame(const std::shared_ptr<PortState> &port, const std::string &surface
                  {
                      const std::scoped_lock lock(shot->mutex);
                      shot->frame = std::move(*image);
-                     shot->size = size;
+                     shot->size = taken.size;
+                     shot->region = taken.region;
                  }
                  home->post(finished);
              },
@@ -2355,6 +2417,66 @@ void askFrame(const std::shared_ptr<PortState> &port, const std::string &surface
     // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
     if (!posted)
         fail(QStringLiteral("The surface's thread has ended"));
+}
+
+/// @brief window_screenshot's reply for region @p asked of @p shot's frame (design 0182): its device
+///        pixels, scaled down only to fit @p maxSize, and how they map to the surface's, which
+///        is @p logicalW × @p logicalH.
+ToolResult regionReply(const QString &surface, const Shot &shot, const QRectF &asked,
+                       double logicalW, double logicalH, int maxSize)
+{
+    const QRectF bounds(0, 0, logicalW, logicalH);
+    const QRectF cut = asked.intersected(bounds);
+    if (cut.isEmpty()) {
+        return ToolResult::error(
+                QStringLiteral("The region (%1, %2) %3 × %4 is outside surface '%5', which is "
+                               "%6 × %7 logical pixels")
+                        .arg(asked.x())
+                        .arg(asked.y())
+                        .arg(asked.width())
+                        .arg(asked.height())
+                        .arg(surface)
+                        .arg(logicalW)
+                        .arg(logicalH));
+    }
+    const double dprX = shot.frame.width / logicalW;
+    const double dprY = shot.frame.height / logicalH;
+    const QRect pixels =
+            QRectF(cut.x() * dprX, cut.y() * dprY, cut.width() * dprX, cut.height() * dprY)
+                    .toAlignedRect()
+            & QRect(0, 0, shot.frame.width, shot.frame.height);
+    RgbaImage part{ pixels.width(), pixels.height(), { } };
+    const auto row = static_cast<std::size_t>(shot.frame.width) * 4U;
+    const auto width = static_cast<std::size_t>(pixels.width()) * 4U;
+    part.pixels.reserve(width * static_cast<std::size_t>(pixels.height()));
+    for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
+        const auto from = shot.frame.pixels.begin()
+                + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(y) * row
+                                              + static_cast<std::size_t>(pixels.left()) * 4U);
+        part.pixels.insert(part.pixels.end(), from, from + static_cast<std::ptrdiff_t>(width));
+    }
+    const double shrink =
+            std::min(1.0, maxSize / static_cast<double>(std::max(part.width, part.height)));
+    const int w = std::max(1, static_cast<int>(std::lround(part.width * shrink)));
+    const int h = std::max(1, static_cast<int>(std::lround(part.height * shrink)));
+    const QByteArray png = encodePng(w == part.width ? part : scaledImage(part, w, h));
+    if (png.isEmpty())
+        return ToolResult::error(QStringLiteral("Encoding the image failed"));
+    const double scale = dprX * shrink; // image pixels a logical pixel
+    return ToolResult()
+            .addImage(png, QStringLiteral("image/png"))
+            .addText(QStringLiteral("Surface '%1', region (%2, %3) %4 × %5 logical pixels, "
+                                    "%6x%7 px. Surface pixel = (%2 + px / %8, %3 + py / %8) for "
+                                    "image pixel (px, py).")
+                             .arg(surface)
+                             .arg(cut.x())
+                             .arg(cut.y())
+                             .arg(cut.width())
+                             .arg(cut.height())
+                             .arg(w)
+                             .arg(h)
+                             .arg(scale)
+                     + Detail::cutNote(asked, cut, QStringLiteral("the surface's edge")));
 }
 
 /// @brief window_screenshot's reply: @p shot's frame scaled to the surface's logical pixels,
@@ -2366,6 +2488,8 @@ ToolResult screenshotReply(const QString &surface, const Shot &shot, int maxSize
     // Without a size, the frame's own pixels are the surface's.
     const double logicalW = shot.size.width > 0 ? shot.size.width : shot.frame.width;
     const double logicalH = shot.size.height > 0 ? shot.size.height : shot.frame.height;
+    if (const std::optional<QRectF> &region = shot.region; region.has_value())
+        return regionReply(surface, shot, *region, logicalW, logicalH, maxSize);
     const double scale = std::min(1.0, maxSize / std::max(logicalW, logicalH));
     const int w = std::max(1, static_cast<int>(std::lround(logicalW * scale)));
     const int h = std::max(1, static_cast<int>(std::lround(logicalH * scale)));
@@ -2405,17 +2529,21 @@ void screenshotSurface(const ToolCall &call, Server &server)
         call.finish(ToolResult::error(error));
         return;
     }
-    if (args.contains(QStringLiteral("object"))) {
-        call.finish(ToolResult::error(QStringLiteral("A surface's screenshot is the whole "
-                                                     "surface: no object to crop to")));
+    auto asked = Detail::screenshotRegion(args, &error);
+    if (!asked) {
+        call.finish(ToolResult::error(error));
         return;
     }
+    if (!asked->object.isEmpty())
+        asked->hasMargin = true; // a place alone is a region too: a surface has no objects
     if (args.value(QStringLiteral("format")).toString() == QLatin1String("jpeg")) {
         call.finish(ToolResult::error(QStringLiteral("A surface's screenshot is a PNG")));
         return;
     }
     const int maxSize = std::clamp(args.value(QStringLiteral("maxSize")).toInt(1024), 64, 8192);
     const auto shot = std::make_shared<Shot>();
+    shot->asked = *asked;
+    shot->space = args.value(QStringLiteral("space")).toString();
     const auto request = std::make_shared<PortRequestState>();
     const QString surface = QString::fromStdString(found->name);
     const auto finished = [call, shot, surface, maxSize] {
@@ -2454,12 +2582,22 @@ void addScreenshot(Server &server)
     if (server.hasTool(def.name))
         return;
     def.title = QStringLiteral("Screenshot");
-    def.description = QStringLiteral("Capture a surface's last frame as a PNG, in its logical "
-                                     "pixels.");
+    def.description = QStringLiteral("Capture a surface's last frame, or a region (x, y, width, "
+                                     "height) of it, as a PNG.");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
               Schema::property(JsonType::String,
                                QStringLiteral("Surface; may be left out if there is one.")) },
+            { QStringLiteral("object"),
+              Schema::property(JsonType::String, QStringLiteral("Place, with margin.")) },
+            { QStringLiteral("x"), Schema::property(JsonType::Number, { }) },
+            { QStringLiteral("y"), Schema::property(JsonType::Number, { }) },
+            { QStringLiteral("width"), Schema::property(JsonType::Number, { }) },
+            { QStringLiteral("height"), Schema::property(JsonType::Number, { }) },
+            { QStringLiteral("space"),
+              Schema::property(JsonType::String, QStringLiteral("Space of the region.")) },
+            { QStringLiteral("margin"),
+              Schema::property(JsonType::Number, QStringLiteral("Px around object or region.")) },
             { QStringLiteral("maxSize"),
               Schema::property(JsonType::Integer, QStringLiteral("Longest edge.")) },
     });

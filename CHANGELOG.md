@@ -7,6 +7,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`window_screenshot` takes a region:** `x`, `y`, `width` and `height`, or `object` with a
+  `margin` around it, in a Qt application and on a surface, where the rectangle may be in a
+  `space` and the object is a place. A region is taken at the device pixels, so a small one
+  shows its detail ([tools.md](docs/guide/tools.md#coordinates-and-screenshots),
+  [without-qt.md](docs/guide/without-qt.md#seeing-it-and-when-it-happened), design 0182).
+  From Mote's list.
+
 - **A port object, a method, a surface and a space can say what they are for,** in an
   optional `description`: `object_inspect` shows an object's and its methods', and
   `window_list` a surface's and its spaces', so an agent knows what an object holds or what

@@ -432,6 +432,20 @@ Sonde asks the view whether it still holds the delegate, through its
   how to get more detail: pass `maxSize` up to 1568, the most a model like
   Claude sees without scaling the image down itself, or pass `object` to crop
   to one object at full size. A smaller image costs the model fewer tokens.
+- **A region** of a window: `x`, `y`, `width` and `height` in window coordinates, or
+  `object` with `margin`, logical pixels around it. A region is taken at the window's
+  device pixels, so a small one shows its detail, scaled down only to `maxSize`; past the
+  window's edge, it is cut to it, and the reply says so
+  ([design 0182](../design/0182-a-screenshot-of-a-region.md)). On the widgets demo, on a
+  screen with 2 device pixels to a logical one:
+
+  ```bash
+  sonde window_screenshot '{"object":"greetButton","margin":6}'
+  ```
+
+  ```text
+  @0x79f3336f0 QPushButton#greetButton text="&Greet" and 6 px around it, 816x88 px. Window coordinate = (6 + px / 2, 170 + py / 2) for image pixel (px, py).
+  ```
 - A screenshot of an object shows the part of it you can see. When a parent
   that clips cuts it off, or the window's edge does, the reply says how much is
   visible, what cuts it off, and where the whole object is; the coordinates are

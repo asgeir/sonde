@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | |
+| **Status** | Implemented |
+| **Implemented in** | "Take a screenshot of a region (0182)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Related** | [0045](0045-smaller-screenshots-by-default.md) (smaller screenshots by default), [0066](0066-clipped-objects-and-points-outside.md) (clipped objects), [0158](0158-input-for-an-application-without-qt-gui.md) (surfaces, spaces and places), [0027](0027-tool-names-and-token-cost.md) (what the tool list costs) |
@@ -131,6 +131,23 @@ with a device pixel ratio of 8: a region's image has 8 pixels a logical one.
   application drew; enlarging adds none.
 
 ## Implementation notes
+
+"Take a screenshot of a region (0182)" (2026-12-31):
+
+- **The tool list grew by 167 bytes,** about 42 tokens, as D3 expected; its budget is
+  24,400 bytes, from 24,200. The rectangle's four arguments have no descriptions of their
+  own: the tool's description names them, "a region (x, y, width, height)".
+- **A place alone is a region on a surface,** with no margin: a surface has no objects to
+  take at logical pixels, so `object` without `margin` is the place at the frame's pixels.
+  A Qt object alone keeps its logical pixels, as before.
+- **The headline names what is shown,** cut to the edge, and a line after says what was
+  asked: "Cut to the window's edge: the region asked was (10, 10) 5000 × 30."
+- **A rectangle and an object together are refused,** rather than read as a rectangle from
+  the object's corner as the input tools read `x` and `y` with `object`: a margin covers
+  what is around an object.
+- **Checked by hand** on the widgets demo, on a screen with 2 device pixels to a logical
+  one; there is no example with a surface, so the tests' surface stands in for one, with
+  8.
 
 ## Open questions
 

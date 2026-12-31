@@ -55,16 +55,22 @@ declare function window_list(args?: WindowListArgs): SondeResult;
 interface WindowScreenshotArgs {
     /** Image format. */
     format?: "png" | "jpeg";
+    height?: number;
+    /** Px around object or region. */
+    margin?: number;
     /** Longest edge. */
     maxSize?: number;
     /** Object spec to crop to. */
     object?: string;
     /** JPEG quality 1-100. */
     quality?: number;
+    width?: number;
     /** Window. */
     window?: string;
+    x?: number;
+    y?: number;
 }
-/** Capture a window, or one object in it, as an image. */
+/** Capture a window, or an object or region (x, y, width, height) of it, as an image. */
 declare function window_screenshot(args?: WindowScreenshotArgs): SondeResult;
 
 interface ObjectTreeArgs {
