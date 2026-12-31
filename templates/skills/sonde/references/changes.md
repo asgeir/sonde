@@ -41,6 +41,17 @@ Received:
   text "Kiwi", key Ctrl+A: @0x9ab062d00 QLineEdit#nameEdit
 ```
 
+A key that a shortcut takes reaches no window, since Qt tries shortcuts first;
+the reply names the action it went to instead. On the tour, with Ctrl+N
+pressed and a word typed while it waited:
+
+```text
+Still after 785 ms.
+Received:
+  key Ctrl+N: @0xc393d82e0 QAction#addAction
+  text "Kiwi": @0xc37cb6be0 QLineEdit#filterEdit
+```
+
 With nothing sent, it says "No input arrived; still after 100 ms.". If input
 keeps arriving until the timeout (`--timeout`, or `timeoutMs`; 5 seconds by
 default), it says "Not still", and `sonde settle` exits with 4. Still means

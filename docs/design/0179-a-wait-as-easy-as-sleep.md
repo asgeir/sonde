@@ -282,7 +282,20 @@ input from elsewhere); or event_wait (a log line or signal). Never sleep."
   the quiet time hadn't passed.
 - **Without the GUI module** nothing delivers input, so the wait answers after `settleMs`
   that none arrived.
-- **What is left:** D5's six measuring runs, asked for before they run.
+- **What is left:** D5's measuring runs, asked for before they run.
+
+"Count a key a shortcut took as input" (2026-12-31):
+
+- **A shortcut's key reached no window.** Tried in the field test's image before the
+  runs: with xdotool pressing a shortcut during `sonde settle`, the reply named only the
+  keys around it. Qt tries shortcuts before a window sees the key, so a key a shortcut
+  takes arrives only as a shortcut event, to its action. The wait now counts that as
+  input, and names the action: `key Ctrl+N: QAction#addAction` on the tour.
+- **D5 ran on one bug, not two.** Counting 0134's runs again found the case 0179 is for,
+  a `sleep` after each xdotool input, only in the shortcut bug's: every one of 71 to 146
+  inputs per run. The drag bug's runs drove with `input_drag`, whose reply already waits,
+  and sent xdotool input 0 to 4 times. The maintainer chose three runs of the shortcut
+  bug alone (2026-12-31).
 
 ## References
 

@@ -9,6 +9,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QTimer>
 #include <QtTest/QTest>
+#include <QtGui/QAction>
 
 using namespace Sonde;
 using namespace SondeTest;
@@ -70,6 +71,29 @@ TEST_F(StillWait, NamesInputFromElsewhereAndSettlesAfterTheLast)
     EXPECT_EQ(received.at(0).toObject().value(QStringLiteral("object")).toString(),
               ObjectTree::idFor(edit));
     EXPECT_EQ(edit->text(), QStringLiteral("k"));
+}
+
+TEST_F(StillWait, NamesAKeyAShortcutTook)
+{
+    // Qt tries shortcuts before a window sees the key, so Ctrl+F reaches the action, not the
+    // window: the wait still counts it, and names the action it went to.
+    QAction find(QStringLiteral("Find"), form.get());
+    find.setObjectName(QStringLiteral("findAction"));
+    find.setShortcut(QKeySequence(Qt::CTRL | Qt::Key_F));
+    form->addAction(&find);
+    int triggered = 0;
+    QObject::connect(&find, &QAction::triggered, form.get(), [&triggered] { ++triggered; });
+    QTimer::singleShot(50, form.get(), [this] {
+        QTest::keyClick(form->windowHandle(), Qt::Key_F, Qt::ControlModifier);
+    });
+    const QJsonObject r = still(100);
+    const QString said = resultText(r);
+    EXPECT_EQ(triggered, 1) << said.toStdString();
+    EXPECT_TRUE(said.startsWith(QStringLiteral("Still after "))) << said.toStdString();
+    EXPECT_TRUE(said.contains(QStringLiteral("Received:\n  key Ctrl+F: ")
+                              + ObjectTree::describeBrief(&find)))
+            << said.toStdString();
+    form->removeAction(&find);
 }
 
 TEST_F(StillWait, SaysWhenNoInputArrived)

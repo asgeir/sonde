@@ -17,6 +17,7 @@
 #include <QtGui/QGuiApplication>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QKeySequence>
+#include <QtGui/QShortcutEvent>
 #include <QtGui/QWindow>
 
 #include <algorithm>
@@ -194,6 +195,10 @@ public:
     ///        the first object it reaches after its window is where it went.
     bool eventFilter(QObject *receiver, QEvent *event) override
     {
+        if (event->type() == QEvent::Shortcut && !m_done) {
+            noteShortcut(receiver, static_cast<const QShortcutEvent *>(event));
+            return false;
+        }
         const std::optional<QString> label = inputLabel(event);
         if (!label || m_done)
             return false;
@@ -228,6 +233,23 @@ private:
         Receiver receiver; ///< The first object after the window it reached.
         bool reached = false; ///< Whether it reached an object after its window.
     };
+
+    /// @brief Notes a key that a shortcut took (@p event, to the action or shortcut @p receiver)
+    ///        as input: Qt tries shortcuts before a window sees the key, so the key press never
+    ///        reaches one.
+    void noteShortcut(QObject *receiver, const QShortcutEvent *event)
+    {
+        m_settle.start(m_settleMs);
+        m_scrolling = false;
+        if (m_events.size() >= kMaxStillEvents) {
+            ++m_unrecorded;
+            return;
+        }
+        m_events.append(
+                { QEvent::Shortcut,
+                  QStringLiteral("key ") + event->key().toString(QKeySequence::PortableText),
+                  QGuiApplication::focusWindow(), receiverOf(receiver), true });
+    }
 
     /// @brief The settle time passed with no input: wait for the views to stop scrolling.
     void settled()
