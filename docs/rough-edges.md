@@ -98,6 +98,14 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-31: a script that held keys on a surface and let them go took 10 seconds more
+  to end.** Found replaying a recording with a hold (design 0184): `sonde run` lets go of
+  the keys a script held, at its end, with `input_keys {"release": true}`; with none held
+  that plans no events, and the delivery's first step never ran, so the call was answered
+  only when the watch for a thread that stopped pumping gave up, twice its 5 seconds.
+  `input_keys '{"release":true}'` with nothing held showed it alone. Fixed in "Record holds
+  and stick moves (0184)" (2026-12-31): a plan with no events is answered at once.
+
 - **2026-12-31: the bridge's waiting line says "Connection refused" for a stale socket
   file.** A smoke run's check "the bridge says nothing listens yet" failed once, on macOS:
   `sonde-bridge --wait-timeout 20 sonde-smoke-61754-before` printed "waiting for
