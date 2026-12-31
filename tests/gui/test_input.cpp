@@ -474,6 +474,123 @@ TEST_F(GuiTest, KeysHeldDownStayDownUntilLetGo)
                              { QStringLiteral("dryRun"), true } })));
 }
 
+/// @brief Notes the mouse events it gets: "press left (10, 20)", "move left (30, 20)".
+class MouseLog : public QWidget
+{
+public:
+    QStringList events; ///< In order.
+
+protected:
+    /// @brief Notes a press, with its button.
+    void mousePressEvent(QMouseEvent *e) override { note(QStringLiteral("press"), e, e->button()); }
+    /// @brief Notes a move, with the buttons down.
+    void mouseMoveEvent(QMouseEvent *e) override { note(QStringLiteral("move"), e, e->buttons()); }
+    /// @brief Notes a release, with its button.
+    void mouseReleaseEvent(QMouseEvent *e) override
+    {
+        note(QStringLiteral("release"), e, e->button());
+    }
+
+private:
+    /// @brief Notes @p what event @p e was, with @p buttons.
+    void note(const QString &what, const QMouseEvent *e, Qt::MouseButtons buttons)
+    {
+        QString b = QString::number(buttons.toInt());
+        if (buttons == Qt::LeftButton) {
+            b = QStringLiteral("left");
+        } else if (buttons == Qt::NoButton) {
+            b = QStringLiteral("none");
+        }
+        events << QStringLiteral("%1 %2 (%3, %4)")
+                          .arg(what, b)
+                          .arg(e->position().x())
+                          .arg(e->position().y());
+    }
+};
+
+TEST_F(GuiTest, AMouseButtonHeldDownStaysDownUntilLetGo)
+{
+    // Design 0185: held across calls, moved with, its own click refused, and let go.
+    MouseLog log;
+    log.setObjectName(QStringLiteral("mouselog"));
+    log.setMouseTracking(true);
+    log.resize(200, 120);
+    log.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&log, 2000));
+    const auto in = [](QJsonObject more) {
+        more.insert(QStringLiteral("window"), QStringLiteral("mouselog"));
+        return more;
+    };
+
+    QString t = text(QStringLiteral("input_click"),
+                     in({ { QStringLiteral("x"), 10 },
+                          { QStringLiteral("y"), 20 },
+                          { QStringLiteral("hold"), true } }));
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Held the left button down at (10, 20)")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Buttons still held: left (input_click with release "
+                                          "lets go).")))
+            << t.toStdString();
+    EXPECT_EQ(log.events.last(), QStringLiteral("press left (10, 20)"));
+    bool listed = false;
+    const QJsonArray windows = call(QStringLiteral("window_list"))
+                                       .value(QStringLiteral("structuredContent"))
+                                       .toObject()
+                                       .value(QStringLiteral("windows"))
+                                       .toArray();
+    for (const auto &v : windows) {
+        if (v.toObject().value(QStringLiteral("objectName")) == QLatin1String("mouselog"))
+            listed = v.toObject().value(QStringLiteral("heldButtons")) == QJsonArray{ "left" };
+    }
+    EXPECT_TRUE(listed);
+
+    // A move carries it, and a click or drag of it is refused while it is held.
+    log.events.clear();
+    t = text(QStringLiteral("input_move"),
+             in({ { QStringLiteral("x"), 30 }, { QStringLiteral("y"), 20 } }));
+    EXPECT_TRUE(log.events.contains(QStringLiteral("move left (30, 20)")))
+            << log.events.join(QStringLiteral("; ")).toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("Buttons still held: left"))) << t.toStdString();
+    const QJsonObject refused =
+            call(QStringLiteral("input_click"),
+                 in({ { QStringLiteral("x"), 30 }, { QStringLiteral("y"), 20 } }));
+    EXPECT_TRUE(refused.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(QJsonDocument(refused).toJson().contains("The left button is held"));
+    EXPECT_TRUE(fails(QStringLiteral("input_drag"),
+                      in({ { QStringLiteral("x"), 30 },
+                           { QStringLiteral("y"), 20 },
+                           { QStringLiteral("toX"), 40 },
+                           { QStringLiteral("toY"), 20 } })));
+    EXPECT_TRUE(
+            fails(QStringLiteral("input_click"),
+                  in({ { QStringLiteral("hold"), true }, { QStringLiteral("release"), true } })));
+
+    // Let go where the pointer is, then a release with nothing held answers at once.
+    log.events.clear();
+    t = text(QStringLiteral("input_click"), { { QStringLiteral("release"), true } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Released the left button at (30, 20)")))
+            << t.toStdString();
+    EXPECT_FALSE(t.contains(QStringLiteral("Buttons still held"))) << t.toStdString();
+    EXPECT_EQ(log.events, QStringList{ QStringLiteral("release left (30, 20)") });
+    t = text(QStringLiteral("input_click"), { { QStringLiteral("release"), true } });
+    EXPECT_TRUE(t.startsWith(QStringLiteral("Released no button: left isn't held")))
+            << t.toStdString();
+
+    // Held, and let go at another point: moved there with it down.
+    text(QStringLiteral("input_click"),
+         in({ { QStringLiteral("x"), 50 },
+              { QStringLiteral("y"), 60 },
+              { QStringLiteral("hold"), true } }));
+    log.events.clear();
+    text(QStringLiteral("input_click"),
+         in({ { QStringLiteral("x"), 90 },
+              { QStringLiteral("y"), 60 },
+              { QStringLiteral("release"), true } }));
+    EXPECT_EQ(log.events,
+              (QStringList{ QStringLiteral("move left (90, 60)"),
+                            QStringLiteral("release left (90, 60)") }));
+}
+
 TEST_F(GuiTest, TypeText)
 {
     edit->clear();

@@ -463,6 +463,61 @@ yo"}')");
     EXPECT_EQ(took.at(1).event.kind, Kind::KeyUp);
     EXPECT_EQ(out.find("Keys still held"), std::string::npos) << out;
 
+    // Design 0185: a mouse button held across calls, moved with, and let go where it is.
+    took.clear();
+    out = callWhilePumping(port, frame, name,
+                           R"(input_click '{"x":40,"y":50,"button":"right","hold":true}')");
+    EXPECT_NE(out.find("Held the right button down at (40, 50) in surface 'main': 2 events"),
+              std::string::npos)
+            << out;
+    EXPECT_NE(out.find("Buttons still held: right (input_click with release lets go)."),
+              std::string::npos)
+            << out;
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(1).event.kind, Kind::Press);
+    EXPECT_EQ(took.at(1).event.button, 3);
+    out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(out.find("buttons held: right"), std::string::npos) << out;
+    EXPECT_EQ(out.find("keys held"), std::string::npos) << out;
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_move '{"x":60,"y":50}')");
+    ASSERT_EQ(took.size(), 1U) << out;
+    EXPECT_EQ(took.at(0).event.button, 3); // a move with it down
+    EXPECT_NE(out.find("Buttons still held: right"), std::string::npos) << out;
+    // A key carries it too, in the reply; a click of it, or a hold and release at once, is refused.
+    out = callWhilePumping(port, frame, name, R"(input_keys '{"keys":"A"}')");
+    EXPECT_NE(out.find("Buttons still held: right"), std::string::npos) << out;
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":1,"y":1,"button":"right"}')");
+    EXPECT_NE(out.find("The right button is held: input_click with release lets go of it"),
+              std::string::npos)
+            << out;
+    out = callWhilePumping(port, frame, name,
+                           R"(input_click '{"x":1,"y":1,"hold":true,"release":true}')");
+    EXPECT_NE(out.find("Give hold or release, not both"), std::string::npos) << out;
+    EXPECT_TRUE(took.empty());
+    out = callWhilePumping(port, frame, name, R"(input_click '{"release":true,"button":"right"}')");
+    EXPECT_NE(out.find("Released the right button in surface 'main': 1 events"), std::string::npos)
+            << out;
+    EXPECT_EQ(out.find("Buttons still held"), std::string::npos) << out;
+    ASSERT_EQ(took.size(), 1U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::Release);
+    EXPECT_EQ(took.at(0).event.button, 3);
+    EXPECT_DOUBLE_EQ(took.at(0).event.x, 60); // where the move left it
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"release":true}')");
+    EXPECT_NE(out.find("Released no button: left isn't held"), std::string::npos) << out;
+    EXPECT_TRUE(took.empty());
+    // Let go at another point: moved there with it down.
+    callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":10,"hold":true}')");
+    took.clear();
+    out = callWhilePumping(port, frame, name, R"(input_click '{"x":30,"y":10,"release":true}')");
+    ASSERT_EQ(took.size(), 2U) << out;
+    EXPECT_EQ(took.at(0).event.kind, Kind::Move);
+    EXPECT_EQ(took.at(0).event.button, 1);
+    EXPECT_EQ(took.at(1).event.kind, Kind::Release);
+    EXPECT_DOUBLE_EQ(took.at(1).event.x, 30);
+
     // A world cell, wherever the world is drawn.
     took.clear();
     out = callWhilePumping(port, frame, name, R"(input_click '{"x":10,"y":5,"space":"world"}')");
@@ -1253,6 +1308,13 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
         pad.value = v;
         port.reportInput("main", pad);
     }
+    // A mouse button held still for 300 ms, the wheel turned under it (design 0185).
+    port.reportInput("main", userEvent(Kind::Press, 130, 160));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    wheel = userEvent(Kind::Wheel, 130, 160);
+    wheel.deltaY = -1;
+    port.reportInput("main", wheel);
+    port.reportInput("main", userEvent(Kind::Release, 131, 160));
 
     (void)std::fputs("\n", record);
 #if defined(_WIN32)
@@ -1261,7 +1323,7 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
     const int status = pclose(record);
 #endif
     EXPECT_EQ(status, 0) << fileText(printed);
-    EXPECT_NE(fileText(printed).find("12 steps"), std::string::npos) << fileText(printed);
+    EXPECT_NE(fileText(printed).find("15 steps"), std::string::npos) << fileText(printed);
     const std::string written = fileText(script);
     EXPECT_NE(written.find("input_click({ object: \"start\" });\n"
                            "input_click({ object: \"start\", button: \"right\", x: 2, y: 2 });\n"
@@ -1285,6 +1347,15 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
     std::smatch match;
     ASSERT_TRUE(std::regex_search(written, match, held)) << written;
     EXPECT_GE(std::stoi(match.str(1)), 300) << written;
+    // The mouse button held still (design 0185): a hold, the wheel under it, and a release
+    // where the pointer is.
+    const std::regex button(R"(input_click\(\{ object: "start", hold: true \}\);\n)"
+                            R"(sleep\((\d+)\);  // held while recording\n)"
+                            R"(input_scroll\(\{ object: "start", deltaY: 1 \}\);\n)"
+                            R"((sleep\(\d+\);  // held while recording\n)?)"
+                            R"(input_click\(\{ release: true \}\);\n)");
+    ASSERT_TRUE(std::regex_search(written, match, button)) << written;
+    EXPECT_GE(std::stoi(match.str(1)), 300) << written;
 
     // sonde run replays it.
     queued.clear();
@@ -1306,7 +1377,7 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
         if (e.kind == Kind::KeyUp)
             keys += "^" + e.key + ";";
     }
-    ASSERT_EQ(presses.size(), 8U) << run;
+    ASSERT_EQ(presses.size(), 11U) << run;
     EXPECT_DOUBLE_EQ(presses.at(0).x, 130);
     EXPECT_DOUBLE_EQ(presses.at(0).y, 160);
     EXPECT_EQ(presses.at(2).button, 3);
@@ -1315,6 +1386,11 @@ TEST(Embedded, ARecordingOfASurfaceIsTheInputToolsCalls)
     EXPECT_EQ(presses.at(6).kind, Kind::Wheel);
     EXPECT_DOUBLE_EQ(presses.at(6).deltaY, -2);
     EXPECT_EQ(presses.at(7).gamepadControl, "a");
+    // The button held, the wheel under it, and its release.
+    EXPECT_EQ(presses.at(8).kind, Kind::Press);
+    EXPECT_EQ(presses.at(9).kind, Kind::Wheel);
+    EXPECT_EQ(presses.at(10).kind, Kind::Release);
+    EXPECT_DOUBLE_EQ(presses.at(10).x, 130);
     EXPECT_EQ(typed, "Hi");
     // W is held across Space.
     EXPECT_EQ(keys, "W;^W;Return;^Return;Left Ctrl;S;^S;^Left Ctrl;W;Space;^Space;^W;");

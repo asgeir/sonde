@@ -121,12 +121,15 @@ declare function object_at(args: ObjectAtArgs): SondeResult;
 interface InputClickArgs {
     /** Mouse button. */
     button?: "left" | "right" | "middle" | "back" | "forward";
-    /** 1 click, 2 double-click, 3 triple-click. */
+    /** 2 double, 3 triple-click. */
     count?: number;
+    hold?: boolean;
     /** Modifier keys held during it. */
     modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
-    /** Object spec to target. */
+    /** Object spec. */
     object?: string;
+    /** Without a point, where it is. */
+    release?: boolean;
     /** Settle time in ms. */
     settleMs?: number;
     /** Window. */
@@ -136,7 +139,7 @@ interface InputClickArgs {
     /** Y in 'object' or window. */
     y?: number;
 }
-/** Click (or double-click) at a window coordinate or on an object. */
+/** Click at a window coordinate or an object, or hold or release a button. */
 declare function input_click(args?: InputClickArgs): SondeResult;
 
 interface InputTextArgs {
@@ -180,7 +183,7 @@ interface InputScrollArgs {
     deltaY?: number;
     /** Modifier keys held during it. */
     modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
-    /** Object spec to target. */
+    /** Object spec. */
     object?: string;
     /** Settle time in ms. */
     settleMs?: number;
@@ -199,7 +202,7 @@ interface InputDragArgs {
     button?: "left" | "right" | "middle";
     /** Modifier keys held during it. */
     modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
-    /** Object spec to target. */
+    /** Object spec. */
     object?: string;
     /** Settle time in ms. */
     settleMs?: number;
@@ -220,13 +223,13 @@ interface InputDragArgs {
     /** Y in 'object' or window. */
     y?: number;
 }
-/** Press, move, release: sliders, scrollbars, splitters, selections, items. A drag the application starts (QDrag) is dropped at the end, except on Windows and macOS. */
+/** Press, move, release: sliders, splitters, selections. A QDrag the application starts is dropped at the end, except on Windows and macOS. */
 declare function input_drag(args?: InputDragArgs): SondeResult;
 
 interface InputMoveArgs {
     /** Modifier keys held during it. */
     modifiers?: ("shift" | "ctrl" | "alt" | "meta")[];
-    /** Object spec to target. */
+    /** Object spec. */
     object?: string;
     /** Settle time in ms. */
     settleMs?: number;

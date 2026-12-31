@@ -679,8 +679,15 @@ QList<QPointer<QWindow>> windowsWithHeldKeys();
 ///        event to it has too.
 Qt::KeyboardModifiers heldModifiers(const QWindow *window);
 
-/// @brief The line a reply ends with while keys are held, naming each window's; empty if
-///        none are.
+/// @brief The mouse buttons input_click holds down (design 0185), and in @p window, the window
+///        they were pressed in.
+Qt::MouseButtons heldButtons(QPointer<QWindow> *window = nullptr);
+
+/// @brief The names of @p buttons, as the tools take them: "left, right".
+QString buttonWords(Qt::MouseButtons buttons);
+
+/// @brief The line a reply ends with while keys or mouse buttons are held, naming each
+///        window's keys; empty if none are.
 QString heldLine();
 
 /// @brief What Qt's shortcut matching would make of some keys (design 0154).

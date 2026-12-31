@@ -92,7 +92,9 @@ struct HeldOn
     /// @brief The port: a port that ended may leave its address to a new one, which
     ///        doesn't have its keys.
     std::weak_ptr<PortState> port;
-    std::vector<InputEvent> keys; ///< In the order they went down.
+    /// @brief Key downs, and mouse button presses held (design 0185), in the order they went
+    ///        down.
+    std::vector<InputEvent> keys;
     /// @brief Its gamepads' state, from input_gamepad (design 0176): GamepadAdded for each
     ///        one connected, GamepadDown for each button held, and GamepadAxis for each axis
     ///        held away from 0.
@@ -155,7 +157,8 @@ void setHeld(const std::shared_ptr<PortState> &port, const std::string &name,
 {
     std::vector<InputEvent> kept;
     std::copy_if(held.begin(), held.end(), std::back_inserter(kept), [pads](const InputEvent &e) {
-        return pads ? isGamepad(e) : e.kind == InputEvent::Kind::KeyDown;
+        return pads ? isGamepad(e)
+                    : e.kind == InputEvent::Kind::KeyDown || e.kind == InputEvent::Kind::Press;
     });
     HeldKeys &h = heldKeys();
     const std::scoped_lock lock(h.mutex);
@@ -172,13 +175,55 @@ void setHeld(const std::shared_ptr<PortState> &port, const std::string &name,
     }
 }
 
+/// @brief The keys in @p held, without the mouse buttons.
+std::vector<InputEvent> keysOf(const std::vector<InputEvent> &held)
+{
+    std::vector<InputEvent> keys;
+    std::copy_if(held.begin(), held.end(), std::back_inserter(keys),
+                 [](const InputEvent &e) { return e.kind == InputEvent::Kind::KeyDown; });
+    return keys;
+}
+
 /// @brief The names of the keys in @p held: "W, Left Shift".
 QString heldNames(const std::vector<InputEvent> &held)
 {
     QStringList names;
-    for (const InputEvent &e : held)
-        names << QString::fromStdString(e.key);
+    for (const InputEvent &e : held) {
+        if (e.kind == InputEvent::Kind::KeyDown)
+            names << QString::fromStdString(e.key);
+    }
     return names.join(QStringLiteral(", "));
+}
+
+/// @brief The mouse button named @p number, as the tools take it.
+QString buttonText(int number)
+{
+    static const std::array<const char *, 6> names{
+        "", "left", "middle", "right", "back", "forward"
+    };
+    return number >= 1 && number <= 5
+            ? QString::fromLatin1(names.at(static_cast<std::size_t>(number)))
+            : QString::number(number);
+}
+
+/// @brief The mouse buttons held in @p held (design 0185): "left, right".
+QString heldButtons(const std::vector<InputEvent> &held)
+{
+    QStringList names;
+    for (const InputEvent &e : held) {
+        if (e.kind == InputEvent::Kind::Press)
+            names << buttonText(e.button);
+    }
+    return names.join(QStringLiteral(", "));
+}
+
+/// @brief The press of mouse button @p button that @p held has down, if any.
+const InputEvent *heldPress(const std::vector<InputEvent> &held, int button)
+{
+    const auto at = std::find_if(held.begin(), held.end(), [button](const InputEvent &e) {
+        return e.kind == InputEvent::Kind::Press && e.button == button;
+    });
+    return at == held.end() ? nullptr : &*at;
 }
 
 /// @brief Forgets the keys held on surfaces that aren't in @p all: removed, or on a port that
@@ -542,10 +587,64 @@ std::optional<Planned> planClicks(const QJsonObject &args, Planned p, InputEvent
 std::optional<Planned> planDrag(const QJsonObject &args, Planned p, InputEvent press, int frames,
                                 QString *error);
 
-/// @brief The steps of @p tool, from @p args. @return std::nullopt, with @p error, if they
-///        aren't valid.
-std::optional<Planned> planMouse(const QString &tool, const QJsonObject &args, QString *error)
+/// @brief input_click's steps for "release" (design 0185): to the point given, if any, with
+///        the button down, then up; else up where the pointer is. None, if it isn't held.
+std::optional<Planned> planRelease(const QJsonObject &args, const std::vector<InputEvent> &held,
+                                   QString *error)
 {
+    if (args.contains(QStringLiteral("count")) || args.contains(QStringLiteral("frames"))) {
+        *error = QStringLiteral("count and frames are for a click: a release lets go once");
+        return std::nullopt;
+    }
+    const int button = buttonNumber(args.value(QStringLiteral("button")).toString());
+    if (button == 0) {
+        *error = QStringLiteral("Unknown button '%1'")
+                         .arg(args.value(QStringLiteral("button")).toString());
+        return std::nullopt;
+    }
+    InputEvent mods;
+    if (!setModifiers(args.value(QStringLiteral("modifiers")), mods, error))
+        return std::nullopt;
+    Planned p;
+    const InputEvent *press = heldPress(held, button);
+    if (!press) {
+        // Nothing to send: answered at once.
+        p.heading = QStringLiteral("Released no button: %1 isn't held").arg(buttonText(button));
+        return p;
+    }
+    using Kind = InputEvent::Kind;
+    InputEvent release = eventAt(Kind::Release, press->x, press->y, mods);
+    if (args.contains(QStringLiteral("object")) || args.contains(QStringLiteral("x"))
+        || args.contains(QStringLiteral("y"))) {
+        p.start = aimOf(args, QStringLiteral("object"), QStringLiteral("x"), QStringLiteral("y"),
+                        error);
+        if (!p.start)
+            return std::nullopt;
+        InputEvent move = eventAt(Kind::Move, 0, 0, mods);
+        move.button = button; // held
+        p.steps.emplace_back(move);
+        release = eventAt(Kind::Release, 0, 0, mods);
+    }
+    release.button = button;
+    release.clicks = 1;
+    p.steps.emplace_back(release);
+    p.heading = QStringLiteral("Released the %1 button").arg(buttonText(button));
+    return p;
+}
+
+/// @brief The steps of @p tool, from @p args, with the buttons @p held down. @return
+///        std::nullopt, with @p error, if they aren't valid.
+std::optional<Planned> planMouse(const QString &tool, const QJsonObject &args,
+                                 const std::vector<InputEvent> &held, QString *error)
+{
+    const bool hold = args.value(QStringLiteral("hold")).toBool();
+    const bool release = args.value(QStringLiteral("release")).toBool();
+    if (hold && release) {
+        *error = QStringLiteral("Give hold or release, not both");
+        return std::nullopt;
+    }
+    if (release)
+        return planRelease(args, held, error);
     Planned p;
     p.start =
             aimOf(args, QStringLiteral("object"), QStringLiteral("x"), QStringLiteral("y"), error);
@@ -582,8 +681,22 @@ std::optional<Planned> planMouse(const QString &tool, const QJsonObject &args, Q
         p.steps.emplace_back(wheel);
         return p;
     }
+    if (heldPress(held, button)) {
+        *error = QStringLiteral("The %1 button is held: input_click with release lets go of it")
+                         .arg(buttonText(button));
+        return std::nullopt;
+    }
     InputEvent press = eventAt(Kind::Press, 0, 0, mods);
     press.button = button;
+    if (hold) {
+        if (args.contains(QStringLiteral("count"))) {
+            *error = QStringLiteral("count is for a click: a button is held once");
+            return std::nullopt;
+        }
+        p.steps.emplace_back(press); // and left down (design 0185)
+        p.heading = QStringLiteral("Held the %1 button down").arg(buttonText(button));
+        return p;
+    }
     if (tool == QLatin1String("input_click"))
         return planClicks(args, std::move(p), press, frames, error);
     return planDrag(args, std::move(p), press, frames, error);
@@ -647,11 +760,13 @@ std::optional<Planned> planDrag(const QJsonObject &args, Planned p, InputEvent p
     return p;
 }
 
-/// @brief The steps of mouse tool @p tool, from @p args, with the reply's heading.
-std::optional<Planned> plan(const QString &tool, const QJsonObject &args, QString *error)
+/// @brief The steps of mouse tool @p tool, from @p args, with the buttons @p held down, with
+///        the reply's heading.
+std::optional<Planned> plan(const QString &tool, const QJsonObject &args,
+                            const std::vector<InputEvent> &held, QString *error)
 {
-    auto p = planMouse(tool, args, error);
-    if (!p)
+    auto p = planMouse(tool, args, held, error);
+    if (!p || !p->heading.isEmpty())
         return p;
     QString verb = QStringLiteral("Moved");
     if (tool == QLatin1String("input_click")) {
@@ -868,9 +983,10 @@ std::optional<KeyMode> keyMode(const QJsonObject &args, QString *error)
 
 /// @brief input_keys' steps: each chord of the sequence, @p repeat times; with "hold", left
 ///        down, and with "release", let up, from the keys @p held (design 0163).
-std::optional<Planned> planKeys(const QJsonObject &args, const std::vector<InputEvent> &held,
+std::optional<Planned> planKeys(const QJsonObject &args, const std::vector<InputEvent> &heldAll,
                                 int /*gamepads*/, QString *error)
 {
+    const std::vector<InputEvent> held = keysOf(heldAll); // not the mouse buttons
     if (refuseQtOnly(args, error))
         return std::nullopt;
     const std::optional<KeyMode> chosen = keyMode(args, error);
@@ -1512,6 +1628,16 @@ void noteHeld(std::vector<InputEvent> &held, const InputEvent &event)
         noteGamepad(held, event);
         return;
     }
+    if (event.kind == Kind::Move) {
+        // A held button is where the pointer is, for a release that names no point (0185).
+        for (InputEvent &h : held) {
+            if (h.kind == Kind::Press) {
+                h.x = event.x;
+                h.y = event.y;
+            }
+        }
+        return;
+    }
     if (event.kind == Kind::Press || event.kind == Kind::KeyDown) {
         // A key pressed again while held is a repeat: still one key down (design 0163).
         const bool already = std::any_of(held.begin(), held.end(), [&](const InputEvent &h) {
@@ -1805,9 +1931,12 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
     }
     text += QStringLiteral(" Sonde can't see where in the application an event went: check "
                            "its effect in the surface's port objects.");
-    if (!held.empty()) {
-        text += QStringLiteral(" Keys still held: %1 (input_keys with release lets go).")
-                        .arg(heldNames(held));
+    if (const QString keys = heldNames(held); !keys.isEmpty()) {
+        text += QStringLiteral(" Keys still held: %1 (input_keys with release lets go).").arg(keys);
+    }
+    if (const QString buttons = heldButtons(held); !buttons.isEmpty()) {
+        text += QStringLiteral(" Buttons still held: %1 (input_click with release lets go).")
+                        .arg(buttons);
     }
     if (const QString p = padsText(pads); !p.isEmpty()) {
         text += QStringLiteral(" Connected: %1 (input_gamepad with release lets go, with "
@@ -1921,6 +2050,21 @@ void withHeldModifiers(std::vector<Step> &steps, const std::vector<InputEvent> &
     }
 }
 
+/// @brief Gives each move of @p steps the mouse button @p held has down: a move with it held
+///        is a drag (design 0185).
+void withHeldButtons(std::vector<Step> &steps, const std::vector<InputEvent> &held)
+{
+    const auto press = std::find_if(held.begin(), held.end(), [](const InputEvent &e) {
+        return e.kind == InputEvent::Kind::Press;
+    });
+    if (press == held.end())
+        return;
+    for (Step &step : steps) {
+        if (step && step->kind == InputEvent::Kind::Move && step->button == 0)
+            step->button = press->button;
+    }
+}
+
 /// @brief Where a delivery went: the surface, its thread, and its port.
 struct DeliveredTo
 {
@@ -1986,9 +2130,9 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
     return [&server, tool = std::move(tool), planner = std::move(planner)](const ToolCall &call) {
         QString error;
         const QJsonObject args = call.arguments();
-        // input_keys carries the keys held, and input_gamepad the gamepads' state: its delivery
-        // lets them up, or holds more, and what it leaves down stays held (designs 0163, 0176).
-        const bool keys = tool == QLatin1String("input_keys");
+        // input_gamepad carries the gamepads' state, and every other tool the keys and mouse
+        // buttons held: its delivery lets them up, or holds more, and what it leaves down stays
+        // held (designs 0163, 0176, 0185).
         const bool pads = tool == QLatin1String("input_gamepad");
         const auto found = findSurface(args.value(QStringLiteral("window")).toString(),
                                        pads ? Needs::Gamepads : Needs::Input, &error);
@@ -2021,12 +2165,15 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
             call.finish(ToolResult::error(error));
             return;
         }
-        if (!pads)
+        if (!pads) {
             withHeldModifiers(planned->steps, held);
+            withHeldButtons(planned->steps, held);
+        }
         const auto delivery = std::make_shared<Delivery>();
         delivery->steps = planned->steps; // before the first post: the port's thread's after
-        if (keys || pads)
-            delivery->held = held;
+        // Every tool carries what is held: a mouse tool may hold a button, or let one go
+        // (design 0185).
+        delivery->held = held;
         const auto plan = std::make_shared<const Planned>(std::move(*planned));
         const QString surface = QString::fromStdString(found->name);
         const InputEvents events = InputEvents::record(call);
@@ -2034,9 +2181,9 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
         const auto port = found->port;
         const std::string name = found->name;
         const std::function<void()> finished = [call, surface, thread, plan, delivery, events,
-                                                unclaim, port, name, keys, pads] {
-            finishDelivery(call, { surface, thread, port, name }, *plan, *delivery, events,
-                           keys || pads, pads, unclaim);
+                                                unclaim, port, name, pads] {
+            finishDelivery(call, { surface, thread, port, name }, *plan, *delivery, events, true,
+                           pads, unclaim);
         };
         if (plan->steps.empty()) {
             // Nothing to deliver, as a release with nothing held: answered now, rather than
@@ -2044,7 +2191,7 @@ AsyncToolHandler inputHandler(Server &server, QString tool, Planner planner)
             finished();
             return;
         }
-        const auto forget = forgetHeld(port, name, keys, pads, delivery);
+        const auto forget = forgetHeld(port, name, !pads, pads, delivery);
         const auto home = ServerPrivate::get(&server)->homeLink;
         runStep(found->port, found->name, plan, 0, delivery, home, finished);
         watchDelivery(call, delivery, server.limits().guiResponseTimeout, surface, thread,
@@ -2093,9 +2240,9 @@ void addMouseTool(Server &server, const char *name, const char *title, const QSt
     server.addAsyncTool(def,
                         inputHandler(server, def.name,
                                      [tool = def.name](const QJsonObject &args,
-                                                       const std::vector<InputEvent> & /*held*/,
+                                                       const std::vector<InputEvent> &held,
                                                        int /*gamepads*/, QString *error) {
-                                         return plan(tool, args, error);
+                                         return plan(tool, args, held, error);
                                      }));
 }
 
@@ -2196,6 +2343,21 @@ void answerListing(const ToolCall &call, Listing &listing,
                             + blocks.join(QLatin1Char('\n'))));
 }
 
+/// @brief What window_list adds for surface @p name of @p port: the keys and mouse buttons
+///        held on it, and its gamepads.
+QString heldText(const std::shared_ptr<PortState> &port, const std::string &name)
+{
+    QString text;
+    const auto held = heldOn(port, name);
+    if (const QString keys = heldNames(held); !keys.isEmpty())
+        text += QStringLiteral("\n  keys held: %1").arg(keys);
+    if (const QString buttons = heldButtons(held); !buttons.isEmpty())
+        text += QStringLiteral("\n  buttons held: %1").arg(buttons);
+    if (const QString p = padsText(heldOn(port, name, true)); !p.isEmpty())
+        text += QStringLiteral("\n  connected: %1").arg(p);
+    return text;
+}
+
 /// @brief window_list: asks each port with surfaces for them, on its thread.
 void listSurfaces(const ToolCall &call, Server &server)
 {
@@ -2222,29 +2384,23 @@ void listSurfaces(const ToolCall &call, Server &server)
                 home->post(answer);
         };
         // NOLINTBEGIN(clang-analyzer-cplusplus.NewDeleteLeaks): as object_invoke's post()
-        const bool posted = port->post(
-                { [port, give] {
-                     QStringList texts;
-                     for (const std::string &n : port->surfaceNames()) {
-                         const auto used = port->withSurface(n, [&](const Surface &s) {
-                             texts << surfaceText(s, port->name);
-                             const auto held = heldOn(port, n);
-                             if (!held.empty()) {
-                                 texts.last() +=
-                                         QStringLiteral("\n  keys held: %1").arg(heldNames(held));
-                             }
-                             if (const QString p = padsText(heldOn(port, n, true)); !p.isEmpty())
-                                 texts.last() += QStringLiteral("\n  connected: %1").arg(p);
-                         });
-                         if (used.outcome == PortState::SurfaceCall::Outcome::Threw) {
-                             texts << QStringLiteral("'%1': its functions threw: %2")
-                                              .arg(QString::fromStdString(n),
-                                                   QString::fromStdString(used.error));
-                         }
-                     }
-                     give(texts.join(QLatin1Char('\n')));
-                 },
-                  [give] { give(QString()); } });
+        const bool posted =
+                port->post({ [port, give] {
+                                QStringList texts;
+                                for (const std::string &n : port->surfaceNames()) {
+                                    const auto used = port->withSurface(n, [&](const Surface &s) {
+                                        texts << surfaceText(s, port->name);
+                                        texts.last() += heldText(port, n);
+                                    });
+                                    if (used.outcome == PortState::SurfaceCall::Outcome::Threw) {
+                                        texts << QStringLiteral("'%1': its functions threw: %2")
+                                                         .arg(QString::fromStdString(n),
+                                                              QString::fromStdString(used.error));
+                                    }
+                                }
+                                give(texts.join(QLatin1Char('\n')));
+                            },
+                             [give] { give(QString()); } });
         // NOLINTEND(clang-analyzer-cplusplus.NewDeleteLeaks)
         if (!posted)
             give(QString());
@@ -2725,6 +2881,11 @@ void addSurfaceTools(Server &server)
     click.insert(QStringLiteral("count"),
                  Schema::property(JsonType::Integer,
                                   QStringLiteral("1 click, 2 double-click, 3 triple-click.")));
+    click.insert(QStringLiteral("hold"),
+                 Schema::property(JsonType::Boolean, QStringLiteral("Keep the button down.")));
+    click.insert(QStringLiteral("release"),
+                 Schema::property(JsonType::Boolean,
+                                  QStringLiteral("Let go; with no point, where it is.")));
     addMouseTool(server, "input_click", "Click",
                  QStringLiteral("Click at a point of a surface: a move, then press and "
                                 "release, each in its own pump of the surface's thread."),

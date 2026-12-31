@@ -53,8 +53,8 @@ constexpr std::size_t kMaxDelivered = 512;
 constexpr double kClickSlop = 4;
 /// @brief Most steps the handover event carries, as the Qt panel's (design 0049).
 constexpr qsizetype kMaxShownSteps = 200;
-/// @brief How long a key or gamepad button is down before it is a hold, not a tap, in
-///        milliseconds (design 0184).
+/// @brief How long a key, gamepad button or still mouse button is down before it is a hold,
+///        not a tap, in milliseconds (designs 0184, 0185).
 constexpr qint64 kHoldMs = 250;
 /// @brief The shortest wait under a hold that a step keeps, in milliseconds: less is the
 ///        same moment.
@@ -221,7 +221,7 @@ QString chordOf(const InputEvent &e)
 ///        and the moves of a stick that make steps. By an event's index.
 struct EventPlan
 {
-    std::set<std::size_t> holds; ///< A key or gamepad button's press that is a hold.
+    std::set<std::size_t> holds; ///< A key, gamepad or mouse button's press that is a hold.
     std::map<std::size_t, std::size_t> releases; ///< A hold's release, to its press.
     std::set<std::size_t> repeats; ///< A held key's repeated press.
     std::set<std::size_t> axisSteps; ///< An axis's move that is a step.
@@ -238,10 +238,39 @@ bool textFollows(const std::vector<Reported> &events, std::size_t i)
     return false;
 }
 
+/// @brief Finds @p events' mouse buttons held still (design 0185): down for kHoldMs or more,
+///        let go within a click's reach of where they went down.
+void findButtonHolds(const std::vector<Reported> &events, EventPlan &plan)
+{
+    std::map<std::pair<std::string, int>, std::size_t> down; ///< By surface and button.
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        const Reported &r = events.at(i);
+        const InputEvent &e = r.event;
+        if (e.kind == Kind::Press) {
+            down[{ r.surface, e.button }] = i;
+            continue;
+        }
+        if (e.kind != Kind::Release)
+            continue;
+        const auto it = down.find({ r.surface, e.button });
+        if (it == down.end())
+            continue; // pressed before the recording
+        const std::size_t press = it->second;
+        down.erase(it);
+        const InputEvent &p = events.at(press).event;
+        if (r.ms - events.at(press).ms >= kHoldMs
+            && std::hypot(e.x - p.x, e.y - p.y) < kClickSlop) {
+            plan.holds.insert(press);
+            plan.releases[i] = press;
+        }
+    }
+}
+
 /// @brief Finds @p events' holds: a key that types nothing, or a gamepad button, down for
-///        kHoldMs or more.
+///        kHoldMs or more; and a mouse button held still.
 void findHolds(const std::vector<Reported> &events, EventPlan &plan)
 {
+    findButtonHolds(events, plan);
     // What is down, by surface and key, or surface, gamepad and button: its press, and
     // whether it typed.
     std::map<std::tuple<std::string, int, std::string>, std::pair<std::size_t, bool>> down;
@@ -435,11 +464,25 @@ private:
         }
     }
 
-    /// @brief A hold's press, @p r: its tool's call with "hold" (design 0184).
+    /// @brief input_click's arguments for mouse button press @p r, with @p more.
+    [[nodiscard]] QJsonObject buttonArgs(const Reported &r, const QJsonObject &more) const
+    {
+        QJsonObject args = aimOf(r);
+        if (const QString button = buttonName(r.event.button); !button.isEmpty())
+            args.insert(QStringLiteral("button"), button);
+        for (auto it = more.begin(); it != more.end(); ++it)
+            args.insert(it.key(), it.value());
+        return args;
+    }
+
+    /// @brief A hold's press, @p r: its tool's call with "hold" (designs 0184, 0185).
     void hold(const Reported &r)
     {
         const InputEvent &e = r.event;
-        if (e.kind == Kind::KeyDown) {
+        if (e.kind == Kind::Press) {
+            append(r, QStringLiteral("input_click"),
+                   buttonArgs(r, { { QStringLiteral("hold"), true } }));
+        } else if (e.kind == Kind::KeyDown) {
             append(r, QStringLiteral("input_keys"),
                    { { QStringLiteral("keys"), chordOf(e) }, { QStringLiteral("hold"), true } });
         } else {
@@ -456,7 +499,13 @@ private:
     {
         flushTyping();
         const InputEvent &e = press.event;
-        if (e.kind == Kind::KeyDown) {
+        if (e.kind == Kind::Press) {
+            // Where the pointer is: it went down there, and moved less than a click's reach.
+            QJsonObject args{ { QStringLiteral("release"), true } };
+            if (const QString button = buttonName(e.button); !button.isEmpty())
+                args.insert(QStringLiteral("button"), button);
+            append(r, QStringLiteral("input_click"), args);
+        } else if (e.kind == Kind::KeyDown) {
             append(r, QStringLiteral("input_keys"),
                    { { QStringLiteral("keys"), chordOf(e) }, { QStringLiteral("release"), true } });
         } else {
@@ -468,7 +517,7 @@ private:
         --m_held;
     }
 
-    /// @brief Whether something is held: a key, a gamepad's button, or a stick off rest.
+    /// @brief Whether something is held: a key, a gamepad or mouse button, or a stick off rest.
     [[nodiscard]] bool held() const
     {
         return m_held > 0 || std::any_of(m_axes.begin(), m_axes.end(), [](const auto &axis) {
@@ -692,7 +741,7 @@ private:
     std::map<std::pair<std::string, int>, Reported> m_pressed; ///< Buttons down, by surface.
     std::optional<Reported> m_typing; ///< A key that may type, until its text comes.
     EventPlan m_plan; ///< What the events become, found looking ahead.
-    int m_held = 0; ///< Keys and gamepad buttons held.
+    int m_held = 0; ///< Keys, gamepad buttons and mouse buttons held.
     /// @brief Each axis's value as its last step left it, by surface, gamepad and axis.
     std::map<std::tuple<std::string, int, std::string>, double> m_axes;
     /// @brief Gamepad buttons down, by surface, gamepad and button.

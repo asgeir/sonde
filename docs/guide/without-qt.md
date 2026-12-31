@@ -328,6 +328,13 @@ keys don't repeat: a game that reads key state, as most do, sees them down until
 ([design 0163](../design/0163-keys-held-down.md)). They are let go when the surface is
 removed, and at the end of a `sonde run` script.
 
+A mouse button is held the same way: `input_click` with `"hold": true` presses it and
+leaves it down, and with `"release": true` lets go of it where the pointer is, or at the
+point given. While it is held, every move carries it, as a drag's do, other input goes on
+meanwhile, and a click of the same button is refused. Replies end with
+`Buttons still held: left`, and `window_list` lists them for the surface
+([design 0185](../design/0185-mouse-buttons-held-down.md)).
+
 #### A gamepad
 
 A surface that sets `gamepads`, how many gamepads it takes, gets `input_gamepad` too
@@ -590,13 +597,15 @@ part of what the user did, so the script waits it, with a real `sleep()`; a paus
 nothing held is written commented out, as in a Qt application. A stick or trigger makes a
 step where it turns back and where it comes to rest, and one at least every 250 ms while
 it moves; a step holds it where it went (design
-[0184](../design/0184-holds-and-sticks-in-a-recording.md)). A mouse button held is still
-a click.
+[0184](../design/0184-holds-and-sticks-in-a-recording.md)). A mouse button held still as
+long is `input_click` with `hold`, the steps under it, and `release`; one that moved is a
+drag ([design 0185](../design/0185-mouse-buttons-held-down.md)).
 
 From the test, a click on the place `start`, a right click near its corner, a drag,
 typing, a game's `W`, two keys, the wheel, a gamepad's button, W held for 300 ms with
-Space tapped under it, and a stick flicked right and back make this script, which
-`sonde run` replays:
+Space tapped under it, a stick flicked right and back, and the left button held on
+`start` for 300 ms with the wheel turned under it make this script, which `sonde run`
+replays:
 
 ```js
 input_click({ object: "start" });
@@ -612,6 +621,10 @@ input_keys({ keys: "Space" });
 input_keys({ keys: "W", release: true });
 input_gamepad({ axes: { left_x: 1 }, hold: true });
 input_gamepad({ axes: { left_x: 0 }, hold: true });
+input_click({ object: "start", hold: true });
+sleep(302);  // held while recording
+input_scroll({ object: "start", deltaY: 1 });
+input_click({ release: true });
 ```
 
 A user's event identical to one Sonde gave in the same moment, a click at the same point,

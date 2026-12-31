@@ -196,8 +196,8 @@ supersedes it.
 | [0181](0181-what-an-object-is-for.md) | What an object is for | Implemented | 2026-12-31 |
 | [0182](0182-a-screenshot-of-a-region.md) | A screenshot of a region | Implemented | 2026-12-31 |
 | [0183](0183-recording-a-surface.md) | Recording a surface | Implemented | 2026-12-31 |
-| [0184](0184-holds-and-sticks-in-a-recording.md) | Holds and sticks in a recording | Accepted | |
-| [0185](0185-mouse-buttons-held-down.md) | Mouse buttons held down | Accepted | |
+| [0184](0184-holds-and-sticks-in-a-recording.md) | Holds and sticks in a recording | Implemented | 2026-12-31 |
+| [0185](0185-mouse-buttons-held-down.md) | Mouse buttons held down | Implemented | 2026-12-31 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

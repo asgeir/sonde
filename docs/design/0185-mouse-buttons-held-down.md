@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Hold mouse buttons down (0185)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Updates** | [0163](0163-keys-held-down.md) (keys held down), [0184](0184-holds-and-sticks-in-a-recording.md) (holds in a recording) |
@@ -148,7 +149,23 @@ The options under each decision.
 
 ## Implementation notes
 
-None yet.
+Built in "Hold mouse buttons down (0185)" (2026-12-31).
+
+- **A Qt window's held buttons are the pointer's own:** Sonde's input tools already kept
+  the buttons they had pressed (`PointerState`), for every later mouse and wheel event, so
+  a hold is a press without its release, and nothing new keeps them. They go with the
+  window the pointer was in, as 0092's do, and `window_list` lists them for that window.
+- **On a surface, held presses sit with the held keys** in `HeldOn`'s list, so the
+  delivery that already noted presses and releases keeps them between calls; a move
+  updates where a held button is, for a release with no point. `input_keys` sees only the
+  keys.
+- **The structured results and `window_list` name them `heldButtons`,** beside the keys'
+  `held`, which stays as it was.
+- **`sonde run` notes each `input_click` hold,** by window and button, and lets go of
+  them at the end of the script, as it does keys and gamepads.
+- **The Qt test lets go in the same widget,** at another point, rather than on another
+  widget: what it checks, the move with the button down and the release there, is the
+  same.
 
 ## Open questions
 
