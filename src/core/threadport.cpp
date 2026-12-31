@@ -552,6 +552,80 @@ std::string wrongNames(const PortMethod &m, const Values &given)
     return out;
 }
 
+/// @brief Whether @p m takes exactly the names @p given, in any order.
+bool takesNames(const PortMethod &m, const Values &given)
+{
+    return m.arguments.size() == given.size()
+            && std::all_of(m.arguments.begin(), m.arguments.end(),
+                           [&](const std::string &name) { return given.count(name) != 0; });
+}
+
+/// @brief Whether @p a and @p b take the same names, in any order, so that neither names nor
+///        a count can tell them apart (design 0177).
+bool sameNames(const PortMethod &a, const PortMethod &b)
+{
+    return a.arguments.size() == b.arguments.size()
+            && std::is_permutation(a.arguments.begin(), a.arguments.end(), b.arguments.begin());
+}
+
+/// @brief @p items joined with ", ".
+std::string joined(const std::vector<std::string> &items)
+{
+    std::string out;
+    for (std::size_t i = 0; i < items.size(); ++i)
+        out += (i == 0 ? "" : ", ") + items.at(i);
+    return out;
+}
+
+/// @brief Of @p overloads, those that fit the names @p byName gives, or, without it, the
+///        count of @p arguments (design 0177).
+std::vector<const PortMethod *> fitting(const std::vector<PortMethod> &overloads,
+                                        const std::optional<Values> &byName, std::size_t arguments)
+{
+    std::vector<const PortMethod *> out;
+    for (const PortMethod &m : overloads) {
+        if (byName ? takesNames(m, *byName) : m.arguments.size() == arguments)
+            out.push_back(&m);
+    }
+    return out;
+}
+
+/// @brief Why none of @p overloads, more than one, fits what was given (design 0177).
+std::string noOverload(const std::string &method, const std::vector<PortMethod> &overloads,
+                       const std::optional<Values> &byName, std::size_t arguments)
+{
+    std::string takes;
+    if (byName) {
+        std::vector<std::string> names;
+        names.reserve(byName->size());
+        for (const auto &entry : *byName)
+            names.push_back(entry.first);
+        takes = names.empty() ? "no arguments" : joined(names);
+    } else {
+        takes = std::to_string(arguments) + " argument(s)";
+    }
+    std::vector<std::string> candidates;
+    candidates.reserve(overloads.size());
+    for (const PortMethod &m : overloads)
+        candidates.push_back(signatureOf(m));
+    return "No overload of '" + method + "' takes " + takes + ". Candidates: " + joined(candidates);
+}
+
+/// @brief Why the @p fit, more than one, can't be told apart (design 0177).
+std::string ambiguous(const std::string &method, const std::vector<const PortMethod *> &fit)
+{
+    if (sameNames(*fit.at(0), *fit.at(1)))
+        return '\'' + method + "' is ambiguous: two methods are " + signatureOf(*fit.at(0));
+    std::string listed;
+    for (std::size_t i = 0; i < fit.size(); ++i) {
+        if (i > 0)
+            listed += i + 1 == fit.size() ? " and " : ", ";
+        listed += signatureOf(*fit.at(i));
+    }
+    return '\'' + method + "' is ambiguous: " + listed + " take "
+            + std::to_string(fit.at(0)->arguments.size()) + " argument(s); give them by name";
+}
+
 } // namespace
 
 PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &method,
@@ -559,7 +633,7 @@ PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &
                                            const std::optional<Values> &byName)
 {
     Invoked out;
-    std::optional<PortMethod> found;
+    std::vector<PortMethod> overloads; // of the name: copies, called without the lock
     {
         const std::scoped_lock lock(mutex);
         const auto at = find(id);
@@ -567,14 +641,28 @@ PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &
             return out; // Removed
         for (const PortMethod &m : entries.at(*at).object.methods) {
             out.signatures.push_back(signatureOf(m));
-            if (m.name == method && !found)
-                found = m;
+            if (m.name == method)
+                overloads.push_back(m);
         }
     }
-    if (!found) {
+    if (overloads.empty()) {
         out.outcome = Invoked::Outcome::NoMethod;
         return out;
     }
+    // Methods of one name are overloads, chosen by the names or the count given (design
+    // 0177). With one, its own errors say more: which name is missing.
+    const std::vector<const PortMethod *> fit = fitting(overloads, byName, arguments.size());
+    if (fit.size() > 1) {
+        out.outcome = Invoked::Outcome::Ambiguous;
+        out.error = ambiguous(method, fit);
+        return out;
+    }
+    if (fit.empty() && overloads.size() > 1) {
+        out.outcome = Invoked::Outcome::NoOverload;
+        out.error = noOverload(method, overloads, byName, arguments.size());
+        return out;
+    }
+    const PortMethod *found = fit.empty() ? &overloads.front() : fit.front();
     Values named;
     if (byName) {
         out.error = wrongNames(*found, *byName);
@@ -988,6 +1076,18 @@ void ThreadPort::setWake(std::function<void()> wake)
 
 PortObjectId ThreadPort::addObject(PortObject object)
 {
+    // Two methods that neither names nor a count tell apart: object_invoke refuses them, and
+    // says so at the call; this says so now, where the mistake is (design 0177).
+    const std::vector<PortMethod> &methods = object.methods;
+    for (std::size_t i = 0; i < methods.size(); ++i) {
+        for (std::size_t j = i + 1; j < methods.size(); ++j) {
+            if (methods.at(i).name == methods.at(j).name
+                && Detail::sameNames(methods.at(i), methods.at(j))) {
+                qWarning("Sonde: port object '%s' has two methods %s: object_invoke refuses them",
+                         object.name.c_str(), Detail::signatureOf(methods.at(i)).c_str());
+            }
+        }
+    }
     return d->add(std::move(object));
 }
 

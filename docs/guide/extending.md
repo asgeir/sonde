@@ -515,6 +515,19 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
       return { { "dropped", true } };
   };
   ```
+- **Methods of one name are overloads,** chosen as a Qt method's are: the one whose
+  argument names are exactly those given, or, in order, the one with as many. An argument
+  that may be left out is an overload without it, as moc makes one for each default
+  argument of a Qt method (design 0177):
+
+  ```cpp
+  { "clear", { }, clearAll },                          // object_invoke clear
+  { "clear", { "chunks_x", "chunks_y" }, clearSized },  // ... with both
+  ```
+
+  Two of one name with the same arguments can't be told apart: `addObject()` warns, and
+  `object_invoke` refuses them. Two with the same count and other names are called by
+  name only.
 - **What the functions throw** fails that one request, and says what:
   `read`, `write`, `rows` and the methods alike. It doesn't reach the
   thread's loop. Sonde built without exceptions (`-fno-exceptions`) can't

@@ -1535,6 +1535,8 @@ ToolResult invokedText(const QObject *o, const QString &method,
         return ToolResult::error(
                 QStringLiteral("'%1' takes other arguments: %2").arg(method, known));
     case Outcome::WrongNames:
+    case Outcome::NoOverload:
+    case Outcome::Ambiguous:
         return ToolResult::error(QString::fromStdString(invoked.error));
     case Outcome::Threw:
         return ToolResult::error(

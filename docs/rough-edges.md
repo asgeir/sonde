@@ -22,16 +22,6 @@ engine in plain C++ with Sonde::Embedded.
   `sonde` process's own start costs about 100 ms, so a method's time is a difference with
   a bare call: two noisy numbers. A fix needs a design, as it changes what the tools and
   `sonde` answer: a duration in the reply, measured in the application around the call.
-- **2026-12-30: a port method's arguments can't be left out, and a second method of the
-  same name is never called.** From Mote's list: giving `world_debug.clear` an optional
-  size. With the arguments `{"chunks_x", "chunks_y"}`, `object_invoke` with none answered
-  "clear takes chunks_x, chunks_y: 'chunks_x' is missing, 'chunks_y' is missing". Two
-  `PortMethod`s named `clear`, one with no arguments and one with both, made the second
-  unreachable, and nothing warned when the object was made. Mote named the sized one
-  `clear_to`. A fix needs a design, as it adds to the public API: choose between methods
-  of one name by the arguments given, as for a QObject's overloads
-  ([tools.md](guide/tools.md)), or mark an argument optional; and refuse, or warn about,
-  two methods that can't be told apart.
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -67,6 +57,19 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-30: a port method's arguments can't be left out, and a second method of the
+  same name is never called.** From Mote's list: giving `world_debug.clear` an optional
+  size. With the arguments `{"chunks_x", "chunks_y"}`, `object_invoke` with none answered
+  "clear takes chunks_x, chunks_y: 'chunks_x' is missing, 'chunks_y' is missing". Two
+  `PortMethod`s named `clear`, one with no arguments and one with both, made the second
+  unreachable, and nothing warned when the object was made. Mote named the sized one
+  `clear_to`. A fix needs a design, as it adds to the public API: choose between methods
+  of one name by the arguments given, as for a QObject's overloads
+  ([tools.md](guide/tools.md)), or mark an argument optional; and refuse, or warn about,
+  two methods that can't be told apart.
+  Fixed by design [0177](design/0177-a-port-methods-overloads.md), in "Make a port's
+  methods of one name overloads (0177)" (2026-12-31): Mote's two `clear`s each work, and
+  two that can't be told apart are warned about and refused.
 - **2026-12-31: `window_list` calls them surfaces, but the input tools take `window`.**
   From Mote's list: `window_list` listed "Surfaces, which input_* aim at", so
   `input_keys '{"surface":"window","keys":"Return"}'` seemed right, and failed with
