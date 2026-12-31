@@ -567,8 +567,8 @@ def run_requests_before_the_application(env):
             demo.terminate()
             demo.wait(5)
 
-    def refused(arguments, text):
-        client = StdioClient([program(BRIDGE), *arguments, local + "-never"],
+    def refused(arguments, text, name=None):
+        client = StdioClient([program(BRIDGE), *arguments, name or local + "-never"],
                              stderr=subprocess.DEVNULL)
         try:
             client.send(initialize("smoke", protocol="2025-06-18"))
@@ -596,6 +596,20 @@ def run_requests_before_the_application(env):
         check(r is not None
               and "a local socket's path can have" in r.get("error", {}).get("message", ""),
               f"a socket path that is too long is refused, saying so ({r})")
+        # A socket file nothing accepts on, as an application that was killed leaves: Qt
+        # says "Connection refused", the bridge that nothing listens there yet.
+        stale = os.path.join(tempfile.gettempdir(), local + "-stale")
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            listener.bind(stale)
+        finally:
+            listener.close()  # the file stays
+        try:
+            ok, r = refused(["--wait-timeout", "2", "--answer-after", "0"],
+                            "nothing listens there yet: a socket file is there", name=stale)
+        finally:
+            os.remove(stale)
+        check(ok, f"a socket file nothing accepts on is waited for, and named as such ({r})")
 
 
 def run_answer_early_no_text(env):
