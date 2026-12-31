@@ -23,6 +23,23 @@ PORT = 22000 + ((os.getpid() % 245) * 2 + int(os.environ.get("SONDE_SMOKE_PORT_H
 # application move on.
 INSTANCE_PORTS = 21000 + 500 * (int(os.environ.get("SONDE_SMOKE_PORT_HALF", "0")) % 2)
 LOCAL = f"sonde-smoke-{os.getpid()}"
+
+
+def remove_stale_sockets():
+    """Removes socket files under this run's names that an earlier process with the same
+    pid left in the temporary folder, as one that was killed does. Connecting to one is
+    refused, where a check expects nothing there yet. No live process has this pid, so they
+    are all stale. Windows' local sockets are named pipes, which leave no file."""
+    if os.name == "nt":
+        return
+    folder = tempfile.gettempdir()
+    for name in os.listdir(folder):
+        # This run's names, and theirs with a suffix: not those of a pid that starts the same.
+        if name == LOCAL or name.startswith(LOCAL + "-") or name.startswith(LOCAL + "."):
+            try:
+                os.remove(os.path.join(folder, name))
+            except OSError:
+                pass
 DEMO = "examples/widgets/sonde-widgets-demo"
 BRIDGE = "tools/bridge/sonde-bridge"
 

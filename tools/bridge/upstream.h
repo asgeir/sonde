@@ -128,6 +128,12 @@ public:
                                  f.message = problem;
                              } else if (error == QLocalSocket::ServerNotFoundError) {
                                  f.message = QStringLiteral("nothing listens there yet");
+                             } else if (error == QLocalSocket::ConnectionRefusedError) {
+                                 // Most often a socket file left by an application that
+                                 // ended; Qt says "Connection refused".
+                                 f.message = QStringLiteral("nothing listens there yet: a socket "
+                                                            "file is there, but nothing accepts "
+                                                            "on it");
                              } else {
                                  f.message = m_socket.errorString();
                              }

@@ -14,7 +14,7 @@ import sys
 import time
 
 from mcptest import report, slowest_steps, wait_for_port
-from smoke.common import DEMO, LOCAL, PORT, program
+from smoke.common import DEMO, LOCAL, PORT, program, remove_stale_sockets
 from smoke.grpcserver import run_grpc_server
 from smoke.plainserver import run_plain_server, run_plain_server_apps, run_plain_server_project
 from smoke.viewer import run_viewer, run_viewer_beside_windows
@@ -41,6 +41,7 @@ def main():
     env.pop("SONDE_HTTP", None)
     env.pop("SONDE_LOCAL", None)
     env.pop("SONDE_PROFILE", None)
+    remove_stale_sockets()
     times = []
     start = time.monotonic()
     demo = subprocess.Popen([program(DEMO),

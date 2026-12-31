@@ -58,6 +58,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`sonde-bridge` says nothing listens yet at a socket file an application left behind,**
+  "a socket file is there, but nothing accepts on it", rather than Qt's "Connection
+  refused", which read as if something were broken. It waited either way, until the
+  application came back ([containers.md](docs/guide/containers.md)).
+
 - **`sonde run` in a build without scripting says why it isn't there,** that the CMake option
   `SONDE_BUILD_SCRIPTING` was off, rather than that there is no such command; `sonde types`
   warns of it too ([repro-scripts.md](docs/guide/repro-scripts.md)). From Mote's list.

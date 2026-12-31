@@ -16,18 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-31: the bridge's waiting line says "Connection refused" for a stale socket
-  file.** A smoke run's check "the bridge says nothing listens yet" failed once, on macOS:
-  `sonde-bridge --wait-timeout 20 sonde-smoke-61754-before` printed "waiting for
-  'sonde-smoke-61754-before' (QLocalSocket::connectToServer: Connection refused)"; the next
-  run passed. Connecting to a socket file nobody listens on gives ECONNREFUSED, and the
-  temporary folder held about 53,000 `sonde-*` files, so a file left by an earlier process
-  with the same pid is the likely cause (not confirmed). The bridge waits either way, as
-  `transient` covers both errors; only the line misleads. A fix: in
-  `tools/bridge/upstream.h`, word `ConnectionRefusedError` as "nothing listens there yet",
-  as `ServerNotFoundError` is; and the smoke test's socket names could carry more than the
-  pid.
-
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
   which named the application's function behind the change, and then attached gdb for
@@ -109,6 +97,18 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: the bridge's waiting line says "Connection refused" for a stale socket
+  file.** A smoke run's check "the bridge says nothing listens yet" failed once, on macOS:
+  `sonde-bridge --wait-timeout 20 sonde-smoke-61754-before` printed "waiting for
+  'sonde-smoke-61754-before' (QLocalSocket::connectToServer: Connection refused)"; the next
+  run passed. Connecting to a socket file nobody listens on gives ECONNREFUSED, and the
+  temporary folder held about 53,000 `sonde-*` files, so a file left by an earlier process
+  with the same pid is the likely cause (not confirmed). The bridge waits either way, as
+  `transient` covers both errors; only the line misleads. A fix: in
+  `tools/bridge/upstream.h`, word `ConnectionRefusedError` as "nothing listens there yet",
+  as `ServerNotFoundError` is; and the smoke test's socket names could carry more than the
+  pid.
 
 - **2026-12-31: "show me" and `sonde record` can't record an application that draws its own
   window.** From Mote's list: the hand-over to "show" and the recorder see input through a
