@@ -6,6 +6,7 @@
 | **Implemented in** | "Record what the user does in a window the application draws (0183)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
+| **Updated by** | [0184](0184-holds-and-sticks-in-a-recording.md) (holds and sticks) |
 | **Related** | [0035](0035-repro-scripts.md) (repro scripts and `sonde record`), [0048](0048-handing-control-between-user-and-agent.md) (the hand-over panel), [0049](0049-show-me-recording-the-users-turn.md) (show me), [0158](0158-input-for-an-application-without-qt-gui.md) (surfaces, spaces and places), [0176](0176-gamepad-input-for-a-surface.md) (gamepads) |
 
 ## Summary

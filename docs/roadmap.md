@@ -11,8 +11,11 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: Mote's rough edges of 2026-12-31 are built (designs 0180 to 0183), and the
-maintainer picks the next item from "Next".
+- **Holds and sticks in a recording**
+  ([0184](design/0184-holds-and-sticks-in-a-recording.md)): a key or button held is a hold
+  and a release with a real wait between, and a stick's path is its turns and rests, so a
+  recording of a game replays as it was played. Found in the release review of 1.32.0,
+  before the release.
 
 ## Next
 
