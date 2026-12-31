@@ -172,9 +172,12 @@ public:
         Sonde::PortObject clients{ "ClientTable", "clients", [this] {
                                       return Sonde::Values{ { "count", m_clients.size() } };
                                   } };
+        clients.description = "The connected clients, a row each: read with model_read.";
         clients.rows = [this](int first, int count) { return clientRows(first, count); };
         // drop() says whether it closed one, and why not: values, not a throw (design 0160).
         Sonde::PortMethod dropMethod{ "drop", { "peer" } };
+        dropMethod.description = "Closes the client from peer, its Peer column; says why not if "
+                                 "it couldn't.";
         dropMethod.callForValues = [this](const Sonde::Values &arguments) {
             return drop(arguments.at("peer"));
         };

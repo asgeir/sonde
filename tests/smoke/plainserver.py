@@ -78,6 +78,13 @@ def run_plain_server(env):
                             json.dumps({"object": "stats", "property": "applyUs", "value": 2000})],
                            env=env, capture_output=True, text=True, timeout=60)
         check(p.returncode == 0, f"plain-server: object_set through the loop's port ({p.stdout.strip()[:200]})")
+        # A port object and its method say what they are for (design 0181).
+        p = subprocess.run([program("sonde"), "--local", server_name, "object_inspect",
+                            json.dumps({"object": "clients"})],
+                           env=env, capture_output=True, text=True, timeout=60)
+        check(p.returncode == 0 and "description: The connected clients" in p.stdout
+              and "  drop(peer): Closes the client" in p.stdout,
+              f"plain-server: object_inspect shows what an object and a method are for ({p.stdout.strip()[:400]})")
         status, out, err = marks(env, apps, 1)
         applied = leg(out, "server.received", "server.applied")
         check(applied.get("count", 0) > 0 and applied.get("p50Ns", 0) >= 2_000_000,

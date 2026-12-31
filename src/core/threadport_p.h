@@ -118,6 +118,12 @@ public:
     /// @brief Object @p id's methods, as "name(argument, ...)"; empty if it has none or
     ///        isn't there. Any thread: copies names only.
     std::vector<std::string> methodSignatures(std::uint64_t id);
+    /// @brief Object @p id's methods, each as "name(argument, ...)", then ": " and its
+    ///        description if it has one (design 0181). Any thread: copies text only.
+    std::vector<std::string> methodLines(std::uint64_t id);
+    /// @brief Object @p id's description; empty if it has none or isn't there (design 0181).
+    ///        Any thread.
+    std::string description(std::uint64_t id);
     /// @brief Whether object @p id has rows to read. Any thread.
     bool hasRows(std::uint64_t id);
     /// @brief What readRows() read.

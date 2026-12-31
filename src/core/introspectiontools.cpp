@@ -851,6 +851,13 @@ ToolResult inspectStructure(const QObject *o, const QString &spec, const QString
                         { QStringLiteral("class"), className },
                         { QStringLiteral("name"), o->objectName() },
                         { QStringLiteral("properties"), properties } };
+    if (const auto portObject = Detail::portObjectOf(o)) {
+        // A port object's own line of what it is for (design 0181).
+        if (const std::string about = portObject->first->description(portObject->second);
+            !about.empty()) {
+            result.insert(QStringLiteral("description"), QString::fromStdString(about));
+        }
+    }
     if (connections) {
         if (const QString problem = Detail::connectionsProblem(); !problem.isEmpty()) {
             result.insert(QStringLiteral("connectionsProblem"), problem);

@@ -31,20 +31,6 @@ engine in plain C++ with Sonde::Embedded.
   `maxSize`. Mote's proposal: a region (`x`, `y`, `width`, `height`), or an `object` to take
   it around, with a margin. Needs a design.
 
-- **2026-12-31: a port object or method can't say what it is for.** From Mote's list:
-  Mote's port objects already gave the positions and velocities that its checks read
-  with Lua probes, again and again, and nothing said so when the probe was written.
-  `Sonde::PortObject` and `Sonde::PortMethod` have names and argument names, but no
-  description. Mote's proposal: an optional description on each, shown by `object_inspect`
-  and in the object tree. Design [0181](design/0181-what-an-object-is-for.md).
-
-- **2026-12-31: a surface can't say what its logical pixels stand for.** From Mote's list:
-  Mote's `world` surface counts in cells, but `window_list` shows "640 × 384 logical
-  pixels, device pixel ratio 8", so an agent took them for screen pixels and worked out a
-  cell's pixel by hand. Mote's proposal: a line of text on `Sonde::Surface` that
-  `window_list` shows, such as "a logical pixel is a world cell". Design
-  [0181](design/0181-what-an-object-is-for.md).
-
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
   which named the application's function behind the change, and then attached gdb for
@@ -126,6 +112,23 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: a port object or method can't say what it is for.** From Mote's list:
+  Mote's port objects already gave the positions and velocities that its checks read
+  with Lua probes, again and again, and nothing said so when the probe was written.
+  `Sonde::PortObject` and `Sonde::PortMethod` have names and argument names, but no
+  description. Mote's proposal: an optional description on each, shown by `object_inspect`
+  and in the object tree. Fixed in "Let a port object, method and surface say what they are for (0181)"
+  (2026-12-31), design [0181](design/0181-what-an-object-is-for.md): an optional
+  `description`, which `object_inspect` and `window_list` show.
+
+- **2026-12-31: a surface can't say what its logical pixels stand for.** From Mote's list:
+  Mote's `world` surface counts in cells, but `window_list` shows "640 × 384 logical
+  pixels, device pixel ratio 8", so an agent took them for screen pixels and worked out a
+  cell's pixel by hand. Mote's proposal: a line of text on `Sonde::Surface` that
+  `window_list` shows, such as "a logical pixel is a world cell". Fixed in "Let a port object, method and surface say what they are for (0181)"
+  (2026-12-31), design [0181](design/0181-what-an-object-is-for.md): an optional
+  `description`, which `object_inspect` and `window_list` show.
 
 - **2026-12-31: a script gets `object_invoke`'s result only as text.** From Mote's list: in a
   `sonde run` script, each `object_invoke` returned `{"images":[],"text":"Invoked step ->
