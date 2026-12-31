@@ -11,7 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-Nothing: the next item is below.
+- **A wait as easy as sleep**
+  ([0179](design/0179-a-wait-as-easy-as-sleep.md)): `state_wait`'s `"still": true` and
+  `sonde settle`, for an agent that drives the application with another tool; then
+  D5's six measuring runs, asked for before they run.
 
 ## Next
 

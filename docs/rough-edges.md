@@ -28,6 +28,9 @@ engine in plain C++ with Sonde::Embedded.
   Design 0134's measurement (2026-12-20): the one run that drove the whole bug with
   Sonde's input waited with `state_wait` (4 calls, 5 `sleep`s); the runs that drove with
   xdotool slept as before.
+  Design [0179](design/0179-a-wait-as-easy-as-sleep.md) (2026-12-31) proposes a wait that
+  needs no condition, `sonde settle`, for the commonest case: 28% of the sleeps in the
+  runs with Sonde came between an input and a look.
 
 - **2026-12-12: the skill's "before saying a change works" doesn't fire on its own.** In
   the KDE skill-arm rerun, every agent that called a Sonde tool loaded the skill first,
