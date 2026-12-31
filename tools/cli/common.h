@@ -24,6 +24,12 @@ struct Exit : std::exception
     int status; ///< The exit status.
 };
 
+/// @brief What `sonde run`, and `sonde types`, say in a build without scripting: the command
+///        isn't there, and why.
+inline constexpr const char *kNoScripting =
+        "this sonde was built without scripting (the CMake option SONDE_BUILD_SCRIPTING was "
+        "OFF), so it has no 'run'; build it with the option ON to run repro scripts";
+
 /// @brief Stops with "sonde: @p message" on stderr and exit status @p status (3, a
 ///        configuration error, unless said otherwise).
 [[noreturn]] void fail(const QString &message, int status = 3);

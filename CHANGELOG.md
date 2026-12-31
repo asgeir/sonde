@@ -31,6 +31,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`sonde run` in a build without scripting says why it isn't there,** that the CMake option
+  `SONDE_BUILD_SCRIPTING` was off, rather than that there is no such command; `sonde types`
+  warns of it too ([repro-scripts.md](docs/guide/repro-scripts.md)). From Mote's list.
+
 - **An input to a window in the background no longer lists `isActiveWindow true ->
   false`.** The keyboard tools make such a window active inside Qt for the call, and the
   reply read what changed after giving that back, so almost every reply said the window

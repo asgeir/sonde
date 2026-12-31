@@ -16,6 +16,42 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-31: "show me" and `sonde record` can't record an application that draws its own
+  window.** From Mote's list: the hand-over to "show" and the recorder see input through a
+  Qt application event filter, on Qt windows, and the hand-over panel is a Qt window. Mote's
+  window is SDL's, a `Sonde::Surface`, whose input Sonde only ever sends, never sees, so the
+  user can't show a bug for the agent to get as a repro script. Mote's proposal: a surface
+  reports the input its user gave, as the `Sonde::InputEvent`s it already takes, for the
+  recorder; and an application that draws its own hand-over panel learns of a hand-over and
+  hands control back, through the port. Needs a design.
+
+- **2026-12-31: a script gets `object_invoke`'s result only as text.** From Mote's list: in a
+  `sonde run` script, each `object_invoke` returned `{"images":[],"text":"Invoked step ->
+  238"}`, so the script parses "Invoked NAME -> " off the text, and a string comes back
+  quoted. Since 0178 the structured content has `durationMs` when `timed`, and never the
+  value. A fix: the method's value in the structured content, on both the Qt and the port
+  paths. Design [0180](design/0180-a-methods-value-as-data.md).
+
+- **2026-12-31: a screenshot is always of the whole window or surface.** From Mote's list:
+  checking an arrow a few cells beside the player in a 1280 × 768 window, each screenshot
+  was cropped and enlarged by hand, four times. `window_screenshot` takes only `window` and
+  `maxSize`. Mote's proposal: a region (`x`, `y`, `width`, `height`), or an `object` to take
+  it around, with a margin. Needs a design.
+
+- **2026-12-31: a port object or method can't say what it is for.** From Mote's list:
+  Mote's port objects already gave the positions and velocities that its checks read
+  with Lua probes, again and again, and nothing said so when the probe was written.
+  `Sonde::PortObject` and `Sonde::PortMethod` have names and argument names, but no
+  description. Mote's proposal: an optional description on each, shown by `object_inspect`
+  and in the object tree. Needs a design, with the next.
+
+- **2026-12-31: a surface can't say what its logical pixels stand for.** From Mote's list:
+  Mote's `world` surface counts in cells, but `window_list` shows "640 × 384 logical
+  pixels, device pixel ratio 8", so an agent took them for screen pixels and worked out a
+  cell's pixel by hand. Mote's proposal: a line of text on `Sonde::Surface` that
+  `window_list` shows, such as "a logical pixel is a world cell". Needs a design, with the
+  one before.
+
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
   which named the application's function behind the change, and then attached gdb for
@@ -97,6 +133,12 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: a build without `sonde run` doesn't say so.** From Mote's list: an install
+  built with `-DSONDE_BUILD_SCRIPTING=OFF` answered `sonde run` with "no command 'run'",
+  while `sonde types` and the skill's `references/repro-scripts.md` offered it. Fixed in
+  "Say why sonde run is missing from a build without scripting" (2026-12-31): it says the
+  build had the option off, and `sonde types` warns of it.
 
 - **2026-12-30: a call's reply doesn't say how long the call took.** From Mote's list:
   timing how long its Lua takes to make a world, through `sonde call object_invoke` on
