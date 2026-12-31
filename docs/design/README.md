@@ -189,6 +189,7 @@ supersedes it.
 | [0174](0174-a-port-request-that-takes-its-time.md) | A port request that takes its time | Implemented | 2026-12-29 |
 | [0175](0175-arguments-for-sonde-start.md) | Arguments for `sonde start` | Implemented | 2026-12-29 |
 | [0176](0176-gamepad-input-for-a-surface.md) | Gamepad input for a surface | Implemented | 2026-12-30 |
+| [0177](0177-a-port-methods-overloads.md) | A port method's overloads | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
