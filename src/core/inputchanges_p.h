@@ -15,6 +15,7 @@
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -129,6 +130,14 @@ private:
 ///        object_invoke and object_set.
 SONDE_CORE_EXPORT void finishWithChanges(const ToolCall &call, const ToolResult &result,
                                          const InputChanges &before, const InputEvents &events);
+
+/// @brief state_wait's "still" (design 0179): finishes @p call once the input the application
+///        receives has settled for @p settleMs and nothing scrolls, or at @p timeoutMs.
+using StillWait = std::function<void(const ToolCall &call, int settleMs, int timeoutMs)>;
+
+/// @brief Sets how state_wait's "still" waits: the GUI module's, which sees input. Without
+///        one, it answers after settleMs that no input arrived. On the GUI thread.
+SONDE_CORE_EXPORT void setStillWait(StillWait wait);
 
 /// @brief Adds `logged` and `sinceSequence` to @p structured, if anything was logged.
 SONDE_CORE_EXPORT void addLogged(QJsonObject *structured, const InputEvents::Report &logged);

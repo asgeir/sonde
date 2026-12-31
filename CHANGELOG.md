@@ -7,6 +7,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`sonde settle`, and `state_wait`'s `"still": true`, wait in place of `sleep` after input
+  sent from elsewhere** (xdotool, a test script): until the application has handled it and
+  nothing scrolls, by the input tools' rule, and say what input arrived and which object it
+  went to ([tools.md](docs/guide/tools.md#after-input-from-elsewhere-sonde-settle), design
+  0179). The skill and the server's instructions name it. Agents that drove an application
+  with xdotool slept before every look, as no wait they had needed nothing to name. The
+  tool list's budget rises by 200 bytes, to 24,200, for the two arguments.
+
 - **`object_invoke` with `"timed": true` says how long the method ran,** measured in the
   application around the call, without the wait for its thread: "Invoked run -> "1" in
   48.2 ms", and `durationMs` in the structured content

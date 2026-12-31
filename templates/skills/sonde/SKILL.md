@@ -80,8 +80,10 @@ one you need, when you need it:
   there, as a person's is, except on Windows and macOS; it can't start a drag in
   another application. When a reproduction fails,
   change the steps before the driver. An input replies once the application is still,
-  so don't sleep after it; in a script that drives the application with another tool,
-  wait with `sonde state_wait '<json>'`.
+  so don't sleep after it. When another tool drives it (xdotool, a test script), run
+  `sonde settle` after each input instead of `sleep`: it returns once the application
+  has handled the input, and says what arrived and where it went. For something you
+  know will change, `sonde state_wait '<json>'`.
 - **Its output:** `sonde log -n 100`. `event_read` and `event_wait` give you the same Qt
   log, filterable.
 - **Stop it** when you are done: `sonde stop`.
@@ -106,7 +108,7 @@ one you need, when you need it:
      changed; `state_record` for a value that changes over time (a position, a level, a
      queue that fills).
    - `input_click` reports which objects received the press; read it. Wait with
-     `state_wait` or `event_wait`, never with `sleep`.
+     `state_wait`, `event_wait` or `sonde settle`, never with `sleep`.
    - To watch something live, look at `ui_template_list` for a saved window before
      writing a new one with `ui_open`. When the user asks for something reusable, save
      it with `ui_template_save`, with a description. If a template is refused as

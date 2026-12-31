@@ -722,4 +722,9 @@ void addTool(Server &server, const char *name, const char *title, const QString 
 /// @brief Registers input_keys and input_text (keyboardtools.cpp).
 void installKeyboardTools(Server &server);
 
+/// @brief state_wait's "still" with a GUI (design 0179): finishes @p call once no input event
+///        has reached a window for @p settleMs and no view scrolls, or at @p timeoutMs, saying
+///        what arrived and where it went. On the GUI thread.
+void waitUntilStill(const ToolCall &call, int settleMs, int timeoutMs);
+
 } // namespace Sonde::Input

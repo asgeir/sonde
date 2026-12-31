@@ -179,4 +179,8 @@ QJsonObject fieldsToPrint(QJsonObject fields);
 void toolsCommand(const Options &options, const QString &command, const QStringList &rest,
                   bool shortcut = false);
 
+/// @brief `sonde settle` (design 0179): state_wait with "still", from @p rest's --ms and
+///        --timeout.
+void settleCommand(const Options &options, const QStringList &rest);
+
 } // namespace Sonde::Cli
