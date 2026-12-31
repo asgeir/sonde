@@ -173,6 +173,9 @@ void typesCommand(const Options &options, const QStringList &args)
     Client client = clientFrom(merged);
     const QJsonObject result = client.request(QStringLiteral("tools/list"), { });
     write(scriptDeclarations(result.value(QStringLiteral("tools")).toArray()));
+#ifndef SONDE_SCRIPTING
+    printError(QStringLiteral("sonde types: ") + QString::fromLatin1(kNoScripting));
+#endif
 }
 
 } // namespace Sonde::Cli

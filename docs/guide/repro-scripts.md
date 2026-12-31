@@ -78,7 +78,7 @@ git bisect run sonde run --bisect repro.js        # finds the commit that broke 
 
 `sonde run` uses QuickJS ([quickjs-ng](https://github.com/quickjs-ng/quickjs)),
 built into `sonde`. A build with `-DSONDE_BUILD_SCRIPTING=OFF` has no
-`sonde run`. A script that recurses too deeply gets a `RangeError` it can
+`sonde run`: it says so, and `sonde types` warns of it. A script that recurses too deeply gets a `RangeError` it can
 catch; on Windows, `sonde.exe` is linked with an 8 MB stack for that, as
 QuickJS's own programs are.
 

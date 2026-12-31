@@ -216,6 +216,9 @@ int run(QStringList args)
 #ifdef SONDE_SCRIPTING
     } else if (command == QLatin1StringView("run")) {
         runScriptCommand(options, rest);
+#else
+    } else if (command == QLatin1StringView("run")) {
+        fail(QString::fromLatin1(kNoScripting));
 #endif
     } else if (command == QLatin1StringView("resources") || command == QLatin1StringView("read")) {
         resourcesCommand(options, command, rest);
