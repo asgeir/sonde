@@ -101,6 +101,10 @@ protected:
 
 TEST_F(BindingTest, ServiceIsAvailable)
 {
+    // The service connects after the engine starts, and until its handshake is done
+    // app_info rightly says "connecting". A qml_binding query is answered once the handshake
+    // ends, so ask one first: the race was this test's, reading app_info before that.
+    binding(QStringLiteral("bindingRoot"), QStringLiteral("plain"));
     const QJsonObject info =
             call(QStringLiteral("app_info")).value(QStringLiteral("structuredContent")).toObject();
     EXPECT_EQ(info.value(QStringLiteral("qmlBindingInspection")).toString(),
