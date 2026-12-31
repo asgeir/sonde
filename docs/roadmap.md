@@ -15,7 +15,8 @@ is the order of work; the maintainer decides it.
   ([0180](design/0180-a-methods-value-as-data.md)) is built; a description on a port
   object, method and surface ([0181](design/0181-what-an-object-is-for.md)) is built; a
   screenshot of a region ([0182](design/0182-a-screenshot-of-a-region.md)) is built;
-  left: a design for recording an application that draws its own window
+  recording an application that draws its own window
+  ([0183](design/0183-recording-a-surface.md)) is accepted, to build
   ([rough edges](rough-edges.md)).
 
 ## Next

@@ -23,7 +23,7 @@ engine in plain C++ with Sonde::Embedded.
   user can't show a bug for the agent to get as a repro script. Mote's proposal: a surface
   reports the input its user gave, as the `Sonde::InputEvent`s it already takes, for the
   recorder; and an application that draws its own hand-over panel learns of a hand-over and
-  hands control back, through the port. Needs a design.
+  hands control back, through the port. Design [0183](design/0183-recording-a-surface.md).
 
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
