@@ -271,3 +271,11 @@ Assuming the recommendations:
 - `src/core/statetools.cpp` (`takeSnapshot()`, `diffLines()`), `src/gui/inputtools.cpp`
   (`finishWhenStill()`, `scrollChanges()`)
 - [wireshark.md](../field-tests/wireshark.md), [rough edges](../rough-edges.md)
+
+"Read an input's changes before lending the activation back" (2026-12-31): an input to a
+window in the background, which the keyboard tools make active inside Qt for the call
+([0079](0079-activating-a-window-inside-qt.md)), read its "before" with the window active
+and its "after" once the reply's summary had given that back. So the reply said
+`isActiveWindow true -> false` in every object of the window. Found in tour run 15's
+replies, and in runs 13 and 14's. The "after" is now read before the summary, with the
+activation still lent, as the "before" was.
