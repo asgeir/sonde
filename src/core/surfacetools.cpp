@@ -2175,8 +2175,8 @@ void answerListing(const ToolCall &call, Listing &listing,
     blocks.removeAll(QString());
     call.finish(ToolResult::text(
             blocks.isEmpty() ? QStringLiteral("The application shows no surface now.")
-                             : QStringLiteral("Surfaces, which input_* aim at in logical pixels, "
-                                              "in a space, or at a place:\n")
+                             : QStringLiteral("Surfaces, which input_* aim at with \"window\": in "
+                                              "logical pixels, in a space, or at a place:\n")
                             + blocks.join(QLatin1Char('\n'))));
 }
 

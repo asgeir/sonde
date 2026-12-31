@@ -342,8 +342,11 @@ trigger. A surface without `gamepads` never gets them.
 An SDL game turns them into a virtual gamepad of SDL's own. SDL then sends the gamepad
 events itself at its next `SDL_PollEvent()`, and `SDL_GetGamepadButton()` and
 `SDL_GetGamepadAxis()` read them, so the game can't tell it from a real one; a pushed
-event, as for the mouse and keys, would change no state and name no gamepad SDL knows. Add
-these cases to the input function above:
+event, as for the mouse and keys, would change no state and name no gamepad SDL knows.
+SDL drops a gamepad's presses, and a stick moving from rest, while the program has windows
+and none has the keyboard, and the game an agent drives is seldom in front: so set
+`SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS` while Sonde's gamepad is plugged in, and reset
+it when the last is unplugged. Add these cases to the input function above:
 
 ```cpp
 std::array<SDL_Joystick *, 1> pads{};   // one for each of surface.gamepads
@@ -356,6 +359,8 @@ surface.gamepads = int(pads.size());
         desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
         desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
         desc.name = "Sonde gamepad";
+        // SDL drops a pad's presses while no window of the program has the keyboard.
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
         pads.at(e.gamepad) = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&desc));
         return pads.at(e.gamepad) != nullptr;
     }
@@ -363,6 +368,8 @@ surface.gamepads = int(pads.size());
         const SDL_JoystickID id = SDL_GetJoystickID(pads.at(e.gamepad));
         SDL_CloseJoystick(pads.at(e.gamepad));
         pads.at(e.gamepad) = nullptr;
+        if (std::ranges::none_of(pads, [](SDL_Joystick *p) { return p != nullptr; }))
+            SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS);   // a real pad's again
         return SDL_DetachVirtualJoystick(id);
     }
     case Sonde::InputEvent::Kind::GamepadDown:
@@ -424,7 +431,7 @@ surface.places = [&] {
 whose world is 4 pixels a cell from (8, 4):
 
 ```text
-Surfaces, which input_* aim at in logical pixels, in a space, or at a place:
+Surfaces, which input_* aim at with "window": in logical pixels, in a space, or at a place:
 'main' (thread game-loop): 320 × 200 logical pixels, device pixel ratio 2
   spaces ("space"): 'world'
   places ("object"): 'start' (100, 150) 60 × 20

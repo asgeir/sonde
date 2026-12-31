@@ -16,6 +16,22 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2026-12-30: a call's reply doesn't say how long the call took.** From Mote's list:
+  timing how long its Lua takes to make a world, through `sonde call object_invoke` on
+  `lua.run`. `--json` answers `{"images":[],"text":"Invoked run -> \"1\""}`, and the
+  `sonde` process's own start costs about 100 ms, so a method's time is a difference with
+  a bare call: two noisy numbers. A fix needs a design, as it changes what the tools and
+  `sonde` answer: a duration in the reply, measured in the application around the call.
+- **2026-12-30: a port method's arguments can't be left out, and a second method of the
+  same name is never called.** From Mote's list: giving `world_debug.clear` an optional
+  size. With the arguments `{"chunks_x", "chunks_y"}`, `object_invoke` with none answered
+  "clear takes chunks_x, chunks_y: 'chunks_x' is missing, 'chunks_y' is missing". Two
+  `PortMethod`s named `clear`, one with no arguments and one with both, made the second
+  unreachable, and nothing warned when the object was made. Mote named the sized one
+  `clear_to`. A fix needs a design, as it adds to the public API: choose between methods
+  of one name by the arguments given, as for a QObject's overloads
+  ([tools.md](guide/tools.md)), or mark an argument optional; and refuse, or warn about,
+  two methods that can't be told apart.
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -51,6 +67,19 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-31: `window_list` calls them surfaces, but the input tools take `window`.**
+  From Mote's list: `window_list` listed "Surfaces, which input_* aim at", so
+  `input_keys '{"surface":"window","keys":"Return"}'` seemed right, and failed with
+  "unknown argument 'surface'". Fixed in "Bring Mote's surface, gamepad and port method
+  rough edges here" (2026-12-31): the listing says "which input_* aim at with
+  \"window\"". The replies still say "in surface 'window'", the name of what was aimed at.
+- **2026-12-30: the guide's SDL gamepad example loses presses while the window is in the
+  background.** From Mote's list: with `input_gamepad`, the game's `jump` stayed up, and a
+  stick moved after plugging in didn't move the player. SDL drops a gamepad's presses,
+  and a stick moving from rest, while the program has windows and none has the keyboard
+  (`SDL_PrivateJoystickShouldIgnoreEvent`, SDL 3.5), and an agent's game is rarely in
+  front. Mote sets `SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS` while Sonde's gamepad is
+  plugged in. Fixed in the same commit: the guide's example does too, and says why.
 - **2026-12-30: an input's "Changed" lists the window going inactive, which Sonde caused.**
   In tour run 15, 30 input replies, most of the keyboard tools', said `isActiveWindow true
   -> false (the same in 42 objects in it)`, and runs 13 and 14 did too, never `false ->
@@ -82,6 +111,8 @@ engine in plain C++ with Sonde::Embedded.
   gamepad events as it does keys; and how a stick held over time is sent.
   Fixed by design [0176](design/0176-gamepad-input-for-a-surface.md), in "Give a surface a
   gamepad (0176)" (2026-12-30): `input_gamepad`, and a virtual SDL gamepad in the guide.
+  Mote confirmed it with 1.31.0: south jumped, east picked up, and the left stick walked
+  the player and came back to 0 when let go.
 - **2026-12-29: a port method seems to return one value, not a record.** From Mote's
   list: the `saves` object's `write(name)` would say how big the save was and how long it
   took, and returns the text "3956947 bytes in 230.0 ms", as Mote read `Value`, which holds
@@ -100,6 +131,8 @@ engine in plain C++ with Sonde::Embedded.
   Fixed by design [0175](design/0175-arguments-for-sonde-start.md), as Mote proposed, in
   "Give the application arguments for one start" (2026-12-29): `sonde start -- --scene showcase --paused`, and `start({ args })` in a
   script.
+  Mote confirmed it with 1.31.0: the showcase started paused at tick 0, and `sonde
+  status` said "started with: --scene showcase --paused".
 - **2026-12-29: a call that outlasts the 5 s wait is reported as failed, but goes on.**
   From Mote's list: `sonde --app showcase call object_invoke
   '{"object":"sim_stats","method":"step","args":{"ticks":600}}'` answered "request started
@@ -112,6 +145,8 @@ engine in plain C++ with Sonde::Embedded.
   request that has started take its time" (2026-12-29): the 5 s were the server's, not
   `sonde call`'s, which waits up to 330 s. A started request now runs on for 30 s, with
   progress, and is then answered as going on; a call behind it names it.
+  Mote confirmed it with 1.31.0: a step of 120 ticks answered after 7.0 s; one of 600
+  answered after 30 s that it goes on, and the tick was 600 after it.
 - **2026-12-29: Sonde's clicks reach an SDL application's world but not its ImGui
   panels.** From Mote's list: `sonde --app sandbox call input_click
   '{"window":"window","x":1043,"y":70}'` on a radio button in the sandbox's Brush panel,
