@@ -25,6 +25,7 @@ qt_add_library(SondeGui ${SONDE_LIBRARY_TYPE}
     windoweventsource_p.h
     windoweventsource.cpp
     keyboardtools.cpp
+    stillwait.cpp
     shortcutmatch.cpp
     actiontools.cpp
     modeltools.cpp

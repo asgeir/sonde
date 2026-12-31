@@ -251,6 +251,9 @@ QJsonObject fieldsToPrint(QJsonObject fields)
         return fields;
     // A dry run of keys, and an ambiguous shortcut, are said in full (design 0154).
     const bool dryRun = fields.value(QStringLiteral("dryRun")).toBool();
+    // A state_wait for "still" says whether it was still, and after how long, in its first
+    // line (design 0179).
+    const bool stillWait = fields.contains(QStringLiteral("received"));
     for (auto it = fields.begin(); it != fields.end();) {
         const QJsonValue value = it.value();
         const bool empty = value.isNull() || (value.isArray() && value.toArray().isEmpty())
@@ -278,8 +281,14 @@ QJsonObject fieldsToPrint(QJsonObject fields)
         // How long a timed object_invoke's method ran, which its message ends with (0178).
         const bool timed = value.isDouble() && it.key() == QLatin1StringView("durationMs")
                 && message.contains(QStringLiteral(" in %1 ms").arg(value.toDouble(), 0, 'f', 1));
+        // The input a state_wait for "still" received, which its "Received:" block lists (0179).
+        const bool received = (it.key() == QLatin1StringView("received")
+                               && message.contains(QLatin1StringView("\nReceived:\n")))
+                || (stillWait
+                    && (it.key() == QLatin1StringView("met")
+                        || it.key() == QLatin1StringView("waitedMs")));
         const bool shortcut = dryRun || it.key() == QLatin1StringView("ambiguousShortcut");
-        if (empty || repeated || counted || timed || shortcut) {
+        if (empty || repeated || counted || timed || received || shortcut) {
             it = fields.erase(it);
         } else {
             ++it;
@@ -845,9 +854,35 @@ QJsonObject Client::request(const QString &method, const QJsonObject &params)
     return reply.value(QStringLiteral("result")).toObject();
 }
 
+void settleCommand(const Options &options, const QStringList &rest)
+{
+    Options merged = options;
+    QStringList words = rest;
+    takeOptionsAnywhere(words, merged);
+    const Arguments arguments = parseArguments(command(QStringLiteral("settle"))->spec, words);
+    QJsonObject args{ { QStringLiteral("still"), true } };
+    if (arguments.values.contains(QStringLiteral("--ms"))) {
+        args.insert(QStringLiteral("settleMs"),
+                    arguments.values.value(QStringLiteral("--ms")).toInt());
+    }
+    if (arguments.values.contains(QStringLiteral("--timeout"))) {
+        args.insert(QStringLiteral("timeoutMs"),
+                    arguments.values.value(QStringLiteral("--timeout")).toInt());
+    }
+    QStringList call{ QStringLiteral("state_wait"),
+                      QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact)) };
+    if (arguments.flags.contains(QStringLiteral("--json")))
+        call << QStringLiteral("--json");
+    toolsCommand(merged, QStringLiteral("call"), call, true);
+}
+
 void toolsCommand(const Options &options, const QString &command, const QStringList &rest,
                   bool shortcut)
 {
+    if (command == QLatin1StringView("settle")) {
+        settleCommand(options, rest);
+        return;
+    }
     // The options may come after the command too (design 0067).
     Options merged = options;
     QStringList words = rest;

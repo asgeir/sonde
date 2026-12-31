@@ -54,6 +54,8 @@ constexpr int kPollMs = 50;
 /// @brief Default and longest state_wait timeout.
 constexpr int kDefaultTimeoutMs = 5000;
 constexpr int kMaxTimeoutMs = 60000; ///< See kDefaultTimeoutMs.
+/// @brief Longest settle time of state_wait's "still", as the input tools' settleMs.
+constexpr int kMaxSettleMs = 10000;
 /// @brief Most snapshots kept; the oldest goes when another is taken.
 constexpr qsizetype kMaxSnapshots = 5;
 /// @brief Default and largest number of objects in a snapshot.
@@ -198,9 +200,52 @@ bool check(const Condition &c, QString *state, QJsonValue *value, QString *error
     return passes(c, *value);
 }
 
+/// @brief How state_wait's "still" waits (design 0179): set by the GUI module.
+Detail::StillWait &stillWait()
+{
+    static Detail::StillWait wait;
+    return wait;
+}
+
+/// @brief state_wait with "still": until the input the application receives has settled
+///        (design 0179).
+void waitUntilStill(const ToolCall &call)
+{
+    const QJsonObject &args = call.arguments();
+    for (const char *other :
+         { "object", "property", "exists", "gone", "equals", "notEquals", "contains" }) {
+        if (args.contains(QLatin1StringView(other))) {
+            call.fail(QStringLiteral("'still' waits for no condition: give it alone, with "
+                                     "settleMs or timeoutMs, not '%1'")
+                              .arg(QLatin1StringView(other)));
+            return;
+        }
+    }
+    const int settle = qBound(
+            0, args.value(QStringLiteral("settleMs")).toInt(Detail::kInputSettleMs), kMaxSettleMs);
+    const int timeout = qBound(0, args.value(QStringLiteral("timeoutMs")).toInt(kDefaultTimeoutMs),
+                               kMaxTimeoutMs);
+    if (stillWait()) {
+        stillWait()(call, settle, timeout);
+        return;
+    }
+    // No GUI: nothing delivers input.
+    QTimer::singleShot(settle, call.context(), [call, settle] {
+        call.finish(ToolResult::structured({ { QStringLiteral("met"), true },
+                                             { QStringLiteral("waitedMs"), settle },
+                                             { QStringLiteral("received"), QJsonArray() } })
+                            .setMessage(QStringLiteral("No input arrived; still after %1 ms.")
+                                                .arg(settle)));
+    });
+}
+
 /// @brief The state_wait tool.
 void waitUntil(const ToolCall &call)
 {
+    if (call.arguments().value(QStringLiteral("still")).toBool()) {
+        waitUntilStill(call);
+        return;
+    }
     QString error;
     const auto condition = parseCondition(call.arguments(), &error);
     if (!condition) {
@@ -1237,7 +1282,7 @@ void installWaitUntil(Server &server)
     def.description = QStringLiteral(
             "Wait until a condition holds, instead of sleeping: a property has a value (object and "
             "property, with equals, notEquals or contains; with none, until truthy), an object "
-            "exists (exists), or none is left (gone).");
+            "exists (exists), or none is left (gone); or, after input from elsewhere, still.");
     def.inputSchema = Schema::object({
             { QStringLiteral("object"),
               Schema::property(JsonType::String, QStringLiteral("Object spec.")) },
@@ -1257,6 +1302,10 @@ void installWaitUntil(Server &server)
               Schema::property(JsonType::String, QStringLiteral("Until none matches this spec.")) },
             { QStringLiteral("timeoutMs"),
               Schema::property(JsonType::Integer, QStringLiteral("Longest wait.")) },
+            { QStringLiteral("still"),
+              Schema::property(JsonType::Boolean, QStringLiteral("Until input settles.")) },
+            { QStringLiteral("settleMs"),
+              Schema::property(JsonType::Integer, QStringLiteral("Quiet ms, for still.")) },
     });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addAsyncTool(def, waitUntil);
@@ -1562,6 +1611,11 @@ Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
     return r;
 }
 
+void Detail::setStillWait(StillWait wait)
+{
+    stillWait() = std::move(wait);
+}
+
 void Detail::finishWithChanges(const ToolCall &call, const ToolResult &result,
                                const InputChanges &before, const InputEvents &events)
 {
@@ -1616,9 +1670,9 @@ void installStateTools(Server &server)
         return;
     // Only for the profiles that list its tools (design 0081).
     ServerPrivate::get(&server)->appendInstructions(
-            QStringLiteral("To wait for the application, use state_wait (a property value, an "
-                           "object appearing or going) or "
-                           "event_wait (a log line or signal) rather than sleeping. "
+            QStringLiteral("To wait for the application, use state_wait (a property, an object, "
+                           "or still: after outside input) or "
+                           "event_wait (a log line or signal), never sleep. "
                            "Inputs reply once the application is still; they and "
                            "object_invoke say what they changed; else use "
                            "state_snapshot, then state_diff."),

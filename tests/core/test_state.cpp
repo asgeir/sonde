@@ -7,6 +7,7 @@
 #include "testobject.h"
 #include "testsupport.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
@@ -349,6 +350,28 @@ TEST_F(StateTest, WaitUntilErrors)
                                    { QStringLiteral("property"), QStringLiteral("nosuch") } });
     EXPECT_TRUE(missing.contains(QStringLiteral("has no property 'nosuch'")))
             << missing.toStdString();
+}
+
+TEST_F(StateTest, StillWithoutAGuiSeesNoInput)
+{
+    // Without the GUI module nothing delivers input: "still" waits settleMs (design 0179).
+    QElapsedTimer whole;
+    whole.start();
+    const QJsonObject r =
+            call(QStringLiteral("state_wait"),
+                 { { QStringLiteral("still"), true }, { QStringLiteral("settleMs"), 60 } });
+    const QJsonObject fields = r.value(QStringLiteral("structuredContent")).toObject();
+    EXPECT_TRUE(fields.value(QStringLiteral("met")).toBool()) << resultText(r).toStdString();
+    EXPECT_GE(static_cast<double>(whole.elapsed()), 60.0) << resultText(r).toStdString();
+    EXPECT_TRUE(resultText(r).startsWith(QStringLiteral("No input arrived; still after")))
+            << resultText(r).toStdString();
+    // It waits for no condition, so one is refused.
+    const QJsonObject both = call(QStringLiteral("state_wait"),
+                                  { { QStringLiteral("still"), true },
+                                    { QStringLiteral("exists"), QStringLiteral("stateTarget") } });
+    EXPECT_TRUE(both.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(both).contains(QStringLiteral("not 'exists'")))
+            << resultText(both).toStdString();
 }
 
 TEST_F(StateTest, DiffShowsChangesNewAndGoneObjects)

@@ -800,6 +800,39 @@ Rather than sleeping, wait for what you need:
   or `equals` / `notEquals` with any JSON value.
 - `state_wait {"exists": "[windowTitle=Export]"}`: until a matching object
   exists, e.g. a dialog opening. `gone` waits until there is none.
+- `state_wait {"still": true}`: until input sent from elsewhere has been
+  handled. See below.
+
+### After input from elsewhere: `sonde settle`
+
+The input tools reply once the application is still, so nothing needs waiting
+for after them. When another tool drives the application (xdotool, a test
+script, a person), wait with `sonde settle` where you would sleep:
+
+```bash
+xdotool type Kiwi; xdotool key ctrl+a; sonde settle
+```
+
+It calls `state_wait {"still": true}`, which waits by the input tools' rule: no
+input may reach the application's windows for 100 ms (`--ms`, or `settleMs`),
+and each input that does starts that time again, so input still on its way
+when the call arrives is waited for too. Then it waits until no view is still
+scrolling, for up to 3 seconds. It says what arrived and which object it went
+to first, which shows whether the input reached the application at all. On
+the tour, with the name typed and selected while it waited:
+
+```text
+Still after 881 ms.
+Received:
+  text "Kiwi", key Ctrl+A: @0x9ab062d00 QLineEdit#nameEdit
+```
+
+With nothing sent, it says "No input arrived; still after 100 ms.". If input
+keeps arriving until the timeout (`--timeout`, or `timeoutMs`; 5 seconds by
+default), it says "Not still", and `sonde settle` exits with 4. Still means
+quiet, not right: read the result you expect afterwards, with
+`object_inspect` or a screenshot. For a change you can name, `state_wait` on
+it is the stronger check ([design 0179](../design/0179-a-wait-as-easy-as-sleep.md)).
 
 A spec that doesn't parse, or is empty, fails at once, rather than waiting
 for an object it can never match

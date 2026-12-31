@@ -85,6 +85,9 @@ for [the tour](using.md#the-tour).
   [driving the application](tools.md#driving-the-application))
 - **A method's arguments by name,** for a Qt method and a port's (`object_invoke`'s
   `args` as an object; [arguments by name](tools.md#arguments-by-name))
+- **A wait after input from elsewhere,** in place of `sleep`, that says what
+  input arrived (`state_wait`'s `still`, `sonde settle`;
+  [after input from elsewhere](tools.md#after-input-from-elsewhere-sonde-settle))
 - **How long a method took,** measured in the application (`object_invoke`'s `timed`;
   [how long a method took](tools.md#how-long-a-method-took))
 - **Pointer input:** click, double click, move, drag and scroll, at a point

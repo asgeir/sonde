@@ -128,6 +128,18 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
     };
     EXPECT_TRUE(fieldsToPrint(dryRun).isEmpty());
 
+    // A still wait's input, whether it was still, and how long it waited: its message says
+    // each (design 0179).
+    const QJsonObject stillWait{
+        { QStringLiteral("$message"),
+          QStringLiteral("Still after 140 ms.\nReceived:\n  key Ctrl+F: @0x1 QLineEdit") },
+        { QStringLiteral("met"), true },
+        { QStringLiteral("waitedMs"), 140 },
+        { QStringLiteral("received"),
+          QJsonArray{ QJsonObject{ { QStringLiteral("object"), QStringLiteral("@0x1") } } } },
+    };
+    EXPECT_TRUE(fieldsToPrint(stillWait).isEmpty());
+
     // A timed object_invoke's duration, which the message ends with (design 0178).
     const QJsonObject timed{
         { QStringLiteral("$message"), QStringLiteral("Invoked run -> \"1\" in 48.2 ms") },

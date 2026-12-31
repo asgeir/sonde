@@ -130,6 +130,13 @@ void addCallCommands(QList<CommandDoc> &list)
     const ArgumentSpec session =
             withFlag(bare(QStringLiteral("session")), QStringLiteral("--reset"),
                      QStringLiteral("forget the MCP session and start a new one"));
+    ArgumentSpec settle = withFlag(bare(QStringLiteral("settle")), QStringLiteral("--json"),
+                                   QStringLiteral("print the result's structured content as "
+                                                  "JSON"));
+    settle.values.append({ QStringLiteral("--ms"), QStringLiteral("N"),
+                           QStringLiteral("how long no input must arrive (default 100)"), true });
+    settle.values.append({ QStringLiteral("--timeout"), QStringLiteral("N"),
+                           QStringLiteral("the longest wait, in ms (default 5000)"), true });
 
     const auto add = [&list](CommandDoc doc) { list.append(std::move(doc)); };
     add({ QStringLiteral("tools"),
@@ -167,6 +174,21 @@ void addCallCommands(QList<CommandDoc> &list)
                          "one more than the highest there; sonde start empties it. The line "
                          "that says where gives the time it was saved. The options may also "
                          "follow the command.") });
+    add({ QStringLiteral("settle"),
+          tools,
+          { { QStringLiteral("settle [--ms N] [--timeout N]"),
+              QStringLiteral("wait until input sent from elsewhere (xdotool, a test driver) has "
+                             "been handled; instead of sleep") } },
+          settle,
+          Completion::None,
+          { },
+          { },
+          QStringLiteral("Calls state_wait with \"still\": true (design 0179): it returns once "
+                         "no input has reached the application's windows for --ms and nothing "
+                         "scrolls, and says what input arrived and which object it went to. It "
+                         "exits with 4 if the application wasn't still by --timeout. Use it in a "
+                         "script that drives the application with another tool: "
+                         "xdotool key ctrl+f; sonde settle.") });
     add({ QStringLiteral("resources"),
           tools,
           { { QStringLiteral("resources [--json]"),

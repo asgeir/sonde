@@ -2768,6 +2768,7 @@ void Input::addTool(Server &server, const char *name, const char *title, const Q
 void installInputTools(Server &server)
 {
     ShownActions::setOnScreenTest(actionOnScreen);
+    Detail::setStillWait(Input::waitUntilStill); // state_wait's "still" (design 0179)
     // Only for the profiles that list its tools (design 0081).
     ServerPrivate::get(&server)->appendInstructions(
             QStringLiteral("The input_* tools inject synthetic mouse and keyboard events at an "

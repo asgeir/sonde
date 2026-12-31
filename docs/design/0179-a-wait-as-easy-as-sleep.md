@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted |
-| **Implemented in** | — |
+| **Implemented in** | "Wait for the application to be still after input from elsewhere (0179)" (2026-12-31); D5's measurement is still to run |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Related** | [0134](0134-beliefs-at-the-point-of-choice.md) (what an agent believes about a tool; the wait advice where the agent drives), [0130](0130-what-an-input-changed.md) (what an input changed), [0092](0092-tools-that-do-what-they-say.md) (the settle time), [0096](0096-guidance-that-reaches-the-agent.md) and [0123](0123-guidance-agents-reach.md) (guidance that reaches agents), [0122](0122-guidance-agents-find.md) (how to tell whether guidance made a difference), [0027](0027-tool-names-and-token-cost.md) (the tool list's cost) |
@@ -260,7 +260,29 @@ input from elsewhere); or event_wait (a log line or signal). Never sleep."
 
 ## Implementation notes
 
-None yet.
+"Wait for the application to be still after input from elsewhere (0179)" (2026-12-31):
+
+- **The reply's lines** are those of an input's "Delivered to": one per run of events to
+  one object, the object the event reached first after its window. Characters typed run
+  together as `text "Kiwi"`, other keys as `key Ctrl+A`, and a modifier pressed on its
+  own isn't named, as the key it goes with names it: the first try, with xdotool-like
+  input sent through Sonde's own tools while a wait ran, read "keys Shift+K, I, W, I,
+  Control, Ctrl+A".
+- **`sonde` leaves out** a still wait's `received`, `met` and `waitedMs` when it prints the
+  reply, as the message gives each; `--json` keeps them.
+- **The budgets.** D1 expected an argument to cost far less than a tool. The two
+  arguments, `still` and `settleMs`, and the description's clause cost 219 bytes, 168
+  after trimming their words, so the tool list's budget rises by 200 to 24,200, as
+  0134's did. The instructions' wait sentence is reworded within their 2,972: "use
+  state_wait (a property, an object, or still: after outside input) or event_wait (a log
+  line or signal), never sleep."
+- **The settle timer is precise:** a coarse timer may fire up to 5% early, and the reply
+  said "still after 98 ms" for a settle of 100.
+- **A timeout shorter than the settle,** with no input, says "Not still after N ms.":
+  the quiet time hadn't passed.
+- **Without the GUI module** nothing delivers input, so the wait answers after `settleMs`
+  that none arrived.
+- **What is left:** D5's six measuring runs, asked for before they run.
 
 ## References
 

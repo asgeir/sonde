@@ -249,10 +249,14 @@ interface StateWaitArgs {
     object?: string;
     /** Property name, e.g. 'enabled'. */
     property?: string;
+    /** Quiet ms, for still. */
+    settleMs?: number;
+    /** Until input settles. */
+    still?: boolean;
     /** Longest wait. */
     timeoutMs?: number;
 }
-/** Wait until a condition holds, instead of sleeping: a property has a value (object and property, with equals, notEquals or contains; with none, until truthy), an object exists (exists), or none is left (gone). */
+/** Wait until a condition holds, instead of sleeping: a property has a value (object and property, with equals, notEquals or contains; with none, until truthy), an object exists (exists), or none is left (gone); or, after input from elsewhere, still. */
 declare function state_wait(args?: StateWaitArgs): SondeResult;
 
 interface EventReadArgs {

@@ -508,6 +508,19 @@ TEST_F(FlickTest, InputWaitsForScrollingToStop)
             << clicked.toStdString();
 }
 
+TEST_F(FlickTest, AStillWaitWaitsForScrollingToStop)
+{
+    // state_wait's "still" settles as an input does: then until no view scrolls (design 0179).
+    scroll(3, 0); // replies at once, while the view still moves
+    if (!item->property("moving").toBool())
+        GTEST_SKIP() << "This Qt doesn't animate wheel scrolling";
+    const QString waited =
+            resultText(call(QStringLiteral("state_wait"), { { QStringLiteral("still"), true } }));
+    EXPECT_FALSE(item->property("moving").toBool()) << waited.toStdString();
+    EXPECT_TRUE(waited.contains(QStringLiteral("ms for scrolling to stop.")))
+            << waited.toStdString();
+}
+
 TEST_F(FlickTest, SaysWhenAPressOnlyStoppedTheView)
 {
     // settleMs 0 replies at once, while the view is still moving, and says so.

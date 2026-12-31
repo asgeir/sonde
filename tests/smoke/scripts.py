@@ -96,6 +96,11 @@ check(held.text.includes("Keys still held: Shift, W"), "held");
                              '{"object": "#greetingLabel", "property": "text", "equals": "never", "timeoutMs": 0}')
     check(status == 4 and "Timed out" in out, f"sonde TOOL exits with 4 when a condition wasn't met (status {status})")
 
+    # sonde settle (design 0179): with no input from elsewhere, still after its settle time.
+    status, out, err = sonde(work, env, "settle", "--ms", "50")
+    check(status == 0 and out.startswith("No input arrived; still after") and '"met"' not in out,
+          f"sonde settle waits for the application to be still (status {status}): {out.strip()} {err.strip()}")
+
     # sonde record (design 0035, phase 2): with nobody at the keyboard, Enter at once gives an
     # empty recording, written as a script sonde run runs.
     p = subprocess.run([program("sonde"), "record", "--no-restart", "recorded.js"], cwd=os.path.realpath(work),
