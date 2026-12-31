@@ -625,6 +625,10 @@ What run 15's fixes were for:
   stops at least three seconds after the click, so the timer in the trace is the click's
   own. Tried by hand on the tour: the trace has the `timeout()` and the empty
   `messageChanged`.
+  That still asked the guide to wait three seconds with nothing to wait with: in runs 14
+  to 16 it stopped the trace 1.7 to 2.4 s after the click. `TOUR.md` now waits with
+  `event_wait` for the trace's own empty `messageChanged`, which answered after 2.9 s on
+  the tour ("Wait for chapter 4's message to go", 2026-12-31).
 
 What it found, checked in the transcripts:
 - **Chapter 4's "Kumquat" was the user's:** they had added one in chapter 2, and the guide
