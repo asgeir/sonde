@@ -49,7 +49,8 @@ for [the tour](using.md#the-tour).
   values, part of a value, the nearest ancestor and paths
   ([object specs](tools.md#object-specs))
 - **Screenshots** rendered by the application itself, at logical
-  resolution, of a window or one object, PNG or JPEG, small by default
+  resolution, of a window or one object, PNG or JPEG, small by default; of a region, or an
+  object and what is around it, at the device pixels
   (`window_screenshot`; [coordinates and screenshots](tools.md#coordinates-and-screenshots))
 - **The data in item models:** tables, lists, trees and combo boxes, by
   column, with expanded rows, each cell's text alone if asked (`compact`), and where a

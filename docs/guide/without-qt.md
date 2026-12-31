@@ -500,6 +500,20 @@ writes a PNG, without the frame's alpha:
 Surface 'main', 320x200 px, from a frame of 640x400 device pixels. Image pixels are the surface's logical pixels, which input_* takes.
 ```
 
+A region of the surface is taken at the frame's own pixels, for its detail: `x`, `y`,
+`width` and `height`, in the surface's logical pixels or in a `space`, or a place
+(`object`) with a `margin` around it (design
+[0182](../design/0182-a-screenshot-of-a-region.md)). On the tests' surface, 40 × 20
+logical pixels drawn at 8 device pixels each:
+
+```bash
+sonde window_screenshot '{"x":2,"y":3,"width":6,"height":4}'
+```
+
+```text
+Surface 'world', region (2, 3) 6 × 4 logical pixels, 48x32 px. Surface pixel = (2 + px / 8, 3 + py / 8) for image pixel (px, py).
+```
+
 A surface for screenshots only, such as a renderer's buffer that an agent should see but
 not click on, leaves `input` empty. `window_list` says it "takes no input: for
 window_screenshot only", and an input tool aimed at it fails at once, naming the surfaces

@@ -25,12 +25,6 @@ engine in plain C++ with Sonde::Embedded.
   recorder; and an application that draws its own hand-over panel learns of a hand-over and
   hands control back, through the port. Needs a design.
 
-- **2026-12-31: a screenshot is always of the whole window or surface.** From Mote's list:
-  checking an arrow a few cells beside the player in a 1280 × 768 window, each screenshot
-  was cropped and enlarged by hand, four times. `window_screenshot` takes only `window` and
-  `maxSize`. Mote's proposal: a region (`x`, `y`, `width`, `height`), or an `object` to take
-  it around, with a margin. Design [0182](design/0182-a-screenshot-of-a-region.md).
-
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
   which named the application's function behind the change, and then attached gdb for
@@ -112,6 +106,14 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: a screenshot is always of the whole window or surface.** From Mote's list:
+  checking an arrow a few cells beside the player in a 1280 × 768 window, each screenshot
+  was cropped and enlarged by hand, four times. `window_screenshot` takes only `window` and
+  `maxSize`. Mote's proposal: a region (`x`, `y`, `width`, `height`), or an `object` to take
+  it around, with a margin. Fixed in "Take a screenshot of a region (0182)" (2026-12-31),
+  design [0182](design/0182-a-screenshot-of-a-region.md): a rectangle, or an object with a
+  margin, at the device pixels.
 
 - **2026-12-31: a port object or method can't say what it is for.** From Mote's list:
   Mote's port objects already gave the positions and velocities that its checks read

@@ -825,6 +825,84 @@ TEST(Embedded, ASurfaceSaysWhatItsPixelsStandFor)
     server.stop();
 }
 
+TEST(Embedded, AScreenshotOfARegionIsAtTheFramesOwnPixels)
+{
+    // Design 0182: a rectangle, in pixels or in a space, or a place with a margin, at the
+    // frame's device pixels: 8 a logical pixel here.
+    const std::string name = socketName("region");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    Sonde::Surface world;
+    world.name = "world";
+    world.size = [] { return Sonde::SurfaceSize{ 40, 20, 8 }; };
+    world.frame = [](Sonde::SurfaceFrame &f) {
+        f.width = 320;
+        f.height = 160;
+        f.rgba.assign(std::size_t{ 320 } * 160 * 4, 255);
+        return true;
+    };
+    world.spaces = { { "cells", [](double x, double y) {
+                          return Sonde::SurfacePoint{ x * 2, y * 2 }; // 2 logical pixels a cell
+                      } } };
+    world.places = [] { return std::vector<Sonde::SurfacePlace>{ { "player", 10, 5, 4, 4 } }; };
+    port.addSurface(world);
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+    const QString image = QDir::temp().filePath(
+            QStringLiteral("sonde-region-%1.png").arg(QCoreApplication::applicationPid()));
+    const auto shot = [&](const std::string &args, int *status = nullptr) {
+        return callWhilePumping(
+                port, frame, name,
+                "--image " + image.toStdString() + " window_screenshot '" + args + "'", status);
+    };
+
+    std::string out = shot(R"({"x":2,"y":3,"width":6,"height":4})");
+    EXPECT_NE(out.find("Surface 'world', region (2, 3) 6 × 4 logical pixels, 48x32 px. Surface "
+                       "pixel = (2 + px / 8, 3 + py / 8) for image pixel (px, py)."),
+              std::string::npos)
+            << out;
+    // The PNG's own size, from its header: width and height, big-endian, at bytes 16 and 20.
+    QFile png(image);
+    ASSERT_TRUE(png.open(QIODevice::ReadOnly));
+    const QByteArray header = png.read(24);
+    ASSERT_EQ(header.size(), 24);
+    const auto at = [&header](int i) {
+        return (static_cast<unsigned>(static_cast<unsigned char>(header.at(i))) << 24U)
+                | (static_cast<unsigned>(static_cast<unsigned char>(header.at(i + 1))) << 16U)
+                | (static_cast<unsigned>(static_cast<unsigned char>(header.at(i + 2))) << 8U)
+                | static_cast<unsigned>(static_cast<unsigned char>(header.at(i + 3)));
+    };
+    EXPECT_EQ(at(16), 48U);
+    EXPECT_EQ(at(20), 32U);
+    png.close();
+
+    out = shot(R"({"object":"player","margin":1})");
+    EXPECT_NE(out.find("region (9, 4) 6 × 6 logical pixels, 48x48 px"), std::string::npos) << out;
+
+    out = shot(R"({"x":1,"y":1,"width":2,"height":2,"space":"cells"})");
+    EXPECT_NE(out.find("region (2, 2) 4 × 4 logical pixels, 32x32 px"), std::string::npos) << out;
+
+    // Past the edge: cut; and down to maxSize.
+    out = shot(R"({"x":30,"y":0,"width":20,"height":4,"maxSize":64})");
+    EXPECT_NE(out.find("region (30, 0) 10 × 4 logical pixels, 64x26 px"), std::string::npos) << out;
+    EXPECT_NE(out.find("Cut to the surface's edge: the region asked was (30, 0) 20 × 4."),
+              std::string::npos)
+            << out;
+
+    int status = -1;
+    out = shot(R"({"x":100,"y":0,"width":2,"height":2})", &status);
+    EXPECT_EQ(status, 1) << out;
+    EXPECT_EQ(out,
+              "The region (100, 0) 2 × 2 is outside surface 'world', which is 40 × 20 logical "
+              "pixels\n");
+    out = shot(R"({"object":"enemy"})", &status);
+    EXPECT_EQ(status, 1) << out;
+    EXPECT_EQ(out, "No place 'enemy' on the surface: it names 'player'\n");
+    QFile::remove(image);
+    server.stop();
+}
+
 TEST(Embedded, ASurfaceTakesGamepads)
 {
     // Design 0176: a surface that takes gamepads gets input_gamepad's events, one a pump: the

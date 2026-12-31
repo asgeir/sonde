@@ -9,6 +9,7 @@
 #include "inputtools_p.h"
 #include "instance_p.h"
 #include "overflowtools_p.h"
+#include "screenshotregion_p.h"
 #include "server_p.h"
 
 #include <sonde/guiintegration.h>
@@ -191,6 +192,10 @@ struct Capture
     ///        part); empty otherwise (design 0066).
     QRectF whole;
     QString clippedBy; ///< What cuts the object off, if whole is set.
+    /// @brief Whether it is a region, taken at the window's device pixels (design 0182);
+    ///        otherwise at its logical pixels.
+    bool region = false;
+    QString cut; ///< What the reply says of a region cut to the window's edge, if it was.
 };
 
 /// @brief "QWidget#tagsRow", or "the window's edge" for nullptr.
@@ -228,12 +233,95 @@ QRectF visiblePart(QObject *object, const QRectF &rect, const QWindow *window,
     return cut;
 }
 
-/// @brief Resolves the "object" or "window" argument of screenshot.
+/// @brief Sets @p c's crop to @p asked, in @p c's window, cut to its edge; false, with
+///        @p error, if none of it is in the window (design 0182).
+bool regionIn(Capture &c, const QRectF &asked, QString *error)
+{
+    const QRectF bounds(QPointF(0, 0), QSizeF(c.window->size()));
+    c.crop = asked.intersected(bounds);
+    if (c.crop.isEmpty()) {
+        *error = QStringLiteral("The region (%1, %2) %3 × %4 is outside %5, which is %6 × %7")
+                         .arg(asked.x())
+                         .arg(asked.y())
+                         .arg(asked.width())
+                         .arg(asked.height())
+                         .arg(Gui::describeWindow(c.window))
+                         .arg(bounds.width())
+                         .arg(bounds.height());
+        return false;
+    }
+    c.region = true;
+    c.cut = Detail::cutNote(asked, c.crop, QStringLiteral("the window's edge"));
+    return true;
+}
+
+/// @brief Sets @p c to @p region of @p args' window, or around its object (design 0182);
+///        false, with @p error, if there is no such window or object, or the region is
+///        outside it.
+bool regionCapture(Capture &c, const QJsonObject &args, const Detail::ScreenshotRegion &region,
+                   QString *error)
+{
+    if (region.rect) {
+        const auto window = Gui::findWindow(args.value(QStringLiteral("window")).toString());
+        if (!window) {
+            *error = window.error().message;
+            return false;
+        }
+        c.window = *window;
+        if (!regionIn(c, Detail::withMargin(*region.rect, region.margin), error))
+            return false;
+        c.what = QStringLiteral("Region (%1, %2) %3 × %4 of %5") // what it shows, if cut
+                         .arg(c.crop.x())
+                         .arg(c.crop.y())
+                         .arg(c.crop.width())
+                         .arg(c.crop.height())
+                         .arg(Gui::describeWindow(c.window));
+        return true;
+    }
+    // An object and what is around it: a region of its window.
+    const auto found = find(region.object);
+    if (!found) {
+        *error = found.error().message;
+        return false;
+    }
+    const auto where = Gui::objectGeometry(*found);
+    if (!where || !where->window) {
+        *error = where ? QStringLiteral("%1 is not shown in a window").arg(describe(*found))
+                       : where.error().message;
+        return false;
+    }
+    c.window = where->window;
+    c.what = QStringLiteral("%1 and %2 px around it").arg(describe(*found)).arg(region.margin);
+    return regionIn(c, Detail::withMargin(where->rect, region.margin), error);
+}
+
+/// @brief Sets @p c to the whole of @p args' window; false, with @p error, if there is none.
+bool wholeWindow(Capture &c, const QJsonObject &args, QString *error)
+{
+    const auto window = Gui::findWindow(args.value(QStringLiteral("window")).toString());
+    if (!window) {
+        *error = window.error().message;
+        return false;
+    }
+    c.window = *window;
+    c.crop = QRectF(QPointF(0, 0), QSizeF(c.window->size()));
+    c.what = Gui::describeWindow(c.window);
+    return true;
+}
+
+/// @brief Resolves the "object" or "window" argument of screenshot, and a region (design
+///        0182).
 /// @return The capture, or std::nullopt with @p error set.
 std::optional<Capture> captureFor(const QJsonObject &args, QString *error)
 {
     Capture c;
-    if (args.contains(QStringLiteral("object"))) {
+    const auto region = Detail::screenshotRegion(args, error);
+    if (!region)
+        return std::nullopt;
+    if (region->isRegion()) {
+        if (!regionCapture(c, args, *region, error))
+            return std::nullopt;
+    } else if (args.contains(QStringLiteral("object"))) {
         const auto found = find(args.value(QStringLiteral("object")).toString());
         if (!found) {
             *error = found.error().message;
@@ -268,15 +356,8 @@ std::optional<Capture> captureFor(const QJsonObject &args, QString *error)
             c.whole = where->rect;
             c.clippedBy = clipperName(clipper);
         }
-    } else {
-        const auto window = Gui::findWindow(args.value(QStringLiteral("window")).toString());
-        if (!window) {
-            *error = window.error().message;
-            return std::nullopt;
-        }
-        c.window = *window;
-        c.crop = QRectF(QPointF(0, 0), QSizeF(c.window->size()));
-        c.what = Gui::describeWindow(c.window);
+    } else if (!wholeWindow(c, args, error)) {
+        return std::nullopt;
     }
     if (!c.window->isVisible()) {
         *error = QStringLiteral("%1 is not visible").arg(Gui::describeWindow(c.window));
@@ -313,9 +394,11 @@ QImage grabScaled(const Capture &c, int maxSize, double *scale, QString *error)
     image = image.copy(pixelRect);
     image.setDevicePixelRatio(1);
 
-    // Logical resolution, so image pixels are window coordinates, unless that exceeds maxSize.
-    const double longest = qMax(c.crop.width(), c.crop.height());
-    *scale = longest > maxSize ? maxSize / longest : 1.0;
+    // Logical resolution, so image pixels are window coordinates, unless that exceeds maxSize;
+    // a region at the device pixels, for its detail (design 0182).
+    const double natural = c.region ? dpr : 1.0;
+    const double longest = qMax(c.crop.width(), c.crop.height()) * natural;
+    *scale = natural * (longest > maxSize ? maxSize / longest : 1.0);
     const QSize outSize(qMax(1, qRound(c.crop.width() * *scale)),
                         qMax(1, qRound(c.crop.height() * *scale)));
     if (outSize != image.size())
@@ -411,7 +494,7 @@ ToolResult screenshot(const QJsonObject &args)
                              .arg(image.width())
                              .arg(image.height())
                              .arg(mapping)
-                     + clipped + hint + popupWindowsNote(capture->window));
+                     + capture->cut + clipped + hint + popupWindowsNote(capture->window));
 }
 
 /// @brief Registers screenshot.
@@ -420,12 +503,19 @@ void installScreenshot(Server &server)
     ToolDefinition def;
     def.name = QStringLiteral("window_screenshot");
     def.title = QStringLiteral("Screenshot");
-    def.description = QStringLiteral("Capture a window, or one object in it, as an image.");
+    def.description = QStringLiteral(
+            "Capture a window, or an object or region (x, y, width, height) of it, as an image.");
     def.inputSchema = Schema::object({
             { QStringLiteral("window"),
               Schema::property(JsonType::String, QStringLiteral("Window.")) },
             { QStringLiteral("object"),
               Schema::property(JsonType::String, QStringLiteral("Object spec to crop to.")) },
+            { QStringLiteral("x"), Schema::property(JsonType::Number, { }) },
+            { QStringLiteral("y"), Schema::property(JsonType::Number, { }) },
+            { QStringLiteral("width"), Schema::property(JsonType::Number, { }) },
+            { QStringLiteral("height"), Schema::property(JsonType::Number, { }) },
+            { QStringLiteral("margin"),
+              Schema::property(JsonType::Number, QStringLiteral("Px around object or region.")) },
             { QStringLiteral("maxSize"),
               Schema::property(JsonType::Integer, QStringLiteral("Longest edge.")) },
             { QStringLiteral("format"),
