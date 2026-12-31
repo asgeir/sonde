@@ -3,6 +3,7 @@
 ///        (design 0062).
 
 #include "marks_p.h"
+#include "surfacerecording_p.h"
 #include "threadport_p.h"
 
 #include "standin_p.h"
@@ -882,13 +883,29 @@ PortState::SurfaceCall PortState::deliver(const std::string &surfaceName, const 
     taken = false;
     if (!input)
         return out;
+    // Before the call: an application may report it back from inside it (design 0183).
+    noteDelivered(surfaceName, event);
     if (const auto thrown = guarded([&] { taken = input(event); })) {
+        forgetDelivered(surfaceName, event);
         out.outcome = SurfaceCall::Outcome::Threw;
         out.error = *thrown;
         return out;
     }
+    if (!taken)
+        forgetDelivered(surfaceName, event);
     out.outcome = SurfaceCall::Outcome::Called;
     return out;
+}
+
+void PortState::callHandover(const PortHandover &turn)
+{
+    std::function<void(const PortHandover &)> call;
+    {
+        const std::scoped_lock lock(mutex);
+        call = handover;
+    }
+    if (call)
+        (void)guarded([&] { call(turn); });
 }
 
 void PortState::refreshSoon()
@@ -1077,6 +1094,7 @@ ThreadPort::ThreadPort(std::string name) : d(std::make_shared<Detail::PortState>
 
 ThreadPort::~ThreadPort()
 {
+    Detail::portEnding(d);
     d->end();
     Detail::Registry &r = Detail::registry();
     const std::scoped_lock lock(r.mutex);
@@ -1138,6 +1156,31 @@ void ThreadPort::removeSurface(const std::string &name)
 void ThreadPort::pump()
 {
     d->pump();
+}
+
+void ThreadPort::reportInput(const std::string &surface, const InputEvent &event)
+{
+    if (!Detail::surfaceRecordingOn())
+        return;
+    (void)d->withSurface(surface, [&event](const Surface &s) { Detail::noteUserInput(s, event); });
+}
+
+void ThreadPort::setHandover(std::function<void(const PortHandover &)> handover)
+{
+    const bool set = static_cast<bool>(handover);
+    {
+        const std::scoped_lock lock(d->mutex);
+        d->handover.swap(handover);
+    }
+    // The one it replaces goes outside the lock.
+    handover = nullptr;
+    if (set)
+        Detail::portHasHandover(d);
+}
+
+void ThreadPort::handBack(const std::string &reply)
+{
+    Detail::portHandedBack(d, reply);
 }
 
 // --- Snapshot -------------------------------------------------------------------------------

@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
-| **Implemented in** | |
+| **Status** | Implemented |
+| **Implemented in** | "Record what the user does in a window the application draws (0183)" (2026-12-31) |
 | **Created** | 2026-12-31 |
 | **Updated** | 2026-12-31 |
 | **Related** | [0035](0035-repro-scripts.md) (repro scripts and `sonde record`), [0048](0048-handing-control-between-user-and-agent.md) (the hand-over panel), [0049](0049-show-me-recording-the-users-turn.md) (show me), [0158](0158-input-for-an-application-without-qt-gui.md) (surfaces, spaces and places), [0176](0176-gamepad-input-for-a-surface.md) (gamepads) |
@@ -140,6 +140,33 @@ refused; `handBack` ends it, and the event carries the steps.
   are done, nor what they saw.
 
 ## Implementation notes
+
+Built in "Record what the user does in a window the application draws (0183)"
+(2026-12-31), in `src/core/surfacerecording.cpp`, with the public calls in
+`threadport.h`: `reportInput()`, `setHandover()` with a `PortHandover` struct, and
+`handBack()`.
+
+- **Sonde's own events are noted as they are delivered,** in `PortState::deliver()`, before
+  the input function is called, since an application may report an event from inside it;
+  one the surface didn't take, or threw on, is forgotten, as it won't come back. Moves
+  aren't noted, as they aren't recorded. The matching also compares the wheel's deltas and
+  a gamepad's values, beside the fields D1 named.
+- **The steps are made when asked,** from the events kept, rather than as they come: a
+  release completes its press, and a run of text or keys merges into one step, so making
+  them at `recordSteps` keeps the port's thread to a copy under a lock. A recording keeps
+  at most 20,000 events.
+- **A key that types text gives way to its `Text` event:** a key named by one character, or
+  `Space`, without Ctrl, Alt or Meta. Modifiers alone aren't recorded; a chord carries
+  them. A gamepad axis is recorded with `hold`, at the value it reached, as the last of a
+  run of moves.
+- **A drag ends on a place** only when it ends near the place's middle (`toObject`);
+  otherwise at the surface's pixels, as the tool takes `toX` and `toY` only there.
+- **The handover function runs in the pump after `app_handover` is answered,** as every
+  call into the port does; the reply doesn't wait for it. The process has one handover
+  port, the one that set a function last. The acting tools held during the user's turn are
+  the surfaces' input tools, `object_invoke` and `object_set`.
+- **A port that ends during the user's turn** gives control back to the agent, and the
+  event says so (`threadEnded`), as the Qt panel's window closing does.
 
 ## Open questions
 

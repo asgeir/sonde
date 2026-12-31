@@ -208,6 +208,11 @@ it.
   tables, lists and trees (found with `model_locate`, by row and column).
   Not hovering, and not the input tools' own events. Windows Sonde opened
   (`ui_open`) are left out.
+- **In a window the application draws itself** (a `Sonde::Surface`, without
+  Qt GUI), the application reports its user's input, and the steps are the
+  surface's input tools: clicks on its places or at its pixels, drags, text,
+  keys, the wheel and gamepad buttons. See
+  [Recording what the user does](without-qt.md#recording-what-the-user-does-and-taking-turns).
 - **How objects are named:** the shortest spec that finds the object and no
   other: `#objectName`, then its text (`QPushButton[text=Save]`), then a
   path below a named ancestor. Qt's own names (`qt_...`) aren't used, nor

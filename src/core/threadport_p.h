@@ -191,6 +191,9 @@ public:
     /// @brief Gives @p event to surface @p name; @p taken says whether it took it. On the
     ///        port's thread.
     SurfaceCall deliver(const std::string &name, const InputEvent &event, bool &taken);
+    /// @brief Calls the handover function, if there is one, with @p turn, catching what it
+    ///        throws (design 0183). On the port's thread.
+    void callHandover(const PortHandover &turn);
 
     std::string name; ///< The port's name.
     /// @brief The thread that made it, as Qt knows it. Looked up only once a
@@ -244,6 +247,8 @@ public:
     std::vector<std::uint32_t> resting;
     bool refreshQueued = false; ///< A refreshSoon() read is waiting.
     std::vector<Surface> surfaces; ///< Its surfaces, in the order added (design 0158).
+    /// @brief ThreadPort::setHandover()'s function, or empty (design 0183).
+    std::function<void(const PortHandover &)> handover;
 
     /// @brief The stand-in key of id @p id: the whole id where a quintptr holds 64 bits;
     ///        else the slot's low 16 bits and the generation's.

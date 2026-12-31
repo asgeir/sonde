@@ -16,14 +16,17 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-31: "show me" and `sonde record` can't record an application that draws its own
-  window.** From Mote's list: the hand-over to "show" and the recorder see input through a
-  Qt application event filter, on Qt windows, and the hand-over panel is a Qt window. Mote's
-  window is SDL's, a `Sonde::Surface`, whose input Sonde only ever sends, never sees, so the
-  user can't show a bug for the agent to get as a repro script. Mote's proposal: a surface
-  reports the input its user gave, as the `Sonde::InputEvent`s it already takes, for the
-  recorder; and an application that draws its own hand-over panel learns of a hand-over and
-  hands control back, through the port. Design [0183](design/0183-recording-a-surface.md).
+- **2026-12-31: the bridge's waiting line says "Connection refused" for a stale socket
+  file.** A smoke run's check "the bridge says nothing listens yet" failed once, on macOS:
+  `sonde-bridge --wait-timeout 20 sonde-smoke-61754-before` printed "waiting for
+  'sonde-smoke-61754-before' (QLocalSocket::connectToServer: Connection refused)"; the next
+  run passed. Connecting to a socket file nobody listens on gives ECONNREFUSED, and the
+  temporary folder held about 53,000 `sonde-*` files, so a file left by an earlier process
+  with the same pid is the likely cause (not confirmed). The bridge waits either way, as
+  `transient` covers both errors; only the line misleads. A fix: in
+  `tools/bridge/upstream.h`, word `ConnectionRefusedError` as "nothing listens there yet",
+  as `ServerNotFoundError` is; and the smoke test's socket names could carry more than the
+  pid.
 
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
@@ -106,6 +109,17 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: "show me" and `sonde record` can't record an application that draws its own
+  window.** From Mote's list: the hand-over to "show" and the recorder see input through a
+  Qt application event filter, on Qt windows, and the hand-over panel is a Qt window. Mote's
+  window is SDL's, a `Sonde::Surface`, whose input Sonde only ever sends, never sees, so the
+  user can't show a bug for the agent to get as a repro script. Mote's proposal: a surface
+  reports the input its user gave, as the `Sonde::InputEvent`s it already takes, for the
+  recorder; and an application that draws its own hand-over panel learns of a hand-over and
+  hands control back, through the port. Design [0183](design/0183-recording-a-surface.md);
+  fixed in "Record what the user does in a window the application draws (0183)"
+  (2026-12-31).
 
 - **2026-12-31: a screenshot is always of the whole window or surface.** From Mote's list:
   checking an arrow a few cells beside the player in a 1280 × 768 window, each screenshot

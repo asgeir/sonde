@@ -1316,6 +1316,11 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
   [repro script](repro-scripts.md) with a check. "Hand back without it"
   ends the turn and throws the recording away. While `sonde record`
   records, `"show"` is refused, and the other way round.
+- **A window the application draws itself** (a `Sonde::Surface`, without Qt
+  GUI) has no panel: `app_handover` is there when the application shows the
+  turns in its own UI, and the user hands back through it. See
+  [Recording what the user does, and taking turns](without-qt.md#recording-what-the-user-does-and-taking-turns)
+  (design [0183](../design/0183-recording-a-surface.md)).
 - The panel is Sonde's, not the application's: `object_tree`, `object_at`,
   snapshots, the layout tools and the recorder leave it out. It is in
   screenshots, because the user sees it. The user can drag it to another
