@@ -557,6 +557,30 @@ given, by its exact name, and no other: the error lists the names the method tak
 method's overloads, the one whose names are exactly those given is called
 ([design 0164](../design/0164-arguments-by-name.md)).
 
+### How long a method took
+
+With `"timed": true`, `object_invoke` says how long the method ran, measured in the
+application around the call, on the thread it runs on. A port's wait for its thread to
+pump, or a thread's for its event loop, is left out. The reply ends "in ... ms", and its
+structured content has `durationMs`, to a tenth
+([design 0178](../design/0178-how-long-a-call-took.md)). On the tour:
+
+```bash
+sonde object_invoke '{"object":"nameEdit","method":"setText","args":["Kumquat"],"timed":true}'
+```
+
+```text
+Invoked setText(QString) in 0.0 ms
+Changed:
+  ~ @0x88e45dad0 QLineEdit#nameEdit: text "Kiwi" -> "Kumquat"
+  ~ @0x88e45dad0 QLineEdit#nameEdit: cursorPosition 4 -> 7
+  ~ @0x88e45dad0 QLineEdit#nameEdit: displayText "Kiwi" -> "Kumquat"
+```
+
+That is a reading of the method alone, where timing `sonde call` from outside adds `sonde`'s
+own start, about 100 ms. `sonde call --json` and a repro script read `durationMs` as a
+number. A method that threw says how long it ran first: "run threw: ... (after 3.1 ms)".
+
 ### When it isn't a property
 
 Sonde reads what Qt's meta-object knows: properties, and the slots and

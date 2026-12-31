@@ -16,12 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2026-12-30: a call's reply doesn't say how long the call took.** From Mote's list:
-  timing how long its Lua takes to make a world, through `sonde call object_invoke` on
-  `lua.run`. `--json` answers `{"images":[],"text":"Invoked run -> \"1\""}`, and the
-  `sonde` process's own start costs about 100 ms, so a method's time is a difference with
-  a bare call: two noisy numbers. A fix needs a design, as it changes what the tools and
-  `sonde` answer: a duration in the reply, measured in the application around the call.
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -57,6 +51,14 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Fixed
 
+- **2026-12-30: a call's reply doesn't say how long the call took.** From Mote's list:
+  timing how long its Lua takes to make a world, through `sonde call object_invoke` on
+  `lua.run`. `--json` answers `{"images":[],"text":"Invoked run -> \"1\""}`, and the
+  `sonde` process's own start costs about 100 ms, so a method's time is a difference with
+  a bare call: two noisy numbers. A fix needs a design, as it changes what the tools and
+  `sonde` answer: a duration in the reply, measured in the application around the call.
+  Fixed by design [0178](design/0178-how-long-a-call-took.md), in "Say how long a method
+  took (0178)" (2026-12-31): `object_invoke` with `"timed": true`.
 - **2026-12-30: a port method's arguments can't be left out, and a second method of the
   same name is never called.** From Mote's list: giving `world_debug.clear` an optional
   size. With the arguments `{"chunks_x", "chunks_y"}`, `object_invoke` with none answered

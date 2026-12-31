@@ -275,8 +275,11 @@ QJsonObject fieldsToPrint(QJsonObject fields)
                     || ((it.key() == QLatin1StringView("logged")
                          || it.key() == QLatin1StringView("sinceSequence"))
                         && message.contains(QLatin1StringView("\nLogged:\n"))));
+        // How long a timed object_invoke's method ran, which its message ends with (0178).
+        const bool timed = value.isDouble() && it.key() == QLatin1StringView("durationMs")
+                && message.contains(QStringLiteral(" in %1 ms").arg(value.toDouble(), 0, 'f', 1));
         const bool shortcut = dryRun || it.key() == QLatin1StringView("ambiguousShortcut");
-        if (empty || repeated || counted || shortcut) {
+        if (empty || repeated || counted || timed || shortcut) {
             it = fields.erase(it);
         } else {
             ++it;

@@ -7,6 +7,7 @@
 #include "testobject.h"
 #include "testsupport.h"
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QProperty>
@@ -452,6 +453,40 @@ TEST_F(IntrospectionTest, SetProperty)
                                    { QStringLiteral("value"), 1 } })
                         .value(QStringLiteral("isError"))
                         .toBool());
+}
+
+TEST_F(IntrospectionTest, ATimedInvokeSaysHowLongTheMethodRan)
+{
+    // Measured around the method, in the application (design 0178): at least the 20 ms it
+    // sleeps, and no more than the whole call took, on this machine's clock.
+    const auto invoke = [&](bool timed) {
+        QJsonObject a{ { QStringLiteral("object"), QStringLiteral("target") },
+                       { QStringLiteral("method"), QStringLiteral("sleepFor") },
+                       { QStringLiteral("args"), QJsonArray{ 20 } } };
+        if (timed)
+            a.insert(QStringLiteral("timed"), true);
+        return client->callTool(QStringLiteral("object_invoke"), a);
+    };
+    QElapsedTimer whole;
+    whole.start();
+    const QJsonObject timed = invoke(true);
+    const double wholeMs = static_cast<double>(whole.nsecsElapsed()) / 1e6;
+    const double ms = timed.value(QStringLiteral("structuredContent"))
+                              .toObject()
+                              .value(QStringLiteral("durationMs"))
+                              .toDouble(-1);
+    EXPECT_GE(ms, 20.0) << resultText(timed).toStdString();
+    EXPECT_LE(ms, wholeMs) << resultText(timed).toStdString();
+    const QString message = timed.value(QStringLiteral("structuredContent"))
+                                    .toObject()
+                                    .value(QStringLiteral("$message"))
+                                    .toString();
+    EXPECT_EQ(message, QStringLiteral("Invoked sleepFor(int) -> 20 in %1 ms").arg(ms, 0, 'f', 1));
+
+    // Untimed, the reply is as it was.
+    const QJsonObject untimed = invoke(false);
+    EXPECT_EQ(resultText(untimed), QStringLiteral("Invoked sleepFor(int) -> 20"));
+    EXPECT_FALSE(untimed.contains(QStringLiteral("structuredContent")));
 }
 
 TEST_F(IntrospectionTest, Invoke)

@@ -22,6 +22,7 @@
 #include <sonde/schema.h>
 
 #include <QtCore/QCoreApplication>
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QMetaMethod>
@@ -1477,8 +1478,33 @@ std::optional<QList<QVariant>> convertArguments(QObject *o, const QMetaMethod &m
     return values;
 }
 
-/// @brief Invokes @p m on @p o with @p values, directly: on @p o's thread.
-ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &values, bool qmlEval)
+/// @brief " in 48.2 ms", for @p ms that a method ran (design 0178).
+QString ranFor(double ms)
+{
+    return QStringLiteral(" in %1 ms").arg(ms, 0, 'f', 1);
+}
+
+/// @brief @p ms to a tenth, as the text gives it (design 0178).
+double tenths(double ms)
+{
+    constexpr double kTenths = 10.0;
+    return std::round(ms * kTenths) / kTenths;
+}
+
+/// @brief A reply of @p text, with how long the method ran, @p ms, if @p timed (design 0178).
+ToolResult withDuration(const QString &text, bool timed, double ms)
+{
+    if (!timed)
+        return ToolResult::text(text);
+    // The text gives the number the field holds, so that sonde can leave the field out.
+    return ToolResult::structured({ { QStringLiteral("durationMs"), tenths(ms) } })
+            .setMessage(text + ranFor(tenths(ms)));
+}
+
+/// @brief Invokes @p m on @p o with @p values, directly: on @p o's thread. With @p timed, says
+///        how long it ran (design 0178).
+ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &values, bool qmlEval,
+                      bool timed)
 {
     QList<QByteArray> typeNames;
     for (int a = 0; a < m.parameterCount(); ++a)
@@ -1496,6 +1522,8 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
 
     QVariant ret;
     bool invoked = false;
+    QElapsedTimer ran; // the method's own run, on its thread (design 0178)
+    ran.start();
     if (m.returnMetaType().isValid() && m.returnMetaType().id() != QMetaType::Void) {
         ret = QVariant(m.returnMetaType());
         invoked = m.invoke(o, Qt::DirectConnection,
@@ -1505,18 +1533,19 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
         invoked = m.invoke(o, Qt::DirectConnection, g.at(0), g.at(1), g.at(2), g.at(3), g.at(4),
                            g.at(5), g.at(6), g.at(7), g.at(8), g.at(9));
     }
+    const double ms = static_cast<double>(ran.nsecsElapsed()) / 1e6;
     const QString signature = QString::fromLatin1(m.methodSignature());
     if (!invoked)
         return ToolResult::error(QStringLiteral("Invoking %1 failed").arg(signature));
     QString text = QStringLiteral("Invoked %1").arg(signature);
     if (ret.isValid())
         text += QStringLiteral(" -> ") + echoText(ret, Echoed::ReturnValue, qmlEval);
-    return ToolResult::text(text);
+    return withDuration(text, timed, ms);
 }
 
 /// @brief The text of what invoking @p method on port object @p o did (design 0102).
 ToolResult invokedText(const QObject *o, const QString &method,
-                       const Detail::PortState::Invoked &invoked, bool qmlEval)
+                       const Detail::PortState::Invoked &invoked, bool qmlEval, bool timed)
 {
     using Outcome = Detail::PortState::Invoked::Outcome;
     QStringList signatures;
@@ -1540,7 +1569,11 @@ ToolResult invokedText(const QObject *o, const QString &method,
         return ToolResult::error(QString::fromStdString(invoked.error));
     case Outcome::Threw:
         return ToolResult::error(
-                QStringLiteral("%1 threw: %2").arg(method, QString::fromStdString(invoked.error)));
+                QStringLiteral("%1 threw: %2%3")
+                        .arg(method, QString::fromStdString(invoked.error),
+                             timed ? QStringLiteral(" (after %1 ms)")
+                                             .arg(tenths(invoked.durationMs), 0, 'f', 1)
+                                   : QString()));
     case Outcome::Called:
         break;
     }
@@ -1554,14 +1587,14 @@ ToolResult invokedText(const QObject *o, const QString &method,
     } else if (const QVariant result = Detail::toVariant(invoked.result); result.isValid()) {
         text += QStringLiteral(" -> ") + echoText(result, Echoed::ReturnValue, qmlEval);
     }
-    return ToolResult::text(text);
+    return withDuration(text, timed, invoked.durationMs);
 }
 
 /// @brief object_invoke on object @p id of @p port, which stand-in @p o shows: the method
 ///        runs on the port's thread, at its next pump (design 0102).
 void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
                   const std::shared_ptr<Detail::PortState> &port, std::uint64_t id,
-                  const QString &method, const QJsonValue &callArgs, bool qmlEval)
+                  const QString &method, const QJsonValue &callArgs, bool qmlEval, bool timed)
 {
     std::vector<Value> values;
     std::optional<Values> byName; // design 0164
@@ -1598,32 +1631,32 @@ void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
                     .toStdString());
     const bool posted = port->post(
             { [port, id, name = method.toStdString(), values, byName, home, call,
-               standIn = QPointer<QObject>(o), method, qmlEval, request] {
+               standIn = QPointer<QObject>(o), method, qmlEval, timed, request] {
                  if (!port->begin(request))
                      return; // the call gave up on it: a method runs once at most
                  const auto invoked = port->invokeObject(id, name, values, byName);
                  port->readObject(id); // a method may change its values
-                 home->post([call, standIn, invoked, method, qmlEval] {
+                 home->post([call, standIn, invoked, method, qmlEval, timed] {
                      if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
                          s->reread();
                      if (call.isFinished())
                          return;
                      if (standIn) {
-                         call.finish(invokedText(standIn, method, invoked, qmlEval));
+                         call.finish(invokedText(standIn, method, invoked, qmlEval, timed));
                          return;
                      }
                      // Its stand-in went while it ran: a method that removed its own
                      // object, say. The call is still answered.
                      using Outcome = Detail::PortState::Invoked::Outcome;
-                     call.finish(
-                             invoked.outcome == Outcome::Called
-                                     ? ToolResult::text(
-                                               QStringLiteral("Invoked %1; the object is no longer "
-                                                              "in its thread's port.")
-                                                       .arg(method))
-                                     : ToolResult::error(
-                                               QStringLiteral("The object was removed from its "
-                                                              "thread's port")));
+                     call.finish(invoked.outcome == Outcome::Called
+                                         ? withDuration(QStringLiteral("Invoked %1; the object is "
+                                                                       "no longer in its thread's "
+                                                                       "port.")
+                                                                .arg(method),
+                                                        timed, invoked.durationMs)
+                                         : ToolResult::error(
+                                                   QStringLiteral("The object was removed from its "
+                                                                  "thread's port")));
                  });
              },
               [call] { call.fail(QStringLiteral("The thread has ended")); } });
@@ -1672,6 +1705,7 @@ void objectInvoke(const ToolCall &call, const Server &server)
     const bool byName = given.isObject();
     const QJsonObject named = given.toObject();
     const qsizetype count = byName ? named.size() : given.toArray().size();
+    const bool timed = args.value(QStringLiteral("timed")).toBool(); // design 0178
     Detail::applicationMayHaveRun(); // the method may change what Sonde has learnt (0052)
     if (count > kMaxInvokeArguments) {
         call.finish(ToolResult::error(
@@ -1681,7 +1715,7 @@ void objectInvoke(const ToolCall &call, const Server &server)
 
     if (const auto portObject = Detail::portObjectOf(o)) {
         invokeOnPort(call, server, o, portObject->first, portObject->second,
-                     QString::fromLatin1(name), given, qmlEval);
+                     QString::fromLatin1(name), given, qmlEval, timed);
         return;
     }
     const bool here = threadOf(o).isEmpty();
@@ -1709,11 +1743,12 @@ void objectInvoke(const ToolCall &call, const Server &server)
                 // 0131).
                 const Detail::InputChanges before = Detail::InputChanges::recordAround(o);
                 const Detail::InputEvents events = Detail::InputEvents::record(call);
-                Detail::finishWithChanges(call, invokeWith(o, m, *values, qmlEval), before, events);
+                Detail::finishWithChanges(call, invokeWith(o, m, *values, qmlEval, timed), before,
+                                          events);
                 return;
             }
-            runOnObjectThread(call, server, o, [o, m, values = *std::move(values), qmlEval] {
-                return invokeWith(o, m, values, qmlEval);
+            runOnObjectThread(call, server, o, [o, m, values = *std::move(values), qmlEval, timed] {
+                return invokeWith(o, m, values, qmlEval, timed);
             });
             return;
         }
@@ -1745,8 +1780,8 @@ void installObjectInvoke(Server &server)
     def.name = QStringLiteral("object_invoke");
     def.title = QStringLiteral("Invoke method");
     def.description = QStringLiteral(
-            "Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or "
-            "'setCurrentIndex', with up to 10 arguments from JSON.");
+            "Call an object's slot, signal or Q_INVOKABLE method, e.g. 'click', with up to 10 "
+            "args.");
     def.inputSchema = Schema::object(
             {
                     { QStringLiteral("object"),
@@ -1760,6 +1795,8 @@ void installObjectInvoke(Server &server)
                                 QJsonArray{ QStringLiteral("array"), QStringLiteral("object") } },
                               { QStringLiteral("description"),
                                 QStringLiteral("A list, or by name.") } } },
+                    { QStringLiteral("timed"),
+                      Schema::property(JsonType::Boolean, QStringLiteral("Time it.")) },
             },
             { QStringLiteral("object"), QStringLiteral("method") });
     server.addAsyncTool(def, [&server](const ToolCall &call) { objectInvoke(call, server); });

@@ -7,6 +7,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`object_invoke` with `"timed": true` says how long the method ran,** measured in the
+  application around the call, without the wait for its thread: "Invoked run -> "1" in
+  48.2 ms", and `durationMs` in the structured content
+  ([tools.md](docs/guide/tools.md#how-long-a-method-took), design 0178). From Mote, which
+  had to time its Lua from outside, with `sonde`'s own start in each number. The tool's
+  description is shorter, to keep the tool list within its budget.
+
 - **A port's methods of one name are overloads,** chosen by the names given, or by how
   many are given in order, as a Qt method's are, so an argument can be left out: Mote's
   `clear()` and `clear(chunks_x, chunks_y)`. Two that can't be told apart are warned about

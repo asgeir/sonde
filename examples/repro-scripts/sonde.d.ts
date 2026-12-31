@@ -347,8 +347,10 @@ interface ObjectInvokeArgs {
     method: string;
     /** Object spec. */
     object: string;
+    /** Time it. */
+    timed?: boolean;
 }
-/** Call a slot, signal or Q_INVOKABLE method of an object, e.g. 'click', 'close' or 'setCurrentIndex', with up to 10 arguments from JSON. */
+/** Call an object's slot, signal or Q_INVOKABLE method, e.g. 'click', with up to 10 args. */
 declare function object_invoke(args: ObjectInvokeArgs): SondeResult;
 
 interface ObjectSetArgs {
