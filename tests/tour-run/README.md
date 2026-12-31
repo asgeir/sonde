@@ -59,6 +59,8 @@ A run ends at the first of these:
 - the guide runs `sonde stop`;
 - the user says `[stop]`;
 - the limits are reached: 120 exchanges or 90 minutes by default.
+- a turn fails, such as when Claude Code's login has expired: the run says why, rather
+  than pass the error between the agents as a message.
 
 ## Running it
 
