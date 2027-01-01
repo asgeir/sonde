@@ -152,6 +152,13 @@ private:
     QList<std::function<void()>> m_cancelHandlers; ///< Run when it ends without an answer.
 };
 
+/// @brief Which call stacks event_read gives its events (designs 0150, 0196).
+enum class EventStacks {
+    None, ///< None.
+    Folded, ///< Each event's, with runs of Qt's and Sonde's frames folded.
+    Full, ///< Each event's, every frame.
+};
+
 /// @brief Filter shared by event_read and event_wait.
 struct EventFilter
 {
@@ -161,7 +168,7 @@ struct EventFilter
     QRegularExpression regex; ///< Pattern matched against message or category.
     QString category; ///< The exact category; empty accepts all (the Events extension).
     quint64 since = 0; ///< Only events with a greater sequence number.
-    bool stacks = false; ///< Give each event its call stack, if it has one (design 0150).
+    EventStacks stacks = EventStacks::None; ///< Each event's call stack, if it has one.
 
     /// @brief Whether @p event passes the filter.
     bool matches(const Event &event) const;

@@ -329,15 +329,21 @@ QJsonArray EventCallStack::frames() const
     return all;
 }
 
-Event EventCallStack::addedTo(Event event) const
+Event EventCallStack::addedTo(Event event, bool full) const
 {
-    const auto [frames, modules] =
-            withUsedModules(foldLibraryFrames(this->frames(), m_stack->modules), m_stack->modules);
+    const auto [frames, modules] = withUsedModules(
+            full ? this->frames() : foldLibraryFrames(this->frames(), m_stack->modules),
+            m_stack->modules);
     event.data.insert(QStringLiteral("samples"),
                       QJsonArray{ QJsonObject{ { QStringLiteral("frames"), frames } } });
     event.data.insert(QStringLiteral("modules"), modules);
-    event.message +=
-            QStringLiteral("; the stack:\n") + formatFrames(frames, modules, QStringLiteral("  "));
+    // The call that reads this event alone, unfolded (design 0196).
+    const QString unfold = full ? QString()
+                                : QStringLiteral("; event_read {\"sinceSequence\": %1, \"limit\": "
+                                                 "1, \"stacks\": \"full\"} shows them")
+                                          .arg(event.sequence - 1);
+    event.message += QStringLiteral("; the stack:\n")
+            + formatFrames(frames, modules, QStringLiteral("  "), unfold);
     return event;
 }
 

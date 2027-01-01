@@ -14,6 +14,7 @@
 #include <QtCore/QPointer>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QThread>
+#include <QtCore/QTimer>
 
 #include <atomic>
 #include <thread>
@@ -830,4 +831,83 @@ TEST_F(SignalTest, InspectSaysWhyConnectionsCantBeListed)
     EXPECT_TRUE(t.contains(QStringLiteral("Note: connections aren't listed: a test said so.")))
             << t.toStdString();
     EXPECT_FALSE(t.contains(QStringLiteral("->"))) << t.toStdString();
+}
+
+// Design 0196: "stacks": true folds Qt's frames, and the first folded line gives the call
+// that reads that event unfolded; "full" has every frame.
+TEST_F(SignalTest, AFoldedStackSaysHowToSeeItWhole)
+{
+    const QJsonObject watched = watch(QStringLiteral("emitter"), QStringLiteral("poked"));
+    QTimer::singleShot(0, object, &TestObject::poke); // from inside Qt's event loop
+    ASSERT_TRUE(waitUntil([&] { return object->pokes == 1; }));
+    spin(20);
+    const QJsonObject since{ { QStringLiteral("sources"), QJsonArray{ QStringLiteral("signals") } },
+                             { QStringLiteral("sinceSequence"),
+                               watched.value(QStringLiteral("lastSequence")) } };
+    QJsonObject foldedArgs = since;
+    foldedArgs.insert(QStringLiteral("stacks"), true);
+    const QJsonArray folded = call(QStringLiteral("event_read"), foldedArgs)
+                                      .value(QStringLiteral("structuredContent"))
+                                      .toObject()
+                                      .value(QStringLiteral("events"))
+                                      .toArray();
+    ASSERT_EQ(folded.size(), 1);
+    const QJsonObject event = folded.at(0).toObject();
+    const QString message = event.value(QStringLiteral("message")).toString();
+    const auto sequence = event.value(QStringLiteral("sequence")).toInteger();
+    const QRegularExpression hint(
+            QStringLiteral("\\.\\.\\. \\d+ frames in [^\\n]*; event_read \\{\"sinceSequence\": %1, "
+                           "\"limit\": 1, \"stacks\": \"full\"\\} shows them\\n")
+                    .arg(sequence - 1));
+    EXPECT_TRUE(hint.match(message).hasMatch()) << message.toStdString();
+    EXPECT_EQ(message.count(QStringLiteral("shows them")), 1) << message.toStdString();
+
+    // The call the line gives: that event alone, every frame.
+    const QJsonArray full = call(QStringLiteral("event_read"),
+                                 { { QStringLiteral("sinceSequence"), sequence - 1 },
+                                   { QStringLiteral("limit"), 1 },
+                                   { QStringLiteral("stacks"), QStringLiteral("full") } })
+                                    .value(QStringLiteral("structuredContent"))
+                                    .toObject()
+                                    .value(QStringLiteral("events"))
+                                    .toArray();
+    ASSERT_EQ(full.size(), 1);
+    const QJsonObject whole = full.at(0).toObject();
+    EXPECT_EQ(whole.value(QStringLiteral("sequence")).toInteger(), sequence);
+    const QString wholeMessage = whole.value(QStringLiteral("message")).toString();
+    EXPECT_FALSE(wholeMessage.contains(QStringLiteral(" frames in ")))
+            << wholeMessage.toStdString();
+    const QJsonArray frames = whole.value(QStringLiteral("data"))
+                                      .toObject()
+                                      .value(QStringLiteral("samples"))
+                                      .toArray()
+                                      .at(0)
+                                      .toObject()
+                                      .value(QStringLiteral("frames"))
+                                      .toArray();
+    EXPECT_GT(frames.size(),
+              folded.at(0)
+                      .toObject()
+                      .value(QStringLiteral("data"))
+                      .toObject()
+                      .value(QStringLiteral("samples"))
+                      .toArray()
+                      .at(0)
+                      .toObject()
+                      .value(QStringLiteral("frames"))
+                      .toArray()
+                      .size());
+    for (const auto &frame : frames) {
+        EXPECT_FALSE(frame.toObject().contains(QStringLiteral("folded")));
+    }
+}
+
+// Design 0196: "stacks" takes true, false or "full", and says so.
+TEST_F(SignalTest, StacksRefusesAnotherWord)
+{
+    const QJsonObject r = call(QStringLiteral("event_read"),
+                               { { QStringLiteral("stacks"), QStringLiteral("yes") } });
+    EXPECT_TRUE(r.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(QJsonDocument(r).toJson().contains(R"(\"stacks\" is true, false or \"full\")"))
+            << QJsonDocument(r).toJson().toStdString();
 }

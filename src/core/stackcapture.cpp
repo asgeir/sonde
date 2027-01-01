@@ -2724,11 +2724,21 @@ QString plainFunctionName(const QString &name)
     return function.left(open < 0 ? function.size() : open).toString() + QStringLiteral("()");
 }
 
-QString formatFrames(const QJsonArray &frames, const QJsonArray &modules, const QString &indent)
+QString formatFrames(const QJsonArray &frames, const QJsonArray &modules, const QString &indent,
+                     const QString &afterFirstFolded)
 {
     QStringList lines;
-    for (const auto &frame : frames)
-        lines << indent + frameLine(frame.toObject(), modules);
+    bool said = afterFirstFolded.isEmpty();
+    for (const auto &frame : frames) {
+        const QJsonObject o = frame.toObject();
+        QString line = indent + frameLine(o, modules);
+        if (!said && o.contains(QStringLiteral("folded"))
+            && !o.contains(QStringLiteral("asBefore"))) {
+            line += afterFirstFolded;
+            said = true;
+        }
+        lines << line;
+    }
     return lines.join(QLatin1Char('\n'));
 }
 

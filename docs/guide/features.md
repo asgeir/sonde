@@ -40,6 +40,8 @@ for [the tour](using.md#the-tour).
 - **A view's rows without a model,** from a rows provider or from what the
   view tells screen readers (`model_read`, `<sonde/itemviews.h>`;
   [views without a model](tools.md#views-without-a-model))
+- **An event's whole call stack,** Qt's frames included, on request (`event_read` with
+  `"stacks": "full"`; [which code did it](tools.md#which-code-did-it))
 - **A long value a part at a time,** or a path into it, in every application,
   a method's cut return value included (`object_inspect` with `property` and `from`;
   [reading a part](tools.md#reading-a-long-value-a-part-at-a-time))

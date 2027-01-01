@@ -25,15 +25,6 @@ engine in plain C++ with Sonde::Embedded.
   the sampler thread and name on another
   ([0190](design/0190-a-stall-soon-after-another-is-sampled.md), D2).
 
-- **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
-  measuring runs on a KDE application, two agents read focus events with `stacks: true`,
-  which named the application's function behind the change, and then attached gdb for
-  the frames between: "11 frames in libQt6Widgets" folded the ones that explained the
-  change. Folding Qt's frames is right for most questions, but here Qt's own frames were
-  the answer. A fix: a way to ask for one event's whole stack, such
-  as `event_read` with `stacks: "full"`, named in the folded line ("11 frames in
-  libQt6Widgets; `stacks: \"full\"` shows them"). Designed in [0196](design/0196-an-events-whole-stack.md).
-
 - **2026-12-31: an input's "Changed" list is too long in a large application.** All three
   agents in 0179's runs called it noise: 100 to 120 lines a click or key in a large
   application, of which the first few mattered. They read the reply's first line and skipped
@@ -101,6 +92,16 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
+  measuring runs on a KDE application, two agents read focus events with `stacks: true`,
+  which named the application's function behind the change, and then attached gdb for
+  the frames between: "11 frames in libQt6Widgets" folded the ones that explained the
+  change. Folding Qt's frames is right for most questions, but here Qt's own frames were
+  the answer. A fix: a way to ask for one event's whole stack, such
+  as `event_read` with `stacks: "full"`, named in the folded line ("11 frames in
+  libQt6Widgets; `stacks: \"full\"` shows them"). Designed in [0196](design/0196-an-events-whole-stack.md).
+  Fixed in "Read an event's whole stack (0196)" (2027-01-01): `"stacks": "full"`, named in the first folded line.
 
 - **2027-01-01: a method returning a `QVariant` shows the variant's debug text.** Checking
   0195 on the widgets demo, `object_invoke {"object": "nameEdit", "method":
