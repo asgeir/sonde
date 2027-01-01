@@ -1186,6 +1186,11 @@ void ThreadPort::handBack(const std::string &reply)
     Detail::portHandedBack(d, reply);
 }
 
+bool ThreadPort::takeControl()
+{
+    return Detail::portTakesControl(d);
+}
+
 // --- Snapshot -------------------------------------------------------------------------------
 
 Snapshot::Snapshot(std::string name, std::string className)

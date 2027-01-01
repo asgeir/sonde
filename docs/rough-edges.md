@@ -16,15 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2027-01-01: an application that draws its own window can't let its user take control
-  back.** From Mote's list: checking its hand-over in its roguelike, Mote's maintainer
-  handed back before reading the agent's message, then wanted their turn again, and there
-  was no way: the agent's turn showed only "Agent working". `Sonde::ThreadPort` has
-  `handBack()` for the user's turn, but nothing for the user to take control during the
-  agent's, as the Qt panel's "Take back" does. A fix, which needs a design: a
-  `ThreadPort::takeControl()`, for a button in the agent's turn; designed in
-  [0186](design/0186-taking-control-without-qt-gui.md).
-
 - **2027-01-01: a port object can't say which properties can be set, nor why a write was
   refused.** From Mote's list: `sonde --app roguelike call object_set
   '{"object":"sight","property":"following","value":0}'` answered that the port refused
@@ -123,6 +114,16 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: an application that draws its own window can't let its user take control
+  back.** From Mote's list: checking its hand-over in its roguelike, Mote's maintainer
+  handed back before reading the agent's message, then wanted their turn again, and there
+  was no way: the agent's turn showed only "Agent working". `Sonde::ThreadPort` has
+  `handBack()` for the user's turn, but nothing for the user to take control during the
+  agent's, as the Qt panel's "Take back" does. A fix, which needs a design: a
+  `ThreadPort::takeControl()`, for a button in the agent's turn; designed in
+  [0186](design/0186-taking-control-without-qt-gui.md). Fixed in "Let the user take
+  control without Qt GUI (0186)" (2027-01-01).
 
 - **2027-01-01: an application that draws its own window isn't told when its user hands
   back.** From Mote's list: its user clicked "Hand back", which calls

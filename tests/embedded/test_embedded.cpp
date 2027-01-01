@@ -1433,6 +1433,7 @@ TEST(Embedded, AHandOverIsShownByTheApplicationThatDrawsItsWindow)
     EXPECT_TRUE(turns.at(0).userHasControl);
     EXPECT_TRUE(turns.at(0).recording);
     EXPECT_EQ(turns.at(0).message, "Show me");
+    EXPECT_FALSE(turns.at(0).tookControl);
 
     // The agent's acting tools wait for their turn.
     out = callWhilePumping(port, frame, name, R"(input_click '{"window":"main","x":10,"y":20}')",
@@ -1487,6 +1488,67 @@ TEST(Embedded, AHandOverIsShownByTheApplicationThatDrawsItsWindow)
                        "agent"),
               std::string::npos)
             << out;
+    server.stop();
+}
+
+TEST(Embedded, TheUserTakesControlWithTheApplicationsOwnButton)
+{
+    // Design 0186: ThreadPort::takeControl(), the Qt panel's "Take back" for an application
+    // that shows the turns in its own UI.
+    const std::string name = socketName("takecontrol");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    Sonde::Surface surface;
+    surface.name = "main";
+    surface.size = [] { return Sonde::SurfaceSize{ 320, 200, 1 }; };
+    surface.input = [](const Sonde::InputEvent &) { return true; };
+    port.addSurface(surface);
+    std::vector<Sonde::PortHandover> turns;
+    port.setHandover([&turns](const Sonde::PortHandover &turn) { turns.push_back(turn); });
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+    // Before any app_handover, in the agent's turn.
+    EXPECT_TRUE(port.takeControl());
+    port.pump();
+    ASSERT_EQ(turns.size(), 1U);
+    EXPECT_TRUE(turns.at(0).userHasControl);
+    EXPECT_FALSE(turns.at(0).recording);
+    EXPECT_TRUE(turns.at(0).tookControl);
+    EXPECT_TRUE(turns.at(0).message.empty());
+    int status = 0;
+    std::string out = callWhilePumping(port, frame, name,
+                                       R"(input_click '{"window":"main","x":10,"y":20}')", &status);
+    EXPECT_NE(status, 0) << out;
+    EXPECT_NE(out.find("they took it back at"), std::string::npos) << out;
+    EXPECT_NE(out.find("in the application"), std::string::npos) << out;
+    out = callWhilePumping(port, frame, name, R"(app_handover '{"to":"user"}')", &status);
+    EXPECT_NE(status, 0) << out;
+    out = callWhilePumping(port, frame, name, R"(event_read '{"sources":["handover"]}')");
+    EXPECT_NE(out.find("The user took control back"), std::string::npos) << out;
+    EXPECT_NE(out.find(R"("to": "user")"), std::string::npos) << out;
+
+    // In the user's turn already.
+    EXPECT_FALSE(port.takeControl());
+    port.handBack("go on");
+    const auto handedBack = std::chrono::steady_clock::now();
+    // The second press of a double click on "Hand back".
+    EXPECT_FALSE(port.takeControl());
+    // The hand-back was queued before this call came, so the agent has the turn.
+    out = callWhilePumping(port, frame, name, R"(input_click '{"window":"main","x":10,"y":20}')",
+                           &status);
+    EXPECT_EQ(status, 0) << out;
+    out = callWhilePumping(port, frame, name, R"(event_read '{"sources":["handover"]}')");
+    EXPECT_NE(out.find(R"(The user handed control to the agent: \"go on\")"), std::string::npos)
+            << out;
+    std::this_thread::sleep_until(handedBack + std::chrono::milliseconds(500));
+    EXPECT_TRUE(port.takeControl());
+    port.handBack();
+
+    // Without a handover function, no turns are shown; past the guard, so that is why.
+    port.setHandover({ });
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    EXPECT_FALSE(port.takeControl());
     server.stop();
 }
 

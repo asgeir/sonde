@@ -256,7 +256,8 @@ for [the tour](using.md#the-tour).
 - **"Show me":** the user's turn recorded as steps
   ([taking turns](tools.md#taking-turns-with-the-user))
 - **Recording and taking turns in a window the application draws,** without
-  Qt GUI (`ThreadPort::reportInput`, `setHandover`;
+  Qt GUI, with the user's own button to take control (`ThreadPort::reportInput`,
+  `setHandover`, `takeControl`;
   [recording what the user does](without-qt.md#recording-what-the-user-does-and-taking-turns))
 - **Feedback on Sonde,** when the user asks for it ([feedback](feedback.md))
 

@@ -17,6 +17,14 @@ documents in [docs/design/](docs/design/README.md) say why.
   [without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns),
   design 0185).
 
+- **`ThreadPort::takeControl()`** lets the user of an application that draws its own
+  window take control in the agent's turn, with a button of the application's own, as
+  the Qt hand-over panel's "Take back" does. The agent's acting tools wait until
+  `handBack()`, the handover function is called with `PortHandover::tookControl` set, and
+  the `handover` event says the user took control back
+  ([without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns),
+  design 0186). From Mote's list.
+
 ### Fixed
 
 - **An application that draws its own window is told when its user hands back:** the

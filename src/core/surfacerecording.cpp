@@ -849,7 +849,14 @@ struct Turns
     std::weak_ptr<PortState> port; ///< The port whose application shows the turns.
     bool userHasControl = false; ///< The user's turn.
     bool show = false; ///< The user's turn is recorded.
+    /// @brief When the user last handed back (ThreadPort::handBack()), for takeControl()'s
+    ///        guard; empty before the first.
+    std::optional<Clock::time_point> handedBackAt;
 };
+
+/// @brief How long after the user hands back a takeControl() is taken for the second click
+///        of a double click and ignored, as the Qt panel's buttons are (design 0084, 0186).
+constexpr std::chrono::milliseconds kTakeControlGuard{ 500 };
 
 /// @brief The turns, made at first use.
 Turns &turns()
@@ -885,7 +892,7 @@ QJsonObject handoverDataSchema()
             { QStringLiteral("call"), QStringLiteral("args") });
     return closedObject(
             { { QStringLiteral("to"),
-                Schema::enumProperty({ QStringLiteral("agent") },
+                Schema::enumProperty({ QStringLiteral("agent"), QStringLiteral("user") },
                                      QStringLiteral("Who has control now.")) },
               { QStringLiteral("reply"),
                 property(JsonType::String,
@@ -1084,6 +1091,23 @@ ToolResult handover(Server &server, const QJsonObject &args)
                                   "600000}; the event has their reply."));
 }
 
+/// @brief The user took control (ThreadPort::takeControl()) at @p since: the agent's acting
+///        tools wait, and the handover event says so. Server's thread.
+void tookControl(Server &server, const QString &since)
+{
+    ServerPrivate::get(&server)->holdTools(
+            actingTools(),
+            QStringLiteral("The user has control: they took it back at %1 in the application. "
+                           "Tools that act on the application are refused until they hand it "
+                           "back. Wait for your turn: event_wait {\"sources\": [\"handover\"]}.")
+                    .arg(since));
+    if (EventSource *source = handoverSource(server)) {
+        source->emitEvent(LogLevel::Notice, QStringLiteral("The user took control back"), { },
+                          QJsonObject{ { QStringLiteral("to"), QStringLiteral("user") },
+                                       { QStringLiteral("reply"), QString() } });
+    }
+}
+
 /// @brief Adds app_handover and the handover source to @p server, unless it has them.
 ///        Server's thread.
 void addHandoverTool(Server &server)
@@ -1228,6 +1252,8 @@ void portHasHandover(const std::shared_ptr<PortState> &port)
 {
     Turns &t = turns();
     const std::scoped_lock lock(t.mutex);
+    if (t.port.lock() != port)
+        t.handedBackAt.reset(); // another port's user handed back
     t.port = port;
     queueHandoverTool(t);
 }
@@ -1236,8 +1262,41 @@ void portHandedBack(const std::shared_ptr<PortState> &port, const std::string &r
 {
     Turns &t = turns();
     const std::scoped_lock lock(t.mutex);
-    if (t.port.lock() == port)
-        queueHandedBack(t, reply, Back::User);
+    if (t.port.lock() != port)
+        return;
+    if (t.userHasControl)
+        t.handedBackAt = Clock::now();
+    queueHandedBack(t, reply, Back::User);
+}
+
+bool portTakesControl(const std::shared_ptr<PortState> &port)
+{
+    Turns &t = turns();
+    {
+        const std::scoped_lock lock(t.mutex);
+        if (!t.server || t.port.lock() != port || t.userHasControl)
+            return false;
+        if (t.handedBackAt && Clock::now() - *t.handedBackAt < kTakeControlGuard)
+            return false;
+        // Before the server hears of it, so app_handover refuses meanwhile; a hand-back
+        // queued after this is handled after it.
+        t.userHasControl = true;
+        t.show = false;
+        QMetaObject::invokeMethod(
+                t.server,
+                [server = QPointer<Server>(t.server),
+                 since = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm"))] {
+                    if (server)
+                        tookControl(*server, since);
+                },
+                Qt::QueuedConnection);
+    }
+    // Not under t.mutex: posting calls the application's wake function.
+    PortHandover turn;
+    turn.userHasControl = true;
+    turn.tookControl = true;
+    (void)tell(port, turn);
+    return true;
 }
 
 void portEnding(const std::shared_ptr<PortState> &port)
