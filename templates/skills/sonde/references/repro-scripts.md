@@ -2,14 +2,14 @@
 
 # Repro scripts
 
-Read this for turning the steps that show a bug into a script the user can run again with `sonde run`, recording one, and stress-testing the UI. Sections of Sonde's guides, as of Sonde 1.32.0.
+Read this for turning the steps that show a bug into a script the user can run again with `sonde run`, recording one, and stress-testing the UI. Sections of Sonde's guides, as of Sonde 1.33.0.
 
 
 A repro script is a bug report that runs: the steps, then a check. Written in
 JavaScript, it is run by `sonde run`, against the application of the current
 project, and exits 0 if the check passed and 4 if it failed (design
-[0035](https://github.com/asgeir/sonde/blob/v1.32.0/docs/design/0035-repro-scripts.md)). [The commit that broke Place
-order](https://github.com/asgeir/sonde/blob/v1.32.0/docs/examples/commit-that-broke.md) writes one and bisects with it.
+[0035](https://github.com/asgeir/sonde/blob/v1.33.0/docs/design/0035-repro-scripts.md)). [The commit that broke Place
+order](https://github.com/asgeir/sonde/blob/v1.33.0/docs/examples/commit-that-broke.md) writes one and bisects with it.
 
 A script is also the way to ask one question of many objects: every label,
 every row, every window. One loop in one process and one session does what
@@ -27,7 +27,7 @@ for (const line of object_tree({ className: "QQuickText", maxNodes: 500 }).text.
 
 `sonde run` finds the application the way `sonde start` does, from the
 project's `.sonde/config.json` ([agent-loop.md, step
-2](https://github.com/asgeir/sonde/blob/v1.32.0/docs/guide/agent-loop.md#2-describe-the-application-to-sonde)); set that up first.
+2](https://github.com/asgeir/sonde/blob/v1.33.0/docs/guide/agent-loop.md#2-describe-the-application-to-sonde)); set that up first.
 
 ```js
 // repro.js
@@ -78,7 +78,7 @@ git bisect run sonde run --bisect repro.js        # finds the commit that broke 
 - **In an editor:** `sonde types > sonde.d.ts` writes declarations of the
   running application's tools and the helpers. With it next to the scripts,
   and a `jsconfig.json` like the
-  [example's](https://github.com/asgeir/sonde/blob/v1.32.0/examples/repro-scripts/jsconfig.json), an editor with a
+  [example's](https://github.com/asgeir/sonde/blob/v1.33.0/examples/repro-scripts/jsconfig.json), an editor with a
   TypeScript service completes tool names and arguments and shows their
   descriptions; `// @ts-check` at the top of a script checks it.
 
@@ -142,7 +142,7 @@ it.
   Qt GUI), the application reports its user's input, and the steps are the
   surface's input tools: clicks on its places or at its pixels, drags, text,
   keys, the wheel and gamepad buttons. See
-  [Recording what the user does](https://github.com/asgeir/sonde/blob/v1.32.0/docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns).
+  [Recording what the user does](https://github.com/asgeir/sonde/blob/v1.33.0/docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns).
 - **How objects are named:** the shortest spec that finds the object and no
   other: `#objectName`, then its text (`QPushButton[text=Save]`), then a
   path below a named ancestor. Qt's own names (`qt_...`) aren't used, nor
@@ -157,7 +157,7 @@ it.
   In a window the application draws, a wait while a key, a gamepad's
   button, a mouse button held still or a stick is held is part of what you did, so it is a real
   `sleep()`, marked "held while recording"
-  ([without-qt.md](https://github.com/asgeir/sonde/blob/v1.32.0/docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns)).
+  ([without-qt.md](https://github.com/asgeir/sonde/blob/v1.33.0/docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns)).
 - **Checks:** Sonde can't know what should be true, so the script ends with
   a `TODO`, and the application's own log lines after the last step as
   commented-out checks to start from.
@@ -176,7 +176,7 @@ A script is a loop away from a stress test: the same flow hundreds of
 times, or random actions, checking after each that nothing went wrong. It
 finds what only shows after many tries, such as a freeze, a warning on the
 fortieth order, a list that keeps getting slower, or a state no one tried.
-[examples/repro-scripts/stress.js](https://github.com/asgeir/sonde/blob/v1.32.0/examples/repro-scripts/stress.js)
+[examples/repro-scripts/stress.js](https://github.com/asgeir/sonde/blob/v1.33.0/examples/repro-scripts/stress.js)
 does both against acme-orders' order form.
 
 **The same flow, many times.** `repeat` places 300 orders with the form's
@@ -237,7 +237,7 @@ sonde run: stress.js: check failed: action 9 of seed 4: input_click on Place ord
 The same seed takes the same actions, so the line it prints runs it again,
 and stops at the same step. Cut the steps down to the ones that matter (a
 valid coupon, then Place order) and you have a repro script like
-[repro.js](https://github.com/asgeir/sonde/blob/v1.32.0/examples/repro-scripts/repro.js). Seed 5 never applies a
+[repro.js](https://github.com/asgeir/sonde/blob/v1.33.0/examples/repro-scripts/repro.js). Seed 5 never applies a
 valid coupon, and every rule holds for its 200 actions.
 
 - **Rules, not expected values.** A random run has no script of what should
@@ -251,7 +251,7 @@ valid coupon, and every rule holds for its 200 actions.
 ## Recordings from testers
 
 A tester can record a bug in a QA build without a terminal, with "Record a
-bug" and the hand-over panel ([Recording bugs in QA builds](https://github.com/asgeir/sonde/blob/v1.32.0/docs/guide/release.md#recording-bugs-in-qa-builds)).
+bug" and the hand-over panel ([Recording bugs in QA builds](https://github.com/asgeir/sonde/blob/v1.33.0/docs/guide/release.md#recording-bugs-in-qa-builds)).
 What arrives is a folder: `repro.js`, `end.png` (how it ended),
 `recording.json`, and any files the application kept with it, such as the
 exercise that was loaded.
