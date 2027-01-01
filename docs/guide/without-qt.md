@@ -171,7 +171,8 @@ object whose values can't all be set names those that can in `settable`, and
 `object_inspect` marks the rest read-only
 ([how a write says no](extending.md#threads-without-an-event-loop)). Which objects to
 make, and what is a value and what a method, is in
-[designing what a port shows](extending.md#designing-what-a-port-shows).
+[designing what a port shows](extending.md#designing-what-a-port-shows); a loop with a
+clock also gives the agent a way to pause it and to run a number of steps.
 
 The example's `clients` object is a table, with a method to drop one
 ([removing, tables and methods](extending.md#removing-tables-and-methods)):
@@ -484,6 +485,13 @@ Clicked at (10, 5) of space 'world', which was (48, 24) in surface 'main': 3 eve
 A drag goes in a straight line on the surface, from its start to its end, whatever they
 are given in.
 
+One window is one surface that takes input. Another way to count on it, such as a
+game's cells, is a space on that surface; another picture of the application, such as the
+whole map or one of the renderer's passes, is a surface for screenshots only (below). Two
+surfaces that take input over one window make the agent choose between them for every
+call, list each place twice, and leave the application to choose which one it reports
+the user's input on.
+
 #### Seeing it, and when it happened
 
 A surface can give its frames to `window_screenshot`. Sonde asks for one in a pump, and a
@@ -673,6 +681,21 @@ The `handover` event carries the reply and, after `show`, the steps:
 The user handed control to the agent: "that one", and showed you 1 step(s):
   input_click({"object":"start"})
 ```
+
+Show the turn as Sonde's own panel does, so the user can tell whose it is:
+
+- **A heading:** "Your turn" for `user` and `show`, "Question for you" for `question`,
+  "Agent working" for `agent`.
+- **The agent's message,** and while `recording`, a line saying that the user's clicks,
+  keys and typing are recorded for the agent.
+- **In the user's turn,** a reply and a "Hand back" button; **in the agent's,** a "Take
+  control" button. Show the agent's turn too, until `closed`, or the user can't tell that
+  the agent has it, nor take it back.
+- **Leave the panel's own input out of `reportInput()`:** a click on it, or a key or text
+  while its reply is being typed. Otherwise a recording of "show me" ends with the reply
+  typed as keys and a click on "Hand back", which replay into the application where the
+  panel no longer is. If the panel takes the keyboard focus, give it back when the user's
+  turn ends, or the application's own keys stop working.
 
 If the port ends during the user's turn, control goes back to the agent, and the event
 says the thread ended. `setHandover({})` stops showing turns: a user's turn goes back to

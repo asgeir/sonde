@@ -30,7 +30,8 @@ class SnapshotState;
 /// std::uint64_t included), and from C strings and std::string_view, without the ambiguity a
 /// bare std::variant has with an int. An unsigned value above INT64_MAX is held as its
 /// decimal string, so that it is shown exactly (design 0102). For more than one, such as a
-/// method's result and a reason, see Values and PortMethod::callForValues.
+/// point's x and y or a method's result and a reason, see Values and
+/// PortMethod::callForValues.
 class SONDE_CORE_EXPORT Value
 {
 public:
@@ -118,8 +119,9 @@ struct PortMethod
     ///        throw a std::exception: its what() is the tool's error. To return several values
     ///        by name, a record, set callForValues instead.
     std::function<Value(const Values &arguments)> call = { };
-    /// @brief Instead of call(), for a method with more than one thing to say, such as a
-    ///        result and a reason (`{ { "ok", false }, { "error", why } }`): returns them by
+    /// @brief Instead of call(), for a method that gives more than one value, such as a
+    ///        point's x and y, or a result and a reason
+    ///        (`{ { "ok", false }, { "error", why } }`): returns them by
     ///        name, which object_invoke shows as a map (design 0160). A throw still fails
     ///        the call, for a method that couldn't run. If both are set, Sonde calls this.
     std::function<Values(const Values &arguments)> callForValues = { };
