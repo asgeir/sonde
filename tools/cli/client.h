@@ -114,7 +114,8 @@ private:
     /// @brief Starts a session, and remembers it.
     QByteArray newSession();
 
-    /// @brief Fails if the server is another build's copy than the expected one.
+    /// @brief Fails if the server is another build's copy than the expected one; at the
+    ///        default URL, says on standard error which application answered (design 0197).
     void checkExecutable(const QByteArray &session);
     /// @brief For a refusal: whether the application crashed (design 0139), and at the
     ///        default URL, where `sonde` looked and the local sockets it found (design 0136).

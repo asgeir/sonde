@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Name the application on the default port (0197)" (2027-01-01) |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
 | **Related** | [0018](0018-endpoints-per-checkout.md) (endpoints per checkout), [0109](0109-a-project-with-only-a-socket.md) (`sonde` checks the copy it calls), [0132](0132-whose-copy-the-agent-drives.md) (whose copy the agent drives), [0136](0136-pointing-to-the-local-socket.md) (where `sonde` looked), [rough edges](../rough-edges.md#open) (2027-01-01) |
@@ -125,6 +126,20 @@ The rough edge's entry moves to "Fixed" with the implementing commit. The note i
 in [using.md](../guide/using.md), where the default is, and the skill's line on checking
 the copy ([0132](0132-whose-copy-the-agent-drives.md)) says that `sonde` names it on the
 default port.
+
+## Implementation notes
+
+In "Name the application on the default port (0197)" (2027-01-01):
+
+- **The note is described in [agent-loop.md](../guide/agent-loop.md#3-choose-how-the-agent-connects),**
+  beside what `sonde` says when it finds no server there, rather than in using.md, whose
+  example sets `SONDE_URL` and so never sees it.
+- **The skill's line is as it was.** Its wording was measured in
+  [0132](0132-whose-copy-the-agent-drives.md); the note puts the executable in front of the
+  agent without a call, and the line's comparison applies to it as it does to `app_info`'s.
+- **The test stands a port of its own in for the default,** which another copy on the
+  machine may hold, as 0136's test does: a client made as the default's is, at an HTTP
+  server in the test.
 
 ## Alternatives considered
 

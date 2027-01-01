@@ -776,7 +776,8 @@ QByteArray Client::newSession()
     post({ { QStringLiteral("jsonrpc"), QStringLiteral("2.0") },
            { QStringLiteral("method"), QStringLiteral("notifications/initialized") } },
          init.session);
-    if (m_expectedExecutable && !m_expectedExecutable->isEmpty())
+    // On the default URL, whatever answers may be anyone's: say whose it is (design 0197).
+    if (m_defaultUrl || (m_expectedExecutable && !m_expectedExecutable->isEmpty()))
         checkExecutable(init.session);
     QFile f(sessionFile());
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text,
@@ -804,14 +805,24 @@ void Client::checkExecutable(const QByteArray &session)
     const QJsonObject params{ { QStringLiteral("name"), QStringLiteral("app_info") },
                               { QStringLiteral("arguments"), QJsonObject() } };
     const Answer answer = post(rpc(requestId(), QStringLiteral("tools/call"), params), session);
-    const QString found = answer.body.value_or(QJsonValue())
-                                  .toObject()
-                                  .value(QStringLiteral("result"))
-                                  .toObject()
-                                  .value(QStringLiteral("structuredContent"))
-                                  .toObject()
-                                  .value(QStringLiteral("executable"))
-                                  .toString();
+    const QJsonObject info = answer.body.value_or(QJsonValue())
+                                     .toObject()
+                                     .value(QStringLiteral("result"))
+                                     .toObject()
+                                     .value(QStringLiteral("structuredContent"))
+                                     .toObject();
+    const QString found = info.value(QStringLiteral("executable")).toString();
+    if (m_defaultUrl) {
+        QString who = QStringLiteral("an application without app_info");
+        if (!found.isEmpty()) {
+            who = found;
+            if (const qint64 pid = info.value(QStringLiteral("pid")).toInteger(); pid > 0)
+                who += QStringLiteral(" (pid %1)").arg(pid);
+        }
+        printError(QStringLiteral("sonde: nothing configured here, so the default %1: %2")
+                           .arg(m_url, who));
+        return;
+    }
     const QString expected = m_expectedExecutable.value_or(QString());
     if (answer.status == 200 && !found.isEmpty() && found != expected) {
         fail(QStringLiteral("%1 is %2, not this checkout's %3. Run `sonde endpoint` to find "
