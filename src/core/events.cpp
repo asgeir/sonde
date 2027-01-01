@@ -796,23 +796,23 @@ Detail::InputEvents::Report Detail::InputEvents::report() const
 
 namespace {
 
-/// @brief See InputEvents::setStallWaitForTests().
-std::atomic<bool> &stallWait()
+/// @brief See InputEvents::stallWaitPolls().
+std::atomic<quint64> &stallPolls()
 {
-    static std::atomic<bool> on{ true };
-    return on;
+    static std::atomic<quint64> polls{ 0 };
+    return polls;
 }
 
 } // namespace
 
-void Detail::InputEvents::setStallWaitForTests(bool on)
+quint64 Detail::InputEvents::stallWaitPolls()
 {
-    stallWait() = on;
+    return stallPolls();
 }
 
-bool Detail::InputEvents::stallWaitOn()
+void Detail::InputEvents::countStallWaitPoll()
 {
-    return stallWait();
+    ++stallPolls();
 }
 
 QList<StallEventSourcePrivate::OwedStall> Detail::InputEvents::owedSince() const
@@ -836,7 +836,7 @@ bool Detail::InputEvents::stallOwed() const
 
 void Detail::InputEvents::whenNoStallOwed(const ToolCall &call, std::function<void()> done) const
 {
-    if (!stallWaitOn() || !stallOwed()) {
+    if (!stallOwed()) {
         done();
         return;
     }
@@ -851,12 +851,15 @@ void Detail::InputEvents::whenNoStallOwed(const ToolCall &call, std::function<vo
     *poll = [events = *this, context, waited, done = std::move(done),
              self = std::weak_ptr<std::function<void()>>(poll)] {
         if (events.stallOwed() && waited.elapsed() < kStallWaitMs) {
-            if (const auto again = self.lock())
+            if (const auto again = self.lock()) {
+                countStallWaitPoll();
                 QTimer::singleShot(kStallPollMs, context, [again] { (*again)(); });
+            }
             return;
         }
         done();
     };
+    countStallWaitPoll();
     QTimer::singleShot(kStallPollMs, context, [poll] { (*poll)(); });
 }
 

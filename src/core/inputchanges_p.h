@@ -135,10 +135,12 @@ public:
     ///        if @p call ends first. On the server's thread.
     void whenNoStallOwed(const ToolCall &call, std::function<void()> done) const;
 
-    /// @brief Tests only: whether replies wait for a stall still owed; on by default.
-    static void setStallWaitForTests(bool on);
-    /// @brief Whether replies wait for a stall still owed (setStallWaitForTests()).
-    static bool stallWaitOn();
+    /// @brief How many polls replies have made, in this process, because a stall's event
+    ///        was owed: each one is kStallPollMs more. For tests, which count polls rather
+    ///        than time a reply (design 0189).
+    static quint64 stallWaitPolls();
+    /// @brief Counts a poll made because a stall's event was owed (stallWaitPolls()).
+    static void countStallWaitPoll();
 
 private:
     /// @brief The stalls owed that ended since the record.
