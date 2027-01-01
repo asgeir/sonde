@@ -40,7 +40,7 @@ engine in plain C++ with Sonde::Embedded.
   shared, and Qt clients that aren't Sonde's look in `$TMPDIR`. A fix for users: `sonde
   start` and `sonde endpoint` warn when a `"local"` with `{instance}` would be too long
   with the longest key, naming how many characters to cut, before it fails in another
-  checkout.
+  checkout. Designed in [0191](design/0191-a-local-name-too-long-for-some-checkouts.md).
 
 - **2027-01-01: a `Value` can't hold a list or a record.** From [the Mote case
   study](research/mote-port-interface-2027-01.md), which read Mote's

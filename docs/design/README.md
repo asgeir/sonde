@@ -203,6 +203,7 @@ supersedes it.
 | [0188](0188-sonde-marks-takes-an-apps-name.md) | sonde marks takes an app's name | Implemented | 2027-01-01 |
 | [0189](0189-a-stall-in-the-reply-of-the-input-that-caused-it.md) | A stall in the reply of the input that caused it | Implemented | 2027-01-01 |
 | [0190](0190-a-stall-soon-after-another-is-sampled.md) | A stall soon after another is sampled | Implemented | 2027-01-01 |
+| [0191](0191-a-local-name-too-long-for-some-checkouts.md) | A local name too long for some checkouts | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
