@@ -32,16 +32,6 @@ engine in plain C++ with Sonde::Embedded.
   `input_click` on the menu's own entry, `QAction[text=&Tour]`, then on the action. A fix:
   the refusal names the entry that opens the action's menu, as an object spec to click.
 
-- **2027-01-01: the sampler misses a stall that follows soon after another.** Found
-  writing 0189's tests: a click that blocked the main thread for 400 ms, less than a
-  second after a stall the sampler had sampled, got a `stalls` event with no stack
-  samples. Once the sampler has taken a sample of a stall, it sleeps until the next is due,
-  a second later (`StackSampler::run()`), and the ticks don't wake it: a stall that begins
-  meanwhile is first sampled, if it still lasts, when that sleep ends. A fix: `tick()`
-  wakes the sampler when it ends a stall, which is rare, so the ticks stay cheap; the
-  sampler then works out the new stall's first sample, due a threshold after its start;
-  designed in [0190](design/0190-a-stall-soon-after-another-is-sampled.md).
-
 - **2027-01-01: a local name with `{instance}` fits in one checkout and not in another.**
   The smoke test's "plain-server apps" checks failed every time in the worktree
   `.claude/worktrees/port-guide-proposals` on macOS, in the pre-push hook: "cannot listen
@@ -198,6 +188,17 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: the sampler misses a stall that follows soon after another.** Found
+  writing 0189's tests: a click that blocked the main thread for 400 ms, less than a
+  second after a stall the sampler had sampled, got a `stalls` event with no stack
+  samples. Once the sampler has taken a sample of a stall, it sleeps until the next is due,
+  a second later (`StackSampler::run()`), and the ticks don't wake it: a stall that begins
+  meanwhile is first sampled, if it still lasts, when that sleep ends. A fix: `tick()`
+  wakes the sampler when it ends a stall, which is rare, so the ticks stay cheap; the
+  sampler then works out the new stall's first sample, due a threshold after its start;
+  designed in [0190](design/0190-a-stall-soon-after-another-is-sampled.md). Fixed in
+  "Sample a stall soon after another (0190)" (2027-01-01).
 
 - **2027-01-01: a stall a click caused can be missing from every input's reply.** Found
   while fixing a flaky `InputLogged` test: a button whose `clicked` blocks the main
