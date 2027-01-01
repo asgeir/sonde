@@ -198,6 +198,9 @@ for [the tour](using.md#the-tour).
   in its own spaces such as world cells, or at places it names; with its frames for
   `window_screenshot`, and its clock in each reply; one without input is for
   screenshots only ([Sonde::Surface](without-qt.md#input-for-a-window-you-draw-sondesurface))
+- **Which of a port object's values can be set,** and why a write was refused
+  (`PortObject::settable`;
+  [thread ports](extending.md#threads-without-an-event-loop))
 - **What a port object, method or surface is for,** in a line of the application's own
   beside each (`description`; [tables and methods](extending.md#removing-tables-and-methods),
   [aiming in the game's own terms](without-qt.md#aiming-in-the-games-own-terms))

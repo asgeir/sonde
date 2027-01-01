@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
+| **Implemented in** | "Let a port object say which values can be set (0187)" (2027-01-01) |
 | **Related** | [0062](0062-threads-without-an-event-loop.md) (thread ports), [0102](0102-what-the-non-qt-api-lacks.md) (port objects and methods), [0165](0165-a-stand-ins-own-values.md) (a stand-in's own values), [0181](0181-what-an-object-is-for.md) (what an object is for) |
 
 ## Summary
@@ -155,7 +156,15 @@ would still offer to edit them.
 
 ## Implementation notes
 
-None yet.
+"Let a port object say which values can be set (0187)" (2027-01-01):
+
+- The refusals name the object as Sonde's other messages do, by its id, class and name:
+  "@0x... Sight#sight.following is read-only: it can set range", and "@0x... Sight#sight
+  couldn't set 'range': it takes a number from 0 to 20".
+- `without-qt.md`'s example keeps its brace-initialised object, which would need every
+  member before `settable` to give one; a sentence after it points to the list instead.
+- The core test's throw is checked only where the tests are built with exceptions, as the
+  method tests' are.
 
 ## Open questions
 
