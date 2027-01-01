@@ -25,7 +25,8 @@ engine in plain C++ with Sonde::Embedded.
   anyone's: nothing says whose application answered. A fix: with no URL,
   `SONDE_URL`, `SONDE_LOCAL` or configuration, say in each reply which application
   answered (its executable and pid, from `app_info`), or refuse the default port unless
-  `--url` names it; a change to how `sonde` picks its server, so a design of its own.
+  `--url` names it; a change to how `sonde` picks its server, so a design of its own:
+  [0197](design/0197-naming-the-application-on-the-default-port.md).
 
 - **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
   Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread
