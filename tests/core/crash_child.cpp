@@ -31,9 +31,9 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <csetjmp>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -51,11 +51,29 @@
 #  include <execinfo.h>
 #endif
 
-// What breaks its own stack can't be instrumented by a sanitizer.
+/// @def SONDE_NOT_INSTRUMENTED
+/// @brief What breaks its own stack can't be instrumented by a sanitizer.
 #if defined(__clang__) || defined(__GNUC__)
 #  define SONDE_NOT_INSTRUMENTED __attribute__((no_sanitize("address", "thread", "undefined")))
 #else
 #  define SONDE_NOT_INSTRUMENTED
+#endif
+
+/// @def SONDE_OUTSIDE_SANITIZER
+/// @brief Code in which a sanitizer's runtime is never entered, not even for an atomic or the
+///        function's entry, as it is under Clang's no_sanitize: Clang's attribute for that, or
+///        else no_sanitize.
+#if defined(__has_attribute)
+#  if __has_attribute(disable_sanitizer_instrumentation)
+#    define SONDE_OUTSIDE_SANITIZER __attribute__((disable_sanitizer_instrumentation))
+#  endif
+#endif
+#if !defined(SONDE_OUTSIDE_SANITIZER)
+#  if defined(__clang__) || defined(__GNUC__)
+#    define SONDE_OUTSIDE_SANITIZER __attribute__((no_sanitize("address", "thread", "undefined")))
+#  else
+#    define SONDE_OUTSIDE_SANITIZER
+#  endif
 #endif
 
 namespace {
@@ -126,30 +144,48 @@ void sendTheSignal()
     QTimer::singleShot(200, qApp, [] { QCoreApplication::exit(0); });
 }
 
-/// @brief Set once the main thread has taken its page fault, for sendWhileBusy().
-std::atomic<bool> g_faulted{ false }; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+/// @brief Set once the main thread has taken its page fault, for sendWhileBusy(). A plain bool
+///        with the compiler's atomic built-ins: std::atomic's functions may be called, and
+///        instrumented, where faultAndSpin() must call nothing.
+bool g_faulted = false; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+/// @brief Set once the signal is sent to the main thread, for sendWhileBusy(); as g_faulted.
+bool g_sent = false; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+/// @brief Takes a page fault on @p page, says so in g_faulted, and runs on in its own code until
+///        the signal is sent, and some time after. It calls nothing, and no sanitizer instruments
+///        it, not even its atomics: under ThreadSanitizer the signal would otherwise come while
+///        the thread is in TSan's runtime, holding its lock (as in its clock_gettime()), and the
+///        handler's first atomic would wait for that lock for ever.
+SONDE_OUTSIDE_SANITIZER void faultAndSpin(volatile char *page)
+{
+    page[0] = 1; // the fault: the last time this thread enters the kernel before the signal
+    __atomic_store_n(&g_faulted, true, __ATOMIC_SEQ_CST);
+    while (!__atomic_load_n(&g_sent, __ATOMIC_SEQ_CST)) { }
+    // The signal is pending, and comes at the next interrupt: a second or so of turns, counted,
+    // as reading the clock is a call, is far longer than that.
+    constexpr std::uint64_t kTurns = 1'000'000'000;
+    for (volatile std::uint64_t turn = 0; turn < kTurns; turn = turn + 1) { }
+}
 
 /// @brief Sends the main thread SIGSEGV from another thread while it runs on in its own code,
 ///        with a page fault the last thing that took it into the kernel, as when another
 ///        process sends it to a busy application. Exits normally if the signal doesn't end it.
 void sendWhileBusy()
 {
-    g_faulted.store(false);
+    __atomic_store_n(&g_faulted, false, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&g_sent, false, __ATOMIC_SEQ_CST);
     const pthread_t main = ::pthread_self();
     std::thread sender([main] {
-        while (!g_faulted.load())
+        while (!__atomic_load_n(&g_faulted, __ATOMIC_SEQ_CST))
             std::this_thread::yield();
         (void)::pthread_kill(main, SIGSEGV);
+        __atomic_store_n(&g_sent, true, __ATOMIC_SEQ_CST);
     });
     sender.detach();
     constexpr std::size_t kSize = 16384;
-    auto *const page = static_cast<volatile char *>(
-            ::mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0));
-    page[0] = 1; // the fault: the last time this thread enters the kernel before the signal
-    g_faulted.store(true);
-    // No system call from here: the clock is read in user space.
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (std::chrono::steady_clock::now() < until) { }
+    faultAndSpin(static_cast<volatile char *>(
+            ::mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)));
     std::_Exit(0);
 }
 

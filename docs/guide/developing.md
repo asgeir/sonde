@@ -418,6 +418,13 @@ Add a new test file to the `sonde_add_test(...)` list in
   for i in 1 2 3 4 5 6 7 8; do sh -c 'yes >/dev/null & p=$!; sleep 120; kill $p' & done
   ```
 
+- **A test that sends a thread SIGSEGV must keep that thread out of
+  ThreadSanitizer's runtime.** TSan calls the handler for SIGSEGV at once,
+  wherever the thread is, even inside its own runtime holding its lock: in an
+  intercepted `clock_gettime()`, say. The crash record's handler then waits
+  for that lock at its first atomic, for ever. See `faultAndSpin()` in
+  `tests/core/crash_child.cpp`, which calls nothing and isn't instrumented.
+
 - **Give `gtest_discover_tests` no list in `PROPERTIES`.** CMake before 4.4
   splits a value such as `ENVIRONMENT "A=1;B=1"` into separate arguments of
   `set_tests_properties`, which loses `B` and every property after it, with
