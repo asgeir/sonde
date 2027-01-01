@@ -37,6 +37,7 @@ engine in plain C++ with Sonde::Embedded.
   a value can't. A fix needs a design: adding alternatives to `Value::Variant` would break
   code that visits it exhaustively, which 1.x can't, so a new accessor or a `Values` value
   is the likelier shape.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
 
 - **2027-01-01: a port method's arguments have names but no kinds.** From the Mote case
   study, as above. `PortMethod` has `arguments`, a list of names, and `object_inspect`
@@ -47,6 +48,7 @@ engine in plain C++ with Sonde::Embedded.
   kinds (whole number, number, string, one of a list) that `object_inspect` shows and
   Sonde checks before the call. MCP's tool `inputSchema`, which is JSON Schema, is the
   prior art to check.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
 
 - **2027-01-01: a port object has one table.** From the Mote case study, as above.
   `PortObject::rows` is one function. Mote's `sound` object lists the sounds playing as
@@ -54,6 +56,7 @@ engine in plain C++ with Sonde::Embedded.
   [Designing what a port shows](guide/extending.md#designing-what-a-port-shows) now says a
   second list is a second object. A fix, if that proves not enough: named tables on one
   object.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
 
 - **2027-01-01: a port object's rows take no parameter.** From the Mote case study, as
   above. `rows(first, count)` takes only the page. Mote's `saves` lists the files of one
@@ -62,6 +65,7 @@ engine in plain C++ with Sonde::Embedded.
   return rows instead, as a method can't return a list (the first entry). A fix: rows for
   a method's result, or a filter argument that `model_read` passes to `rows`; either needs
   a design.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
 
 - **2027-01-01: `addSurface()` returns no handle.** From the Mote case study, as above.
   `addObject()` returns a `PortObjectId` for `removeObject()`, but surfaces are removed by
@@ -69,6 +73,7 @@ engine in plain C++ with Sonde::Embedded.
   (1992–2018) leaves out `render.cloud`, added at 1914, whose frame function keeps a
   reference to the renderer after the window goes. A fix: `addSurface()` returns an id, as
   `addObject()` does, for a `removeSurface(id)` beside the one by name.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
 
 - **2027-01-01: a port method can't say it only reads.** From the Mote case study, as
   above. Mote's `world_debug` has `material_at` and `spawn_circle` side by side, and
@@ -76,12 +81,14 @@ engine in plain C++ with Sonde::Embedded.
   means only to look can't tell which is which without reading every description. MCP's
   `readOnlyHint` is per tool, not per method of an object. A fix: an optional flag on
   `PortMethod` that `object_inspect` shows. Low priority.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
 
 - **2027-01-01: `object_set` sets one value at a time.** From the Mote case study, as
   above. A colour split into channels (the first entry) is set with three calls, and
   frames may be drawn between them in colours nobody chose. A record value would settle
   it; so would an `object_set` that takes several values, written in one pump. Low
   priority.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
 
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,

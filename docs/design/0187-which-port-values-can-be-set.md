@@ -5,6 +5,7 @@
 | **Status** | Implemented |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
+| **Updated by** | [0192](0192-what-a-ports-values-and-methods-can-say.md) (what a port's values and methods can say) |
 | **Implemented in** | "Let a port object say which values can be set (0187)" (2027-01-01) |
 | **Related** | [0062](0062-threads-without-an-event-loop.md) (thread ports), [0102](0102-what-the-non-qt-api-lacks.md) (port objects and methods), [0165](0165-a-stand-ins-own-values.md) (a stand-in's own values), [0181](0181-what-an-object-is-for.md) (what an object is for) |
 
