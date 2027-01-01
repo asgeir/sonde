@@ -10,6 +10,7 @@
 /// as JavaScript; the library only describes them.
 
 #include "handover_p.h"
+#include "eventfilters_p.h"
 #include "inputtools_p.h"
 #include "objectspec_p.h"
 #include "server_p.h"
@@ -142,7 +143,7 @@ public:
         m_lastStepAt = 0;
         snapshot();
         connectActions();
-        QCoreApplication::instance()->installEventFilter(this);
+        Detail::installSondesEventFilter(QCoreApplication::instance(), this);
         return QJsonObject{ { QStringLiteral("recording"), true } };
     }
 

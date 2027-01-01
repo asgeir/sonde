@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "List an object's event filters (0194)" (2027-01-01) |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
 | **Related** | [0059](0059-objects-on-worker-threads.md) (objects on worker threads), [0103](0103-slots-in-signal-traces.md) (Qt's private layout, mirrored and checked), [0156](0156-app-info-without-a-gui.md) (app_info), [rough edges](../rough-edges.md#open) (2026-12-31) |
@@ -156,7 +157,28 @@ Assuming the recommendations.
 
 ## Implementation notes
 
-None yet.
+In "List an object's event filters (0194)" (2027-01-01):
+
+- **Sonde's own filters are told apart by a registry, not their class** (D3). Most of
+  them have no `Q_OBJECT`, so their meta-object says `QObject`, and Sonde doesn't rely on
+  RTTI. Each is installed with `Detail::installSondesEventFilter()`, which records it until
+  it is destroyed; the eleven places that installed one now call it.
+- **The map is two offsets,** `kExtraDataOffset` (`sizeof(QObjectData)`) and
+  `kEventFiltersOffset` (three `QList`s), beside design 0125's, and the list is read as the
+  `QList<QPointer<QObject>>` Qt made there. Its test sits with 0125's in
+  `tests/core/test_connectionslayout.cpp`.
+- **The probe also checks that a new object has no extra data,** so a wrong offset is
+  caught before it is read through.
+- **An object with only Sonde's filters** gets "event filters: only Sonde's own (3)", so the
+  application object's line doesn't vanish; `app_info` then has only `sondeEventFilters`.
+- **`object_inspect` of another thread's object** reads the list there, and describes the
+  filters with `briefOnAnyThread()`, as its parent.
+- **`app_info`'s description** had to fit the budget: "Name/version, pid, Qt version,
+  endpoints, event filters; GUI: platform, screens, focus, a modal window." The
+  repro-scripts example's `sonde.d.ts` is written again.
+- **Checked through Sonde** on the widgets demo: the history list's viewport has Qt's
+  `QAbstractScrollAreaFilter`, the combo box's popup view its container, and the main
+  window filters from its size grip and menu bar; `app_info` counted 3 of Sonde's.
 
 ## Alternatives considered
 

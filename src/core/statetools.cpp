@@ -3,6 +3,7 @@
 ///        state; app_info and app_status.
 
 #include "extravalues_p.h"
+#include "eventfilters_p.h"
 #include "jsvalues_p.h"
 #include "freeze_p.h"
 #include "instance_p.h"
@@ -1105,6 +1106,26 @@ ToolResult appInfo(const Server &server, ToolProfile profile)
         // What this session may do (design 0081).
         { QStringLiteral("profile"), toolProfileName(profile) },
     };
+    // The application object's filters see every event of its thread (design 0194).
+    if (const QCoreApplication *app = QCoreApplication::instance();
+        app && Detail::eventFiltersProblem().isEmpty()) {
+        QJsonArray filters;
+        int sondes = 0;
+        for (const QObject *filter : Detail::eventFiltersOf(app)) {
+            if (Detail::isSondesEventFilter(filter)) {
+                ++sondes;
+                continue;
+            }
+            filters.append(
+                    QJsonObject{ { QStringLiteral("object"), ObjectTree::idFor(filter) },
+                                 { QStringLiteral("class"),
+                                   QString::fromLatin1(filter->metaObject()->className()) } });
+        }
+        if (!filters.isEmpty())
+            info.insert(QStringLiteral("eventFilters"), filters);
+        if (sondes > 0)
+            info.insert(QStringLiteral("sondeEventFilters"), sondes);
+    }
     if (const auto &more = ServerPrivate::get(&server)->moreAppInfo)
         more(info);
     return ToolResult::structured(info);
@@ -1659,8 +1680,8 @@ void ServerPrivate::installAppInfo(Server &server)
     def.profile = ToolProfile::Monitor;
     def.title = QStringLiteral("Application info");
     def.description =
-            QStringLiteral("Name/version, pid, Qt version, endpoints; with a GUI, also platform, "
-                           "screens, focus, a modal window.");
+            QStringLiteral("Name/version, pid, Qt version, endpoints, event filters; GUI: "
+                           "platform, screens, focus, a modal window.");
     def.inputSchema = Schema::object({ });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addAsyncTool(

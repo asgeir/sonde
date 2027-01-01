@@ -2,6 +2,7 @@
 /// @brief The `windows` event source, and signal_watch's `visibility` (design 0151).
 
 #include "windoweventsource_p.h"
+#include "eventfilters_p.h"
 
 #include "eventsource_p.h"
 
@@ -161,7 +162,7 @@ WindowEventSource::WindowEventSource(QObject *parent)
     Detail::setEventDataSchema(this, dataSchema());
     sources().append(this);
     if (QCoreApplication *app = QCoreApplication::instance())
-        app->installEventFilter(this);
+        Detail::installSondesEventFilter(app, this);
     noteVisibleWindows();
 }
 

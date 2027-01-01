@@ -10,6 +10,7 @@
 // them, which keeps them stable across Qt 6 releases.
 
 #include "inputtools_p.h"
+#include "eventfilters_p.h"
 #include "shownactions_p.h"
 #include "clickpoint_p.h"
 #include "dragguard_p.h"
@@ -1132,7 +1133,7 @@ QString receiverText(const QObject *receiver)
 class DragWatch : public QObject
 {
 public:
-    DragWatch() { QCoreApplication::instance()->installEventFilter(this); }
+    DragWatch() { Detail::installSondesEventFilter(QCoreApplication::instance(), this); }
     ~DragWatch() override
     {
         if (QCoreApplication *app = QCoreApplication::instance())

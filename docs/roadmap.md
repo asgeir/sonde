@@ -11,10 +11,6 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **An object's event filters**
-  ([0194](design/0194-an-objects-event-filters.md)): in `object_inspect`, and the
-  application's in `app_info`, read through a mirrored layout of Qt's private data.
-
 ## Next
 
 - **The tour with an agent as the user, phase 2**

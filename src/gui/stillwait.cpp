@@ -4,6 +4,7 @@
 ///        the input tools settle by, and says what arrived and where it went.
 
 #include "inputtools_p.h"
+#include "eventfilters_p.h"
 
 #include <sonde/guiintegration.h>
 #include <sonde/objecttree.h>
@@ -180,7 +181,7 @@ public:
         m_settle.setSingleShot(true);
         m_settle.setTimerType(Qt::PreciseTimer);
         connect(&m_settle, &QTimer::timeout, this, [this] { settled(); });
-        QCoreApplication::instance()->installEventFilter(this);
+        Detail::installSondesEventFilter(QCoreApplication::instance(), this);
         QTimer::singleShot(m_timeoutMs, this, [this] { finish(false); });
         restartSettle();
     }

@@ -2,6 +2,7 @@
 /// @brief The `focus` event source (design 0053).
 
 #include "focuseventsource_p.h"
+#include "eventfilters_p.h"
 
 #include "eventsource_p.h"
 
@@ -79,7 +80,7 @@ FocusEventSource::FocusEventSource(QObject *parent)
     Detail::setEventDataSchema(this, dataSchema());
     sources().append(this);
     if (auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance())) {
-        app->installEventFilter(this);
+        Detail::installSondesEventFilter(app, this);
         connect(app, &QGuiApplication::focusObjectChanged, this,
                 [this] { mayHaveChanged(m_reason); });
         connect(app, &QGuiApplication::focusWindowChanged, this,

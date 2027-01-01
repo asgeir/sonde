@@ -2,6 +2,7 @@
 // Qt's private headers are installed (Qt6::CorePrivate); CI builds it.
 
 #include "connections_p.h"
+#include "eventfilters_p.h"
 
 #include <QtCore/private/qmetaobject_p.h>
 #include <QtCore/private/qobject_p_p.h>
@@ -49,6 +50,20 @@ TEST(ConnectionsLayout, QObjectPrivatesFieldsAreWhereSondeReadsThem)
     const QObjectPrivate *d = QObjectPrivate::get(&object);
     EXPECT_EQ(offsetIn(d, &d->threadData), Sonde::Detail::kThreadDataOffset);
     EXPECT_EQ(offsetIn(d, &d->connections), Sonde::Detail::kConnectionsOffset);
+}
+
+// Design 0194: the extra data and its event filters are where Sonde reads them.
+TEST(ConnectionsLayout, TheEventFiltersAreWhereSondeReadsThem)
+{
+    QObject object;
+    QObject filter;
+    object.installEventFilter(&filter);
+    const QObjectPrivate *d = QObjectPrivate::get(&object);
+    EXPECT_EQ(offsetIn(d, static_cast<const void *>(&d->extraData)),
+              Sonde::Detail::kExtraDataOffset);
+    ASSERT_NE(d->extraData, nullptr);
+    EXPECT_EQ(offsetIn(d->extraData, &d->extraData->eventFilters),
+              Sonde::Detail::kEventFiltersOffset);
 }
 
 TEST(ConnectionsLayout, AConnectionsFieldsAreWhereSondeReadsThem)

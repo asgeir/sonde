@@ -3,6 +3,7 @@
 ///        (design 0021), and the slots each signal ran (design 0103), for traces and watches.
 
 #include "objectnames_p.h"
+#include "eventfilters_p.h"
 #include "server_p.h"
 #include "connections_p.h"
 #include "signalcapture_p.h"
@@ -1893,7 +1894,7 @@ TraceHandler::TraceHandler(Trace *trace, QObject *sender, int depth, QList<QMeta
         }
     }
     m_senderThread = sender->thread();
-    sender->installEventFilter(this);
+    Detail::installSondesEventFilter(sender, this);
 }
 
 int TraceHandler::qt_metacall(QMetaObject::Call call, int id, void **argv)

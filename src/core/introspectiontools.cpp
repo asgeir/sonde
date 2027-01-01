@@ -2,6 +2,7 @@
 /// @brief The object_tree / object_inspect / object_set / object_invoke tools.
 
 #include "inputchanges_p.h"
+#include "eventfilters_p.h"
 #include "connections_p.h"
 #include "jsvalues_p.h"
 #include "modelargs_p.h"
@@ -951,6 +952,12 @@ ToolResult inspectHere(QObject *o, const QJsonObject &args)
         out << QStringLiteral("stands below: ") + describe(owner);
     }
     out << QStringLiteral("children: %1").arg(children(o).size());
+    // Read here, on the object's thread (design 0194).
+    if (const QString filters =
+                Detail::eventFiltersLine(o, [](const QObject *f) { return describeBrief(f); });
+        !filters.isEmpty()) {
+        out << filters;
+    }
     out << inspectLines(o);
     return ToolResult::text(inspectBody(o, args, out).join(QLatin1Char('\n')));
 }
@@ -1354,6 +1361,10 @@ void objectInspect(const ToolCall &call, const Server &server)
             if (const QObject *p = o->parent())
                 out << QStringLiteral("parent: ") + briefOnAnyThread(p);
             out << QStringLiteral("children: %1").arg(o->children().size());
+            if (const QString filters = Detail::eventFiltersLine(o, briefOnAnyThread);
+                !filters.isEmpty()) {
+                out << filters;
+            }
             return ToolResult::text(inspectBody(o, args, out).join(QLatin1Char('\n')));
         });
         return;

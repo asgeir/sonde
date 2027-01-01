@@ -102,6 +102,7 @@ Public headers are in `src/<library>/sonde/` and are included as
 | `src/core/trust_p.h`, `trust.cpp` | `Sonde::Trust`: the configuration directory, where the project and user QML libraries are, and the trust store (design 0023). In Core, without QtQml, so that the `sonde` command shares them (design 0030) |
 | `src/core/signaltools.cpp` | `signal_watch`, `signal_unwatch` and the `signals` event source (`installSignalTools()`, declared in `introspectiontools.h`); the argument capture they share with traces (`signalcapture_p.h`) |
 | `src/core/signaltrace.cpp` | `signal_trace_start`, `signal_trace_stop`: handlers with a meta-object built at runtime (design 0021) |
+| `src/core/eventfilters.cpp`, `eventfilters_p.h` | An object's event filters, read from QtCore's private extra data through a copied layout checked once at run time, and the registry of Sonde's own filters (design 0194) |
 | `src/core/signalspy.cpp`, `signalspy_p.h` | Qt's signal-spy callbacks, found at runtime, that put a trace's emissions in the order they began and nest what QML does for a signal inside it (designs 0086, 0095) |
 | `src/core/trace.cpp`, `trace_p.h` | `SONDE_TRACE`: every request and reply, one JSON line each, with the images saved beside it (design 0056) |
 | `src/gui/sonde/guiintegration.h`, `guiintegration.cpp`, `guiintegration_p.h` | `GuiIntegration` and the `Gui::` helpers (find a window, grab, hit-test, also into a window drawn inside an object, design 0065) |

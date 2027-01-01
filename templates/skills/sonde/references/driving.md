@@ -180,7 +180,23 @@ A modal window opened and is waiting for an answer: @0x... QDialog "Save changes
 ```
 
 Input aimed at a window a modal dialog blocks reaches nothing, and the reply
-says which dialog holds the input. While a modal window is open, `app_info` names it too,
+says which dialog holds the input.
+
+An event filter sees an object's events before the object does, and can take them: an
+event that reached nothing may have been taken by one. `object_inspect` lists an object's
+filters, in the order they run, the last installed first, and `app_info` the application
+object's, which see every event of the main thread
+([0194](https://github.com/asgeir/sonde/blob/v1.32.0/docs/design/0194-an-objects-event-filters.md)). Sonde's own filters are counted,
+not listed. Qt's widgets install some of their own, such as a scroll area's on its
+viewport:
+
+```text
+@0x99936e280 QWidget#qt_scrollarea_viewport
+event filters (run first to last): @0x998e81f60 QAbstractScrollAreaFilter#qt_abstractscrollarea_filter
+```
+
+Sonde reads them from Qt's private data, and checks it can once; where it can't, the line
+says "event filters: unknown" and why. While a modal window is open, `app_info` names it too,
 in `modalWindow`, and `sonde status` says "waiting for an answer in a modal window", so an
 agent that reconnects, or restarts an application that asked whether to save, sees what
 is in the way ([0193](https://github.com/asgeir/sonde/blob/v1.32.0/docs/design/0193-a-modal-window-app-info-doesnt-mention.md)).
