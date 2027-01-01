@@ -273,6 +273,68 @@ QObject *shownAs(const QAction *action, ScreenRect *where)
     return nullptr;
 }
 
+/// @brief The entry that opens @p menu, a QMenu: its menuAction(), which QMenu makes its own
+///        child with its title as the text (checked by class name and property, so this
+///        library needn't link Widgets). nullptr if it has none.
+QAction *entryOpening(const QObject *menu)
+{
+    const QString title = menu->property("title").toString();
+    for (QObject *child : menu->children()) {
+        if (auto *entry = qobject_cast<QAction *>(child); entry && entry->text() == title)
+            return entry;
+    }
+    return nullptr;
+}
+
+/// @brief The entries to click, in order, to open a menu that shows @p action: from one in a
+///        menu bar down to its own menu's. Empty if none of its menus is reached from a menu
+///        bar, such as a context menu.
+QList<QAction *> menuPath(const QAction *action)
+{
+    constexpr int kMaxDepth = 8;
+    for (const QObject *o : action->associatedObjects()) {
+        if (!o->inherits("QMenu"))
+            continue;
+        QList<QAction *> path;
+        for (const QObject *menu = o; menu && path.size() < kMaxDepth;) {
+            QAction *entry = entryOpening(menu);
+            if (!entry)
+                break;
+            path.prepend(entry);
+            const QObject *shownIn = nullptr;
+            for (const QObject *by : entry->associatedObjects()) {
+                if (by->inherits("QMenuBar"))
+                    return path;
+                if (by->inherits("QMenu") && by != menu)
+                    shownIn = by;
+            }
+            menu = shownIn;
+        }
+    }
+    return { };
+}
+
+/// @brief Why the action @p description, named by @p spec, can't be clicked: it is in no
+///        open menu and on no button. Says how to run it, and which entries to click to
+///        open its menu (rough edge of 2027-01-01).
+QString notShownError(const QAction *action, const QString &description, const QString &spec)
+{
+    const QString why = QStringLiteral("%1 isn't shown as a button. Run it with object_invoke "
+                                       "{\"object\": \"%2\", \"method\": \"trigger\"}")
+                                .arg(description, spec);
+    const QList<QAction *> path = menuPath(action);
+    if (path.isEmpty())
+        return why + QStringLiteral(", or open its menu and click it there");
+    QStringList steps;
+    for (const QAction *entry : path) {
+        steps << QStringLiteral("input_click {\"object\": \"%1\"} (\"%2\")")
+                         .arg(ObjectTree::idFor(entry), QString(entry->text()).remove(u'&'));
+    }
+    steps << QStringLiteral("input_click {\"object\": \"%1\"}").arg(spec);
+    return why + QStringLiteral(", or click through its menu: ")
+            + steps.join(QStringLiteral(", then "));
+}
+
 /// @brief Whether @p object, an action, is on screen now, where objectWindow() finds it: an
 ///        entry of an open menu or a menu bar, or a visible button (design 0145). nullopt if
 ///        it isn't an action.
@@ -307,10 +369,7 @@ QWindow *objectWindow(const QString &spec, QRectF *rect, Target *target, QString
             description = QStringLiteral("%1, shown as %2").arg(description, describe(shown));
             o = shown;
         } else {
-            *error = QStringLiteral("%1 isn't shown as a button. Run it with object_invoke "
-                                    "{\"object\": \"%2\", \"method\": \"trigger\"}, or click "
-                                    "through its menu")
-                             .arg(description, spec);
+            *error = notShownError(static_cast<const QAction *>(o), description, spec);
             return nullptr;
         }
     }

@@ -39,6 +39,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`input_click` on an action in a closed menu says which entries open it.** Its error
+  said "or click through its menu" and no more; it now names each entry to click, from the
+  menu bar down, by id
+  ([tools.md](docs/guide/tools.md#menus-toolbars-and-shortcuts)).
+
 - **A stall soon after another has its stack samples.** Once the sampler had sampled a
   stall, it slept a second until its next sample was due, and a stall that began and
   ended in that second had none, so its event couldn't say whether something blocked the

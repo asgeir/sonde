@@ -25,13 +25,6 @@ engine in plain C++ with Sonde::Embedded.
   the sampler thread and name on another
   ([0190](design/0190-a-stall-soon-after-another-is-sampled.md), D2).
 
-- **2027-01-01: "click through its menu" doesn't say how.** Checking 0189 on the tour,
-  `input_click {"object": "freezeAction"}` answered that the action "isn't shown as a
-  button. Run it with object_invoke ..., or click through its menu". Clicking through it
-  took coordinates guessed from the menu bar's geometry, until the guide's way turned up:
-  `input_click` on the menu's own entry, `QAction[text=&Tour]`, then on the action. A fix:
-  the refusal names the entry that opens the action's menu, as an object spec to click.
-
 - **2027-01-01: a local name with `{instance}` fits in one checkout and not in another.**
   The smoke test's "plain-server apps" checks failed every time in the worktree
   `.claude/worktrees/port-guide-proposals` on macOS, in the pre-push hook: "cannot listen
@@ -188,6 +181,14 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: "click through its menu" doesn't say how.** Checking 0189 on the tour,
+  `input_click {"object": "freezeAction"}` answered that the action "isn't shown as a
+  button. Run it with object_invoke ..., or click through its menu". Clicking through it
+  took coordinates guessed from the menu bar's geometry, until the guide's way turned up:
+  `input_click` on the menu's own entry, `QAction[text=&Tour]`, then on the action. A fix:
+  the refusal names the entry that opens the action's menu, as an object spec to click.
+  Fixed in "Name the entries that open an action's menu" (2027-01-01).
 
 - **2027-01-01: the sampler misses a stall that follows soon after another.** Found
   writing 0189's tests: a click that blocked the main thread for 400 ms, less than a
