@@ -17,6 +17,7 @@
 #include <QtCore/QThread>
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <exception>
 #include <string>
@@ -517,13 +518,128 @@ bool PortState::writeObject(std::uint64_t id, const std::string &valueName, cons
 
 namespace {
 
-/// @brief @p m as "name(argument, ...)".
+/// @brief What @p kind takes, as a signature shows it: "whole", or "\"sand\" | \"water\"".
+std::string kindText(const PortKind &kind)
+{
+    switch (kind.type) {
+    case PortKind::Type::Any:
+        break;
+    case PortKind::Type::Whole:
+        return "whole";
+    case PortKind::Type::Number:
+        return "number";
+    case PortKind::Type::Text:
+        return "text";
+    case PortKind::Type::Flag:
+        return "flag";
+    case PortKind::Type::List:
+        return "list";
+    case PortKind::Type::Record:
+        return "record";
+    case PortKind::Type::OneOf: {
+        std::string out;
+        for (std::size_t i = 0; i < kind.names.size(); ++i)
+            out += (i == 0 ? "\"" : " | \"") + kind.names.at(i) + '"';
+        return out;
+    }
+    }
+    return { };
+}
+
+/// @brief @p m as "name(argument, ...)", each argument with its kind if it has one
+///        ("radius: whole", design 0192).
 std::string signatureOf(const PortMethod &m)
 {
     std::string out = m.name + '(';
-    for (std::size_t i = 0; i < m.arguments.size(); ++i)
-        out += (i == 0 ? "" : ", ") + m.arguments.at(i);
+    for (std::size_t i = 0; i < m.arguments.size(); ++i) {
+        const std::string &name = m.arguments.at(i);
+        out += (i == 0 ? "" : ", ") + name;
+        if (const auto kind = m.kinds.find(name); kind != m.kinds.end()) {
+            if (const std::string text = kindText(kind->second); !text.empty())
+                out += ": " + text;
+        }
+    }
     return out + ')';
+}
+
+/// @brief What a value of kind @p type is called in a refusal.
+std::string kindName(const PortKind &kind)
+{
+    switch (kind.type) {
+    case PortKind::Type::Any:
+        return "a bool, a number, a string or null";
+    case PortKind::Type::Whole:
+        return "a whole number";
+    case PortKind::Type::Number:
+        return "a number";
+    case PortKind::Type::Text:
+        return "a string";
+    case PortKind::Type::Flag:
+        return "true or false";
+    case PortKind::Type::OneOf:
+        return "one of " + kindText(kind);
+    case PortKind::Type::List:
+        return "a list";
+    case PortKind::Type::Record:
+        return "a record";
+    }
+    return { };
+}
+
+/// @brief @p value as @p kind takes it: a whole number given as 3.0 as 3, a whole number
+///        given for a number as a double; std::nullopt if it isn't of that kind (design 0192).
+std::optional<Value> ofKind(const Value &value, const PortKind &kind)
+{
+    const Value::Variant &v = value.variant();
+    const bool plain = !value.isList() && !value.isRecord();
+    switch (kind.type) {
+    case PortKind::Type::Any:
+        return plain ? std::optional<Value>(value) : std::nullopt;
+    case PortKind::Type::Whole:
+        if (std::holds_alternative<std::int64_t>(v))
+            return value;
+        if (const auto *d = std::get_if<double>(&v);
+            d && std::isfinite(*d) && std::trunc(*d) == *d && std::fabs(*d) < 9.0e18) {
+            return Value(static_cast<std::int64_t>(*d));
+        }
+        return std::nullopt;
+    case PortKind::Type::Number:
+        if (const auto *i = std::get_if<std::int64_t>(&v))
+            return Value(static_cast<double>(*i));
+        return std::holds_alternative<double>(v) ? std::optional<Value>(value) : std::nullopt;
+    case PortKind::Type::Text:
+        return plain && std::holds_alternative<std::string>(v) ? std::optional<Value>(value)
+                                                               : std::nullopt;
+    case PortKind::Type::Flag:
+        return std::holds_alternative<bool>(v) ? std::optional<Value>(value) : std::nullopt;
+    case PortKind::Type::OneOf: {
+        const auto *s = std::get_if<std::string>(&v);
+        if (!plain || !s || std::find(kind.names.begin(), kind.names.end(), *s) == kind.names.end())
+            return std::nullopt;
+        return value;
+    }
+    case PortKind::Type::List:
+        return value.isList() ? std::optional<Value>(value) : std::nullopt;
+    case PortKind::Type::Record:
+        return value.isRecord() ? std::optional<Value>(value) : std::nullopt;
+    }
+    return std::nullopt;
+}
+
+/// @brief @p named checked against @p m's kinds, and converted where a kind says how; an
+///        argument without one takes anything but a list or a record. Empty if they fit,
+///        else why not: "spawn_circle's 'radius' takes a whole number" (design 0192).
+std::string wrongKinds(const PortMethod &m, Values *named)
+{
+    for (auto &[name, value] : *named) {
+        const auto given = m.kinds.find(name);
+        const PortKind kind = given == m.kinds.end() ? PortKind() : given->second;
+        auto fits = ofKind(value, kind);
+        if (!fits)
+            return m.name + "'s '" + name + "' takes " + kindName(kind);
+        value = std::move(*fits);
+    }
+    return { };
 }
 
 /// @brief What is wrong with the names @p given for method @p m: "spawn_circle takes x, y:
@@ -680,15 +796,23 @@ PortState::Invoked PortState::invokeObject(std::uint64_t id, const std::string &
         for (std::size_t i = 0; i < arguments.size(); ++i)
             named[found->arguments.at(i)] = arguments.at(i);
     }
-    if (!found->call && !found->callForValues) {
+    // Before the call, without it (design 0192).
+    out.error = wrongKinds(*found, &named);
+    if (!out.error.empty()) {
+        out.outcome = Invoked::Outcome::WrongKind;
+        return out;
+    }
+    if (!found->call && !found->callForValues && !found->callForRows) {
         out.outcome = Invoked::Outcome::Called;
         return out;
     }
-    // callForValues before call, if a method sets both (design 0160). Timed around the call
-    // alone, on the port's thread (design 0178).
+    // callForRows, then callForValues, then call, if a method sets more than one (designs
+    // 0160, 0192). Timed around the call alone, on the port's thread (design 0178).
     const auto started = std::chrono::steady_clock::now();
     const auto thrown = guarded([&] {
-        if (found->callForValues) {
+        if (found->callForRows) {
+            out.rows = found->callForRows(named);
+        } else if (found->callForValues) {
             out.results = found->callForValues(named);
         } else {
             out.result = found->call(named);
@@ -723,8 +847,23 @@ std::vector<std::string> PortState::methodLines(std::uint64_t id)
     std::vector<std::string> out;
     if (const auto at = find(id)) {
         for (const PortMethod &m : entries.at(*at).object.methods) {
-            out.push_back(m.description.empty() ? signatureOf(m)
-                                                : signatureOf(m) + ": " + m.description);
+            std::string line = signatureOf(m);
+            if (m.readOnly)
+                line += " (reads only)"; // design 0192
+            if (!m.description.empty())
+                line += ": " + m.description;
+            // What its arguments are, where it says (design 0192).
+            std::string arguments;
+            for (const std::string &argument : m.arguments) {
+                const auto kind = m.kinds.find(argument);
+                if (kind == m.kinds.end() || kind->second.description.empty())
+                    continue;
+                arguments += (arguments.empty() ? "" : "; ") + argument + ": "
+                        + kind->second.description;
+            }
+            if (!arguments.empty())
+                line += " (" + arguments + ')';
+            out.push_back(std::move(line));
         }
     }
     return out;
@@ -787,20 +926,26 @@ Values PortState::cachedValues(std::uint64_t id)
     return at ? entries.at(*at).cache : Values();
 }
 
-void PortState::addSurface(Surface surface)
+SurfaceId PortState::addSurface(Surface surface)
 {
     const bool takesGamepads = surface.gamepads > 0 && surface.input;
+    std::uint64_t id = 0;
     {
         const std::scoped_lock lock(mutex);
+        id = ++lastSurfaceId;
         const auto same = std::find_if(surfaces.begin(), surfaces.end(),
                                        [&](const Surface &s) { return s.name == surface.name; });
         if (same != surfaces.end()) {
             std::swap(*same, surface); // the old one is destroyed below, outside the lock
+            // The old one's id names nothing now (design 0192).
+            surfaceIds.at(static_cast<std::size_t>(same - surfaces.begin())) = id;
         } else {
             surfaces.push_back(std::move(surface));
+            surfaceIds.push_back(id);
         }
     }
     portHasSurface(takesGamepads);
+    return SurfaceId(id);
 }
 
 void PortState::removeSurface(const std::string &surfaceName)
@@ -812,7 +957,21 @@ void PortState::removeSurface(const std::string &surfaceName)
     if (at == surfaces.end())
         return;
     removed = std::move(*at);
+    surfaceIds.erase(surfaceIds.begin() + (at - surfaces.begin()));
     surfaces.erase(at);
+}
+
+void PortState::removeSurface(SurfaceId id)
+{
+    Surface removed; // destroyed outside the lock, as above
+    const std::scoped_lock lock(mutex);
+    const auto at = std::find(surfaceIds.begin(), surfaceIds.end(), id.m_value);
+    if (id.m_value == 0 || at == surfaceIds.end())
+        return;
+    const auto index = at - surfaceIds.begin();
+    removed = std::move(surfaces.at(static_cast<std::size_t>(index)));
+    surfaces.erase(surfaces.begin() + index);
+    surfaceIds.erase(at);
 }
 
 std::vector<std::string> PortState::surfaceNames()
@@ -1044,6 +1203,16 @@ void installThreadPortTree()
 
 QVariant toVariant(const Value &value)
 {
+    // A list or a record as Qt's own, which the tools show as JSON (design 0192).
+    if (const auto *list = value.list()) {
+        QVariantList out;
+        out.reserve(static_cast<qsizetype>(list->size()));
+        for (const Value &item : *list)
+            out.append(toVariant(item));
+        return out;
+    }
+    if (const auto *record = value.record())
+        return toVariantMap(*record);
     return std::visit(
             [](const auto &v) -> QVariant {
                 using T = std::decay_t<decltype(v)>;
@@ -1076,7 +1245,29 @@ std::optional<Value> fromVariant(const QVariant &variant)
     case QMetaType::QString:
         return Value(variant.toString().toStdString());
     case QMetaType::UnknownType:
+    case QMetaType::Nullptr:
         return Value();
+    case QMetaType::QVariantList: {
+        std::vector<Value> items;
+        for (const QVariant &item : variant.toList()) {
+            auto v = fromVariant(item);
+            if (!v)
+                return std::nullopt;
+            items.push_back(std::move(*v));
+        }
+        return Value(std::move(items));
+    }
+    case QMetaType::QVariantMap: {
+        Values record;
+        const QVariantMap map = variant.toMap();
+        for (auto it = map.begin(); it != map.end(); ++it) {
+            auto v = fromVariant(it.value());
+            if (!v)
+                return std::nullopt;
+            record.emplace(it.key().toStdString(), std::move(*v));
+        }
+        return Value(std::move(record));
+    }
     default:
         return std::nullopt;
     }
@@ -1091,6 +1282,68 @@ QVariantMap toVariantMap(const Values &values)
 }
 
 } // namespace Detail
+
+// --- Value, PortKind (design 0192) ----------------------------------------------------------
+
+Value::Value(std::vector<Value> list)
+    : m_list(std::make_shared<const std::vector<Value>>(std::move(list)))
+{
+}
+
+Value::Value(std::map<std::string, Value> record)
+    : m_record(std::make_shared<const std::map<std::string, Value>>(std::move(record)))
+{
+}
+
+namespace {
+
+/// @brief A kind of @p type, described by @p description.
+PortKind kindOf(PortKind::Type type, std::string description)
+{
+    PortKind kind;
+    kind.type = type;
+    kind.description = std::move(description);
+    return kind;
+}
+
+} // namespace
+
+PortKind PortKind::whole(std::string description)
+{
+    return kindOf(Type::Whole, std::move(description));
+}
+
+PortKind PortKind::number(std::string description)
+{
+    return kindOf(Type::Number, std::move(description));
+}
+
+PortKind PortKind::text(std::string description)
+{
+    return kindOf(Type::Text, std::move(description));
+}
+
+PortKind PortKind::flag(std::string description)
+{
+    return kindOf(Type::Flag, std::move(description));
+}
+
+PortKind PortKind::oneOf(std::vector<std::string> names, std::string description)
+{
+    PortKind kind = kindOf(Type::OneOf, std::move(description));
+    kind.names = std::move(names);
+    return kind;
+}
+
+PortKind PortKind::list(std::string description)
+{
+    return kindOf(Type::List, std::move(description));
+}
+
+PortKind PortKind::record(std::string description)
+{
+    return kindOf(Type::Record, std::move(description));
+}
 
 // --- ThreadPort ---------------------------------------------------------------------------
 
@@ -1155,14 +1408,19 @@ void ThreadPort::removeObject(PortObjectId id)
     d->remove(id);
 }
 
-void ThreadPort::addSurface(Surface surface)
+SurfaceId ThreadPort::addSurface(Surface surface)
 {
-    d->addSurface(std::move(surface));
+    return d->addSurface(std::move(surface));
 }
 
 void ThreadPort::removeSurface(const std::string &name)
 {
     d->removeSurface(name);
+}
+
+void ThreadPort::removeSurface(SurfaceId id)
+{
+    d->removeSurface(id);
 }
 
 void ThreadPort::pump()

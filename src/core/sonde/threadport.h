@@ -32,6 +32,11 @@ class SnapshotState;
 /// decimal string, so that it is shown exactly (design 0102). For more than one, such as a
 /// point's x and y or a method's result and a reason, see Values and
 /// PortMethod::callForValues.
+///
+/// It may also hold a list or a record (design 0192), which the tools show as a JSON array
+/// or object. Those are kept beside variant(), which then holds std::monostate, so that
+/// code that visits every alternative of it keeps building: tell them from nothing with
+/// isList() and isRecord().
 class SONDE_CORE_EXPORT Value
 {
 public:
@@ -72,8 +77,21 @@ public:
             m_value = std::string(s);
     }
 
-    /// @brief What it holds.
+    /// @brief A list of @p list (design 0192).
+    Value(std::vector<Value> list); // NOLINT(*-explicit-constructor): a value, as written
+    /// @brief A record of @p record: values by name (design 0192).
+    Value(std::map<std::string, Value> record); // NOLINT(*-explicit-constructor)
+
+    /// @brief What it holds; std::monostate for a list or a record, as for nothing.
     const Variant &variant() const { return m_value; }
+    /// @brief Whether it is a list (design 0192).
+    bool isList() const { return static_cast<bool>(m_list); }
+    /// @brief Whether it is a record (design 0192).
+    bool isRecord() const { return static_cast<bool>(m_record); }
+    /// @brief Its items, if it is a list; nullptr otherwise.
+    const std::vector<Value> *list() const { return m_list.get(); }
+    /// @brief Its values by name, if it is a record; nullptr otherwise.
+    const std::map<std::string, Value> *record() const { return m_record.get(); }
 
 private:
     /// @brief @p i as an integer, or as its decimal string if it doesn't fit one.
@@ -85,6 +103,10 @@ private:
     }
 
     Variant m_value; ///< What it holds.
+    /// A list's items, shared between copies: it doesn't change once made.
+    std::shared_ptr<const std::vector<Value>> m_list;
+    /// A record's values, shared between copies: it doesn't change once made.
+    std::shared_ptr<const std::map<std::string, Value>> m_record;
 };
 
 /// @brief Values by name.
@@ -97,6 +119,44 @@ struct PortRow
     bool selected = false; ///< Whether it is selected, if the table has a selection.
     bool current = false; ///< Whether it is the current row.
     Values data = { }; ///< Anything else worth reading, added to the row: an id, say.
+};
+
+/// @brief What a PortMethod's argument takes (design 0192): object_inspect shows it in the
+///        method's signature, and Sonde checks it before calling the method, refusing a call
+///        that doesn't fit without calling it. Made with its functions: PortKind::whole(),
+///        PortKind::oneOf({"sand", "water"}), and so on.
+struct SONDE_CORE_EXPORT PortKind
+{
+    /// @brief The kinds.
+    enum class Type {
+        Any, ///< Anything but a list or a record, as an argument without a kind.
+        Whole, ///< A whole number: an integer, or a number with no fraction, given as one.
+        Number, ///< A number, given as a double.
+        Text, ///< A string.
+        Flag, ///< A bool.
+        OneOf, ///< One of the strings in names.
+        List, ///< A list.
+        Record, ///< A record.
+    };
+
+    /// @brief A whole number; @p description, if any, says what it is.
+    static PortKind whole(std::string description = { });
+    /// @brief A number, whole or not, passed as a double.
+    static PortKind number(std::string description = { });
+    /// @brief A string.
+    static PortKind text(std::string description = { });
+    /// @brief A bool.
+    static PortKind flag(std::string description = { });
+    /// @brief One of @p names, as a string.
+    static PortKind oneOf(std::vector<std::string> names, std::string description = { });
+    /// @brief A list.
+    static PortKind list(std::string description = { });
+    /// @brief A record.
+    static PortKind record(std::string description = { });
+
+    Type type = Type::Any; ///< Its kind.
+    std::vector<std::string> names = { }; ///< For OneOf: the strings it takes.
+    std::string description = { }; ///< Optional: what the argument is, in a few words.
 };
 
 /// @brief Rows of a PortObject's table, from a range of them, and what is known of all.
@@ -128,6 +188,19 @@ struct PortMethod
     /// @brief Optional: one line saying what it does and returns, which object_inspect shows
     ///        after its signature (design 0181).
     std::string description = { };
+    /// @brief Optional: what its arguments take, by name (design 0192). object_inspect shows
+    ///        them, and Sonde checks them before the call. An argument without one takes a
+    ///        bool, a number, a string or nothing, as before; only one of kind list or record
+    ///        is given a list or a record.
+    std::map<std::string, PortKind> kinds = { };
+    /// @brief Instead of call() and callForValues(), for a method that answers with rows,
+    ///        such as the files of a folder it is given: object_invoke shows them as
+    ///        model_read shows a table (design 0192). A throw still fails the call.
+    std::function<PortRows(const Values &arguments)> callForRows = { };
+    /// @brief Whether it only reads, changing nothing (design 0192): object_inspect says so.
+    ///        The application's word, as MCP's readOnlyHint is a server's: Sonde doesn't
+    ///        check it.
+    bool readOnly = false;
 };
 
 /// @brief Something a ThreadPort shows: its class, its name, and how to read and write its
@@ -179,6 +252,31 @@ private:
     explicit PortObjectId(std::uint64_t value) : m_value(value) { }
 
     std::uint64_t m_value = 0; ///< A generation and a slot; 0 names nothing.
+};
+
+/// @brief Which surface of a ThreadPort, from addSurface(), for removeSurface() (design 0192).
+///
+/// Opaque, as PortObjectId: an id of a surface that was removed, or replaced by one of the
+/// same name, never names another one. A default-made id names nothing.
+class SurfaceId
+{
+public:
+    /// @brief An id that names nothing.
+    SurfaceId() = default;
+
+    /// @brief Whether both name the same surface.
+    friend bool operator==(SurfaceId a, SurfaceId b) { return a.m_value == b.m_value; }
+    /// @brief Whether they name different surfaces.
+    friend bool operator!=(SurfaceId a, SurfaceId b) { return a.m_value != b.m_value; }
+    /// @brief An order, for keeping ids in a std::map or std::set.
+    friend bool operator<(SurfaceId a, SurfaceId b) { return a.m_value < b.m_value; }
+
+private:
+    friend class Detail::PortState;
+    /// @brief The id @p value.
+    explicit SurfaceId(std::uint64_t value) : m_value(value) { }
+
+    std::uint64_t m_value = 0; ///< 0 names nothing.
 };
 
 /// @brief One input event that Sonde's input tools give a Surface (design 0158), in the order
@@ -372,11 +470,15 @@ public:
     void removeObject(PortObjectId id);
     /// @brief Shows @p surface, until removeSurface() or the port's end, and gives the
     ///        application the input tools if it has none (design 0158). Call it on the
-    ///        port's thread. One of the same name on this port is replaced.
-    void addSurface(Surface surface);
+    ///        port's thread. One of the same name on this port is replaced, and its id then
+    ///        names nothing. @return Its id, for removeSurface() (design 0192).
+    SurfaceId addSurface(Surface surface);
     /// @brief Stops showing the surface called @p name. Call it on the port's thread. Once
     ///        it returns, Sonde never calls its functions again.
     void removeSurface(const std::string &name);
+    /// @brief Stops showing surface @p id (design 0192), as removeSurface() by name. An id
+    ///        that names no surface of this port is ignored.
+    void removeSurface(SurfaceId id);
     /// @brief Reports @p event, input the application's user gave surface @p surface, for
     ///        sonde record and "show me" (design 0183): the same InputEvent the surface's
     ///        input function takes, mapped back from the application's own event. Call it on

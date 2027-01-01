@@ -7,6 +7,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **A thread port's values may be lists and records, its methods' arguments have kinds,
+  and a method may answer with rows.** A `Sonde::Value` holds a list or a record beside its
+  variant, shown as JSON and set whole with `object_set`; `PortMethod::kinds` says what
+  each argument takes, shown by `object_inspect` and checked before the call;
+  `callForRows` answers with a table; `readOnly` marks a method that changes nothing; and
+  `addSurface()` returns a `SurfaceId` for `removeSurface()`
+  ([extending.md](docs/guide/extending.md#removing-tables-and-methods)).
+
 - **`sonde start` and `sonde endpoint` warn of a local name too long for some
   checkouts.** A `"local"` name with `{instance}` that fits with this checkout's key but
   would be too long for a socket's path with the longest gets a warning on stderr, with

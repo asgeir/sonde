@@ -198,6 +198,10 @@ for [the tour](using.md#the-tour).
   in its own spaces such as world cells, or at places it names; with its frames for
   `window_screenshot`, and its clock in each reply; one without input is for
   screenshots only ([Sonde::Surface](without-qt.md#input-for-a-window-you-draw-sondesurface))
+- **Lists, records, kinds and rows in a port:** a value that is a list or a record, shown
+  as JSON and set whole; kinds for a method's arguments, shown and checked before the
+  call; a method that answers with rows; a method marked as only reading; and an id from
+  `addSurface()` ([thread ports](extending.md#removing-tables-and-methods))
 - **Which of a port object's values can be set,** and why a write was refused
   (`PortObject::settable`;
   [thread ports](extending.md#threads-without-an-event-loop))

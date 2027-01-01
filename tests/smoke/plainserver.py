@@ -83,8 +83,20 @@ def run_plain_server(env):
                             json.dumps({"object": "clients"})],
                            env=env, capture_output=True, text=True, timeout=60)
         check(p.returncode == 0 and "description: The connected clients" in p.stdout
-              and "  drop(peer): Closes the client" in p.stdout,
+              and "  drop(peer: text): Closes the client" in p.stdout
+              and "  busiest(count: whole) (reads only): " in p.stdout,
               f"plain-server: object_inspect shows what an object and a method are for ({p.stdout.strip()[:400]})")
+        # A method that answers with rows, its argument checked first (design 0192).
+        p = subprocess.run([program("sonde"), "--local", server_name, "object_invoke",
+                            json.dumps({"object": "clients", "method": "busiest", "args": {"count": 5}})],
+                           env=env, capture_output=True, text=True, timeout=60)
+        check(p.returncode == 0 and p.stdout.startswith("Invoked busiest: 1 row(s) x 2 column(s)."),
+              f"plain-server: a method answers with rows ({p.stdout.strip()[:300]})")
+        p = subprocess.run([program("sonde"), "--local", server_name, "object_invoke",
+                            json.dumps({"object": "clients", "method": "busiest", "args": {"count": 1.5}})],
+                           env=env, capture_output=True, text=True, timeout=60)
+        check(p.returncode != 0 and "busiest's 'count' takes a whole number" in p.stdout + p.stderr,
+              f"plain-server: an argument of the wrong kind is refused ({(p.stdout + p.stderr).strip()[:300]})")
         status, out, err = marks(env, apps, 1)
         applied = leg(out, "server.received", "server.applied")
         check(applied.get("count", 0) > 0 and applied.get("p50Ns", 0) >= 2_000_000,

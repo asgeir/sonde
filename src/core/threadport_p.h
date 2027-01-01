@@ -101,11 +101,13 @@ public:
             WrongNames, ///< It has, with other names; error says which (design 0164).
             NoOverload, ///< None of its methods of that name fits; error names them (0177).
             Ambiguous, ///< More than one fits; error says which (design 0177).
+            WrongKind, ///< An argument isn't of its kind; error says which (design 0192).
             Threw, ///< The method threw; error holds what.
         };
         Outcome outcome = Outcome::Removed; ///< How it went.
         Value result; ///< What it returned.
         std::optional<Values> results; ///< What callForValues() returned, if it was called.
+        std::optional<PortRows> rows; ///< What callForRows() returned, if it was called.
         std::string error; ///< What it threw, which names were wrong, or which overloads.
         std::vector<std::string> signatures; ///< Its methods, for the errors.
         double durationMs = 0; ///< How long the method ran, if it ran (design 0178).
@@ -160,9 +162,12 @@ public:
 
     // --- surfaces (design 0158)
     /// @brief Adds @p surface, replacing one of the same name (ThreadPort::addSurface()).
-    void addSurface(Surface surface);
+    /// @return Its id, new even when it replaced one (design 0192).
+    SurfaceId addSurface(Surface surface);
     /// @brief Removes the surface called @p name (ThreadPort::removeSurface()).
     void removeSurface(const std::string &name);
+    /// @brief Removes surface @p id, if it is one of this port's.
+    void removeSurface(SurfaceId id);
     /// @brief The names of its surfaces, in the order added. Any thread.
     std::vector<std::string> surfaceNames();
     /// @brief What the tools need to know of a surface to find it.
@@ -251,6 +256,8 @@ public:
     std::vector<std::uint32_t> resting;
     bool refreshQueued = false; ///< A refreshSoon() read is waiting.
     std::vector<Surface> surfaces; ///< Its surfaces, in the order added (design 0158).
+    std::vector<std::uint64_t> surfaceIds; ///< Each surface's id, as surfaces (design 0192).
+    std::uint64_t lastSurfaceId = 0; ///< The id given last; 0 names nothing.
     /// @brief ThreadPort::setHandover()'s function, or empty (design 0183).
     std::function<void(const PortHandover &)> handover;
 

@@ -1409,6 +1409,22 @@ void installObjectInspect(Server &server)
 
 // --- object_set -------------------------------------------------
 
+/// @brief @p value as a port object's value @p name takes it, or std::nullopt: a list or a
+///        record only where the object showed one when last read, so that an application
+///        that doesn't use them never sees one (design 0192).
+std::optional<Value> portValue(Detail::PortState &port, std::uint64_t id, const QByteArray &name,
+                               const QJsonValue &value)
+{
+    auto v = Detail::fromVariant(value.toVariant());
+    if (!v || (!v->isList() && !v->isRecord()))
+        return v;
+    const Values last = port.cachedValues(id);
+    const auto shown = last.find(name.toStdString());
+    const bool same = shown != last.end()
+            && (v->isList() ? shown->second.isList() : shown->second.isRecord());
+    return same ? v : std::nullopt;
+}
+
 /// @brief The object_set tool. The value is converted here, where an object it names can be
 ///        found; an object of another thread is written on its thread (design 0059).
 void objectSetProperty(const ToolCall &call, const Server &server)
@@ -1430,7 +1446,7 @@ void objectSetProperty(const ToolCall &call, const Server &server)
     }
     if (const auto portObject = Detail::portObjectOf(o)) {
         // Shown by a thread's port (design 0062): written there, then read back.
-        const auto v = Detail::fromVariant(value.toVariant());
+        const auto v = portValue(*portObject->first, portObject->second, name, value);
         if (!v) {
             call.fail(QStringLiteral("%1 takes a bool, a number, a string or null")
                               .arg(QString::fromLatin1(name)));
@@ -1662,6 +1678,7 @@ ToolResult invokedText(const QObject *o, const QString &method,
     case Outcome::WrongNames:
     case Outcome::NoOverload:
     case Outcome::Ambiguous:
+    case Outcome::WrongKind:
         return ToolResult::error(QString::fromStdString(invoked.error));
     case Outcome::Threw:
         return ToolResult::error(
@@ -1672,6 +1689,11 @@ ToolResult invokedText(const QObject *o, const QString &method,
                                    : QString()));
     case Outcome::Called:
         break;
+    }
+    if (invoked.rows) {
+        // As model_read shows a table (design 0192).
+        return Detail::methodRowsResult(o, QStringLiteral("Invoked %1").arg(method), *invoked.rows,
+                                        timed ? ranFor(tenths(invoked.durationMs)) : QString());
     }
     QVariant value = Detail::toVariant(invoked.result);
     if (invoked.results) {
@@ -1694,8 +1716,8 @@ void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
     std::vector<Value> values;
     std::optional<Values> byName; // design 0164
     const auto refuse = [&call] {
-        call.finish(ToolResult::error(
-                QStringLiteral("A port object's method takes bools, numbers, strings or null")));
+        call.finish(ToolResult::error(QStringLiteral(
+                "A port object's method takes bools, numbers, strings, null, lists and records")));
     };
     if (callArgs.isObject()) {
         byName.emplace();

@@ -1326,6 +1326,234 @@ TEST_F(ThreadPortTest, APortMethodCanReturnValues)
 #endif
 }
 
+TEST(ThreadPorts, AValueHoldsAListOrARecordBesideItsVariant)
+{
+    // Design 0192: beside the variant, which holds nothing for them, so that a visit of
+    // every alternative, as an application may write, still builds and still covers it.
+    const Value list(std::vector<Value>{ 1, "two", 3.5 });
+    const Value record(Values{ { "r", 0.2 }, { "g", 0.4 } });
+    ASSERT_TRUE(list.isList());
+    EXPECT_FALSE(list.isRecord());
+    EXPECT_EQ(list.list()->size(), 3U);
+    EXPECT_EQ(std::get<std::string>(list.list()->at(1).variant()), "two");
+    ASSERT_TRUE(record.isRecord());
+    EXPECT_EQ(record.list(), nullptr);
+    EXPECT_EQ(std::get<double>(record.record()->at("g").variant()), 0.4);
+    const auto kind = [](const Value &v) {
+        return std::visit(
+                [](const auto &held) -> std::string {
+                    using T = std::decay_t<decltype(held)>;
+                    if constexpr (std::is_same_v<T, std::monostate>) {
+                        return "nothing";
+                    } else if constexpr (std::is_same_v<T, bool>) {
+                        return "bool";
+                    } else if constexpr (std::is_same_v<T, std::int64_t>) {
+                        return "integer";
+                    } else if constexpr (std::is_same_v<T, double>) {
+                        return "double";
+                    } else {
+                        return "string";
+                    }
+                },
+                v.variant());
+    };
+    EXPECT_EQ(kind(list), "nothing");
+    EXPECT_EQ(kind(record), "nothing");
+    EXPECT_EQ(kind(Value(7)), "integer");
+    EXPECT_FALSE(Value().isList());
+    // A copy shares what it holds.
+    const Value copy = list; // NOLINT(performance-unnecessary-copy-initialization)
+    EXPECT_EQ(copy.list(), list.list());
+}
+
+TEST_F(ThreadPortTest, APortObjectShowsAndTakesListsAndRecords)
+{
+    // Design 0192: a colour as one record, set in one write; a list of pads. A value that
+    // wasn't a list or a record isn't given one.
+    ScriptedThread thread;
+    const auto state = std::make_shared<Values>(
+            Values{ { "ambient", Values{ { "r", 0.2 }, { "g", 0.2 }, { "b", 0.3 } } },
+                    { "pads", std::vector<Value>{ "pad 1", "pad 2" } },
+                    { "level", 3 } });
+    const auto writes = std::make_shared<int>(0);
+    thread.onThread([state, writes](ThreadPort &port) {
+        PortObject lighting{ "Lighting", "lighting", [state] { return *state; } };
+        lighting.write = [state, writes](const std::string &valueName, const Value &value) {
+            ++*writes;
+            (*state)[valueName] = value;
+            return true;
+        };
+        port.addObject(std::move(lighting));
+    });
+    const QJsonObject inspected =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("lighting") } },
+                                     { { QStringLiteral("sonde/structured"), true } });
+    QJsonObject shown;
+    for (const auto &p : inspected.value(QStringLiteral("structuredContent"))
+                                 .toObject()
+                                 .value(QStringLiteral("properties"))
+                                 .toArray()) {
+        shown.insert(p.toObject().value(QStringLiteral("name")).toString(),
+                     p.toObject().value(QStringLiteral("value")));
+    }
+    EXPECT_EQ(shown.value(QStringLiteral("ambient")).toObject().value(QStringLiteral("b")), 0.3)
+            << resultText(inspected).toStdString();
+    EXPECT_EQ(shown.value(QStringLiteral("pads")).toArray(),
+              QJsonArray({ QStringLiteral("pad 1"), QStringLiteral("pad 2") }));
+
+    const auto set = [this](const QString &property, const QJsonValue &value) {
+        return call(QStringLiteral("object_set"),
+                    { { QStringLiteral("object"), QStringLiteral("lighting") },
+                      { QStringLiteral("property"), property },
+                      { QStringLiteral("value"), value } });
+    };
+    const QJsonObject warm = set(QStringLiteral("ambient"),
+                                 QJsonObject{ { QStringLiteral("r"), 0.5 },
+                                              { QStringLiteral("g"), 0.3 },
+                                              { QStringLiteral("b"), 0.1 } });
+    EXPECT_FALSE(warm.value(QStringLiteral("isError")).toBool()) << resultText(warm).toStdString();
+    EXPECT_EQ(*writes, 1);
+    Value ambient;
+    thread.onThread([&ambient, state](ThreadPort &) { ambient = state->at("ambient"); });
+    ASSERT_TRUE(ambient.isRecord());
+    EXPECT_EQ(std::get<double>(ambient.record()->at("r").variant()), 0.5);
+    const QJsonObject pads = set(QStringLiteral("pads"), QJsonArray{ QStringLiteral("pad 3") });
+    EXPECT_FALSE(pads.value(QStringLiteral("isError")).toBool()) << resultText(pads).toStdString();
+    EXPECT_EQ(*writes, 2);
+
+    // level was a number: a record isn't passed, and write() isn't called.
+    const QJsonObject refused =
+            set(QStringLiteral("level"), QJsonObject{ { QStringLiteral("a"), 1 } });
+    EXPECT_TRUE(refused.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(refused),
+              QStringLiteral("level takes a bool, a number, a string or null"));
+    EXPECT_EQ(*writes, 2);
+}
+
+TEST_F(ThreadPortTest, APortMethodsArgumentsHaveKindsCheckedBeforeTheCall)
+{
+    // Design 0192: shown in the signature, with what each is; a call that doesn't fit is
+    // refused, naming the argument, without calling the method.
+    ScriptedThread thread;
+    const auto given = std::make_shared<Values>();
+    const auto calls = std::make_shared<int>(0);
+    thread.onThread([given, calls](ThreadPort &port) {
+        PortMethod spawn{ "spawn_circle", { "x", "radius", "material" } };
+        spawn.kinds = { { "x", PortKind::number() },
+                        { "radius", PortKind::whole("in cells") },
+                        { "material", PortKind::oneOf({ "sand", "water" }) } };
+        spawn.call = [given, calls](const Values &a) {
+            ++*calls;
+            *given = a;
+            return Value();
+        };
+        PortMethod tag{ "tag", { "names", "note" } };
+        tag.kinds = { { "names", PortKind::list() } };
+        tag.call = [calls](const Values &a) {
+            ++*calls;
+            return Value(static_cast<long long>(a.at("names").list()->size()));
+        };
+        PortMethod at{ "material_at", { "x" }, [](const Values &) { return Value("sand"); } };
+        at.readOnly = true;
+        port.addObject({ "World",
+                         "world",
+                         [] { return Values{ }; },
+                         { },
+                         { },
+                         { std::move(spawn), std::move(tag), std::move(at) } });
+    });
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("world") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral(
+            "  spawn_circle(x: number, radius: whole, material: \"sand\" | \"water\") "
+            "(radius: in cells)\n  tag(names: list, note)\n  material_at(x) (reads only)")))
+            << inspected.toStdString();
+
+    const auto invoke = [this](const QString &method, const QJsonObject &args) {
+        return call(QStringLiteral("object_invoke"),
+                    { { QStringLiteral("object"), QStringLiteral("world") },
+                      { QStringLiteral("method"), method },
+                      { QStringLiteral("args"), args } });
+    };
+    const auto spawnWith = [&](const QJsonValue &radius, const QString &material) {
+        return invoke(QStringLiteral("spawn_circle"),
+                      { { QStringLiteral("x"), 4 },
+                        { QStringLiteral("radius"), radius },
+                        { QStringLiteral("material"), material } });
+    };
+    const QJsonObject fraction = spawnWith(2.5, QStringLiteral("sand"));
+    EXPECT_TRUE(fraction.value(QStringLiteral("isError")).toBool());
+    EXPECT_EQ(resultText(fraction), QStringLiteral("spawn_circle's 'radius' takes a whole number"));
+    EXPECT_EQ(resultText(spawnWith(3, QStringLiteral("lava"))),
+              QStringLiteral("spawn_circle's 'material' takes one of \"sand\" | \"water\""));
+    EXPECT_EQ(*calls, 0);
+
+    // A whole number given as 3.0 is 3; a number given as a whole number is a double.
+    const QJsonObject spawned = spawnWith(3.0, QStringLiteral("water"));
+    EXPECT_FALSE(spawned.value(QStringLiteral("isError")).toBool())
+            << resultText(spawned).toStdString();
+    EXPECT_EQ(*calls, 1);
+    Values got;
+    thread.onThread([&got, given](ThreadPort &) { got = *given; });
+    EXPECT_EQ(std::get<std::int64_t>(got.at("radius").variant()), 3);
+    EXPECT_EQ(std::get<double>(got.at("x").variant()), 4.0);
+
+    // Only an argument of kind list takes a list.
+    EXPECT_EQ(resultText(invoke(QStringLiteral("tag"),
+                                { { QStringLiteral("names"), QJsonArray{ 1, 2 } },
+                                  { QStringLiteral("note"), QJsonArray{ 1 } } })),
+              QStringLiteral("tag's 'note' takes a bool, a number, a string or null"));
+    EXPECT_EQ(resultText(invoke(QStringLiteral("tag"),
+                                { { QStringLiteral("names"), QJsonArray{ 1, 2 } },
+                                  { QStringLiteral("note"), QStringLiteral("x") } })),
+              QStringLiteral("Invoked tag -> 2"));
+}
+
+TEST_F(ThreadPortTest, APortMethodCanAnswerWithRows)
+{
+    // Design 0192: the files of the folder it is given, as model_read shows a table, with no
+    // state on the object.
+    ScriptedThread thread;
+    thread.onThread([](ThreadPort &port) {
+        PortMethod list{ "list", { "folder" } };
+        list.readOnly = true;
+        list.callForRows = [](const Values &a) {
+            const std::string folder = std::get<std::string>(a.at("folder").variant());
+            PortRows rows{ 0, { "File", "Size" }, { } };
+            for (int i = 0; i < 60; ++i) {
+                rows.rows.push_back(
+                        { { folder + "/save" + std::to_string(i), std::to_string(i * 10) },
+                          false,
+                          false,
+                          { { "id", i } } });
+            }
+            return rows;
+        };
+        port.addObject(
+                { "Saves", "saves", [] { return Values{ }; }, { }, { }, { std::move(list) } });
+    });
+    const QJsonObject listed =
+            call(QStringLiteral("object_invoke"),
+                 { { QStringLiteral("object"), QStringLiteral("saves") },
+                   { QStringLiteral("method"), QStringLiteral("list") },
+                   { QStringLiteral("args"), QJsonArray{ QStringLiteral("slots") } } });
+    EXPECT_FALSE(listed.value(QStringLiteral("isError")).toBool())
+            << resultText(listed).toStdString();
+    EXPECT_TRUE(resultText(listed).startsWith(
+            QStringLiteral("Invoked list: 60 row(s) x 2 column(s). The first 50 are here")))
+            << resultText(listed).toStdString();
+    const QJsonObject data = listed.value(QStringLiteral("structuredContent")).toObject();
+    const QJsonArray rows = data.value(QStringLiteral("rows")).toArray();
+    ASSERT_EQ(rows.size(), 50);
+    EXPECT_EQ(data.value(QStringLiteral("rowCount")), 60);
+    EXPECT_TRUE(data.value(QStringLiteral("more")).toBool());
+    EXPECT_EQ(data.value(QStringLiteral("headers")).toArray(),
+              QJsonArray({ QStringLiteral("File"), QStringLiteral("Size") }));
+    EXPECT_EQ(rows.at(1).toObject().value(QStringLiteral("id")), 1);
+}
+
 TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
 {
     EXPECT_FALSE(server.hasTool(QStringLiteral("model_read"))); // no rows yet

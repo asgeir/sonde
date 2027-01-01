@@ -26,6 +26,7 @@ QT_END_NAMESPACE
 namespace Sonde {
 
 class Server;
+struct PortRows;
 
 namespace Detail {
 
@@ -111,6 +112,12 @@ SONDE_CORE_EXPORT ToolDefinition modelReadDefinition();
 /// @brief If @p call's object is a port object, reads its rows on its thread, finishes
 ///        @p call, and returns true (design 0102). Else returns false.
 SONDE_CORE_EXPORT bool readPortRows(const ToolCall &call, const Server &server);
+
+/// @brief The rows a port method gave (PortMethod::callForRows, design 0192), as model_read
+///        shows a table: at most kDefaultRows of them. @p said begins the message ("Invoked
+///        list"), and @p after ends it (how long it ran).
+ToolResult methodRowsResult(const QObject *object, const QString &said, const PortRows &rows,
+                            const QString &after);
 
 /// @brief Adds model_read to @p server, for port objects only, once some port object has
 ///        rows, unless @p server has model_read by then (design 0102).
