@@ -30,6 +30,8 @@ engine in plain C++ with Sonde::Embedded.
   application, of which the first few mattered. They read the reply's first line and skipped
   the rest. A fix needs thought: rank the changes (focus, visibility and the window first,
   then the receiver's own properties) and cut the list shorter, saying how many more.
+  Measured on 0179's Kate (2027-01-01): four in five of the changes are sizes and
+  positions; design [0199](design/0199-geometry-out-of-an-inputs-changes.md).
 
 - **2026-12-31: a focus event names its window as the window is now.** In 0179's runs, a
   focus event read later named the window by its title at the time of reading, a
