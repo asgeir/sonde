@@ -16,6 +16,23 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2027-01-01: a local name with `{instance}` fits in one checkout and not in another.**
+  The smoke test's "plain-server apps" checks failed every time in the worktree
+  `.claude/worktrees/port-guide-proposals` on macOS, in the pre-push hook: "cannot listen
+  on local socket 'sonde-smoke-18178-apps-client-purchase-elevator-provide': its path ...
+  is 104 bytes". macOS's temporary directory leaves about 54 bytes for the name, and the
+  instance key, three words from the executable's path, is 11 to 26 characters, so the
+  same configuration works in one checkout and fails in the next. The test is fixed:
+  its names are shorter, and `instance_local()` in `tests/smoke/common.py` refuses one
+  that could be too long with the longest key, in every checkout. A user with a long
+  name hits the same; [agent-loop.md](guide/agent-loop.md#several-checkouts) now says to
+  keep the rest of the name to 28 characters. Placing sockets in a shorter directory on
+  macOS, such as `/tmp`, isn't the fix: `$TMPDIR` is private to the user, `/tmp` is
+  shared, and Qt clients that aren't Sonde's look in `$TMPDIR`. A fix for users: `sonde
+  start` and `sonde endpoint` warn when a `"local"` with `{instance}` would be too long
+  with the longest key, naming how many characters to cut, before it fails in another
+  checkout.
+
 - **2027-01-01: a stall a click caused can be missing from every input's reply.** Found
   while fixing a flaky `InputLogged` test: a button whose `clicked` blocks the main
   thread for 400 ms, clicked with `input_click` on an idle machine, had no stall in the

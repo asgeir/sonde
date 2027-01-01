@@ -517,6 +517,15 @@ once:
   for a client connected by a URL or a fixed socket name, which `{instance}`
   doesn't keep apart.
 
+**Keep the name short.** A local socket is a file in the temporary directory,
+and its path can be at most 103 bytes on macOS and 107 on Linux. macOS's
+temporary directory, under `/var/folders/`, takes about 49 of them, and the key
+is up to 26 characters, so keep the rest of the name to 28 characters or fewer
+on macOS: `myapp-mcp-{instance}` is fine, `mycompany-trafficcontrol-mcp-{instance}`
+is not. The key is different in each checkout, so a name too long for one fits in
+another, and the application fails to listen in only some checkouts. It says why:
+"its path, ..., is 104 bytes, longer than the 103 a local socket's path can have".
+
 Socket names won't collide in practice. Ports can, about one time in a
 hundred with five checkouts, and then the second copy simply takes the next
 port ([design 0019](../design/0019-avoiding-port-clashes.md)). `sonde`

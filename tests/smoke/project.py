@@ -13,7 +13,7 @@ import time
 
 from mcptest import EXE, ROOT, check, initialize, line_reader, local_listening, same_path, wait_for_port
 from smoke.scripts import check_scripts
-from smoke.common import BRIDGE, BUILD, DEMO, INSTANCE_PORTS, LOCAL, PORT, config_file, expect_sonde, program, tool_args
+from smoke.common import BRIDGE, BUILD, DEMO, INSTANCE_PORTS, LOCAL, PORT, config_file, expect_sonde, instance_local, program, tool_args
 
 KEY = r"[a-z]+-[a-z]+-[a-z]+"  # an instance key
 
@@ -598,7 +598,7 @@ def run_instances_of(launcher, demo):
         # instance key is computed from the path, so sonde must find the same file the
         # application reports.
         config = {"run": [demo[:-len(EXE)] if EXE else demo], "env": {"QT_QPA_PLATFORM": "offscreen"},
-                  "local": f"sonde-smoke-{os.getpid()}-{{instance}}", "http": f"{{instance:{INSTANCE_PORTS}-{INSTANCE_PORTS + 499}}}",
+                  "local": instance_local(LOCAL), "http": f"{{instance:{INSTANCE_PORTS}-{INSTANCE_PORTS + 499}}}",
                   "bridge": program(BRIDGE)}
         with open(config_file(work), "w") as f:
             json.dump(config, f)
@@ -736,7 +736,7 @@ def run_instance_details(launcher, demo):
 
     with tempfile.TemporaryDirectory() as work:
         os.makedirs(os.path.join(work, ".sonde", "state"))
-        write(work, ".sonde/config.json", {"run": [demo], "local": f"sonde-details-{os.getpid()}-{{instance}}",
+        write(work, ".sonde/config.json", {"run": [demo], "local": instance_local(f"sonde-details-{os.getpid()}"),
                                         "http": "{instance:23000-23999}"})
         status, out = expect_sonde(work, env, "endpoint", what="endpoint, with a range of ports",
                                    out=re.compile(rf"instance: ({KEY})\nlocal: sonde-details-{os.getpid()}-\1\n"
@@ -804,7 +804,7 @@ def run_instance_details(launcher, demo):
         with open(os.path.join(work, "Fake.app", "Contents", "Info.plist"), "wb") as f:
             plistlib.dump({"CFBundleExecutable": "fakedemo"}, f)
         write(work, ".sonde/config.json", {"run": ["Fake.app"], "env": {"QT_QPA_PLATFORM": "offscreen"},
-                                        "local": f"sonde-bundle-{os.getpid()}-{{instance}}"})
+                                        "local": instance_local(f"sonde-bundle-{os.getpid()}")})
         status, out = expect_sonde(work, env, "endpoint", what="endpoint, of an application bundle",
                                    out=re.compile(rf"instance: ({KEY})\nlocal: sonde-bundle-{os.getpid()}-\1\n"))
         key = fields_of(out).get("instance")
