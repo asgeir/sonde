@@ -23,7 +23,8 @@ engine in plain C++ with Sonde::Embedded.
   `following` beside the properties that can be set, with nothing to tell them apart.
   `Sonde::PortObject::write` returns only a bool. A fix, which needs a design: let a port
   object name its writable properties, for `object_inspect` to mark the others read-only,
-  and let its write give a reason, as a method's throw does.
+  and let its write give a reason, as a method's throw does; designed in
+  [0187](design/0187-which-port-values-can-be-set.md).
 
 - **2027-01-01: `sonde marks` doesn't take an app's name as `--app` does.** From Mote's
   list (2026-12-28, still so in 1.30.0): `sonde marks roguelike --legs

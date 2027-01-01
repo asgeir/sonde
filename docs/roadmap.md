@@ -11,6 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **Which port values can be set**
+  ([0187](design/0187-which-port-values-can-be-set.md)): `PortObject::settable`, marked
+  read-only values, and a write's reason.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**
