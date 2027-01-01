@@ -5,6 +5,7 @@
 #include <sonde/server.h>
 
 #include "eventfilters_p.h"
+#include "keptvalues_p.h"
 #include "testobject.h"
 #include "testsupport.h"
 
@@ -12,6 +13,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QProperty>
+#include <QtCore/QRegularExpression>
 #include <QtCore/QTimer>
 
 #include <gtest/gtest.h>
@@ -1035,4 +1037,121 @@ TEST(EventFilters, AppInfoListsTheApplicationsFilters)
     EXPECT_EQ(filters.at(0).toObject().value(QStringLiteral("class")).toString(),
               QString::fromLatin1(keys.metaObject()->className()));
     EXPECT_GE(info.value(QStringLiteral("sondeEventFilters")).toInt(), 1);
+}
+
+namespace {
+
+/// @brief The id of the value a cut return value's note says is kept (design 0195), or
+///        empty.
+QString keptId(const QString &reply)
+{
+    const QRegularExpressionMatch m =
+            QRegularExpression(QStringLiteral("kept as (@0x[0-9a-f~]+) SondeValue#")).match(reply);
+    return m.hasMatch() ? m.captured(1) : QString();
+}
+
+} // namespace
+
+// Design 0195: a cut return value is kept, and object_inspect reads the rest a part at a
+// time, without calling the method again.
+TEST_F(IntrospectionTest, ACutReturnValueIsKeptAndReadOn)
+{
+    const QString reply =
+            text(QStringLiteral("object_invoke"),
+                 { { QStringLiteral("object"), QStringLiteral("target") },
+                   { QStringLiteral("method"), QStringLiteral("describe") },
+                   { QStringLiteral("args"), QJsonArray{ QString(2993, QLatin1Char('y')) } } });
+    const QString id = keptId(reply);
+    ASSERT_FALSE(id.isEmpty()) << reply.toStdString();
+    EXPECT_TRUE(reply.contains(QStringLiteral("read on with object_inspect {\"object\": \"%1\", "
+                                              "\"property\": \"value\", \"from\": 2000}.")
+                                       .arg(id)))
+            << reply.toStdString();
+    EXPECT_FALSE(reply.contains(QStringLiteral("calling the method again")));
+
+    const QString rest = text(QStringLiteral("object_inspect"),
+                              { { QStringLiteral("object"), id },
+                                { QStringLiteral("property"), QStringLiteral("value") },
+                                { QStringLiteral("from"), 2000 } });
+    EXPECT_TRUE(rest.startsWith(QStringLiteral("value: string, characters 2000-2999 of 3000\n\"")
+                                + QString(1000, QLatin1Char('y')) + QLatin1Char('"')))
+            << rest.toStdString();
+    const QString inspected =
+            text(QStringLiteral("object_inspect"), { { QStringLiteral("object"), id } });
+    EXPECT_TRUE(inspected.startsWith(id + QStringLiteral(" SondeValue#describe")))
+            << inspected.toStdString();
+    // Found by its id only (D3).
+    EXPECT_FALSE(text(QStringLiteral("object_tree"), { }).contains(QStringLiteral("SondeValue")));
+}
+
+// Design 0195: a cut list is read on from where it was cut, and into, by path; the method
+// ran once.
+TEST_F(IntrospectionTest, ACutListIsReadOnByPartAndPath)
+{
+    // Called in a session that then ends, and read on in another, as each sonde command is
+    // a session of its own.
+    QJsonObject r;
+    {
+        LocalClient caller(name);
+        caller.initialize();
+        r = caller.callToolWithMeta(QStringLiteral("object_invoke"),
+                                    { { QStringLiteral("object"), QStringLiteral("target") },
+                                      { QStringLiteral("method"), QStringLiteral("numbers") },
+                                      { QStringLiteral("args"), QJsonArray{ 500 } } },
+                                    { { QStringLiteral("sonde/structured"), true } });
+    }
+    QCoreApplication::processEvents(); // the session ends
+    const QJsonObject data = r.value(QStringLiteral("structuredContent")).toObject();
+    const QString id = data.value(QStringLiteral("kept")).toString();
+    ASSERT_FALSE(id.isEmpty()) << QJsonDocument(r).toJson().toStdString();
+    // 200 elements, then how many more: "… 300 more".
+    EXPECT_EQ(data.value(QStringLiteral("value")).toArray().size(), 201);
+    const QString reply = data.value(QStringLiteral("$message")).toString();
+    EXPECT_TRUE(reply.contains(QStringLiteral("\"from\": 200}"))) << reply.toStdString();
+
+    const QString last = text(QStringLiteral("object_inspect"),
+                              { { QStringLiteral("object"), id },
+                                { QStringLiteral("property"), QStringLiteral("value") },
+                                { QStringLiteral("from"), 400 } });
+    EXPECT_TRUE(last.startsWith(QStringLiteral("value: array, elements 400-499 of 500\n[400,")))
+            << last.toStdString();
+    const QString one = text(QStringLiteral("object_inspect"),
+                             { { QStringLiteral("object"), id },
+                               { QStringLiteral("property"), QStringLiteral("value/450") } });
+    EXPECT_TRUE(one.contains(QStringLiteral("\n450"))) << one.toStdString();
+    EXPECT_EQ(target->numbersCalls, 1);
+}
+
+// Design 0195: a server keeps its last 32 cut values, whichever session asked; one more lets
+// the first go, and its id says so. A value that fits isn't kept.
+TEST_F(IntrospectionTest, AServerKeepsItsLastCutValues)
+{
+    const auto call = [this](int count) {
+        return client
+                ->callToolWithMeta(QStringLiteral("object_invoke"),
+                                   { { QStringLiteral("object"), QStringLiteral("target") },
+                                     { QStringLiteral("method"), QStringLiteral("numbers") },
+                                     { QStringLiteral("args"), QJsonArray{ count } } },
+                                   { { QStringLiteral("sonde/structured"), true } })
+                .value(QStringLiteral("structuredContent"))
+                .toObject();
+    };
+    EXPECT_FALSE(call(10).contains(QStringLiteral("kept")));
+    const QString first = call(300).value(QStringLiteral("kept")).toString();
+    ASSERT_FALSE(first.isEmpty());
+    const QJsonObject inspectFirst{ { QStringLiteral("object"), first },
+                                    { QStringLiteral("property"), QStringLiteral("value/250") } };
+    EXPECT_FALSE(fails(QStringLiteral("object_inspect"), inspectFirst));
+    QString last;
+    for (int i = 0; i < Detail::kKeptValuesPerServer; ++i)
+        last = call(300).value(QStringLiteral("kept")).toString();
+    // The first goes on its thread's next turn.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    const QJsonObject refused = client->callTool(QStringLiteral("object_inspect"), inspectFirst);
+    EXPECT_TRUE(refused.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(QJsonDocument(refused).toJson().contains("is no longer kept"))
+            << QJsonDocument(refused).toJson().toStdString();
+    EXPECT_FALSE(fails(QStringLiteral("object_inspect"),
+                       { { QStringLiteral("object"), last },
+                         { QStringLiteral("property"), QStringLiteral("value/250") } }));
 }

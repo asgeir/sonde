@@ -111,6 +111,8 @@ qt_add_library(SondeCore ${SONDE_LIBRARY_TYPE}
     connections.cpp
     eventfilters_p.h
     eventfilters.cpp
+    keptvalues_p.h
+    keptvalues.cpp
     signalspy_p.h
     signalspy.cpp
     trace_p.h

@@ -260,6 +260,31 @@ TEST_F(WorkerObjectsTest, InvokeCallsTheMethodOnItsThread)
     EXPECT_EQ(counter.lastThread.load(), &thread);
 }
 
+// Design 0195: a worker object's cut return value is kept on the tools' thread, and read
+// there.
+TEST_F(WorkerObjectsTest, AWorkerObjectsCutReturnValueIsKept)
+{
+    const QJsonObject r =
+            client->callToolWithMeta(QStringLiteral("object_invoke"),
+                                     { { QStringLiteral("object"), QStringLiteral("counter") },
+                                       { QStringLiteral("method"), QStringLiteral("repeated") },
+                                       { QStringLiteral("args"), QJsonArray{ 2500 } } },
+                                     { { QStringLiteral("sonde/structured"), true } });
+    EXPECT_EQ(counter.lastThread.load(), &thread);
+    const QString id = r.value(QStringLiteral("structuredContent"))
+                               .toObject()
+                               .value(QStringLiteral("kept"))
+                               .toString();
+    ASSERT_FALSE(id.isEmpty()) << QJsonDocument(r).toJson().toStdString();
+    const QString rest = text(QStringLiteral("object_inspect"),
+                              { { QStringLiteral("object"), id },
+                                { QStringLiteral("property"), QStringLiteral("value") },
+                                { QStringLiteral("from"), 2000 } });
+    EXPECT_TRUE(rest.startsWith(QStringLiteral("value: string, characters 2000-2499 of 2500")))
+            << rest.toStdString();
+    EXPECT_FALSE(rest.contains(QStringLiteral("thread:"))) << rest.toStdString();
+}
+
 TEST_F(WorkerObjectsTest, APropertySpecDoesNotReadAWorkerObject)
 {
     // Matching [count=0] would read the property from the main thread: it doesn't match.

@@ -6,6 +6,7 @@
 #include "connections_p.h"
 #include "objectnames_p.h"
 #include "jsvalues_p.h"
+#include "keptvalues_p.h"
 #include "objectspec_p.h"
 #include "shownactions_p.h"
 #include "standin_p.h"
@@ -828,12 +829,19 @@ QObject *findById(const QString &id, QString *errorMessage)
     const IdState state = parsed ? stateOf(*parsed) : IdState::NoSuchObject;
     const quintptr address = parsed ? parsed->address : 0;
     if (state == IdState::Gone) {
-        if (errorMessage)
-            *errorMessage = QStringLiteral("The object with id %1 has been destroyed").arg(id);
+        if (errorMessage) {
+            // A cut return value let go (design 0195) says so, and what to do.
+            const QString kept = Detail::noLongerKept(id);
+            *errorMessage = kept.isEmpty()
+                    ? QStringLiteral("The object with id %1 has been destroyed").arg(id)
+                    : kept;
+        }
         return nullptr;
     }
     QObject *found = nullptr;
-    if (state != IdState::NoSuchObject) {
+    if (state != IdState::NoSuchObject)
+        found = Detail::keptValueAt(address); // found by its id only (design 0195)
+    if (!found && state != IdState::NoSuchObject) {
         walk(roots(), [&](QObject *o) {
             if (reinterpret_cast<quintptr>(o) == address) {
                 found = o;

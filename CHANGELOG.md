@@ -63,6 +63,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A cut return value of `object_invoke` can be read whole.** Its note said calling the
+  method again read the rest, which it didn't: each call gave the same first part. The
+  value is now kept, the last 32 of the application, and the note gives the `object_inspect` call
+  that reads on, a part at a time
+  ([tools.md](docs/guide/tools.md#reading-a-long-value-a-part-at-a-time)).
+
 - **A port method's progress always increases.** A request that ran near
   `blockedCallTimeout` could send the same progress twice on Windows, where a timer may
   fire a millisecond early; MCP requires each progress notification to be larger than the

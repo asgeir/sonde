@@ -40,8 +40,8 @@ for [the tour](using.md#the-tour).
 - **A view's rows without a model,** from a rows provider or from what the
   view tells screen readers (`model_read`, `<sonde/itemviews.h>`;
   [views without a model](tools.md#views-without-a-model))
-- **A long value a part at a time,** or a path into it, in every application
-  (`object_inspect` with `property` and `from`;
+- **A long value a part at a time,** or a path into it, in every application,
+  a method's cut return value included (`object_inspect` with `property` and `from`;
   [reading a part](tools.md#reading-a-long-value-a-part-at-a-time))
 - **What is at a point,** and what else is under it (`object_at`;
   [which tool](tools.md#which-tool-answers-my-question))
