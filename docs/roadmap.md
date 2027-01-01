@@ -11,6 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **Geometry out of an input's changes**
+  ([0199](design/0199-geometry-out-of-an-inputs-changes.md)): an input's reply counts
+  the objects that moved or changed size in one line, rather than listing their geometry.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**

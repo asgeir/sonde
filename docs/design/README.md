@@ -211,6 +211,7 @@ supersedes it.
 | [0196](0196-an-events-whole-stack.md) | An event's whole stack | Implemented | 2027-01-01 |
 | [0197](0197-naming-the-application-on-the-default-port.md) | Naming the application on the default port | Implemented | 2027-01-01 |
 | [0198](0198-app-handover-before-the-turns-are-set-up.md) | app_handover before the turns are set up | Implemented | 2027-01-01 |
+| [0199](0199-geometry-out-of-an-inputs-changes.md) | Geometry out of an input's changes | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
