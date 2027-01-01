@@ -117,6 +117,12 @@ repro script with a check, and run it with `sonde run`.
 
 ## Implementation notes
 
+- **The heading says whose turn it is** since "Tell the application when its user hands
+  back, and other rough edges from Mote" (2027-01-01): "Your turn", as without a
+  recording, not "Show me (recording)". Mote's maintainer, using a copy of this panel,
+  found a title that always said "(recording)" confusing; the red light and the line under
+  the message already say that it records.
+
 - **Taking the turn back, decision 4:** during the user's turn the user
   already has control, so there is nothing to take back with the panel's
   one button. A second button, "Hand back without it", shown only while

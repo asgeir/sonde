@@ -1465,6 +1465,11 @@ TEST(Embedded, AHandOverIsShownByTheApplicationThatDrawsItsWindow)
     out = callWhilePumping(port, frame, name, R"(input_click '{"window":"main","x":10,"y":20}')",
                            &status);
     EXPECT_EQ(status, 0) << out;
+    // The application is told it is the agent's turn now, as at each change of turn.
+    ASSERT_EQ(turns.size(), 2U) << out;
+    EXPECT_FALSE(turns.at(1).userHasControl);
+    EXPECT_FALSE(turns.at(1).recording);
+    EXPECT_FALSE(turns.at(1).closed);
 
     // An application that stops showing turns gives the agent control back, and
     // app_handover then refuses.

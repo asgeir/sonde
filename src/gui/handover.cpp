@@ -209,8 +209,8 @@ QString HandoverState::heading() const
     case Bug::None:
         break;
     }
-    if (m_recording)
-        return QStringLiteral("Show me (recording)");
+    // Whose turn it is, recorded or not: the red light and the line under the message say
+    // that it records (rough edges, 2027-01-01).
     if (m_turn == QLatin1StringView("agent"))
         return QStringLiteral("Agent working");
     if (m_turn == QLatin1StringView("question"))

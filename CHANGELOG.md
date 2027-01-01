@@ -17,6 +17,23 @@ documents in [docs/design/](docs/design/README.md) say why.
   [without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns),
   design 0185).
 
+### Fixed
+
+- **An application that draws its own window is told when its user hands back:** the
+  function `setHandover()` gave is called with the agent's turn, as the guide said it
+  was at each change of turn
+  ([without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns)).
+  From Mote's list.
+
+- **The hand-over panel's heading says whose turn it is** while it records, "Your turn",
+  rather than "Show me (recording)"; its light and a line under the message say that it
+  records ([tools.md](docs/guide/tools.md#taking-turns-with-the-user)). From Mote's list.
+
+- **The guide's SDL example maps `Left Alt` and `Left GUI` itself,** as SDL names them
+  `Left Option` and `Left Command` on macOS, so `Alt` and `Meta` chords reach a game
+  there ([without-qt.md](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface)).
+  From Mote's list.
+
 ## 1.32.0 (2026-12-31)
 
 ### Added
