@@ -199,6 +199,7 @@ supersedes it.
 | [0184](0184-holds-and-sticks-in-a-recording.md) | Holds and sticks in a recording | Implemented | 2026-12-31 |
 | [0185](0185-mouse-buttons-held-down.md) | Mouse buttons held down | Implemented | 2026-12-31 |
 | [0186](0186-taking-control-without-qt-gui.md) | Taking control without Qt GUI | Implemented | 2027-01-01 |
+| [0187](0187-which-port-values-can-be-set.md) | Which port values can be set | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
