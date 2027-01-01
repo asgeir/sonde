@@ -22,7 +22,7 @@ engine in plain C++ with Sonde::Embedded.
   docker:CONTAINER[:SOCKET], not 'roguelike'", where `sonde --app roguelike call …` takes
   the name as it is, and `sonde --app roguelike marks …` works. A fix, which needs a
   design as it changes the command: let `marks` take a bare app name, as `here` for that
-  app.
+  app; designed in [0188](design/0188-sonde-marks-takes-an-apps-name.md).
 
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
