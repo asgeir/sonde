@@ -16,6 +16,17 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2027-01-01: with no configuration, `sonde` drives whatever listens on port 8765.**
+  Checking a fix on the widgets demo from the worktree, which has no `.sonde/config.json`,
+  `build/sonde input_click '{"object": "volumeSlider", "hold": true}'` said "nothing is
+  listening at http://127.0.0.1:8765/mcp", and the next command, `build/sonde input_move
+  ...`, moved the pointer in a widgets demo another session had just started on the
+  default port. On a machine where several agents run applications, the default port is
+  anyone's: nothing says whose application answered. A fix: with no URL,
+  `SONDE_URL`, `SONDE_LOCAL` or configuration, say in each reply which application
+  answered (its executable and pid, from `app_info`), or refuse the default port unless
+  `--url` names it; a change to how `sonde` picks its server, so a design of its own.
+
 - **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
   Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread
   names each sample before it can take another, so a stall that begins meanwhile is first

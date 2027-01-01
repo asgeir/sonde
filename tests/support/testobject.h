@@ -174,6 +174,17 @@ public:
         return list;
     }
 
+    /// @brief Invokable returning @p count new children, which the caller deletes (design
+    ///        0195).
+    Q_INVOKABLE QVariantList makeChildren(int count)
+    {
+        QVariantList list;
+        list.reserve(count);
+        for (int i = 0; i < count; ++i)
+            list << QVariant::fromValue(new QObject(this));
+        return list;
+    }
+
     /// @brief Invokable returning @p value as a variant, as inputMethodQuery() does.
     Q_INVOKABLE QVariant echo(const QString &value) const { return value; }
 

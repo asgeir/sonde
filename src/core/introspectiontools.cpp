@@ -1626,11 +1626,14 @@ ToolResult invokedReply(const QString &head, const QVariant &value, const Detail
     QJsonObject fields{ { QStringLiteral("value"), json } };
     if (budget.wasCut()) {
         // Kept whole, for object_inspect to read on (design 0195): from where the top level
-        // was cut, or, if only elements inside it were, from the start, naming them.
-        const QString kept = Detail::keepValue(keeping, value);
+        // was cut, or, if only elements inside it were, from the start, naming them. Kept as
+        // plain data, each object as its id, made now while it is alive: a pointer kept
+        // would be read after its object may have gone.
+        const QVariant whole = ObjectTree::variantToJson(value).toVariant();
+        const QString kept = Detail::keepValue(keeping, whole);
         std::optional<qsizetype> from;
         ValueBudget partBudget;
-        if (const ValuePart part = valuePart(value, 0, partBudget);
+        if (const ValuePart part = valuePart(whole, 0, partBudget);
             part.error.isEmpty() && part.to < part.size) {
             from = part.to;
         }

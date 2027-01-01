@@ -166,6 +166,12 @@ Built in "Hold mouse buttons down (0185)" (2026-12-31).
 - **The Qt test lets go in the same widget,** at another point, rather than on another
   widget: what it checks, the move with the button down and the release there, is the
   same.
+- **A held button grabs the pointer,** found in the 1.33.0 review and fixed in "Fix what
+  the 1.33.0 review found" (2027-01-01). Qt keeps a press's window for its moves and
+  release only when the platform gives it no window, and Sonde names one, so a move over
+  another window took the button there, and that window got the release. While
+  `input_click`'s hold is down, the pointer's events now go to the window it was pressed
+  in, at the same point on the screen.
 
 ## Open questions
 

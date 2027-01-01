@@ -91,6 +91,9 @@ struct PointerState
     QElapsedTimer clock; ///< Keeps synthetic timestamps at or after real time.
     QPointer<QWindow> window; ///< Where the tools last put the pointer.
     QPointF pos; ///< Its position there, in window coordinates.
+    /// Whether a button input_click holds grabs the pointer: until the last is let go, the
+    /// pointer's events go to window, the one it was pressed in (design 0185).
+    bool grabbed = false;
     /// What the last reply said the pointer was over and that reacts to hover (design 0070).
     QList<QPointer<QObject>> hovered;
 };
@@ -533,15 +536,24 @@ QString missedTargetNote(const DeliveryRecorder &recorder, const Target &target)
 // --- event delivery and replies --------------------------------------------
 
 /// @brief Delivers one mouse event and tracks the pressed buttons.
-void mouse(QWindow *w, QEvent::Type type, const QPointF &pos, Qt::MouseButton button,
+void mouse(QWindow *w, QEvent::Type type, QPointF pos, Qt::MouseButton button,
            Qt::KeyboardModifiers mods, int delta = 10)
 {
     PointerState &p = pointer();
     // Buttons pressed in a window that has gone since are released with it (design 0092).
     if (!p.window)
         p.buttons = Qt::NoButton;
+    // A held button grabs the pointer, as a real one's press does, since Qt leaves that to
+    // the platform when it names the window: its moves and release go to the window it was
+    // pressed in, at the same point on the screen (design 0185).
+    if (p.grabbed && p.buttons != Qt::NoButton && w && w != p.window) {
+        pos = p.window->mapFromGlobal(w->mapToGlobal(pos));
+        w = p.window;
+    }
     if (type == QEvent::MouseButtonRelease)
         p.buttons &= ~button; // even if the window has gone: nothing else would release it
+    if (p.buttons == Qt::NoButton)
+        p.grabbed = false;
     if (!w)
         return;
     if (type == QEvent::MouseButtonPress)
@@ -1607,8 +1619,10 @@ void mouseClick(const ToolCall &call)
             if (watch)
                 watch->guard(target->window, call);
             mouse(target->window, QEvent::MouseButtonPress, target->pos, *button, mods);
-            if (hold)
+            if (hold) {
+                pointer().grabbed = true; // until it is let go
                 break; // and left down (design 0185)
+            }
             if (watch)
                 watch->findDrag();
             mouse(target->window, QEvent::MouseButtonRelease, target->pos, *button, mods);
