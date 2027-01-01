@@ -208,7 +208,7 @@ supersedes it.
 | [0193](0193-a-modal-window-app-info-doesnt-mention.md) | A modal window app_info doesn't mention | Implemented | 2027-01-01 |
 | [0194](0194-an-objects-event-filters.md) | An object's event filters | Implemented | 2027-01-01 |
 | [0195](0195-reading-a-long-return-value.md) | Reading a long return value | Implemented | 2027-01-01 |
-| [0196](0196-an-events-whole-stack.md) | An event's whole stack | Accepted | |
+| [0196](0196-an-events-whole-stack.md) | An event's whole stack | Implemented | 2027-01-01 |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).

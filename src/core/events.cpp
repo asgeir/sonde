@@ -81,7 +81,16 @@ std::optional<EventFilter> EventFilter::fromArguments(const QJsonObject &args, Q
     // Clamp before converting: a double outside quint64's range would make the cast undefined.
     // 2^63 is far beyond any real sequence number and exactly representable as a double.
     constexpr double kMaxSince = 9223372036854775808.0;
-    f.stacks = args.value(QStringLiteral("stacks")).toBool();
+    const QJsonValue stacks = args.value(QStringLiteral("stacks"));
+    if (stacks.isString() && stacks != QJsonValue(QStringLiteral("full"))) {
+        *error = QStringLiteral("\"stacks\" is true, false or \"full\"");
+        return std::nullopt;
+    }
+    if (stacks.isString()) {
+        f.stacks = EventStacks::Full;
+    } else if (stacks.toBool()) {
+        f.stacks = EventStacks::Folded;
+    }
     const double since = args.value(QStringLiteral("sinceSequence")).toDouble(0);
     f.since = since > 0 ? static_cast<quint64>(qMin(since, kMaxSince)) : 0;
     return f;
@@ -108,15 +117,21 @@ QList<Event> EventBuffer::queryLocked(const EventFilter &filter, int limit, bool
         auto stack = m_stacks.crbegin();
         for (auto it = m_events.crbegin(); it != m_events.crend() && out.size() < limit;
              ++it, ++stack) {
-            if (filter.matches(*it))
-                out.prepend(filter.stacks && *stack ? (*stack)->addedTo(*it) : *it);
+            if (filter.matches(*it)) {
+                out.prepend(filter.stacks != EventStacks::None && *stack
+                                    ? (*stack)->addedTo(*it, filter.stacks == EventStacks::Full)
+                                    : *it);
+            }
         }
     } else {
         auto stack = m_stacks.cbegin();
         for (auto it = m_events.cbegin(); it != m_events.cend() && out.size() < limit;
              ++it, ++stack) {
-            if (filter.matches(*it))
-                out.append(filter.stacks && *stack ? (*stack)->addedTo(*it) : *it);
+            if (filter.matches(*it)) {
+                out.append(filter.stacks != EventStacks::None && *stack
+                                   ? (*stack)->addedTo(*it, filter.stacks == EventStacks::Full)
+                                   : *it);
+            }
         }
     }
     return out;
@@ -332,9 +347,9 @@ QJsonObject filterProperties(const QStringList &sourceNames)
         { QStringLiteral("minLevel"),
           Schema::enumProperty(logLevelNames(), QStringLiteral("Lowest level.")) },
         { QStringLiteral("contains"),
-          Schema::property(JsonType::String, QStringLiteral("Text in the message or category.")) },
+          Schema::property(JsonType::String, QStringLiteral("Text in message or category.")) },
         { QStringLiteral("regex"),
-          Schema::property(JsonType::String, QStringLiteral("Regex on the message or category.")) },
+          Schema::property(JsonType::String, QStringLiteral("Regex on message or category.")) },
         { QStringLiteral("limit"),
           Schema::property(JsonType::Integer, QStringLiteral("Most events.")) },
     };
@@ -489,14 +504,19 @@ void ServerPrivate::registerEventTools()
     QJsonObject readProps = filterProps;
     readProps.insert(QStringLiteral("limit"),
                      Schema::property(JsonType::Integer,
-                                      QStringLiteral("Most events; 0 gives only lastSequence.")));
+                                      QStringLiteral("Most events; 0: only lastSequence.")));
     readProps.insert(QStringLiteral("sinceSequence"),
                      Schema::property(JsonType::Integer,
                                       QStringLiteral("Only events after this one, oldest first.")));
+    // true folds Qt's and Sonde's frames; "full" keeps them (design 0196). No enum, for the
+    // tool list's budget: fromArguments() refuses another string.
     readProps.insert(
             QStringLiteral("stacks"),
-            Schema::property(JsonType::Boolean,
-                             QStringLiteral("With the call stacks of focus and signals.")));
+            QJsonObject{ { QStringLiteral("type"),
+                           QJsonArray{ QStringLiteral("boolean"), QStringLiteral("string") } },
+                         { QStringLiteral("description"),
+                           QStringLiteral("Call stacks of focus and signals; \"full\" "
+                                          "unfolds.") } });
     ToolDefinition read;
     read.name = QStringLiteral("event_read");
     read.profile = ToolProfile::Monitor;

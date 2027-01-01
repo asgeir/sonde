@@ -53,8 +53,9 @@ public:
     /// @brief Whether the object was being destroyed.
     SONDE_CORE_EXPORT bool destroying() const;
     /// @brief @p event with the whole stack: in its data as `samples` and `modules`, as a
-    ///        stall has them, and in its message as text.
-    Event addedTo(Event event) const;
+    ///        stall has them, and in its message as text. Qt's and Sonde's frames are folded
+    ///        unless @p full, and the first folded line says how to see them (design 0196).
+    Event addedTo(Event event, bool full = false) const;
 
 private:
     /// @brief The whole stack, top first, QML's frames where QML called; not folded.

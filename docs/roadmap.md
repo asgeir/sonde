@@ -11,10 +11,6 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **An event's whole stack**
-  ([0196](design/0196-an-events-whole-stack.md)): `event_read` with `"stacks": "full"`,
-  and a folded line that gives the call for its event.
-
 ## Next
 
 - **The tour with an agent as the user, phase 2**

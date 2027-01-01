@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Read an event's whole stack (0196)" (2027-01-01) |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
 | **Related** | [0085](0085-folding-qt-and-sonde-frames.md) (folding Qt's and Sonde's frames), [0179](0179-a-wait-as-easy-as-sleep.md) (the runs that found it), [rough edges](../rough-edges.md#open) (2026-12-31) |
@@ -153,7 +154,20 @@ folded frame in `data` is unchanged: the hint is for the text.
 
 ## Implementation notes
 
-None yet.
+In "Read an event's whole stack (0196)" (2027-01-01):
+
+- **No `enum` in the schema.** `stacks` is `{"type": ["boolean", "string"]}`, and
+  `EventFilter::fromArguments()` refuses another string: "\"stacks\" is true, false or
+  \"full\"". The `enum` and the longer description took the tool list 57 bytes over its
+  budget. The description is "Call stacks of focus and signals; \"full\" unfolds.", and
+  three descriptions shared with `event_wait` lost a word each ("Text in message or
+  category.", "Regex on message or category.", "Most events; 0: only lastSequence.").
+- **The hint is added by `formatFrames()`,** which takes the text to end the first folded
+  line with; a run folded "as before" doesn't count. Only event stacks pass one.
+- **Checked through Sonde** on the widgets demo: a click into `nameEdit` gave a focus
+  event whose stack folded "8 frames in QtGui, libglib-2.0.0.dylib, QtCore"; the call the
+  line gave read that event alone, with the 8 frames from
+  `QWindowSystemInterface::sendWindowSystemEvents` to `QCoreApplication::exec`.
 
 ## Alternatives considered
 

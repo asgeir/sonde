@@ -7,6 +7,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`event_read` with `"stacks": "full"` gives an event's whole call stack,** Qt's frames
+  included. A folded stack's first folded line gives the call that reads that one event
+  unfolded ([tools.md](docs/guide/tools.md#which-code-did-it)).
+
 - **`object_inspect` lists an object's event filters, and `app_info` the application's,**
   in the order they run, so an event that reached nothing can be traced to a filter
   that took it; Sonde's own filters are counted, not listed

@@ -161,9 +161,11 @@ SONDE_CORE_EXPORT QString plainFunctionName(const QString &name);
 ///        "Ns::Class::method(…) const".
 SONDE_CORE_EXPORT QString shortFunctionName(const QString &name);
 
-/// @brief @p frames as text, one line each, after @p indent.
+/// @brief @p frames as text, one line each, after @p indent; the first folded run's line,
+///        not one "as before", ends with @p afterFirstFolded (design 0196).
 SONDE_CORE_EXPORT QString formatFrames(const QJsonArray &frames, const QJsonArray &modules,
-                                       const QString &indent);
+                                       const QString &indent,
+                                       const QString &afterFirstFolded = { });
 
 /// @brief Reads the symbols that naming an event's stack may need, those of the application's
 ///        own modules (Linux, Windows): on another thread, so that the application's

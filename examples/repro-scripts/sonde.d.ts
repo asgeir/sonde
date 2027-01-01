@@ -269,32 +269,32 @@ interface StateWaitArgs {
 declare function state_wait(args?: StateWaitArgs): SondeResult;
 
 interface EventReadArgs {
-    /** Text in the message or category. */
+    /** Text in message or category. */
     contains?: string;
-    /** Most events; 0 gives only lastSequence. */
+    /** Most events; 0: only lastSequence. */
     limit?: number;
     /** Lowest level. */
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
-    /** Regex on the message or category. */
+    /** Regex on message or category. */
     regex?: string;
     /** Only events after this one, oldest first. */
     sinceSequence?: number;
     /** Only these sources. */
     sources?: ("stalls" | "focus" | "windows" | "log" | "signals" | "handover")[];
-    /** With the call stacks of focus and signals. */
-    stacks?: boolean;
+    /** Call stacks of focus and signals; "full" unfolds. */
+    stacks?: boolean | string;
 }
 /** Read buffered events, newest last. */
 declare function event_read(args?: EventReadArgs): SondeResult;
 
 interface EventWaitArgs {
-    /** Text in the message or category. */
+    /** Text in message or category. */
     contains?: string;
     /** Most events. */
     limit?: number;
     /** Lowest level. */
     minLevel?: "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
-    /** Regex on the message or category. */
+    /** Regex on message or category. */
     regex?: string;
     /** Only events after this one. */
     sinceSequence?: number;

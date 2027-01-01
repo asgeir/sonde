@@ -273,7 +273,7 @@ Every tool, in one line each:
 | `ui_template_list` | List the saved QML windows and components, or read one (see [templates](qml-windows.md#saved-windows-templates)) |
 | `ui_template_save` | Save a QML window as a named template, or a component templates share |
 | `ui_template_delete` | Delete a saved template or component |
-| `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events); with `stacks`, the call stack of each focus change, window and watched signal |
+| `event_read` | Read the buffered event log (the Qt log, signal watches, plus your own events); with `stacks`, the call stack of each focus change, window and watched signal, and with `"stacks": "full"`, every frame of it |
 | `event_wait` | Wait until a matching event happens |
 | `mark_read` | Timing marks (`Sonde::mark`) after a cursor; listed once the application has taken a mark ([timing marks](without-qt.md#timing-marks)) |
 
@@ -1920,7 +1920,24 @@ sonde event_read '{"sources": ["focus", "signals"], "stacks": true}'
 ```
 
 Each event then has its stack in the message, and in its `data` as
-`samples` and `modules`, as a stall has them. QML's functions are where QML
+`samples` and `modules`, as a stall has them. Runs of Qt's and Sonde's frames
+are folded into one line, as in a stall. When those frames are what you need,
+the first folded line gives the call that reads that one event with every
+frame ([0196](../design/0196-an-events-whole-stack.md)):
+
+```text
+@0xc0f039bf0 QLineEdit#nameEdit placeholderText="Your name" (ActiveWindowFocusReason), from none; the stack:
+  QApplicationPrivate::setFocusWidget(…)  (QtWidgets)
+  QWidget::setFocus(…)  (QtWidgets)
+  QApplicationPrivate::setActiveWindow(…)  (QtWidgets)
+  QApplicationPrivate::notifyActiveWindowChange(…)  (QtWidgets)
+  QGuiApplicationPrivate::processFocusWindowEvent(…)  (QtGui)
+  ... 8 frames in QtGui, libglib-2.0.0.dylib, QtCore; event_read {"sinceSequence": 4, "limit": 1, "stacks": "full"} shows them
+  main  (sonde-widgets-demo)
+```
+
+`"stacks": "full"` gives every event it reads all its frames, so read few
+events with it. QML's functions are where QML
 called into C++. The names follow the same rules as
 [a stall's](#where-the-main-thread-was-stack-samples), and `sonde symbolize`
 names the rest: save the reply with `--json`, and give it the file.
