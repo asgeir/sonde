@@ -11,10 +11,6 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **`app_handover` before the turns are set up**
-  ([0198](design/0198-app-handover-before-the-turns-are-set-up.md)): a call made before
-  the application sets up its turns waits for the tool.
-
 ## Next
 
 - **The tour with an agent as the user, phase 2**

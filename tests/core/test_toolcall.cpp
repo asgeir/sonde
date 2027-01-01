@@ -424,3 +424,86 @@ TEST(EventBuffer, NotificationsWaitingForAFlushAreKeptToTheBuffersSize)
     EXPECT_EQ(pending.events.constFirst().message, QStringLiteral("15"));
     EXPECT_EQ(pending.events.constLast().message, QStringLiteral("24"));
 }
+
+namespace {
+
+/// @brief Sets how long a call waits for app_handover, and puts it back (design 0198).
+class LateToolWait
+{
+public:
+    /// @brief Makes a call wait @p wait for app_handover.
+    explicit LateToolWait(std::chrono::milliseconds wait)
+    {
+        ServerPrivate::setLateToolWaitForTests(wait);
+    }
+    /// @brief Puts the wait back to 5 s.
+    ~LateToolWait() { ServerPrivate::setLateToolWaitForTests(std::chrono::seconds(5)); }
+    LateToolWait(const LateToolWait &) = delete;
+    LateToolWait &operator=(const LateToolWait &) = delete;
+};
+
+/// @brief tools/call params for app_handover.
+QJsonObject handoverParams()
+{
+    return QJsonObject{ { QStringLiteral("name"), QStringLiteral("app_handover") },
+                        { QStringLiteral("arguments"),
+                          QJsonObject{ { QStringLiteral("to"), QStringLiteral("user") } } } };
+}
+
+} // namespace
+
+TEST(LateTool, ACallMadeBeforeAppHandoverIsAddedRunsOnceItIs)
+{
+    // Design 0198: an application without Qt GUI adds app_handover when its thread sets up
+    // its turns, which may be after a client's first call.
+    Server s;
+    const QString name = uniqueName(QStringLiteral("latetool"));
+    ASSERT_TRUE(s.listenLocal(name));
+    LocalClient c(name);
+    c.initialize();
+    const int id = c.sendRequest(QStringLiteral("tools/call"), handoverParams());
+    // Answered in order: once the ping is, the call has been handled, and is waiting.
+    c.waitForResponse(c.sendRequest(QStringLiteral("ping")));
+    EXPECT_FALSE(c.hasResponse(id));
+
+    ToolDefinition def;
+    def.name = QStringLiteral("app_handover");
+    s.addTool(def, [](const QJsonObject &args) {
+        return ToolResult::text(QStringLiteral("handed to ")
+                                + args.value(QStringLiteral("to")).toString());
+    });
+    const QJsonObject r = c.waitForResponse(id);
+    EXPECT_FALSE(r.contains(QStringLiteral("error"))) << QJsonDocument(r).toJson().constData();
+    EXPECT_EQ(resultText(r.value(QStringLiteral("result")).toObject()),
+              QStringLiteral("handed to user"));
+}
+
+TEST(LateTool, ACallForAppHandoverThatNeverComesIsRefusedWithWhy)
+{
+    const LateToolWait wait(std::chrono::milliseconds(100));
+    Server s;
+    const QString name = uniqueName(QStringLiteral("latetool"));
+    ASSERT_TRUE(s.listenLocal(name));
+    LocalClient c(name);
+    c.initialize();
+    const QJsonObject r =
+            c.waitForResponse(c.sendRequest(QStringLiteral("tools/call"), handoverParams()));
+    const QJsonObject error = r.value(QStringLiteral("error")).toObject();
+    EXPECT_EQ(error.value(QStringLiteral("code")).toInt(), -32602);
+    const QString message = error.value(QStringLiteral("message")).toString();
+    EXPECT_TRUE(message.startsWith(QStringLiteral("Unknown tool: app_handover. ")))
+            << message.toStdString();
+    EXPECT_TRUE(message.contains(QStringLiteral("ThreadPort::setHandover()")))
+            << message.toStdString();
+    EXPECT_TRUE(message.contains(QStringLiteral("within 0.1 s"))) << message.toStdString();
+
+    // Any other unknown tool is refused at once, as before.
+    const QJsonObject other = c.waitForResponse(
+            c.sendRequest(QStringLiteral("tools/call"),
+                          QJsonObject{ { QStringLiteral("name"), QStringLiteral("nope") } }));
+    EXPECT_EQ(other.value(QStringLiteral("error"))
+                      .toObject()
+                      .value(QStringLiteral("message"))
+                      .toString(),
+              QStringLiteral("Unknown tool: nope"));
+}

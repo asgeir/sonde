@@ -655,8 +655,10 @@ would be taken for Sonde's; it matters only while an agent drives the applicatio
 `sonde record`.
 
 `app_handover` comes to an application without Qt GUI when it sets a handover function.
-Sonde has no panel to show there: the application shows the turn in its own UI, and the
-user hands control back, or takes it, through the port:
+That is often after the server listens, once the loop's thread runs: a call to
+`app_handover` made before then waits up to 5 seconds for it, and is refused, saying so,
+if it doesn't come. Sonde has no panel to show there: the application shows the turn in
+its own UI, and the user hands control back, or takes it, through the port:
 
 ```cpp
 loop.setHandover([&](const Sonde::PortHandover &turn) {

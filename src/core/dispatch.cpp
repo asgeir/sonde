@@ -10,8 +10,10 @@
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QTimer>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace Sonde {
@@ -268,6 +270,24 @@ void ServerPrivate::route(const SessionPtr &session, const QString &method, cons
 }
 
 namespace {
+
+/// @brief The one tool an application adds after it listens, when its thread sets up its
+///        turns (design 0198).
+constexpr QLatin1StringView kLateTool{ "app_handover" };
+/// @brief How often a call waiting for it checks, in ms.
+constexpr int kLateToolPollMs = 50;
+/// @brief How long a call waits for kLateTool, in ms; tests make it shorter.
+std::atomic<int> &lateToolWait()
+{
+    static std::atomic<int> wait{ 5000 };
+    return wait;
+}
+
+/// @brief How long a call waits for kLateTool, in ms.
+qint64 lateToolWaitMs()
+{
+    return lateToolWait().load();
+}
 
 /// @brief Answers a resource read or one of Sonde's own methods, and takes it off its
 ///        session's count of requests in flight (design 0074).
@@ -551,6 +571,12 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     const auto c = currentCatalog();
     const auto it = c->tools.constFind(toolName);
     if (it == c->tools.cend()) {
+        // An application without Qt GUI adds app_handover when its thread sets up its turns,
+        // which may come after it listens: wait for it a little (design 0198).
+        if (toolName == kLateTool) {
+            waitForLateTool(session, id, params, reply, nowMs() + lateToolWaitMs());
+            return;
+        }
         reply(JsonRpc::error(id, JsonRpc::InvalidParams,
                              QStringLiteral("Unknown tool: %1").arg(toolName)));
         return;
@@ -627,6 +653,37 @@ void ServerPrivate::handleToolsCall(const SessionPtr &session, const QJsonValue 
     // The handler runs on the server's thread: inline in ServerThread mode, posted from the worker.
     homeLink->run([this, call] { startToolCall(call); });
     armStartTimeout(call);
+}
+
+void ServerPrivate::setLateToolWaitForTests(std::chrono::milliseconds wait)
+{
+    lateToolWait().store(static_cast<int>(wait.count()));
+}
+
+void ServerPrivate::waitForLateTool(const std::weak_ptr<Session> &session, const QJsonValue &id,
+                                    const QJsonObject &params, const ReplyFunction &reply,
+                                    qint64 deadlineMs) const
+{
+    const SessionPtr s = session.lock();
+    if (!s)
+        return; // the session ended meanwhile: no one to answer
+    if (currentCatalog()->tools.contains(QString(kLateTool))) {
+        handleToolsCall(s, id, params, reply);
+        return;
+    }
+    if (nowMs() >= deadlineMs) {
+        reply(JsonRpc::error(
+                id, JsonRpc::InvalidParams,
+                QStringLiteral("Unknown tool: %1. An application without Qt GUI has it once its "
+                               "thread calls ThreadPort::setHandover(), and this one hasn't "
+                               "within %2 s; with Qt GUI, it comes with the window tools.")
+                        .arg(QString(kLateTool))
+                        .arg(static_cast<double>(lateToolWaitMs()) / 1000.0)));
+        return;
+    }
+    QTimer::singleShot(kLateToolPollMs, ioObject(), [this, session, id, params, reply, deadlineMs] {
+        waitForLateTool(session, id, params, reply, deadlineMs);
+    });
 }
 
 bool ServerPrivate::noteIsNew(const QString &sessionId, const QString &part,

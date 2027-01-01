@@ -2,10 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
-| **Related** | [0183](0183-recording-a-surface.md) (`app_handover` without Qt GUI), [0186](0186-taking-control-without-qt-gui.md) (taking control without Qt GUI), [0038](0038-bridge-before-the-application.md) (a client before the application), [rough edges](../rough-edges.md#open) (2027-01-01) |
+| **Implemented in** | "Wait for app_handover before the turns are set up (0198)" (2027-01-01) |
+| **Related** | [0183](0183-recording-a-surface.md) (`app_handover` without Qt GUI), [0186](0186-taking-control-without-qt-gui.md) (taking control without Qt GUI), [0038](0038-bridge-before-the-application.md) (a client before the application), [rough edges](../rough-edges.md#fixed) (2027-01-01) |
 
 ## Summary
 
@@ -114,6 +115,20 @@ with `setHandover()`, and that a call made before it waits.
 ## Alternatives considered
 
 D1's B and C, and D2's B and C, each with why not in its decision.
+
+## Implementation notes
+
+In "Wait for app_handover before the turns are set up (0198)" (2027-01-01):
+
+- The wait is in `ServerPrivate::waitForLateTool()` (`src/core/dispatch.cpp`), which
+  checks every 50 ms on the sessions' thread rather than on each change of the tools: a
+  call waiting is rare and short, and a check on a timer needs no hook in the catalogue.
+  A session that ends during the wait gets no answer; a call cancelled during it isn't
+  yet in the session's calls, so it is answered anyway, within the 5 s.
+- The tests: `LateTool.*` in `tests/core/test_toolcall.cpp`, which orders the call and the
+  tool's coming with a `ping` rather than a sleep, and
+  `Embedded.AHandOverCalledBeforeTheGameSetsUpItsTurnsWaitsForThem`, Mote's order through
+  `sonde`, which failed with "Unknown tool: app_handover" every time without the wait.
 
 ## References
 
