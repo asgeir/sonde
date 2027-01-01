@@ -11,6 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **A modal window app_info doesn't mention**
+  ([0193](design/0193-a-modal-window-app-info-doesnt-mention.md)): `modalWindow` in
+  `app_info`, and a line in `sonde status`, while a modal window is open.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**
