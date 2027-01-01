@@ -11,6 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **Naming the application on the default port**
+  ([0197](design/0197-naming-the-application-on-the-default-port.md)): `sonde` says
+  whose application answered when nothing is configured.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**
