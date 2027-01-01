@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
+| **Implemented in** | "Sample a stall soon after another (0190)" (2027-01-01) |
 | **Updates** | [0016](0016-main-thread-stack-samples.md) (main-thread stack samples) |
 | **Related** | [0061](0061-stalls-while-they-last-and-every-thread.md) (stalls while they last), [0172](0172-an-ongoing-stall-decided-when-sampled.md) (naming that outlasts a stall), [0189](0189-a-stall-in-the-reply-of-the-input-that-caused-it.md) (a stall in its input's reply), [rough edges](../rough-edges.md#open) (2027-01-01) |
 
@@ -139,6 +140,16 @@ comment: the warm-up stays, for the first names (DbgHelp, the application's tabl
 - The existing sampler tests, which check the interval (`ManySamplesWhileTheThreadAllocates`,
   `AStallThatLastsIsReportedWhileItLasts`), pass unchanged: an early wake doesn't take a
   sample.
+
+## Implementation notes
+
+"Sample a stall soon after another (0190)" (2027-01-01), as designed:
+
+- The new test's first stall lasts until its sample is stored, so the second begins well
+  inside the second the sampler used to sleep. Without the change it failed 10 runs in 10;
+  with it, it passed 10 in 10.
+- `std::min<qint64>`: `std::chrono::milliseconds::rep` is `long` with libstdc++ and
+  `long long` with libc++, and `qint64` is `long long`.
 
 ## Alternatives considered
 

@@ -2363,7 +2363,10 @@ blocked (design [0016](../design/0016-main-thread-stack-samples.md)). While
 the server listens, a small thread of Sonde's watches the `stalls` source's
 tick. Once the main thread has been blocked past the threshold, it takes a
 sample of the main thread's call stack, then one a second while the block
-lasts, up to 10. The event carries them:
+lasts, up to 10. A block that starts soon after another, in the second
+before that one's next sample, is sampled at its own threshold too (design
+[0190](../design/0190-a-stall-soon-after-another-is-sampled.md)). The event
+carries them:
 
 ```
 warning stalls: The main thread was blocked for about 1840 ms; 3 stack sample(s):

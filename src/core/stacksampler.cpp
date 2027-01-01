@@ -409,13 +409,18 @@ void StackSampler::run()
         if (taken == 0) {
             due = began + kTick.count() + settings.threshold.count();
         } else if (taken < settings.maxSamples) {
-            due = it->second.lastSampleMs + settings.interval.count();
+            // At most a tick: nothing wakes the sampler when this stall ends, and a stall that
+            // begins before its next sample was due is sampled at its own threshold (design
+            // 0190). Waking early, it finds the same stall and sleeps again.
+            due = std::min<qint64>(it->second.lastSampleMs + settings.interval.count(),
+                                   now + kTick.count());
         } else {
             due = now + kTick.count(); // the cap is reached: wait for the stall to end
         }
         due = std::min(due, ongoingDue);
         if (now < due) {
-            // Woken early by stop() or arm(); a tick only moves "began", checked next time.
+            // Woken early by stop() or arm(); a tick only moves "began", checked within a tick
+            // while a stall has samples (design 0190).
             m_wake.wait_for(lock, std::chrono::milliseconds(due - now));
             continue;
         }

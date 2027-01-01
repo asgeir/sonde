@@ -39,6 +39,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A stall soon after another has its stack samples.** Once the sampler had sampled a
+  stall, it slept a second until its next sample was due, and a stall that began and
+  ended in that second had none, so its event couldn't say whether something blocked the
+  main thread: the second click on a slow button, say. The sampler now notices a new
+  stall within a tick, and samples it at its threshold
+  ([tools.md](docs/guide/tools.md#where-the-main-thread-was-stack-samples), design 0190).
+
 - **A stall an input caused is in that input's reply.** A stall's event comes on the
   stalls source's next tick once its stack samples are named, which was often after the
   reply, and the next input's reply left it out as over before it began: in a Debug build

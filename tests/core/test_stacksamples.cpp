@@ -257,6 +257,29 @@ TEST_F(StackSamplesTest, AStallCarriesSamplesWhileTheServerListens)
               QJsonValue(samples));
 }
 
+TEST_F(StackSamplesTest, AStallSoonAfterAnotherIsSampled)
+{
+    // Design 0190: once it had sampled a stall, the sampler slept until its next sample was
+    // due, a second later, and a stall that began and ended meanwhile had no samples. The
+    // first stall lasts until its sample is stored, so the second begins well inside that
+    // second; it lasts 700 ms, and its first sample is due 400 ms in.
+    ASSERT_TRUE(server.listenLocal(name));
+    const Event first = blockUntilSampled(400);
+    ASSERT_FALSE(first.data.value(QStringLiteral("samples")).toArray().isEmpty())
+            << first.message.toStdString();
+    clearEvents();
+    sondeTestBlockTheMainThread(700, { });
+    const auto isTheStall = [](const Event &e) {
+        return !e.data.value(QStringLiteral("ongoing")).toBool()
+                && e.data.value(QStringLiteral("blockedMs")).toInt() >= 350;
+    };
+    waitUntil([&] { return std::any_of(events.cbegin(), events.cend(), isTheStall); }, 5000);
+    const auto second = std::find_if(events.cbegin(), events.cend(), isTheStall);
+    ASSERT_NE(second, events.cend()) << "the second stall wasn't reported";
+    EXPECT_FALSE(second->data.value(QStringLiteral("samples")).toArray().isEmpty())
+            << second->message.toStdString();
+}
+
 TEST_F(StackSamplesTest, AStallsMessageWithoutItsStacks)
 {
     // Design 0149: app_status's recent stalls, and an input's reply, leave the stacks out,

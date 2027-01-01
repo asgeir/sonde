@@ -83,10 +83,6 @@ protected:
             if (!sampling() || sampled())
                 break;
         }
-        // Once it has sampled a stall, the sampler sleeps until its next sample is due, a
-        // second after the last, and a stall that begins meanwhile goes unsampled until then
-        // (rough edge of 2027-01-01).
-        QTest::qWait(1000);
     }
 
     /// @brief Whether the newest stall's event has stack samples.
