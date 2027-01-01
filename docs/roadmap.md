@@ -11,6 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **`sonde marks` takes an app's name**
+  ([0188](design/0188-sonde-marks-takes-an-apps-name.md)): a bare word is one of the
+  project's applications, as `--app` names it.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**
