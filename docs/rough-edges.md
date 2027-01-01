@@ -16,6 +16,18 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2027-01-01: a stall a click caused can be missing from every input's reply.** Found
+  while fixing a flaky `InputLogged` test: a button whose `clicked` blocks the main
+  thread for 400 ms, clicked with `input_click` on an idle machine, had no stall in the
+  click's "Logged:" in about 1 run in 15. The stall's event was there in `event_read`,
+  with `insideCalls` naming the `input_click`, but it was added a moment after the reply
+  was built: a stall's event comes on the detector's next tick, once the sampler has
+  named its stack samples. The next input's reply then leaves it out as a stall over
+  before that input began. So the agent is told of neither, unless it reads `stalls`. A
+  fix needs a design: the reply waits, a tick or two at most, for a stall still pending
+  when the input ends, or the next reply keeps a stall whose `insideCalls` names an
+  earlier input.
+
 - **2027-01-01: a `Value` can't hold a list or a record.** From [the Mote case
   study](research/mote-port-interface-2027-01.md), which read Mote's
   `src/introspection/introspection.cpp` at `10a2373a`; line numbers are of that file.

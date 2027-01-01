@@ -5,10 +5,13 @@
 #include "guifixture.h"
 
 #include <sonde/eventsource.h>
+#include <sonde/stalleventsource.h>
 
 #include <QtCore/QDateTime>
 #include <QtCore/QJsonArray>
 #include <QtCore/QLoggingCategory>
+
+#include <chrono>
 
 using namespace SondeTest;
 
@@ -62,6 +65,18 @@ qint64 fieldOf(const QJsonObject &result, const char *key)
 class InputLogged : public GuiTest
 {
 protected:
+    /// @brief With a stalls source that reports no real stall, before installStandardTools()
+    ///        would add one that does. These tests count the events an input logged, and
+    ///        emit their own stalls; a real one on a busy machine, whose process was paused
+    ///        for 300 ms during the input, is rightly logged too, and was counted.
+    void SetUp() override
+    {
+        auto *stalls = new Sonde::StallEventSource(std::chrono::hours(1));
+        stalls->setOngoingAfter(std::chrono::milliseconds::zero());
+        server.addEventSource(stalls);
+        GuiTest::SetUp();
+    }
+
     /// @brief Without the QML window.
     bool withQuick() const override { return false; }
 
