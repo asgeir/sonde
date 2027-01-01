@@ -66,6 +66,9 @@ engine in plain C++ with Sonde::Embedded.
   and found the dialogs with `window_list`. A fix: `app_info` says when a modal dialog is
   open, as the input tools' replies do; whether a second instance can serve the same
   name, and what `sonde` then reaches, is not yet checked.
+  Designed in [0193](design/0193-a-modal-window-app-info-doesnt-mention.md): a second copy
+  is already refused the name and named by `sonde status` (0105); `app_info` and
+  `sonde status` will say when a modal window is open.
 
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
