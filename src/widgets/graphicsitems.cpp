@@ -3,6 +3,7 @@
 ///        stand-ins (design 0052). Uses RTTI only where the application has it.
 
 #include "graphicsitems_p.h"
+#include "eventfilters_p.h"
 
 #include "focuseventsource_p.h"
 #include "standin_p.h"
@@ -382,7 +383,7 @@ void install()
     if (QCoreApplication *app = QCoreApplication::instance()) {
         auto *watcher = new SceneWatcher;
         watcher->setParent(app);
-        app->installEventFilter(watcher);
+        Detail::installSondesEventFilter(app, watcher);
     }
 }
 

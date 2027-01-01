@@ -47,15 +47,6 @@ engine in plain C++ with Sonde::Embedded.
   as `event_read` with `stacks: "full"`, named in the folded line ("11 frames in
   libQt6Widgets; `stacks: \"full\"` shows them").
 
-- **2026-12-31: no way to list an object's event filters.** Two agents in 0179's runs
-  suspected an event filter on a view and read the source to find one, on a wrong
-  guess; nothing in Sonde says which filters an object has, or the application has. A
-  fix, if Qt's private data allows it (not yet checked): `object_inspect` lists the event
-  filters installed on an object, and `app_info` the application's.
-  Designed in [0194](design/0194-an-objects-event-filters.md): Qt keeps them in
-  `QObjectPrivate::extraData`, which Sonde can read through a mirrored layout, as it
-  reads a queued call (0103).
-
 - **2026-12-31: an input's "Changed" list is too long in a large application.** All three
   agents in 0179's runs called it noise: 100 to 120 lines a click or key in a large
   application, of which the first few mattered. They read the reply's first line and skipped
@@ -123,6 +114,16 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: no way to list an object's event filters.** Two agents in 0179's runs
+  suspected an event filter on a view and read the source to find one, on a wrong
+  guess; nothing in Sonde says which filters an object has, or the application has. A
+  fix, if Qt's private data allows it (not yet checked): `object_inspect` lists the event
+  filters installed on an object, and `app_info` the application's.
+  Designed in [0194](design/0194-an-objects-event-filters.md): Qt keeps them in
+  `QObjectPrivate::extraData`, which Sonde can read through a mirrored layout, as it
+  reads a queued call (0103).
+  Fixed in "List an object's event filters (0194)" (2027-01-01): `object_inspect` and `app_info` list them.
 
 - **2026-12-31: nothing says a second instance, or a modal dialog, is in the way.** In
   0179's runs an application asked whether to save before it quit, so a restart left the

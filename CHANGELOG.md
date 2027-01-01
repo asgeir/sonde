@@ -7,6 +7,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`object_inspect` lists an object's event filters, and `app_info` the application's,**
+  in the order they run, so an event that reached nothing can be traced to a filter
+  that took it; Sonde's own filters are counted, not listed
+  ([tools.md](docs/guide/tools.md#where-did-the-input-go)).
+
 - **`app_info` and `sonde status` say when a modal window is waiting for an answer:**
   `modalWindow`, with the window's id, title and modality, while one is open, so an agent
   that reconnects, or restarts an application that asked whether to save, sees what is in

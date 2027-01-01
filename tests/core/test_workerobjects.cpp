@@ -121,6 +121,29 @@ TEST_F(WorkerObjectsTest, InspectReadsTheObjectOnItsThread)
     EXPECT_EQ(counter.lastThread.load(), &thread);
 }
 
+// Design 0194: an object of another thread has its event filters read on its thread.
+TEST_F(WorkerObjectsTest, InspectListsAWorkerObjectsEventFilters)
+{
+    QObject filter;
+    filter.setObjectName(QStringLiteral("workerFilter"));
+    filter.moveToThread(&thread);
+    QMetaObject::invokeMethod(
+            &counter, [&] { counter.installEventFilter(&filter); }, Qt::BlockingQueuedConnection);
+    const QString t = text(QStringLiteral("object_inspect"),
+                           { { QStringLiteral("object"), QStringLiteral("counter") } });
+    QThread *const here = QThread::currentThread();
+    QMetaObject::invokeMethod(
+            &counter,
+            [&] {
+                counter.removeEventFilter(&filter);
+                filter.moveToThread(here);
+            },
+            Qt::BlockingQueuedConnection);
+    EXPECT_TRUE(t.contains(QStringLiteral("\nevent filters (run first to last): ")))
+            << t.toStdString();
+    EXPECT_TRUE(t.contains(QStringLiteral("QObject#workerFilter"))) << t.toStdString();
+}
+
 TEST_F(WorkerObjectsTest, InspectingSomePropertiesNamesTheThreadToo)
 {
     const QString t =

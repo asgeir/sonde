@@ -4,6 +4,7 @@
 #include <sonde/objecttree.h>
 #include <sonde/server.h>
 
+#include "eventfilters_p.h"
 #include "testobject.h"
 #include "testsupport.h"
 
@@ -959,4 +960,79 @@ TEST_F(IntrospectionTest, HiddenSubtreesAreCountedWhenVisibleOnlyWasAsked)
                                    { { QStringLiteral("root"), QStringLiteral("iroot") } });
     EXPECT_TRUE(byDefault.contains(QStringLiteral("hidden subtree(s) omitted")))
             << byDefault.toStdString();
+}
+
+// Design 0194: object_inspect lists an object's event filters in the order they run (the
+// last installed first), counts Sonde's own, and drops one that was deleted.
+TEST_F(IntrospectionTest, InspectListsAnObjectsEventFiltersInTheOrderTheyRun)
+{
+    const QJsonObject args{ { QStringLiteral("object"), QStringLiteral("target") } };
+    EXPECT_FALSE(
+            text(QStringLiteral("object_inspect"), args).contains(QStringLiteral("event filters")));
+
+    TestObject first(nullptr, QStringLiteral("firstFilter"));
+    auto *second = new TestObject(nullptr, QStringLiteral("secondFilter"));
+    QObject sondes;
+    target->installEventFilter(&first);
+    target->installEventFilter(second);
+    Detail::installSondesEventFilter(target, &sondes);
+    QString inspected = text(QStringLiteral("object_inspect"), args);
+    EXPECT_TRUE(inspected.contains(
+            QStringLiteral("\nevent filters (run first to last): %1, %2, and 1 "
+                           "of Sonde's\n")
+                    .arg(ObjectTree::describeBrief(second), ObjectTree::describeBrief(&first))))
+            << inspected.toStdString();
+
+    delete second;
+    target->removeEventFilter(&first);
+    inspected = text(QStringLiteral("object_inspect"), args);
+    EXPECT_TRUE(inspected.contains(QStringLiteral("\nevent filters: only Sonde's own (1)\n")))
+            << inspected.toStdString();
+    target->removeEventFilter(&sondes);
+}
+
+// Design 0194, D4: where the layout's check failed, the line says so, and lists nothing.
+TEST_F(IntrospectionTest, InspectSaysWhenEventFiltersCantBeRead)
+{
+    QObject filter;
+    target->installEventFilter(&filter);
+    Detail::forceEventFiltersProblemForTest(QStringLiteral("a test's problem"));
+    const QString inspected = text(QStringLiteral("object_inspect"),
+                                   { { QStringLiteral("object"), QStringLiteral("target") } });
+    Detail::forceEventFiltersProblemForTest({ });
+    target->removeEventFilter(&filter);
+    EXPECT_TRUE(inspected.contains(
+            QStringLiteral("\nevent filters: unknown: Sonde can't read them in Qt %1 (a test's "
+                           "problem)\n")
+                    .arg(QString::fromLatin1(qVersion()))))
+            << inspected.toStdString();
+    EXPECT_TRUE(Detail::eventFiltersProblem().isEmpty())
+            << "this Qt's layout isn't as Sonde expects";
+}
+
+// Design 0194: app_info lists the application object's filters, and counts Sonde's own.
+TEST(EventFilters, AppInfoListsTheApplicationsFilters)
+{
+    Server server;
+    installStateTools(server);
+    const QString name = uniqueName(QStringLiteral("app-filters"));
+    ASSERT_TRUE(server.listenLocal(name));
+    LocalClient client(name);
+    client.initialize();
+    TestObject keys(nullptr, QStringLiteral("keyCatcher"));
+    QObject sondes;
+    QCoreApplication::instance()->installEventFilter(&keys);
+    Detail::installSondesEventFilter(QCoreApplication::instance(), &sondes);
+    const QJsonObject info = client.callTool(QStringLiteral("app_info"), { })
+                                     .value(QStringLiteral("structuredContent"))
+                                     .toObject();
+    QCoreApplication::instance()->removeEventFilter(&keys);
+    QCoreApplication::instance()->removeEventFilter(&sondes);
+    const QJsonArray filters = info.value(QStringLiteral("eventFilters")).toArray();
+    ASSERT_EQ(filters.size(), 1) << QJsonDocument(info).toJson().toStdString();
+    EXPECT_EQ(filters.at(0).toObject().value(QStringLiteral("object")).toString(),
+              ObjectTree::idFor(&keys));
+    EXPECT_EQ(filters.at(0).toObject().value(QStringLiteral("class")).toString(),
+              QString::fromLatin1(keys.metaObject()->className()));
+    EXPECT_GE(info.value(QStringLiteral("sondeEventFilters")).toInt(), 1);
 }

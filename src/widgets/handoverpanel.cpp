@@ -2,6 +2,7 @@
 /// @brief The hand-over panel in a Qt Widgets window (design 0048).
 
 #include "handoverpanel_p.h"
+#include "eventfilters_p.h"
 
 #include "handover_p.h"
 
@@ -146,7 +147,7 @@ public:
         QObject::connect(state, &HandoverState::changed, this, [this] { refresh(); });
         QObject::connect(qApp, &QApplication::focusChanged, this,
                          [this](QWidget *old, QWidget *now) { focusMoved(old, now); });
-        top->installEventFilter(this);
+        Detail::installSondesEventFilter(top, this);
         refresh();
         show();
     }

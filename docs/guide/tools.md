@@ -209,6 +209,7 @@ property, and take the screenshot again.
 | Did anything move or resize when I did that? | `state_snapshot` before, `state_diff` after: look for changed `x`, `y`, `width`, `height` |
 | Which action does this shortcut trigger, or why none? | `input_keys` with `"dryRun": true` |
 | Where did my click or key press go? | The reply of `input_click`, `input_keys`, ... (its "Delivered to" lines) |
+| Does an event filter take this object's events? | `object_inspect` (its `event filters` line); the application's in `app_info` |
 | Where is keyboard focus, and did it ever leave? | `app_info` (`focus`), `event_read {"sources": ["focus"]}` |
 | Did the signal fire, and with what? | `signal_watch` before acting, then `event_wait` |
 | Which code moved the focus, or emitted the signal? | The event's `by`; `event_read` with `"stacks": true` for the whole call stack ([which code did it](#which-code-did-it)) |
@@ -232,14 +233,14 @@ Every tool, in one line each:
 
 | Tool | Purpose |
 |------|---------|
-| `app_info` | Application name and version, process id, Qt version; with Sonde::Gui, also platform, screens, focused window and object, where focus really is (`focus`), and the modal window waiting for an answer, if one is (`modalWindow`: its id, title and modality); the session's `profile`, and whether keys from the background act inside Qt (`activateInsideQt`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
+| `app_info` | Application name and version, process id, Qt version, and the application object's event filters (`eventFilters`, with a count of Sonde's own in `sondeEventFilters`); with Sonde::Gui, also platform, screens, focused window and object, where focus really is (`focus`), and the modal window waiting for an answer, if one is (`modalWindow`: its id, title and modality); the session's `profile`, and whether keys from the background act inside Qt (`activateInsideQt`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
 | `window_list` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
 | `window_screenshot` | An image of a window, or of one widget or Qt Quick item: PNG, or JPEG (`format`, `quality`) for photographs and gradients |
 | `object_at` | What object is at a window coordinate |
 | `object_tree` | The tree of objects (widgets, items, windows), one per line. Hidden subtrees (closed menus, dialogs) are named at the end, and each object's actions are counted on one line |
 | `action_list` | The application's commands: every `QAction` (and Qt Quick Controls `Action`), with menu path, shortcut and state, including those in closed menus |
-| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods, or only those whose names contain `filter`. `BINDABLE` properties set by a binding are marked `(bound)`. With `property`, one value, or a path into it, a part at a time from `from` ([long values](#reading-a-long-value-a-part-at-a-time)). With `connections`, what each signal is connected to ([more](#what-is-a-signal-connected-to)) |
+| `object_inspect` | An object's properties and their values, plus its signals, slots and invokable methods, or only those whose names contain `filter`. `BINDABLE` properties set by a binding are marked `(bound)`. Its event filters, in the order they run ([more](#where-did-the-input-go)). With `property`, one value, or a path into it, a part at a time from `from` ([long values](#reading-a-long-value-a-part-at-a-time)). With `connections`, what each signal is connected to ([more](#what-is-a-signal-connected-to)) |
 | `layout_explain` | Why a widget or item has the size and place it has: size hints, policies, layouts, anchors, clipping, what is stacked above it |
 | `layout_overflow` | Which widgets or items below an object stick out of it: side, amount, cause, clipping; and open popups that leave their window or screen |
 | `object_set` | Change a property |
@@ -1562,7 +1563,23 @@ A modal window opened and is waiting for an answer: @0x... QDialog "Save changes
 ```
 
 Input aimed at a window a modal dialog blocks reaches nothing, and the reply
-says which dialog holds the input. While a modal window is open, `app_info` names it too,
+says which dialog holds the input.
+
+An event filter sees an object's events before the object does, and can take them: an
+event that reached nothing may have been taken by one. `object_inspect` lists an object's
+filters, in the order they run, the last installed first, and `app_info` the application
+object's, which see every event of the main thread
+([0194](../design/0194-an-objects-event-filters.md)). Sonde's own filters are counted,
+not listed. Qt's widgets install some of their own, such as a scroll area's on its
+viewport:
+
+```text
+@0x99936e280 QWidget#qt_scrollarea_viewport
+event filters (run first to last): @0x998e81f60 QAbstractScrollAreaFilter#qt_abstractscrollarea_filter
+```
+
+Sonde reads them from Qt's private data, and checks it can once; where it can't, the line
+says "event filters: unknown" and why. While a modal window is open, `app_info` names it too,
 in `modalWindow`, and `sonde status` says "waiting for an answer in a modal window", so an
 agent that reconnects, or restarts an application that asked whether to save, sees what
 is in the way ([0193](../design/0193-a-modal-window-app-info-doesnt-mention.md)).

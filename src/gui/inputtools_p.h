@@ -5,6 +5,7 @@
 ///        (keyboardtools.cpp) share.
 
 #include "inputchanges_p.h"
+#include "eventfilters_p.h"
 
 #include <sonde/guiintegration.h>
 #include <sonde/objecttree.h>
@@ -156,7 +157,7 @@ public:
         : m_previous(s_current), m_target(target), m_level(loopLevel())
     {
         s_current = this;
-        QCoreApplication::instance()->installEventFilter(this);
+        Detail::installSondesEventFilter(QCoreApplication::instance(), this);
     }
     /// @brief Stops recording.
     ~DeliveryRecorder() override

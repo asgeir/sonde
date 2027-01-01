@@ -484,7 +484,7 @@ declare function signal_trace_stop(args: SignalTraceStopArgs): SondeResult;
 
 interface AppInfoArgs {
 }
-/** Name/version, pid, Qt version, endpoints; with a GUI, also platform, screens, focus, a modal window. */
+/** Name/version, pid, Qt version, endpoints, event filters; GUI: platform, screens, focus, a modal window. */
 declare function app_info(args?: AppInfoArgs): SondeResult;
 
 interface AppStatusArgs {

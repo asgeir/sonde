@@ -5,6 +5,7 @@
 // qt_handleKeyEvent(), it isn't public API, but Qt Test depends on it across Qt 6.
 
 #include "inputtools_p.h"
+#include "eventfilters_p.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QJsonArray>
@@ -41,7 +42,7 @@ constexpr qsizetype kMaxPlaces = 3;
 class ShortcutTaker : public QObject
 {
 public:
-    ShortcutTaker() { QCoreApplication::instance()->installEventFilter(this); }
+    ShortcutTaker() { Detail::installSondesEventFilter(QCoreApplication::instance(), this); }
     ~ShortcutTaker() override
     {
         if (QCoreApplication *app = QCoreApplication::instance())

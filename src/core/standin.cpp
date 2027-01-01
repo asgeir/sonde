@@ -2,6 +2,7 @@
 /// @brief Stand-ins for things that aren't QObjects (design 0052).
 
 #include "standin_p.h"
+#include "eventfilters_p.h"
 
 #include <sonde/objecttree.h>
 
@@ -64,7 +65,7 @@ quint64 applicationTick()
         if (QCoreApplication *app = QCoreApplication::instance()) {
             c->moveToThread(app->thread());
             c->setParent(app);
-            app->installEventFilter(c);
+            Detail::installSondesEventFilter(app, c);
         }
         return c;
     }();
