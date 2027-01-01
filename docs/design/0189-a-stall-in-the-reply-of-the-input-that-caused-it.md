@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
+| **Implemented in** | "Wait in an input's reply for the stall it caused (0189)" (2027-01-01) |
 | **Updates** | [0131](0131-what-an-input-logged.md) (what an input logged) |
 | **Related** | [0149](0149-smaller-stall-replies.md) (a stall in one line), [0116](0116-the-call-a-stall-was-in.md) (the call a stall was in), [0080](0080-what-a-stall-was.md) (what a stall was), [0172](0172-an-ongoing-stall-decided-when-sampled.md) (naming that outlasts a stall), [0092](0092-tools-that-do-what-they-say.md) (the settle time), [rough edges](../rough-edges.md#open) (2027-01-01) |
 
@@ -261,9 +262,39 @@ reply, so the next reply is right to leave it out.
   once, but the application would wait for naming, which takes seconds with DbgHelp;
   0172 moved naming off the path that matters for the same reason.
 
+## Implementation notes
+
+In "Wait in an input's reply for the stall it caused (0189)" (2027-01-01):
+
+- **"During this call", not "during this input".** `object_set` and `object_invoke`
+  share the line (D5), and they aren't inputs.
+- **The line's `sinceSequence` is the buffer's newest when the reply is built,** not
+  where the input began, which the structured content's `sinceSequence` still gives:
+  from there `event_wait` would return the first stall the reply already listed, not the
+  one still owed.
+- **A stall owed that ended before the input began** neither holds the reply nor gets a
+  line, for the reason `stallBefore()` leaves its event out: it isn't the input's.
+- **"Waited N ms for scrolling to stop"** counts the scroll wait only, now that the stall
+  wait shares its loop in `finishWhenStill()`.
+- **The tests' hooks.** `StackSampler::setSampleNamingDelayForTests()` holds a sample of
+  the watched thread in naming; 0172's `setNamingDelayForTests()` delays only the other
+  threads'. `InputEvents::setStallWaitForTests()` turns the wait off, which is how
+  `AClickWithNoStallTakesNoLonger` compares with the change undone: the medians of seven
+  clicks each way, taken in turn, within a tenth of each other.
+- **Each test checked against the code without its part.** With the wait off,
+  `AStallTheClickCausedIsInItsReply` failed 8 runs in 10. `ABlockDuringTheSettleTimeIsInTheReply`
+  passed without the late-tick check of D2 while it clicked with the default settle time,
+  since the stalls source's tick is then nearly always due before the settle timer; it
+  clicks with `settleMs: 10` instead, and without that check failed 10 runs in 10.
+- **The sampler can miss a stall that follows another** (rough edges, 2027-01-01). Once
+  it has sampled a stall, it sleeps until its next sample is due, a second after the
+  last, and a stall that begins meanwhile isn't sampled until then: its event has no
+  samples, and is written on the tick that sees it. Found because the test after a
+  warm-up stall got no sample; the tests wait out that second. Not changed here.
+
 ## Open questions
 
-- None yet.
+- None.
 
 ## References
 
@@ -275,3 +306,4 @@ reply, so the next reply is right to leave it out.
 - `src/core/statetools.cpp`: `Detail::finishWithChanges()`.
 - `src/core/surfacetools.cpp`: the surface inputs' reply.
 - `tests/gui/test_inputlogged.cpp`: the tests of what an input logged.
+- `tests/gui/test_inputstalls.cpp`: the tests of this design.

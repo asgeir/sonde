@@ -742,21 +742,29 @@ QStringList windowChanges(const ChangesBefore &before, const QWindow *noted)
 }
 
 /// @brief Finishes @p call once no view is scrolling, or @p maxWaitMs after @p waited started,
-///        naming a modal window that wasn't @p modalBefore; as an error if @p failed says so.
+///        and no stall's event is owed, or kStallWaitMs after it started (design 0189); naming
+///        a modal window that wasn't @p modalBefore; as an error if @p failed says so.
+///        @p scrolledMs: how long the views scrolled, once they stopped; -1 before.
 void finishWhenStill(const ToolCall &call, const std::function<QString()> &summary,
                      const QElapsedTimer &waited, int maxWaitMs, const Inactive &inactive,
                      const QPointer<QWindow> &modalBefore, const ChangesBefore &changes,
                      const std::function<QJsonObject()> &fields,
-                     const std::function<bool()> &failed)
+                     const std::function<bool()> &failed, qint64 scrolledMs = -1)
 {
     const QObjectList moving = movingViews();
-    if (!moving.isEmpty() && waited.elapsed() < maxWaitMs) {
-        QTimer::singleShot(
-                kScrollPollMs, call.context(),
-                [call, summary, waited, maxWaitMs, inactive, modalBefore, changes, fields, failed] {
-                    finishWhenStill(call, summary, waited, maxWaitMs, inactive, modalBefore,
-                                    changes, fields, failed);
-                });
+    const bool scrolling = !moving.isEmpty() && waited.elapsed() < maxWaitMs;
+    if (!scrolling && scrolledMs < 0)
+        scrolledMs = waited.elapsed(); // the stall wait may go on
+    // With settleMs 0 nothing waits, as for scrolling (design 0189, D6).
+    const bool stallOwed = maxWaitMs > 0 && Detail::InputEvents::stallWaitOn()
+            && waited.elapsed() < Detail::kStallWaitMs && changes.events.stallOwed();
+    if (scrolling || stallOwed) {
+        QTimer::singleShot(kScrollPollMs, call.context(),
+                           [call, summary, waited, maxWaitMs, inactive, modalBefore, changes,
+                            fields, failed, scrolledMs] {
+                               finishWhenStill(call, summary, waited, maxWaitMs, inactive,
+                                               modalBefore, changes, fields, failed, scrolledMs);
+                           });
         return;
     }
     // The fields first: a summary may give back the activation it borrowed (Qt Quick in the
@@ -785,8 +793,8 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
         text += QStringLiteral("\nStill scrolling: %1. A press on a moving view stops it "
                                "instead of reaching what is under it; wait, or press twice.")
                         .arg(describeViews(moving));
-    } else if (waited.elapsed() >= kScrollPollMs) {
-        text += QStringLiteral("\nWaited %1 ms for scrolling to stop.").arg(waited.elapsed());
+    } else if (scrolledMs >= kScrollPollMs) {
+        text += QStringLiteral("\nWaited %1 ms for scrolling to stop.").arg(scrolledMs);
     }
     // A modal window the input opened after it was delivered: a menu's action, or a queued
     // call, runs the dialog's exec() during the settle time (design 0092).

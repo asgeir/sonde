@@ -39,6 +39,15 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A stall an input caused is in that input's reply.** A stall's event comes on the
+  stalls source's next tick once its stack samples are named, which was often after the
+  reply, and the next input's reply left it out as over before it began: in a Debug build
+  on macOS, a click that blocked for 400 ms had no stall in its `Logged:` block 35 times
+  in 40. The input tools, the surface inputs, `object_set` and `object_invoke` now wait
+  for such an event, 200 ms at most, and when it still hasn't come say that it is on its
+  way, with the `event_wait` arguments that find it
+  ([tools.md](docs/guide/tools.md#what-did-that-change), design 0189).
+
 - **An application that draws its own window is told when its user hands back:** the
   function `setHandover()` gave is called with the agent's turn, as the guide said it
   was at each change of turn

@@ -11,10 +11,6 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A stall in the reply of the input that caused it**
-  ([0189](design/0189-a-stall-in-the-reply-of-the-input-that-caused-it.md)): an input's
-  reply waits up to two ticks for a stall's event still owed, or says where it will be.
-
 ## Next
 
 - **The tour with an agent as the user, phase 2**

@@ -6,6 +6,8 @@
 
 #include "stackcapture_p.h"
 
+#include <sonde/sonde_core_export.h>
+
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
 #include <QtCore/QList>
@@ -145,6 +147,9 @@ public:
     /// @brief Tests: how long naming the other threads' frames waits first, so a stall can
     ///        end while it is named (design 0172). Zero, the default, for none.
     static void setNamingDelayForTests(std::chrono::milliseconds delay);
+    /// @brief Tests: how long naming a sample of the watched thread waits first, so a stall
+    ///        can end while its sample is named (design 0189). Zero, the default, for none.
+    SONDE_CORE_EXPORT static void setSampleNamingDelayForTests(std::chrono::milliseconds delay);
 
 private:
     /// @brief The sampler thread.

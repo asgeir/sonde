@@ -11,9 +11,13 @@
 #include <sonde/schema.h>
 
 #include <algorithm>
+#include <atomic>
 #include <optional>
 
+#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QThread>
+#include <QtCore/QTimer>
 
 namespace Sonde {
 
@@ -682,7 +686,9 @@ Detail::InputEvents Detail::InputEvents::record(const ToolCall &call)
     if (!server)
         return events;
     events.m_buffer = ServerPrivate::get(server)->eventBuffer;
+    events.m_server = server;
     events.m_since = events.m_buffer->lastSequence();
+    events.m_beganSteadyMs = Detail::MainThreadCalls::nowMs();
     events.m_began = QDateTime::currentDateTime();
     // The categories that logged steadily before (0131, D3): a few times in two seconds,
     // so the one line the agent's previous action logged doesn't count.
@@ -731,6 +737,19 @@ Detail::InputEvents::Report Detail::InputEvents::report() const
         }
         listed << e;
     }
+    // A stall that ended during the input and whose event the wait didn't catch (design
+    // 0189, D4): said so, in words that don't claim a block, which its samples decide.
+    QStringList owedLines;
+    for (const StallEventSourcePrivate::OwedStall &o : owedSince()) {
+        ++r.logged;
+        owedLines << QStringLiteral("Timers on the main thread came about %1 ms late during "
+                                    "this call; its `stalls` event is still being written: "
+                                    "event_wait {\"sources\": [\"stalls\"], "
+                                    "\"sinceSequence\": %2}.%3")
+                             .arg(o.blockedMs)
+                             .arg(m_buffer->lastSequence())
+                             .arg(QString(o.inside).replace(u'\n', u' '));
+    }
     if (r.logged == 0)
         return r;
     // Warnings and errors first, then in order (0131, D2).
@@ -750,8 +769,86 @@ Detail::InputEvents::Report Detail::InputEvents::report() const
                          .arg(listed.size() - kInputEventLines)
                          .arg(m_since);
     }
+    lines << owedLines;
     r.text = QStringLiteral("\nLogged:\n  ") + lines.join(QStringLiteral("\n  "));
     return r;
+}
+
+namespace {
+
+/// @brief See InputEvents::setStallWaitForTests().
+std::atomic<bool> &stallWait()
+{
+    static std::atomic<bool> on{ true };
+    return on;
+}
+
+} // namespace
+
+void Detail::InputEvents::setStallWaitForTests(bool on)
+{
+    stallWait() = on;
+}
+
+bool Detail::InputEvents::stallWaitOn()
+{
+    return stallWait();
+}
+
+QList<StallEventSourcePrivate::OwedStall> Detail::InputEvents::owedSince() const
+{
+    QList<StallEventSourcePrivate::OwedStall> owed;
+    if (!m_server)
+        return owed;
+    for (const StallEventSourcePrivate::OwedStall &o : ServerPrivate::get(m_server)->owedStalls()) {
+        // One that ended before the input is no more the input's than its event would be
+        // (stallBefore()).
+        if (o.endedSteadyMs >= m_beganSteadyMs)
+            owed << o;
+    }
+    return owed;
+}
+
+bool Detail::InputEvents::stallOwed() const
+{
+    return !owedSince().isEmpty();
+}
+
+void Detail::InputEvents::whenNoStallOwed(const ToolCall &call, std::function<void()> done) const
+{
+    if (!stallWaitOn() || !stallOwed()) {
+        done();
+        return;
+    }
+    const QObject *context = call.context();
+    if (!context)
+        return; // the call has ended
+    QElapsedTimer waited;
+    waited.start();
+    // Polled, as the scroll wait is: the event comes on the stalls source's tick, once the
+    // sampler has named its samples, and nothing signals that.
+    const auto poll = std::make_shared<std::function<void()>>();
+    *poll = [events = *this, context, waited, done = std::move(done),
+             self = std::weak_ptr<std::function<void()>>(poll)] {
+        if (events.stallOwed() && waited.elapsed() < kStallWaitMs) {
+            if (const auto again = self.lock())
+                QTimer::singleShot(kStallPollMs, context, [again] { (*again)(); });
+            return;
+        }
+        done();
+    };
+    QTimer::singleShot(kStallPollMs, context, [poll] { (*poll)(); });
+}
+
+QList<StallEventSourcePrivate::OwedStall> ServerPrivate::owedStalls() const
+{
+    QList<StallEventSourcePrivate::OwedStall> owed;
+    for (const QPointer<StallEventSource> &source : stallSources) {
+        // A source on another thread can't be asked; the server doesn't sample it either.
+        if (source && source->thread() == QThread::currentThread())
+            owed << StallEventSourcePrivate::get(source.data())->owed();
+    }
+    return owed;
 }
 
 } // namespace Sonde

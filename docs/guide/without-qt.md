@@ -558,7 +558,9 @@ An input's reply says when it landed, by the application's own clock, if the sur
 a `now` function, such as `[&] { return Sonde::Values{ { "frame", frame }, { "tick", tick } }; }`.
 It also says what changed in the port's objects, which the loop's thread reads just before
 the first event and in the pump after the last, so that a game that polls its events after
-`pump()` has handled the last one by then; and what the application logged meanwhile. If
+`pump()` has handled the last one by then; and what the application logged meanwhile,
+waiting, as in a Qt window, for the event of a stall of the server's thread that ended
+during the input ([What did that change?](tools.md#what-did-that-change)). If
 the loop doesn't pump again within the time limit, as one that loads a level on that key
 might not, the call is answered without what changed: every event was delivered, and a key
 it held stays held. From

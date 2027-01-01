@@ -140,7 +140,7 @@ for [the tour](using.md#the-tour).
   going (`state_wait`; [waiting](tools.md#waiting-for-the-application))
 - **What an input changed,** in the reply of each input tool, `object_invoke`
   and `object_set`: the most telling changes in the window first, and what was
-  logged meanwhile ([what changed](tools.md#what-did-that-change))
+  logged meanwhile, a stall it caused included ([what changed](tools.md#what-did-that-change))
 - **What an action changed** (`state_snapshot`, `state_diff`;
   [what changed](tools.md#what-did-that-change))
 - **How values change over time,** with hitches and jumps (`state_record`;
