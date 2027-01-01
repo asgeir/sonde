@@ -11,6 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **Taking control without Qt GUI**
+  ([0186](design/0186-taking-control-without-qt-gui.md)): `ThreadPort::takeControl()`,
+  for an application's own "Take control" button.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**
