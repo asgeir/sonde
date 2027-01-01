@@ -68,6 +68,24 @@ void NetworkSession::input(QPointF position)
 
 void NetworkSession::sendAudio()
 {
+    // A packet is whole once its last sample is captured. A tick may find none, or, after a
+    // stall of this thread, several: QTimer doesn't fire the ticks it missed.
+    constexpr qint64 count = AudioRate * AudioPacketMs / 1000;
+    const qint64 now = m_context.clock.now();
+    while (!m_stopped && m_startUs + (m_samples + count) * 1000000 / AudioRate <= now)
+        sendAudioPacket();
+}
+
+void NetworkSession::sendVideo()
+{
+    // A frame is sent a frame's time after its capture, as the first tick sends the first.
+    const qint64 now = m_context.clock.now();
+    while (!m_stopped && m_startUs + (static_cast<qint64>(m_frames) + 1) * 1000000 / 30 <= now)
+        sendVideoFrame();
+}
+
+void NetworkSession::sendAudioPacket()
+{
     constexpr int count = AudioRate * AudioPacketMs / 1000;
     AudioBody body;
     body.firstSample = m_samples;
@@ -84,7 +102,7 @@ void NetworkSession::sendAudio()
     deliver(packet, m_lastAudioDelivery);
 }
 
-void NetworkSession::sendVideo()
+void NetworkSession::sendVideoFrame()
 {
     const bool key = m_frames % KeyFrameInterval == 0 || m_keyRequested;
     m_keyRequested = false;

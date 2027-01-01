@@ -32,7 +32,10 @@ struct SessionSettings
 ///
 /// The sender is simulated: 20 ms of audio every 20 ms, 30 frames a second, with a key frame
 /// every 60 frames or when asked for. Packets are lost and delayed as the settings say, but
-/// each stream stays in order, as reassembly leaves it.
+/// each stream stays in order, as reassembly leaves it. Its timers only say when to look:
+/// each tick sends what has been captured by then, as a capture device's buffer would hold
+/// it, so a tick missed while the thread was busy delays packets but doesn't shift the
+/// capture times of all that follow.
 class NetworkSession : public QObject
 {
     Q_OBJECT
@@ -75,10 +78,14 @@ Q_SIGNALS:
     void videoPacket(const Player::Media &packet);
 
 private:
-    /// @brief Sends 20 ms of audio.
+    /// @brief Sends the audio captured since the last packet, 20 ms to a packet.
     void sendAudio();
-    /// @brief Sends a frame.
+    /// @brief Sends the frames captured since the last one.
     void sendVideo();
+    /// @brief Sends the next 20 ms of audio.
+    void sendAudioPacket();
+    /// @brief Sends the next frame.
+    void sendVideoFrame();
     /// @brief Delivers @p packet after the network's delay, or loses it. @p lastDelivery is
     ///        when the stream's previous packet arrives, which this one may not overtake.
     void deliver(const Media &packet, qint64 &lastDelivery);
