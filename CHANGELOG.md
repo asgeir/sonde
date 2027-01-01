@@ -54,6 +54,11 @@ documents in [docs/design/](docs/design/README.md) say why.
   there ([without-qt.md](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface)).
   From Mote's list.
 
+- **The stress-test example no longer mistakes a busy machine for a slowdown:**
+  `stress.js repeat` compares the fastest round of the last fifth with the first, not the
+  median, so other work on the machine doesn't fail it, and a list that grows still does
+  ([repro-scripts.md](docs/guide/repro-scripts.md#stress-testing-the-ui)).
+
 ### Documentation
 
 - **For an application without Qt:** for-agents.md has the steps for `Sonde::Embedded`

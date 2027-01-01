@@ -79,14 +79,15 @@ function repeat() {
                                warnings.map((w) => w.message).join("; ") + ")");
 
   // Rounds that get slower point at something that grows: a list never cleared, a leak.
-  // Compare the last fifth with the first, the same machine timing both.
+  // Compare the last fifth with the first, the same machine timing both, by their fastest
+  // round: the machine's other work only adds time, so the fastest is the round it missed,
+  // while something that grows slows every round, the fastest too.
   const fifth = Math.max(1, Math.floor(times.length / 5));
-  const median = (xs) => xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  const first = median(times.slice(0, fifth));
-  const last = median(times.slice(-fifth));
-  log(`median round: ${first} ms at the start, ${last} ms at the end`);
+  const first = Math.min(...times.slice(0, fifth));
+  const last = Math.min(...times.slice(-fifth));
+  log(`fastest round: ${first} ms at the start, ${last} ms at the end`);
   check(last <= Math.max(2 * first, first + 20),
-        `rounds don't get slower (median ${first} ms at the start, ${last} ms at the end)`);
+        `rounds don't get slower (fastest ${first} ms at the start, ${last} ms at the end)`);
 }
 
 // --- monkey: random actions, checked against the form's rules ----------------------------
