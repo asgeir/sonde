@@ -6,6 +6,7 @@
 | **Implemented in** | "Let a port method return values (0160)" (2026-12-27) |
 | **Created** | 2026-12-27 |
 | **Updated** | 2026-12-27 |
+| **Updated by** | [0192](0192-what-a-ports-values-and-methods-can-say.md) (what a port's values and methods can say) |
 | **Related** | [0102](0102-what-the-non-qt-api-lacks.md) (a port object's methods), [0068](0068-sonde-in-code-that-isnt-qt.md) (Sonde in code that isn't Qt), [rough edges](../rough-edges.md#open) (2026-12-27) |
 
 ## Summary
