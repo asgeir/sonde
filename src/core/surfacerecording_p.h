@@ -42,6 +42,9 @@ void portHasHandover(const std::shared_ptr<PortState> &port);
 /// @brief The user handed control back on @p port, with @p reply (ThreadPort::handBack()).
 ///        Port's thread.
 void portHandedBack(const std::shared_ptr<PortState> &port, const std::string &reply);
+/// @brief The user takes control on @p port (ThreadPort::takeControl()). Port's thread.
+/// @return Whether their turn started.
+bool portTakesControl(const std::shared_ptr<PortState> &port);
 /// @brief @p port is ending: if its application showed the user's turn, control goes back
 ///        to the agent. Port's thread.
 void portEnding(const std::shared_ptr<PortState> &port);

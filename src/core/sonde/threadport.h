@@ -324,6 +324,9 @@ struct PortHandover
     bool recording = false;
     bool closed = false; ///< The agent is done with turns: hide what shows them.
     std::string message = { }; ///< The agent's message.
+    /// @brief The user's turn began with ThreadPort::takeControl(), not the agent's
+    ///        app_handover, so there is no message: say "You took control back" (design 0186).
+    bool tookControl = false;
 };
 
 /// @brief A way into a thread without an event loop (design 0062). Made on the thread, which
@@ -385,6 +388,15 @@ public:
     ///        any (design 0183). Call it on the port's thread. Outside the user's turn, it
     ///        does nothing.
     void handBack(const std::string &reply = { });
+    /// @brief The user takes control during the agent's turn, with the application's own
+    ///        button, as with the Qt hand-over panel's "Take back" (design 0186). Call it on
+    ///        the port's thread. The agent's acting tools wait, the handover event says so,
+    ///        and in the next pump the handover function is called with the user's turn,
+    ///        which handBack() ends.
+    /// @return Whether the user's turn started: false in the user's turn already, without
+    ///         a handover function (or where Qt GUI shows the turns), and within half a
+    ///         second of handBack(), where a double click's second press would land.
+    bool takeControl();
     /// @brief Runs the requests that have come in, on this thread. With none, one atomic
     ///        load. Call it only from the thread that made the port.
     void pump();

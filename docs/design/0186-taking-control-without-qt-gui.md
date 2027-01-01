@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
+| **Implemented in** | "Let the user take control without Qt GUI (0186)" (2027-01-01) |
 | **Updates** | [0183](0183-recording-a-surface.md) (turns without Qt GUI) |
 | **Related** | [0048](0048-handing-control-between-user-and-agent.md) (the hand-over panel), [0084](0084-a-take-back-button-out-of-the-way.md) (the Take back button), [0049](0049-show-me-recording-the-users-turn.md) (show me) |
 
@@ -146,7 +147,25 @@ The options under each decision.
 
 ## Implementation notes
 
-None yet.
+"Let the user take control without Qt GUI (0186)" (2027-01-01):
+
+- The guard starts when the application calls `handBack()`, on its thread, not when the
+  server has handled the hand-back: that is when the user pressed. A `takeControl()` before
+  the server has handled it is refused as in the user's turn. The time is forgotten when
+  another port starts showing turns, so its user isn't refused for the last one's hand-back.
+- `takeControl()` returns false, too, where Qt GUI shows the turns with its own panel, as
+  no turns of the port's are shown then.
+- The embedded test shows that a second press right after `handBack()` is refused, and a
+  press half a second later taken; but the first is refused by the hand-back still on its
+  way as much as by the guard. A test of the guard alone needs it to be set shorter or
+  longer, as the Qt panel's tests do, which the public API of `Sonde::Embedded` has no way
+  to; none was added.
+- The `handover` event's schema without Qt GUI gains `to: "user"`.
+- `PortHandover` gains `tookControl`, set in the turn a `takeControl()` starts, beside D4's
+  user's turn with no message. Mote's session, reviewing a "Take control" button for its
+  panel, found that a panel could otherwise say "You took control back", as the Qt panel
+  does, only by remembering the click itself. Added before release, as a field at the end
+  with a default, it keeps aggregate and designated initialisers compiling.
 
 ## Open questions
 

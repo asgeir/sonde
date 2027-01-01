@@ -636,7 +636,7 @@ would be taken for Sonde's; it matters only while an agent drives the applicatio
 
 `app_handover` comes to an application without Qt GUI when it sets a handover function.
 Sonde has no panel to show there: the application shows the turn in its own UI, and the
-user hands control back through the port:
+user hands control back, or takes it, through the port:
 
 ```cpp
 loop.setHandover([&](const Sonde::PortHandover &turn) {
@@ -644,13 +644,22 @@ loop.setHandover([&](const Sonde::PortHandover &turn) {
 });
 // The UI's "Hand back" button, on the loop's thread:
 loop.handBack(ui.replyText());
+// Its "Take control" button, in the agent's turn:
+if (!loop.takeControl())
+    ui.flash();
 ```
 
 Sonde calls the function in a pump, on the loop's thread, at each change of turn: `user`,
 `question` and `show` give the user control, with the agent's message; `agent` says the
 agent works; `close` hides it. While the user has control, the tools that act are refused,
-as in a Qt application, and `handBack()` ends the turn. The `handover` event carries the
-reply and, after `show`, the steps:
+as in a Qt application, and `handBack()` ends the turn. The user can take control in the
+agent's turn, as with the Qt panel's "Take back", before the first `app_handover` and after
+`close` too: `takeControl()` starts the user's turn, not recorded, and the function is
+called with it, with `tookControl` set and no message: say "You took control back". The
+agent's tools say "they took it back at 14:05 in the application".
+It returns `false` in the user's turn already, with no handover function, and within half
+a second of `handBack()`, where a double click on "Hand back" would land its second press.
+The `handover` event carries the reply and, after `show`, the steps:
 
 ```text
 The user handed control to the agent: "that one", and showed you 1 step(s):
