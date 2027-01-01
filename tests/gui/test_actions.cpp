@@ -4,8 +4,10 @@
 
 #include <sonde/objecttree.h>
 
+#include <QtCore/QRegularExpression>
 #include <QtGui/QAction>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QMenuBar>
 #include <QtWidgets/QToolBar>
 #include <QtTest/QTest>
 
@@ -127,6 +129,49 @@ TEST_F(ActionTest, ClickingAnActionClicksItsButton)
     EXPECT_TRUE(why.contains(QStringLiteral("isn't shown as a button"))) << why.toStdString();
     EXPECT_TRUE(why.contains(QStringLiteral("\"method\": \"trigger\""))) << why.toStdString();
     EXPECT_TRUE(wrap->isChecked());
+}
+
+TEST_F(ActionTest, TheRefusalNamesTheEntriesThatOpenItsMenu)
+{
+    // Rough edge of 2027-01-01: "click through its menu" didn't say how. An action in a
+    // closed submenu of a menu bar's menu: the refusal names each entry to click, and doing
+    // as it says runs the action.
+    auto *menus = new QMenuBar(form.get());
+    menus->addMenu(menu);
+    menus->show();
+    QApplication::processEvents();
+    QAction *notes = menu->findChild<QMenu *>()->actions().constFirst();
+    notes->setObjectName(QStringLiteral("notesAction"));
+    int opened = 0;
+    QObject::connect(notes, &QAction::triggered, [&opened] { ++opened; });
+
+    const QJsonObject args{ { QStringLiteral("object"), QStringLiteral("notesAction") } };
+    const QString why = text(QStringLiteral("input_click"), args);
+    EXPECT_TRUE(why.contains(QStringLiteral("click through its menu: "))) << why.toStdString();
+    EXPECT_TRUE(why.contains(QStringLiteral("(\"Edit\"), then "))) << why.toStdString();
+    EXPECT_TRUE(why.contains(QStringLiteral("(\"Recent\"), then "))) << why.toStdString();
+    QStringList steps;
+    static const QRegularExpression step(QStringLiteral(R"(input_click (\{[^}]*\}))"));
+    for (auto it = step.globalMatch(why); it.hasNext();)
+        steps << it.next().captured(1);
+    ASSERT_EQ(steps.size(), 3) << why.toStdString();
+    for (const QString &s : steps) {
+        const QString clicked =
+                text(QStringLiteral("input_click"), QJsonDocument::fromJson(s.toUtf8()).object());
+        EXPECT_FALSE(clicked.contains(QStringLiteral("isn't shown"))) << clicked.toStdString();
+    }
+    EXPECT_EQ(opened, 1) << why.toStdString();
+}
+
+TEST_F(ActionTest, AnActionInNoMenuBarIsRunOrOpened)
+{
+    // A menu no menu bar opens, such as a context menu: no entries to name.
+    QAction *notes = menu->findChild<QMenu *>()->actions().constFirst();
+    notes->setObjectName(QStringLiteral("notesAction"));
+    const QString why = text(QStringLiteral("input_click"),
+                             { { QStringLiteral("object"), QStringLiteral("notesAction") } });
+    EXPECT_TRUE(why.contains(QStringLiteral("or open its menu and click it there")))
+            << why.toStdString();
 }
 
 // Design 0145: an application may keep the actions of a menu it deleted. A spec that matches

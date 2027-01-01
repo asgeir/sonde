@@ -448,7 +448,10 @@ To run a command there are two ways, which test different things:
   trigger](#which-action-does-a-shortcut-trigger), add `"dryRun": true`.
 - `input_click` on the action clicks its entry in an open menu or in the
   menu bar, or its button, such as on a tool bar. An action only in a closed
-  menu is shown nowhere, and the error says to use `trigger`.
+  menu is shown nowhere, and the error says to use `trigger`, or names the
+  entries to click to open its menu, from the menu bar down, each by its id:
+  `input_click {"object": "@0x…"} ("Tour"), then input_click {"object":
+  "freezeAction"}`.
 
 To test the menus themselves, click through them: `input_click` on a menu's
 own entry (its `menuAction()`, such as `QAction[text=&File]`) opens it, and
