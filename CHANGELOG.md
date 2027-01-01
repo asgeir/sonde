@@ -3,6 +3,17 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Added
+
+- **`sonde` names the application it reached on the default port.** With no `--url`,
+  `SONDE_URL`, `SONDE_LOCAL` or `.sonde/config.json`, it calls
+  `http://127.0.0.1:8765/mcp`, where another agent's application may be listening; it now
+  says on standard error which application answered, with its executable and process id,
+  once a session ([agent-loop.md](docs/guide/agent-loop.md#3-choose-how-the-agent-connects),
+  design 0197).
+
 ## 1.33.0 (2027-01-01)
 
 ### Added

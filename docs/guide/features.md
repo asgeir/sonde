@@ -312,6 +312,9 @@ for [the tour](using.md#the-tour).
   [several applications](agent-loop.md#several-applications))
 - **Several checkouts at once,** each with its own endpoints
   ([several checkouts](agent-loop.md#several-checkouts))
+- **Whose application answered** on the default port, when nothing is configured: `sonde`
+  names it on standard error
+  ([choose how the agent connects](agent-loop.md#3-choose-how-the-agent-connects))
 - **A bridge that reconnects** while the application restarts
   (`sonde bridge`, `sonde-bridge --reconnect`;
   [how the agent connects](agent-loop.md#3-choose-how-the-agent-connects))

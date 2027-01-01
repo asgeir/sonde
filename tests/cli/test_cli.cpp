@@ -1711,6 +1711,59 @@ TEST(LocalCalls, AUrlTheCallerGaveIsNotExplained)
 }
 #endif
 
+TEST(LocalCalls, TheDefaultUrlNamesTheApplicationThatAnswers)
+{
+    // Design 0197: with nothing configured, whatever answers at the default URL may be
+    // another's, so sonde names it on standard error, once a session. A port of the test's
+    // own stands in for the default, which another copy on this machine may be using.
+    const auto withAppInfo = [](Sonde::Server &server, const QJsonObject &info) {
+        Sonde::ToolDefinition tool;
+        tool.name = QStringLiteral("app_info");
+        tool.description = QStringLiteral("Says which application this is.");
+        server.addTool(tool,
+                       [info](const QJsonObject &) { return Sonde::ToolResult::structured(info); });
+    };
+    Sonde::Server server;
+    withAppInfo(server,
+                { { QStringLiteral("executable"), QStringLiteral("/builds/app") },
+                  { QStringLiteral("pid"), 4242 } });
+    ASSERT_TRUE(server.listenHttp(QHostAddress::LocalHost, 0));
+    const QString url = server.httpUrl().toString();
+    Client client(url, { }, std::nullopt, 0, true);
+    testing::internal::CaptureStderr();
+    client.request(QStringLiteral("tools/list"), QJsonObject());
+    EXPECT_EQ(testing::internal::GetCapturedStderr(),
+              QStringLiteral("sonde: nothing configured here, so the default %1: /builds/app "
+                             "(pid 4242)\n")
+                      .arg(url)
+                      .toStdString());
+    // The same session: said once.
+    testing::internal::CaptureStderr();
+    client.request(QStringLiteral("tools/list"), QJsonObject());
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+
+    // A server without app_info is still named as one.
+    Sonde::Server bare;
+    ASSERT_TRUE(bare.listenHttp(QHostAddress::LocalHost, 0));
+    Client toBare(bare.httpUrl().toString(), { }, std::nullopt, 0, true);
+    testing::internal::CaptureStderr();
+    toBare.request(QStringLiteral("tools/list"), QJsonObject());
+    EXPECT_EQ(testing::internal::GetCapturedStderr(),
+              QStringLiteral("sonde: nothing configured here, so the default %1: an "
+                             "application without app_info\n")
+                      .arg(bare.httpUrl().toString())
+                      .toStdString());
+
+    // A URL the caller named isn't explained (D3).
+    Sonde::Server named;
+    withAppInfo(named, { { QStringLiteral("executable"), QStringLiteral("/builds/named") } });
+    ASSERT_TRUE(named.listenHttp(QHostAddress::LocalHost, 0));
+    Client toNamed(named.httpUrl().toString(), { }, std::nullopt);
+    testing::internal::CaptureStderr();
+    toNamed.request(QStringLiteral("tools/list"), QJsonObject());
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+}
+
 TEST(LocalCalls, WaitsForAServerThatComesLater)
 {
     Sonde::Server server;

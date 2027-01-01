@@ -161,6 +161,22 @@ sockets aren't named; a record a crashed copy left is ignored
 ([0136](https://github.com/asgeir/sonde/blob/v1.33.0/docs/design/0136-pointing-to-the-local-socket.md)). Windows, where
 a socket is a named pipe, has no such list.
 
+With nothing to go by, `sonde` calls the default,
+`http://127.0.0.1:8765/mcp`, and whatever application answers there may not be
+yours: on a machine where several agents each run one, the first to start on
+that port has it. So when `sonde` starts a session there, it names the
+application on standard error, from its `app_info`, and then does what it was
+asked:
+
+```text
+sonde: nothing configured here, so the default http://127.0.0.1:8765/mcp: /home/me/app/build/myapp (pid 4242)
+```
+
+It says so once a session; a different application on the port starts a new
+session, and is named in turn. An application without `app_info` is named as
+one. Standard output is as before
+([0197](https://github.com/asgeir/sonde/blob/v1.33.0/docs/design/0197-naming-the-application-on-the-default-port.md)).
+
 Either route works for both ways of running the application. You can set up
 both: the template in the next step tells the agent to use the MCP tools and
 to fall back on `sonde` only when they aren't connected.
