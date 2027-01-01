@@ -351,9 +351,9 @@ For discussion with the maintainer before any is made. The first is written: ext
 
 ## Rough edges and candidate designs
 
-Where the API is the cause. Each would go in [rough-edges.md](../rough-edges.md), and the
-ones marked *design* need a design document first, with the MCP specification checked
-(AGENTS.md).
+Where the API is the cause. Each is now an entry in [rough-edges.md](../rough-edges.md)
+(2027-01-01), and the ones marked *design* need a design document first, with the MCP
+specification checked (AGENTS.md).
 
 - **A `Value` can't hold a list or a record** (points 3, 4). *Design.* Adding
   alternatives to `Value::Variant` would break code that visits it exhaustively, which
