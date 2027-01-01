@@ -424,10 +424,16 @@ void DecoderLoop::run()
   `state_diff` read and write them inside `pump()`; between pumps the tree
   shows the values of the last one. A snapshot of a thread that doesn't pump
   in time keeps its values as last read, and says so.
-- **The write function** returns whether it set the value. When it returns
-  false, or the object has none, `object_set` fails, saying that the
-  application's port refused it: Sonde can't tell why, so have the write
-  function accept what an agent may set, and refuse the rest.
+- **The write function** returns whether it set the value. To say why not,
+  throw a `std::exception`: `object_set` fails with its `what()`, "sight
+  couldn't set 'range': it takes a number from 0 to 20". When it returns
+  false, `object_set` fails saying only that the port refused it.
+- **`settable`** names the values the write function may set, such as
+  `{ "darkvision", "range" }`; the rest are read-only (design 0187).
+  `object_inspect` marks them "(read-only)", with `writable: false` in its
+  data, and `object_set` refuses them without calling the write function,
+  naming those that can be set. Left empty, the write function may set any
+  value; an object without one has every value read-only.
 - **A QObject that lives on that thread** is reached through the port too:
   `object_inspect`, `object_set`, `object_invoke` and `signal_watch` queue
   their work to it.

@@ -124,6 +124,10 @@ public:
     /// @brief Object @p id's description; empty if it has none or isn't there (design 0181).
     ///        Any thread.
     std::string description(std::uint64_t id);
+    /// @brief The names of object @p id's values that can be set (design 0187): std::nullopt
+    ///        if any can (a write function and no settable list); none without a write
+    ///        function, or if it isn't there. Any thread.
+    std::optional<std::vector<std::string>> settable(std::uint64_t id);
     /// @brief Whether object @p id has rows to read. Any thread.
     bool hasRows(std::uint64_t id);
     /// @brief What readRows() read.

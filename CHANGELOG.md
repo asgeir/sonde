@@ -25,6 +25,13 @@ documents in [docs/design/](docs/design/README.md) say why.
   ([without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns),
   design 0186). From Mote's list.
 
+- **A port object names the values that can be set,** in `PortObject::settable`:
+  `object_inspect` marks the others "(read-only)", and `object_set` refuses them, naming
+  those it can set. A write function that throws gives its reason, which `object_set`
+  says as the reason it couldn't set the value
+  ([extending.md](docs/guide/extending.md#threads-without-an-event-loop), design 0187).
+  From Mote's list.
+
 ### Fixed
 
 - **An application that draws its own window is told when its user hands back:** the

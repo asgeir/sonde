@@ -25,6 +25,7 @@
 #include <stdexcept>
 #include <cstddef>
 #include <limits>
+#include <map>
 #include <string_view>
 #include <mutex>
 #include <optional>
@@ -450,9 +451,108 @@ TEST_F(ThreadPortTest, AWriteThePortRefusesSaysThePortRefusedIt)
                                  { QStringLiteral("value"), QStringLiteral("many") } });
     ASSERT_TRUE(r.value(QStringLiteral("isError")).toBool()) << resultText(r).toStdString();
     EXPECT_TRUE(resultText(r).contains(
-            QStringLiteral("couldn't set 'count': the application's port refused it")))
+            QStringLiteral("couldn't set 'count': its port refused it (its write function "
+                           "returned false); throw from it to say why")))
             << resultText(r).toStdString();
     EXPECT_EQ(thread.count.load(), 3);
+}
+
+TEST_F(ThreadPortTest, APortObjectSaysWhichValuesCanBeSetAndWhyNot)
+{
+    // Design 0187, from Mote: sight.following looked settable, and a refused write said only
+    // that the port refused it.
+    ScriptedThread thread;
+    const auto range = std::make_shared<std::int64_t>(5);
+    const auto writes = std::make_shared<int>(0);
+    thread.onThread([range, writes](ThreadPort &port) {
+        PortObject sight{ "Sight", "sight",
+                          [range] { return Values{ { "following", 3 }, { "range", *range } }; } };
+        sight.write = [range, writes](const std::string &key, const Value &v) {
+            ++*writes;
+            const std::int64_t n = std::get<std::int64_t>(v.variant());
+#if SONDE_TEST_EXCEPTIONS
+            if (n > 20)
+                throw std::invalid_argument("it takes a number from 0 to 20");
+#endif
+            if (key != "range" || n < 0)
+                return false;
+            *range = n;
+            return true;
+        };
+        sight.settable = { "range" };
+        port.addObject(sight);
+        port.addObject({ "Stats", "stats", [] { return Values{ { "frames", 9 } }; } });
+    });
+    const auto set = [this](const QString &object, const QString &property, int value) {
+        return call(QStringLiteral("object_set"),
+                    { { QStringLiteral("object"), object },
+                      { QStringLiteral("property"), property },
+                      { QStringLiteral("value"), value } });
+    };
+
+    // object_inspect marks the value that can't be set, in its text and its data.
+    const QString inspected =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("sight") } }));
+    EXPECT_TRUE(inspected.contains(QStringLiteral("following = 3 (read-only)")))
+            << inspected.toStdString();
+    EXPECT_TRUE(inspected.contains(QStringLiteral("range = 5")));
+    EXPECT_FALSE(inspected.contains(QStringLiteral("range = 5 (read-only)")))
+            << inspected.toStdString();
+    const QJsonObject data =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), QStringLiteral("sight") } },
+                                     { { QStringLiteral("sonde/structured"), true } });
+    const QJsonArray properties = data.value(QStringLiteral("structuredContent"))
+                                          .toObject()
+                                          .value(QStringLiteral("properties"))
+                                          .toArray();
+    std::map<QString, bool> writable;
+    for (const auto &p : properties) {
+        writable[p.toObject().value(QStringLiteral("name")).toString()] =
+                p.toObject().value(QStringLiteral("writable")).toBool();
+    }
+    EXPECT_FALSE(writable[QStringLiteral("following")]);
+    EXPECT_TRUE(writable[QStringLiteral("range")]);
+    // So does asking for one value.
+    const QString one = resultText(
+            call(QStringLiteral("object_inspect"),
+                 { { QStringLiteral("object"), QStringLiteral("sight") },
+                   { QStringLiteral("properties"), QJsonArray{ QStringLiteral("following") } } }));
+    EXPECT_TRUE(one.contains(QStringLiteral("following = 3 (read-only)"))) << one.toStdString();
+
+    // Sonde refuses it, naming what can be set, without calling the write function.
+    const QJsonObject following = set(QStringLiteral("sight"), QStringLiteral("following"), 0);
+    EXPECT_TRUE(following.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(following).endsWith(
+            QStringLiteral("Sight#sight.following is read-only: it can set range")))
+            << resultText(following).toStdString();
+    EXPECT_EQ(*writes, 0);
+
+    // A value that can be set.
+    EXPECT_FALSE(set(QStringLiteral("sight"), QStringLiteral("range"), 8)
+                         .value(QStringLiteral("isError"))
+                         .toBool());
+    EXPECT_EQ(*range, 8);
+#if SONDE_TEST_EXCEPTIONS
+    // A throw is its reason.
+    const QJsonObject far = set(QStringLiteral("sight"), QStringLiteral("range"), 99);
+    EXPECT_TRUE(far.value(QStringLiteral("isError")).toBool());
+    EXPECT_TRUE(resultText(far).endsWith(
+            QStringLiteral("Sight#sight couldn't set 'range': it takes a number from 0 to 20")))
+            << resultText(far).toStdString();
+    EXPECT_EQ(*range, 8);
+#endif
+
+    // Without a write function, every value is read-only.
+    const QString stats =
+            resultText(call(QStringLiteral("object_inspect"),
+                            { { QStringLiteral("object"), QStringLiteral("stats") } }));
+    EXPECT_TRUE(stats.contains(QStringLiteral("frames = 9 (read-only)"))) << stats.toStdString();
+    const QJsonObject frames = set(QStringLiteral("stats"), QStringLiteral("frames"), 1);
+    EXPECT_TRUE(resultText(frames).endsWith(
+            QStringLiteral("Stats#stats has no write function: its values are read-only")))
+            << resultText(frames).toStdString();
 }
 
 TEST_F(ThreadPortTest, AStructuredInspectReadsAPortObjectOnItsThread)

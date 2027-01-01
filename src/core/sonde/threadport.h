@@ -148,6 +148,10 @@ struct PortObject
     /// @brief Optional: one line saying what it is for and what its values hold, which
     ///        object_inspect shows (design 0181).
     std::string description = { };
+    /// @brief Optional: the names of the values write() may set (design 0187). The others
+    ///        are read-only: object_inspect marks them so, and object_set refuses them without
+    ///        calling write(). Left empty, write() may set any; without write(), none can be.
+    std::vector<std::string> settable = { };
 };
 
 /// @brief Which object of a ThreadPort, from addObject(), for removeObject() (design 0102).

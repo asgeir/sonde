@@ -158,15 +158,19 @@ void onPortObject(const ToolCall &call, const Server &server, QObject *o,
                                 written = port->writeObject(id, name, *value, &thrown);
                             const bool there = port->readObject(id);
                             // Back on the server's thread, unless the server or the call has ended.
-                            home->post([call, standIn, written, there, thrown, then] {
+                            home->post([call, standIn, name, written, there, thrown, then] {
                                 if (!there) {
                                     call.fail(QStringLiteral("The object was removed from its "
                                                              "thread's port"));
                                     return;
                                 }
                                 if (!thrown.empty()) {
-                                    call.fail(QStringLiteral("Its write function threw: %1")
-                                                      .arg(QString::fromStdString(thrown)));
+                                    // Its reason, as a method's throw is (design 0187).
+                                    call.fail(QStringLiteral("%1 couldn't set '%2': %3")
+                                                      .arg(standIn ? describeBrief(standIn)
+                                                                   : QStringLiteral("It"),
+                                                           QString::fromStdString(name),
+                                                           QString::fromStdString(thrown)));
                                     return;
                                 }
                                 if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
@@ -525,6 +529,55 @@ QStringList standInNames(const QObject *o)
     return names;
 }
 
+/// @brief Which of @p o's values can be set, if it is a port object's stand-in that says
+///        (design 0187); std::nullopt if any can.
+std::optional<QStringList> settableNames(const QObject *o)
+{
+    const auto portObject = Detail::portObjectOf(o);
+    if (!portObject)
+        return std::nullopt;
+    const auto names = portObject->first->settable(portObject->second);
+    if (!names)
+        return std::nullopt;
+    QStringList out;
+    for (const std::string &name : *names)
+        out << QString::fromStdString(name);
+    return out;
+}
+
+/// @brief Whether value @p name is in @p settable, settableNames()' answer.
+bool canSet(const std::optional<QStringList> &settable, const QString &name)
+{
+    return !settable || settable->contains(name);
+}
+
+/// @brief " (read-only)" if value @p name isn't in @p settable, settableNames()' answer;
+///        empty if it is.
+QString readOnlyMark(const std::optional<QStringList> &settable, const QString &name)
+{
+    return canSet(settable, name) ? QString() : QStringLiteral(" (read-only)");
+}
+
+/// @brief Why port object @p o's value @p name can't be set, if it is one of its values
+///        that isn't settable (design 0187); empty otherwise.
+QString readOnlyRefusal(const QObject *o, const QString &name)
+{
+    const std::optional<QStringList> settable = settableNames(o);
+    if (!settable || settable->contains(name) || !standInNames(o).contains(name))
+        return { };
+    if (settable->isEmpty()) {
+        return QStringLiteral("%1 has no write function: its values are read-only")
+                .arg(describeBrief(o));
+    }
+    QStringList names = *settable;
+    const QString last = names.takeLast();
+    return QStringLiteral("%1.%2 is read-only: it can set %3")
+            .arg(describeBrief(o), name,
+                 names.isEmpty()
+                         ? last
+                         : names.join(QStringLiteral(", ")) + QStringLiteral(" and ") + last);
+}
+
 /// @brief "Settings#settings has no property 'x': its properties are mode, speed".
 QString notAStandInsProperty(const QObject *o, const QString &name)
 {
@@ -586,13 +639,15 @@ QStringList propertyLines(QObject *o, const QString &filter, ValueBudget &budget
             continue;
         out << propertyLine(o, p, shortValue(JsValues::readProperty(o, p), budget, cut));
     }
+    const std::optional<QStringList> settable = standIn ? settableNames(o) : std::nullopt;
     const auto dynamicNames = o->dynamicPropertyNames();
     for (const QByteArray &name : dynamicNames) {
         if (name.startsWith("_q_") || !wanted(name.constData()))
             continue;
-        out << (standIn ? QStringLiteral("  %1 = %2") : QStringLiteral("  %1 (dynamic) = %2"))
-                        .arg(QString::fromLatin1(name),
-                             shortValue(o->property(name.constData()), budget, cut));
+        const QString n = QString::fromLatin1(name);
+        out << (standIn ? QStringLiteral("  %1 = %2%3") : QStringLiteral("  %1 (dynamic) = %2%3"))
+                        .arg(n, shortValue(o->property(name.constData()), budget, cut),
+                             readOnlyMark(settable, n));
     }
     return out;
 }
@@ -834,6 +889,7 @@ ToolResult inspectStructure(const QObject *o, const QString &spec, const QString
                 { QStringLiteral("writable"), p.isWritable() },
                 { QStringLiteral("dynamic"), false } });
     }
+    const std::optional<QStringList> settable = settableNames(o);
     const auto dynamicNames = o->dynamicPropertyNames();
     for (const QByteArray &name : dynamicNames) {
         if (name.startsWith("_q_") || !wanted(name.constData()))
@@ -844,7 +900,7 @@ ToolResult inspectStructure(const QObject *o, const QString &spec, const QString
                 { QStringLiteral("type"), QString::fromLatin1(value.metaType().name()) },
                 { QStringLiteral("class"), className },
                 { QStringLiteral("value"), variantToJson(value, budget) },
-                { QStringLiteral("writable"), true },
+                { QStringLiteral("writable"), canSet(settable, QString::fromLatin1(name)) },
                 { QStringLiteral("dynamic"), true } });
     }
     QJsonObject result{ { QStringLiteral("spec"), spec },
@@ -1143,6 +1199,7 @@ ToolResult inspectList(QObject *o, const InspectedObject &who, const QStringList
     QString hint;
     const QMetaObject *mo = o->metaObject();
     const bool standIn = isStandIn(o); // its own values only (design 0165)
+    const std::optional<QStringList> settable = settableNames(o); // design 0187
     for (const QString &name : names) {
         const QByteArray latin = name.toLatin1();
         const int index =
@@ -1160,15 +1217,17 @@ ToolResult inspectList(QObject *o, const InspectedObject &who, const QStringList
                                  { QStringLiteral("dynamic"), false } });
         } else if (!latin.startsWith("_q_") && o->dynamicPropertyNames().contains(latin)) {
             const QVariant value = o->property(latin.constData());
-            out << (standIn ? QStringLiteral("  %1 = %2") : QStringLiteral("  %1 (dynamic) = %2"))
-                            .arg(name, shortValue(value, budget, &cut));
+            out << (standIn ? QStringLiteral("  %1 = %2%3")
+                            : QStringLiteral("  %1 (dynamic) = %2%3"))
+                            .arg(name, shortValue(value, budget, &cut),
+                                 readOnlyMark(settable, name));
             properties.append(QJsonObject{
                     { QStringLiteral("name"), name },
                     { QStringLiteral("type"),
                       standIn ? jsonKind(value) : QString::fromLatin1(value.metaType().name()) },
                     { QStringLiteral("class"), who.className },
                     { QStringLiteral("value"), variantToJson(value, budget) },
-                    { QStringLiteral("writable"), true },
+                    { QStringLiteral("writable"), canSet(settable, name) },
                     { QStringLiteral("dynamic"), true } });
         } else {
             out << QStringLiteral("  %1: (no such property)").arg(name);
@@ -1377,27 +1436,29 @@ void objectSetProperty(const ToolCall &call, const Server &server)
                               .arg(QString::fromLatin1(name)));
             return;
         }
-        onPortObject(
-                call, server, o, portObject->first, portObject->second, QString::fromLatin1(name),
-                v, [call, o, name](bool written) {
-                    if (!written) {
-                        const QString n = QString::fromLatin1(name);
-                        call.fail(standInNames(o).contains(n)
-                                          ? QStringLiteral("%1 couldn't set '%2': the "
-                                                           "application's port refused it (its "
-                                                           "write function returned false, or it "
-                                                           "has none), so it may be read-only "
-                                                           "there, or not take this value")
-                                                    .arg(describeBrief(o), n)
-                                          : notAStandInsProperty(o, n));
-                        return;
-                    }
-                    call.finish(
-                            ToolResult::text(QStringLiteral("%1.%2 = %3")
-                                                     .arg(describe(o), QString::fromLatin1(name),
-                                                          echoText(o->property(name.constData()),
-                                                                   Echoed::Property))));
-                });
+        const QString n = QString::fromLatin1(name);
+        if (const QString refused = readOnlyRefusal(o, n); !refused.isEmpty()) {
+            call.fail(refused); // without a pump, as a Qt property without a setter (0187)
+            return;
+        }
+        onPortObject(call, server, o, portObject->first, portObject->second, n, v,
+                     [call, o, name, n](bool written) {
+                         if (!written) {
+                             call.fail(standInNames(o).contains(n)
+                                               ? QStringLiteral("%1 couldn't set '%2': its port "
+                                                                "refused it (its write function "
+                                                                "returned false); throw from it to "
+                                                                "say why")
+                                                         .arg(describeBrief(o), n)
+                                               : notAStandInsProperty(o, n));
+                             return;
+                         }
+                         call.finish(ToolResult::text(
+                                 QStringLiteral("%1.%2 = %3")
+                                         .arg(describe(o), QString::fromLatin1(name),
+                                              echoText(o->property(name.constData()),
+                                                       Echoed::Property))));
+                     });
         return;
     }
     const int idx = o->metaObject()->indexOfProperty(name.constData());

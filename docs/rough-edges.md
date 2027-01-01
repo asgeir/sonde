@@ -16,16 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2027-01-01: a port object can't say which properties can be set, nor why a write was
-  refused.** From Mote's list: `sonde --app roguelike call object_set
-  '{"object":"sight","property":"following","value":0}'` answered that the port refused
-  it, "so it may be read-only there, or not take this value", and `object_inspect` lists
-  `following` beside the properties that can be set, with nothing to tell them apart.
-  `Sonde::PortObject::write` returns only a bool. A fix, which needs a design: let a port
-  object name its writable properties, for `object_inspect` to mark the others read-only,
-  and let its write give a reason, as a method's throw does; designed in
-  [0187](design/0187-which-port-values-can-be-set.md).
-
 - **2027-01-01: `sonde marks` doesn't take an app's name as `--app` does.** From Mote's
   list (2026-12-28, still so in 1.30.0): `sonde marks roguelike --legs
   frame.start,render.done --for 1` fails with "APP is [LABEL=]here, local:NAME, url:URL or
@@ -115,6 +105,17 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: a port object can't say which properties can be set, nor why a write was
+  refused.** From Mote's list: `sonde --app roguelike call object_set
+  '{"object":"sight","property":"following","value":0}'` answered that the port refused
+  it, "so it may be read-only there, or not take this value", and `object_inspect` lists
+  `following` beside the properties that can be set, with nothing to tell them apart.
+  `Sonde::PortObject::write` returns only a bool. A fix, which needs a design: let a port
+  object name its writable properties, for `object_inspect` to mark the others read-only,
+  and let its write give a reason, as a method's throw does; designed in
+  [0187](design/0187-which-port-values-can-be-set.md). Fixed in "Let a port object say
+  which values can be set (0187)" (2027-01-01).
 
 - **2027-01-01: an application that draws its own window can't let its user take control
   back.** From Mote's list: checking its hand-over in its roguelike, Mote's maintainer

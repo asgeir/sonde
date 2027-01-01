@@ -737,6 +737,18 @@ std::string PortState::description(std::uint64_t id)
     return at ? entries.at(*at).object.description : std::string();
 }
 
+std::optional<std::vector<std::string>> PortState::settable(std::uint64_t id)
+{
+    const std::scoped_lock lock(mutex);
+    const auto at = find(id);
+    if (!at || !entries.at(*at).object.write)
+        return std::vector<std::string>{ };
+    const std::vector<std::string> &names = entries.at(*at).object.settable;
+    if (names.empty())
+        return std::nullopt;
+    return names;
+}
+
 PortState::RowsRead PortState::readRows(std::uint64_t id, int first, int count)
 {
     RowsRead out;
