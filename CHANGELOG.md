@@ -63,6 +63,10 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`object_invoke` shows the value a method returns as a `QVariant`,** such as
+  `inputMethodQuery()`'s, rather than the variant's debug text,
+  `"QVariant(QString, \"…\")"` ([tools.md](docs/guide/tools.md)).
+
 - **A cut return value of `object_invoke` can be read whole.** Its note said calling the
   method again read the rest, which it didn't: each call gave the same first part. The
   value is now kept, the last 32 of the application, and the note gives the `object_inspect` call

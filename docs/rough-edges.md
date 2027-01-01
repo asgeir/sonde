@@ -16,14 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2027-01-01: a method returning a `QVariant` shows the variant's debug text.** Checking
-  0195 on the widgets demo, `object_invoke {"object": "nameEdit", "method":
-  "inputMethodQuery", "args": ["ImSurroundingText", null]}` answered with the string
-  `"QVariant(QString, \"Sonde Sonde …\")"`, not the string inside. `invokeWith()` makes
-  the return value as `QVariant(m.returnMetaType())`, so a method returning `QVariant` gives a
-  variant holding a variant, which `variantToJson()` doesn't unwrap. A fix: unwrap a
-  returned `QVariant` once, in `invokeWith()`.
-
 - **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
   Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread
   names each sample before it can take another, so a stall that begins meanwhile is first
@@ -109,6 +101,15 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: a method returning a `QVariant` shows the variant's debug text.** Checking
+  0195 on the widgets demo, `object_invoke {"object": "nameEdit", "method":
+  "inputMethodQuery", "args": ["ImSurroundingText", null]}` answered with the string
+  `"QVariant(QString, \"Sonde Sonde …\")"`, not the string inside. `invokeWith()` makes
+  the return value as `QVariant(m.returnMetaType())`, so a method returning `QVariant` gives a
+  variant holding a variant, which `variantToJson()` doesn't unwrap. A fix: unwrap a
+  returned `QVariant` once, in `invokeWith()`.
+  Fixed in "Show the value inside a returned QVariant" (2027-01-01): `object_invoke` now answers `"Ada Lovelace"` and `12`.
 
 - **2027-01-01: `object_invoke` cuts a long value, and says calling again reads the rest,
   which it doesn't.** From Mote's list (Sonde 1.32.0): `lua.run` returning a string of 3,000

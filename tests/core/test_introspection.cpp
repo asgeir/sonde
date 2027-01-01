@@ -1155,3 +1155,14 @@ TEST_F(IntrospectionTest, AServerKeepsItsLastCutValues)
                        { { QStringLiteral("object"), last },
                          { QStringLiteral("property"), QStringLiteral("value/250") } }));
 }
+
+// A method returning QVariant gives the value inside, not the variant's debug text
+// (rough edge, 2027-01-01).
+TEST_F(IntrospectionTest, InvokeGivesTheValueInsideAReturnedVariant)
+{
+    const QString t = text(QStringLiteral("object_invoke"),
+                           { { QStringLiteral("object"), QStringLiteral("target") },
+                             { QStringLiteral("method"), QStringLiteral("echo") },
+                             { QStringLiteral("args"), QJsonArray{ QStringLiteral("hello") } } });
+    EXPECT_EQ(t, QStringLiteral("Invoked echo(QString) -> \"hello\"")) << t.toStdString();
+}
