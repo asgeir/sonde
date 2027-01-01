@@ -49,8 +49,16 @@ engine in plain C++ with Sonde::Embedded.
 - **2026-12-31: a focus event names its window as the window is now.** In 0179's runs, a
   focus event read later named the window by its title at the time of reading, a
   different document's, not the title when the focus changed, which misled one agent for
-  a while. Not yet reproduced by hand. A fix, if it holds: describe the window when the
-  event is recorded, as the object is.
+  a while. A fix, if it holds: describe the window when the event is recorded, as the
+  object is.
+  Not reproduced (2027-01-01): the focus source already writes the event's text and its
+  `to` and `from` chains when it records the change, after the application has handled
+  it, and `event_read` describes nothing again. On the widgets demo, with the focus in
+  `nameEdit`, `object_set` of the main window's `windowTitle` to "Other document" and then
+  `event_read {"sources":["focus"]}` still named `QMainWindow "Sonde Widgets Demo"`. What
+  the agent saw may have been an input reply's focus line, which says where the focus is
+  when the reply is written, or a title the application changed while it handled the
+  focus change itself, before Sonde recorded it. Open until the transcript shows which.
 
 - **2026-12-31: nothing says a second instance, or a modal dialog, is in the way.** In
   0179's runs an application asked whether to save before it quit, so a restart left the
