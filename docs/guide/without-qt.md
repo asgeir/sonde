@@ -75,8 +75,11 @@ client.send → client.update           583    157 µs    261 µs    440 µs    
 
 - **Each application** is `[LABEL=]WHERE`: `here` (the default: as `--local`, `--url` or
   `--docker` say, before or after the command, so `sonde marks --legs a,b --local NAME`
-  reads NAME), `local:NAME`, `url:URL` or `docker:CONTAINER[:SOCKET]`. `local:NAME` names
-  one of several applications; `--local` is the one `here` is.
+  reads NAME), the name of one of the project's applications, `local:NAME`, `url:URL` or
+  `docker:CONTAINER[:SOCKET]`. An application's name finds it as `--app NAME` does, so
+  `sonde marks client server --legs ...` reads both of a project's applications that
+  `sonde start --app` started, labelled by their names. `local:NAME` names a socket;
+  `--local` is the one `here` is.
 - **`--legs`** gives mark names in order. Each pair is a leg, and the last line is the
   whole. An id is counted in a leg if it has both marks; ids that started and didn't reach
   the last mark are counted by where they stopped.

@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
+| **Implemented in** | "Let sonde marks take an app's name (0188)" (2027-01-01) |
 | **Related** | [0068](0068-sonde-in-code-that-isnt-qt.md) (`sonde marks`), [0159](0159-several-applications-in-a-project.md) (several applications in a project), [0170](0170-the-running-application-by-default.md) (the running application by default), [0167](0167-the-endpoint-options-after-every-command.md) (the endpoint options after every command) |
 
 ## Summary
@@ -97,7 +98,15 @@ call ...`) would collide with commands' names, and `--app` already does it.
 
 ## Implementation notes
 
-None yet.
+"Let sonde marks take an app's name (0188)" (2027-01-01):
+
+- A word is an application's name only if the project here names it; otherwise the usage
+  error lists the forms with the project's names among them, "NAME (.../config.json names
+  one, two)", rather than `findProject()`'s message after "APP 'x'", which would have
+  named `--app`.
+- As with `--app`, an application is found through the endpoint record `sonde start`
+  writes: one that `sonde start` didn't start isn't found by its name. `local:NAME` still
+  reads it.
 
 ## Open questions
 

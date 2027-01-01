@@ -334,8 +334,8 @@ void addOtherCommands(QList<CommandDoc> &list)
                          QStringLiteral("print the legs, and each id's times, as JSON") });
     marks.positional = QStringLiteral("app");
     marks.positionalHelp = QStringLiteral(
-            "[LABEL=]WHERE: here (as --local, --url or --docker say, before or after the "
-            "command), local:NAME, url:URL or docker:CONTAINER[:SOCKET]; here if none");
+            "[LABEL=]WHERE: here (as --local, --url or --docker say), an app's NAME in the "
+            "project (as --app), local:NAME, url:URL or docker:CONTAINER[:SOCKET]; here if none");
     marks.values.append({ QStringLiteral("--legs"), QStringLiteral("A,B,..."),
                           QStringLiteral("mark names in order: time each step, and the whole") });
     marks.values.append({ QStringLiteral("--for"), QStringLiteral("SECONDS"),
