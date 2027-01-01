@@ -937,6 +937,15 @@ public:
     ///        creates the call, and starts it with startToolCall().
     void handleToolsCall(const SessionPtr &session, const QJsonValue &id, const QJsonObject &params,
                          const ReplyFunction &reply) const;
+    /// @brief For a call to app_handover before an application without Qt GUI has added it
+    ///        (design 0198): checks every kLateToolPollMs on the sessions' thread until the
+    ///        catalog has it, then handles the call, or until @p deadlineMs, then refuses it.
+    void waitForLateTool(const std::weak_ptr<Session> &session, const QJsonValue &id,
+                         const QJsonObject &params, const ReplyFunction &reply,
+                         qint64 deadlineMs) const;
+    /// @brief Sets how long a call waits for app_handover (design 0198), 5 s unless a test
+    ///        makes it shorter.
+    SONDE_CORE_EXPORT static void setLateToolWaitForTests(std::chrono::milliseconds wait);
     /// @brief Runs the handler of @p call on the server's thread: looks it up in the
     ///        registry (the tool may have gone since the catalog was read) and creates
     ///        the call's context. Does nothing for a call cancelled meanwhile.

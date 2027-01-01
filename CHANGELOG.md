@@ -16,6 +16,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **`app_handover` called just after an application without Qt GUI starts runs, rather
+  than being an unknown tool.** Such an application gets the tool once its thread sets up
+  its turns, which may be after `sonde start` says ready; a call before then now waits up
+  to 5 seconds for it, and is refused, saying why, if it doesn't come
+  ([without-qt.md](docs/guide/without-qt.md#input-for-a-window-you-draw-sondesurface), design 0198).
+
 - **The stream-player example plays on after its network thread stalls.** Its simulated
   sender stamped each packet by counting timer ticks, and a `QTimer` doesn't fire the ticks
   it missed while its thread was busy, so each stall moved every later capture time back

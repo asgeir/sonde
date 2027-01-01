@@ -1528,6 +1528,39 @@ TEST(Embedded, AHandOverIsShownByTheApplicationThatDrawsItsWindow)
     server.stop();
 }
 
+TEST(Embedded, AHandOverCalledBeforeTheGameSetsUpItsTurnsWaitsForThem)
+{
+    // Design 0198: the server listens before the game thread sets up its turns, so a call
+    // to app_handover right after "ready" waits for the tool rather than being unknown.
+    const std::string name = socketName("earlyhandover");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    std::vector<Sonde::PortHandover> turns;
+    const int setUpAt = frame + 50; // about 100 ms in: the loop starting
+    int status = 0;
+    const std::string out =
+            callWhilePumping(port, frame, name,
+                             R"(app_handover '{"to":"user","message":"Your turn"}')", &status, [&] {
+                                 if (frame == setUpAt) {
+                                     port.setHandover([&turns](const Sonde::PortHandover &turn) {
+                                         turns.push_back(turn);
+                                     });
+                                 }
+                             });
+    EXPECT_EQ(status, 0) << out;
+    EXPECT_EQ(out.find("Unknown tool"), std::string::npos) << out;
+    port.pump(); // the handover function runs in the pump after the call was answered
+    ASSERT_EQ(turns.size(), 1U) << out;
+    EXPECT_TRUE(turns.at(0).userHasControl);
+    EXPECT_EQ(turns.at(0).message, "Your turn");
+    port.setHandover({ });
+    server.stop();
+}
+
 TEST(Embedded, TheUserTakesControlWithTheApplicationsOwnButton)
 {
     // Design 0186: ThreadPort::takeControl(), the Qt panel's "Take back" for an application

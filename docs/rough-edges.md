@@ -16,21 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2027-01-01: `app_handover` is "Unknown tool" just after `sonde start` says ready.**
-  Reported by Mote (a game that draws its own window, on Sonde 1.33.0): `sonde --app
-  roguelike start --no-build -- --start dungeon` printed "ready: local socket …", and the
-  next command, `sonde call app_handover '{"to": "user", "message": "…"}'`, answered
-  "Unknown tool: app_handover"; the same call two seconds later worked. The application
-  calls `ThreadPort::setHandover()` on its game-loop thread once the loop starts, after
-  the server listens, and the tool exists only from then on, so "ready" comes before it.
-  "Unknown tool" reads as if it never will be. Fixes to weigh: a port that is made but
-  hasn't yet set its hand-over could say so ("app_handover: the application hasn't set
-  up its turns yet (ThreadPort::setHandover); try again in a moment"), or the
-  application could declare at the port's creation that it will have turns, so the tool
-  is listed from the start and waits for the first pump; `sonde start` waiting for
-  tools it can't know of wouldn't help. A change to the port's API or a tool's reply,
-  so a design of its own: [0198](design/0198-app-handover-before-the-turns-are-set-up.md).
-
 - **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
   Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread
   names each sample before it can take another, so a stall that begins meanwhile is first
@@ -107,6 +92,23 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: `app_handover` is "Unknown tool" just after `sonde start` says ready.**
+  Reported by Mote (a game that draws its own window, on Sonde 1.33.0): `sonde --app
+  roguelike start --no-build -- --start dungeon` printed "ready: local socket …", and the
+  next command, `sonde call app_handover '{"to": "user", "message": "…"}'`, answered
+  "Unknown tool: app_handover"; the same call two seconds later worked. The application
+  calls `ThreadPort::setHandover()` on its game-loop thread once the loop starts, after
+  the server listens, and the tool exists only from then on, so "ready" comes before it.
+  "Unknown tool" reads as if it never will be. Fixes to weigh: a port that is made but
+  hasn't yet set its hand-over could say so ("app_handover: the application hasn't set
+  up its turns yet (ThreadPort::setHandover); try again in a moment"), or the
+  application could declare at the port's creation that it will have turns, so the tool
+  is listed from the start and waits for the first pump; `sonde start` waiting for
+  tools it can't know of wouldn't help. A change to the port's API or a tool's reply,
+  so a design of its own: [0198](design/0198-app-handover-before-the-turns-are-set-up.md).
+  Fixed: a call made before the hand-over is set waits up to 5 s for the tool, then
+  runs, in "Wait for app_handover before the turns are set up (0198)" (2027-01-01).
 
 - **2027-01-01: with no configuration, `sonde` drives whatever listens on port 8765.**
   Checking a fix on the widgets demo from the worktree, which has no `.sonde/config.json`,
