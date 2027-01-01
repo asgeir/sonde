@@ -134,6 +134,13 @@ Each rule below ends with how it is enforced, in italics: a check, or
   sessions ([Continuous integration](docs/guide/developing.md#continuous-integration)).
   *`check.py branch` refuses a commit on `master`, and GitHub a push to it;
   review for the rest.*
+- **Take turns with other sessions on this machine.** Sessions working on Sonde
+  and on applications that use it, such as Mote, share one machine. Before a run
+  that loads it (a build, the unit or smoke tests, the GCC container, the
+  pre-push hook), tell the others; before a timing run, ask, and wait if one of
+  theirs is going. While another session measures, hold yours until it says it
+  is done. A timing test that fails while another session builds says nothing
+  about the code. *Review.*
 
 ## Writing
 
