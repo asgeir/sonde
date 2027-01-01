@@ -606,6 +606,20 @@ QObject's properties and `Q_INVOKABLE` methods shown to an agent.
   `no material "snad"`. A method's arguments reach it as names and values, with no kinds,
   so the method checks them; its description says what each takes, so the agent needn't
   learn it from the refusal.
+- **Say which values can be set with `settable`, not in the description,** and throw the
+  reason a write is refused, as a method does. Sonde checks the list on every write, so it
+  stays true; nothing checks a description. The game's `sight` said "all but following can
+  be set", while its write function took four of its nine values, and refused the rest
+  with a bare `false`:
+
+  ```cpp
+  sight.settable = { "darkvision", "range", "wall_clarity", "outside" };
+  sight.write = [&](const std::string &name, const Sonde::Value &v) {
+      if (name == "range" && !inRange(v, 0, 20))
+          throw std::invalid_argument("it takes a number from 0 to 20");
+      return setSight(name, v);
+  };
+  ```
 - **Keep a method within `blockedCallTimeout`** (30 s). Bound the work an argument can ask
   for, in the slowest build an agent uses. If the method's effect lands later, such as at
   the end of the frame, its description says so.

@@ -36,7 +36,8 @@ no kinds.
   [0183](../design/0183-recording-a-surface.md). Design 0186 (taking control) was
   read on its branch, `mote-edges-jan`, before it reached `master` ("Let the user take
   control without Qt GUI (0186)"). Design 0187 (which port values can be set) was read in
-  the working tree where it was being written; it isn't on `master` yet.
+  the working tree where it was being written, before it reached `master` ("Let a port
+  object say which values can be set (0187)").
 
 Nothing here was run. The judgements come from the code and the documents; where one
 depends on behaviour not checked, it says so.
@@ -308,8 +309,7 @@ grew one design at a time, and its skill grew a routing table to make up for it.
 ## Proposed changes to Sonde's guides
 
 For discussion with the maintainer before any is made. The first is written: extending.md,
-[Designing what a port shows](../guide/extending.md#designing-what-a-port-shows), without
-the rule on `settable`, which waits for 0187 to reach `master`.
+[Designing what a port shows](../guide/extending.md#designing-what-a-port-shows).
 
 1. **A section on designing what a port shows,** in extending.md after "Removing, tables
    and methods", with a short example drawn from a game. What it would say:
@@ -327,7 +327,7 @@ the rule on `settable`, which waits for 0187 to reach `master`.
    - Bound the work a method does so that it answers within `blockedCallTimeout`; say in
      its description when its effect lands later.
    - Say which values can be set with `settable`, not in the description, and throw the
-     reason from the write function (0187, when it lands).
+     reason from the write function (0187).
    - A refusal names the argument and what it takes.
 2. **Reword `callForValues`** in extending.md and `threadport.h`: "for a method that gives
    more than one value, such as a point's x and y, or a result and a reason". Today's

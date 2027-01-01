@@ -52,7 +52,8 @@ documents in [docs/design/](docs/design/README.md) say why.
 ### Documentation
 
 - **How to design what a port shows:** which objects to make, what is a value and what a
-  method, names, records, ids, refusals, and holding a loop's clock, from a case study of
+  method, names, records, ids, refusals, which values can be set, and holding a loop's
+  clock, from a case study of
   an agent-designed game engine's interface
   ([extending.md](docs/guide/extending.md#designing-what-a-port-shows),
   [docs/research/mote-port-interface-2027-01.md](docs/research/mote-port-interface-2027-01.md)).
