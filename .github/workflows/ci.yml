@@ -148,7 +148,7 @@ jobs:
       # partial). CMake takes the launcher from these variables.
       - name: Set up ccache
         if: runner.os != 'Windows'
-        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2
         with:
           key: test-${{ matrix.os }}-qt${{ matrix.qt }}
           max-size: 500M
@@ -363,7 +363,7 @@ jobs:
           cache: true
 
       - name: Set up ccache
-        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2
         with:
           key: lint-llvm${{ env.LLVM_VERSION }}
           max-size: 500M
@@ -433,7 +433,7 @@ jobs:
           cache: true
 
       - name: Set up ccache
-        uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2
+        uses: hendrikmuhs/ccache-action@d13549f86cd58e3d99fb3f66158fef93990948af # v1.2
         with:
           key: no-rtti-qt6.8
           max-size: 500M
