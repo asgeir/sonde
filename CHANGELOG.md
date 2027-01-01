@@ -32,6 +32,11 @@ documents in [docs/design/](docs/design/README.md) say why.
   ([extending.md](docs/guide/extending.md#threads-without-an-event-loop), design 0187).
   From Mote's list.
 
+- **`sonde marks` takes the name of one of the project's applications,** as `--app`
+  names it: `sonde marks sandbox roguelike --legs ...` reads both, labelled by their names
+  ([without-qt.md](docs/guide/without-qt.md#timing-a-round-trip-sonde-marks),
+  design 0188). From Mote's list.
+
 ### Fixed
 
 - **An application that draws its own window is told when its user hands back:** the

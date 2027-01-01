@@ -16,14 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2027-01-01: `sonde marks` doesn't take an app's name as `--app` does.** From Mote's
-  list (2026-12-28, still so in 1.30.0): `sonde marks roguelike --legs
-  frame.start,render.done --for 1` fails with "APP is [LABEL=]here, local:NAME, url:URL or
-  docker:CONTAINER[:SOCKET], not 'roguelike'", where `sonde --app roguelike call …` takes
-  the name as it is, and `sonde --app roguelike marks …` works. A fix, which needs a
-  design as it changes the command: let `marks` take a bare app name, as `here` for that
-  app; designed in [0188](design/0188-sonde-marks-takes-an-apps-name.md).
-
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
   which named the application's function behind the change, and then attached gdb for
@@ -105,6 +97,15 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: `sonde marks` doesn't take an app's name as `--app` does.** From Mote's
+  list (2026-12-28, still so in 1.30.0): `sonde marks roguelike --legs
+  frame.start,render.done --for 1` fails with "APP is [LABEL=]here, local:NAME, url:URL or
+  docker:CONTAINER[:SOCKET], not 'roguelike'", where `sonde --app roguelike call …` takes
+  the name as it is, and `sonde --app roguelike marks …` works. A fix, which needs a
+  design as it changes the command: let `marks` take a bare app name, as `here` for that
+  app; designed in [0188](design/0188-sonde-marks-takes-an-apps-name.md). Fixed in "Let
+  sonde marks take an app's name (0188)" (2027-01-01).
 
 - **2027-01-01: a port object can't say which properties can be set, nor why a write was
   refused.** From Mote's list: `sonde --app roguelike call object_set

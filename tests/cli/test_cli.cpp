@@ -1790,6 +1790,74 @@ TEST(LocalCalls, MarksLeaveOutIdsThatRepeatAndLegsThatRunBackwards)
     EXPECT_EQ(json.value(QStringLiteral("repeatedIds")).toInt(), 1) << text;
 }
 
+TEST(LocalCalls, MarksTakeAnApplicationsNameInTheProject)
+{
+    // Design 0188, from Mote: `sonde marks roguelike` was refused, though every other command
+    // names one of the project's applications so, with --app.
+    const QTemporaryDir tmp;
+    const QString root = Sonde::Instance::canonicalPath(tmp.path());
+    const QString one = SondeTest::uniqueName(QStringLiteral("cli-marks-one"));
+    const QString two = SondeTest::uniqueName(QStringLiteral("cli-marks-two"));
+    writeFile(root + QStringLiteral("/.sonde/config.json"),
+              QStringLiteral(R"({"apps": {"one": {"run": ["a"], "local": "%1"},
+                                         "two": {"run": ["b"], "local": "%2"}}})")
+                      .arg(one, two)
+                      .toUtf8());
+    Sonde::Server first;
+    Sonde::Server second;
+    installIntrospectionTools(first);
+    installIntrospectionTools(second);
+    ASSERT_TRUE(first.listenLocal(one));
+    ASSERT_TRUE(second.listenLocal(two));
+    Sonde::mark(one.toStdString() + ".frame", "1");
+    const QDeadlineTimer deadline(5000);
+    while ((!first.hasTool(QStringLiteral("mark_read"))
+            || !second.hasTool(QStringLiteral("mark_read")))
+           && !deadline.hasExpired()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    ASSERT_TRUE(second.hasTool(QStringLiteral("mark_read")));
+    // Started, as `sonde start --app NAME` records it.
+    for (const auto &[app, socket] : { std::pair{ "one", one }, std::pair{ "two", two } }) {
+        writeFile(
+                root + QStringLiteral("/.sonde/state/%1/endpoint.json").arg(QLatin1StringView(app)),
+                QJsonDocument(QJsonObject{ { QStringLiteral("local"), socket } }).toJson());
+    }
+    const QString before = QDir::currentPath();
+    QDir::setCurrent(root);
+
+    // Each by its name, labelled so, or by the label given; --local before it is overruled,
+    // as by local:NAME.
+    Options elsewhere;
+    elsewhere.local = SondeTest::uniqueName(QStringLiteral("nobody"));
+    const std::string out = printed([&] {
+        marksCommand(elsewhere,
+                     { QStringLiteral("one"), QStringLiteral("b=two"), QStringLiteral("--json") });
+    });
+    QSet<QString> labels;
+    const QJsonArray names = QJsonDocument::fromJson(QByteArray::fromStdString(out))
+                                     .object()
+                                     .value(QStringLiteral("names"))
+                                     .toArray();
+    for (const auto &n : names)
+        labels.insert(n.toObject().value(QStringLiteral("app")).toString());
+    EXPECT_EQ(labels, QSet<QString>({ QStringLiteral("one"), QStringLiteral("b") })) << out;
+
+    // A name that isn't one is refused, naming those that are.
+    testing::internal::CaptureStderr();
+    int status = 0;
+    try {
+        marksCommand({ }, { QStringLiteral("three") });
+    } catch (const Exit &exit) {
+        status = exit.status;
+    }
+    const std::string refused = testing::internal::GetCapturedStderr();
+    EXPECT_EQ(status, 2) << refused;
+    EXPECT_NE(refused.find("names one, two), local:NAME"), std::string::npos) << refused;
+    EXPECT_NE(refused.find("not 'three'"), std::string::npos) << refused;
+    QDir::setCurrent(before);
+}
+
 TEST(LocalCalls, ImagesTakeTheNextNumberInTheirDirectory)
 {
     const QTemporaryDir dir;

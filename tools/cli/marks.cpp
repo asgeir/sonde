@@ -7,6 +7,7 @@
 #include "arguments.h"
 #include "commands.h"
 #include "common.h"
+#include "project.h"
 
 #include <QtCore/QDeadlineTimer>
 #include <QtCore/QJsonArray>
@@ -90,8 +91,35 @@ struct Mark
     int app = 0; ///< Which application took it.
 };
 
-/// @brief The application an APP argument names: `[LABEL=]here`, `local:NAME`, `url:URL` or
-///        `docker:CONTAINER[:SOCKET]`; `here` is what the options before the command name.
+/// @brief Refuses APP argument @p word, which isn't one of the forms nor an application of
+///        the project here: says which are, if there is a project.
+[[noreturn]] void notAnApp(const QString &word, const Options &global, const ArgumentSpec &spec)
+{
+    QString names = QStringLiteral("NAME (an application of the project here)");
+    if (const auto project = projectHere(global.config, { }, Pick::Default)) {
+        const QStringList apps = appNames(*project);
+        names = apps.isEmpty()
+                ? QStringLiteral("NAME (%1 names no applications)")
+                          .arg(nativePath(project->config()))
+                : QStringLiteral("NAME (%1 names %2)")
+                          .arg(nativePath(project->config()), apps.join(QStringLiteral(", ")));
+    }
+    usageError(spec,
+               QStringLiteral("APP is [LABEL=]here, %1, local:NAME, url:URL or "
+                              "docker:CONTAINER[:SOCKET], not '%2'")
+                       .arg(names, word));
+}
+
+/// @brief Whether @p name is one of the applications of the project here (design 0188).
+bool isAppHere(const QString &name, const Options &global)
+{
+    const auto project = projectHere(global.config, { }, Pick::Default);
+    return project && appNames(*project).contains(name);
+}
+
+/// @brief The application an APP argument names: `[LABEL=]here`, an application's NAME in
+///        the project (design 0188), `local:NAME`, `url:URL` or `docker:CONTAINER[:SOCKET]`;
+///        `here` is what the options before the command name.
 App appFrom(const QString &word, const Options &global, const ArgumentSpec &spec)
 {
     QString where = word;
@@ -123,11 +151,11 @@ App appFrom(const QString &word, const Options &global, const ArgumentSpec &spec
         options.docker = at < 0 ? *docker : docker->left(at);
         if (at >= 0)
             options.dockerSocket = docker->mid(at + 1);
+    } else if (isAppHere(where, global)) {
+        (void)take(QString()); // as --app NAME, whatever endpoint the options gave
+        options.app = where;
     } else {
-        usageError(spec,
-                   QStringLiteral("APP is [LABEL=]here, local:NAME, url:URL or "
-                                  "docker:CONTAINER[:SOCKET], not '%1'")
-                           .arg(word));
+        notAnApp(word, global, spec);
     }
     App app;
     app.label = label.isEmpty() ? where : label;
