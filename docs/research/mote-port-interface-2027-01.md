@@ -165,6 +165,13 @@ name, a wrong kind or a value out of range. `sight.follow` is a method, not a wr
 marked every port value writable. 0187 adds `settable` and lets a write throw its
 reason. Mote can now drop the prose and throw.
 
+The prose is already wrong. `sight`'s description says "all but following can be set",
+but its write function (1391–1419) takes only `darkvision`, `range`, `wall_clarity` and
+`outside`; `on`, `viewpoints`, `seen_cells` and `remembered_cells` are refused. Nothing
+checks a description against the write function. A `settable` list is checked, because
+Sonde refuses a write to any value not in it. (Found by the Sonde session, confirmed by
+Mote's.)
+
 One inconsistency is **Mote's choice**: `camera.follow` takes an id no body has, silently
 (1660–1671), where `sight.follow` refuses it.
 
@@ -370,7 +377,9 @@ Not Sonde's to do, and Mote wasn't changed. To pass to its session:
 - `hide_surfaces()` leaves out `render.cloud`, and `renderer.passes` does too (points 9,
   10).
 - `camera.follow` accepts an id no body has (point 6).
-- With 0187, `settable` and throwing writes can replace the prose in five descriptions.
+- `sight`'s description says more of its values can be set than its write function takes
+  (point 6).
+- With 0187, `settable` and throwing writes can replace the prose in six descriptions.
   `sight.follow` and `camera.follow` should refuse the same ids, whether they stay methods
   or become settable values.
 - Vectors from methods (`wind_at`, `light_at`, `back_at`, `coating_at`) could use
