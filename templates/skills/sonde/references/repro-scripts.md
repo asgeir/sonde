@@ -183,21 +183,24 @@ does both against acme-orders' order form.
 shortcut, each with another quantity, and checks that each one is placed.
 At the end it checks that the main thread never froze (no `stalls` events),
 that the application logged no warnings of its own, and that the last
-rounds aren't slower than the first, comparing the median of the last
-fifth with the first, both timed on the same machine:
+rounds aren't slower than the first, comparing the fastest round of the
+last fifth with the fastest of the first, both timed on the same machine.
+The fastest, not the median: whatever else the machine is doing only adds
+time to a round, so the fastest round is the one it missed, while a list
+that grows or a leak slows every round, the fastest too:
 
 ```
 $ sonde run stress.js repeat 300
-built in 0.0 s
-started pid 49226
-ready: local socket repro-scripts-side-drastic-news, http://127.0.0.1:29329/mcp
-50 orders placed; this round took 2 ms
-100 orders placed; this round took 3 ms
-150 orders placed; this round took 3 ms
-200 orders placed; this round took 3 ms
-250 orders placed; this round took 3 ms
-300 orders placed; this round took 3 ms
-median round: 2 ms at the start, 3 ms at the end
+built in 0.1 s
+started pid 19208
+ready: local socket repro-scripts-sketch-wedding-crime, http://127.0.0.1:29148/mcp
+50 orders placed; this round took 23 ms
+100 orders placed; this round took 24 ms
+150 orders placed; this round took 23 ms
+200 orders placed; this round took 23 ms
+250 orders placed; this round took 24 ms
+300 orders placed; this round took 24 ms
+fastest round: 22 ms at the start, 22 ms at the end
 ```
 
 The input tools reply after `settleMs` (100 ms by default); `settleMs: 0`

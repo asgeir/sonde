@@ -185,7 +185,7 @@ def run_repro_example():
         # acme-orders' bug at action 9, and say how to replay it.
         shutil.copy(os.path.join(example, "stress.js"), work)
         status, out, err = sonde(work, env, "run", "stress.js", "repeat", "30", timeout=120)
-        check(status == 0 and "median round:" in err,
+        check(status == 0 and "fastest round:" in err,
               f"stress.js repeat: 30 orders, no freeze, warning or slowdown (status {status}): {err.strip()}")
         status, out, err = sonde(work, env, "run", "stress.js", "monkey", "40", "4", timeout=120)
         check(status == 4 and "action 9 of seed 4: input_click on Place order places the order" in err

@@ -16,24 +16,6 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
-- **2027-01-01: stress.js's "rounds don't get slower" fails when the machine's load
-  changes during the run.** The pre-push hook stopped a push when the smoke test, run with
-  `SONDE_THREADED=1`, said `stress.js repeat: ... median round: 40 ms at the start, 84 ms
-  at the end`. Nothing grows: 300 rounds, threaded or not, took a flat median of 21 ms in
-  each block of 50. The check compares the median of the first six rounds with the last
-  six, in a run of 30 rounds that lasts one or two seconds, and the hook runs two smoke
-  tests and clang-tidy side by side, so the load often changes within that second. A
-  load of 36 busy processes that starts halfway through the rounds (`burn.py`, which
-  stops by itself) failed it in 4 of 8 runs, and none of 8 failed without it. Threaded
-  rounds, about 20 to 35 ms on a quiet machine, are the more exposed: the same load is a
-  larger ratio, and the `first + 20` floor is small. The rounds aren't quantised: their
-  times spread from 20 to 500 ms under load. A fix: compare the fastest round of each
-  fifth instead of the median. Load only adds time, so the fastest round is the one it
-  missed, while a list that grows or a leak slows every round, the fastest included. On
-  the 7 runs of 8 the load slowed, the fastest rounds at the start and the end were
-  38/28, 44/39, 31/33, 33/35, 55/56, 88/40 and 42/72 ms, all passing; the medians failed
-  4 of them.
-
 - **2027-01-01: a stall a click caused can be missing from every input's reply.** Found
   while fixing a flaky `InputLogged` test: a button whose `clicked` blocks the main
   thread for 400 ms, clicked with `input_click` on an idle machine, had no stall in the
@@ -185,6 +167,27 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: stress.js's "rounds don't get slower" fails when the machine's load
+  changes during the run.** The pre-push hook stopped a push when the smoke test, run with
+  `SONDE_THREADED=1`, said `stress.js repeat: ... median round: 40 ms at the start, 84 ms
+  at the end`. Nothing grows: 300 rounds, threaded or not, took a flat median of 21 ms in
+  each block of 50. The check compares the median of the first six rounds with the last
+  six, in a run of 30 rounds that lasts one or two seconds, and the hook runs two smoke
+  tests and clang-tidy side by side, so the load often changes within that second. A
+  load of 36 busy processes that starts halfway through the rounds (`burn.py`, which
+  stops by itself) failed it in 4 of 8 runs, and none of 8 failed without it. Threaded
+  rounds, about 20 to 35 ms on a quiet machine, are the more exposed: the same load is a
+  larger ratio, and the `first + 20` floor is small. The rounds aren't quantised: their
+  times spread from 20 to 500 ms under load. The fix compares the fastest round of each
+  fifth instead of the median. Load only adds time, so the fastest round is the one it
+  missed, while a list that grows or a leak slows every round, the fastest included. A
+  copy of the script that sleeps 2 ms more each round failed it in all 4 quiet runs and
+  all 8 under the load. Under a load starting halfway through the rounds, the median
+  failed 7 of 8 runs and the fastest round 1 of 8, by 1 ms (20 ms at the start, 41 at
+  the end), with 36 busy processes on 12 CPUs covering every round of the last fifth:
+  a comparison within one run can't tell load that lasts to its end from a slowdown.
+  Fixed in "Compare stress.js's fastest rounds, not their medians" (2027-01-01).
 
 - **2027-01-01: `sonde marks` doesn't take an app's name as `--app` does.** From Mote's
   list (2026-12-28, still so in 1.30.0): `sonde marks roguelike --legs
