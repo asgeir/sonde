@@ -820,9 +820,11 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
     if (!scrolling && scrolledMs < 0)
         scrolledMs = waited.elapsed(); // the stall wait may go on
     // With settleMs 0 nothing waits, as for scrolling (design 0189, D6).
-    const bool stallOwed = maxWaitMs > 0 && Detail::InputEvents::stallWaitOn()
-            && waited.elapsed() < Detail::kStallWaitMs && changes.events.stallOwed();
+    const bool stallOwed =
+            maxWaitMs > 0 && waited.elapsed() < Detail::kStallWaitMs && changes.events.stallOwed();
     if (scrolling || stallOwed) {
+        if (stallOwed)
+            Detail::InputEvents::countStallWaitPoll();
         QTimer::singleShot(kScrollPollMs, call.context(),
                            [call, summary, waited, maxWaitMs, inactive, modalBefore, changes,
                             fields, failed, scrolledMs] {

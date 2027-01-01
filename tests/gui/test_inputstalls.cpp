@@ -9,7 +9,6 @@
 #include "server_p.h"
 #include "stacksampler_p.h"
 
-#include <QtCore/QElapsedTimer>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QRegularExpression>
@@ -17,10 +16,8 @@
 #include <QtCore/QThread>
 #include <QtCore/QTimer>
 
-#include <algorithm>
 #include <chrono>
 #include <memory>
-#include <vector>
 
 using namespace SondeTest;
 using namespace std::chrono_literals;
@@ -144,9 +141,12 @@ TEST_F(InputStalls, AStallStillOwedAfterTheWaitIsSaidToBeComing)
     const auto restore =
             qScopeGuard([] { Sonde::Detail::StackSampler::setSampleNamingDelayForTests(0ms); });
     onPress([] { QThread::msleep(kBlockMs); });
+    const quint64 polls = Sonde::Detail::InputEvents::stallWaitPolls();
     const QJsonObject r = click();
     const QString message = messageOf(r);
     EXPECT_FALSE(message.contains(kStallLine)) << message.toStdString();
+    // The wait polled for it, as AClickWithNoStallTakesNoLonger counts.
+    EXPECT_GT(Sonde::Detail::InputEvents::stallWaitPolls(), polls);
     const QRegularExpression owed(
             QStringLiteral("Timers on the main thread came about \\d+ ms late during this call; "
                            "its `stalls` event is still being written: event_wait "
@@ -183,26 +183,19 @@ TEST_F(InputStalls, ABlockDuringTheSettleTimeIsInTheReply)
 
 TEST_F(InputStalls, AClickWithNoStallTakesNoLonger)
 {
-    // Against the same machine: clicks with the wait, and clicks without it, taken in turn.
-    const auto restore =
-            qScopeGuard([] { Sonde::Detail::InputEvents::setStallWaitForTests(true); });
-    std::vector<qint64> with;
-    std::vector<qint64> without;
+    // The wait's only cost is its polls, kStallPollMs each: a reply with no stall owed makes
+    // none. Counted, not timed: under load a click alone varies by more than a poll, with
+    // the wait or without it, and the medians of seven each way were 10% apart with no
+    // stall in any click. A click that did stall (the machine is busy) says so in its reply,
+    // and may wait; the others may not.
+    int unstalled = 0;
     for (int i = 0; i < 7; ++i) {
-        for (const bool on : { true, false }) {
-            Sonde::Detail::InputEvents::setStallWaitForTests(on);
-            QElapsedTimer t;
-            t.start();
-            click();
-            (on ? with : without).push_back(t.elapsed());
-        }
+        const quint64 before = Sonde::Detail::InputEvents::stallWaitPolls();
+        const QString message = messageOf(click());
+        if (message.contains(kStallLine) || message.contains(kOwedLine))
+            continue;
+        ++unstalled;
+        EXPECT_EQ(Sonde::Detail::InputEvents::stallWaitPolls(), before) << message.toStdString();
     }
-    const auto median = [](std::vector<qint64> v) {
-        std::sort(v.begin(), v.end());
-        return v.at(v.size() / 2);
-    };
-    // A click takes its settle time, 100 ms, and a little more; a wait would add a poll of
-    // 16 ms at least.
-    EXPECT_LE(median(with) * 10, median(without) * 11)
-            << "with the wait " << median(with) << " ms, without " << median(without) << " ms";
+    EXPECT_GT(unstalled, 0) << "every click stalled the main thread";
 }

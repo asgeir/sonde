@@ -251,7 +251,8 @@ reply, so the next reply is right to leave it out.
 - A block during the settle time (a `QTimer::singleShot(20, ...)` that blocks): the reply
   lists it.
 - A click with no stall takes no longer than one with the change reverted: compared on
-  the same machine, as AGENTS.md asks of a timing test.
+  the same machine, as AGENTS.md asks of a timing test. (Later counted instead of timed:
+  see the implementation notes.)
 
 ## Alternatives considered
 
@@ -278,9 +279,16 @@ In "Wait in an input's reply for the stall it caused (0189)" (2027-01-01):
   wait shares its loop in `finishWhenStill()`.
 - **The tests' hooks.** `StackSampler::setSampleNamingDelayForTests()` holds a sample of
   the watched thread in naming; 0172's `setNamingDelayForTests()` delays only the other
-  threads'. `InputEvents::setStallWaitForTests()` turns the wait off, which is how
-  `AClickWithNoStallTakesNoLonger` compares with the change undone: the medians of seven
-  clicks each way, taken in turn, within a tenth of each other.
+  threads'. `InputEvents::stallWaitPolls()` counts the wait's polls, which are all it
+  costs: `AClickWithNoStallTakesNoLonger` checks that a click whose reply names no stall
+  made none.
+- **Counted, not timed.** The test first compared the medians of seven clicks with the
+  wait and seven without, within a tenth, and failed once while a GCC build loaded the
+  machine (134 ms against 121). Not a stall it waited for: under 24 busy loops on 12
+  cores, 84 clicks, none of whose replies named a stall, took 107 to 199 ms with the wait
+  or without, and the medians crossed both ways. A single click varies by more than the
+  margin; a poll of the wait is what it was there to find, and is counted now. Checked
+  against a wait that polls with nothing owed: 8 polls, where 0 pass.
 - **Each test checked against the code without its part.** With the wait off,
   `AStallTheClickCausedIsInItsReply` failed 8 runs in 10. `ABlockDuringTheSettleTimeIsInTheReply`
   passed without the late-tick check of D2 while it clicked with the default settle time,
