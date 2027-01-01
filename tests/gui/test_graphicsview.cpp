@@ -18,6 +18,8 @@
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QScrollBar>
 
+#include <algorithm>
+#include <array>
 #include <memory>
 
 #ifdef Q_OS_WIN
@@ -314,48 +316,82 @@ TEST_F(GraphicsViewTest, ALargeSceneGrowsInStepWithItsItems)
     // Timed in this thread's CPU time, where the walk runs (the server's thread), not on the
     // clock: ctest's other tests come in bursts, which a 100 ms walk can miss and a 1.7 s one
     // can't, so on the clock a busy runner made it 18 (Qt 6.12 on macOS CI, 2026-12-07).
-    const auto addBuoys = [this](int from, int to) {
-        for (int i = from; i < to; ++i) {
+    //
+    // CPU time grows under load too, less: a core's other hyperthread and the cache it shares
+    // slow what runs on it. So each sample is as long as the other, eight walks of the small
+    // scene against one of the large, taken in turns: a burst of load that lands on one lands
+    // on the other as often. When the large scene's walks came after all the small ones', a
+    // 7.5 ms walk found a quiet moment that a 121 ms one didn't, and made it 16.1 (GCC's job on
+    // Linux CI, 2027-01-01). With 12 busy loops on 4 CPUs, that way went from 8.4 to as much as
+    // 11.8.
+    const auto addBuoys = [](QGraphicsScene &to, int count) {
+        for (int i = 0; i < count; ++i) {
             auto *b = new Buoy;
             const int row = i / 100; // whole rows of 100
             b->setPos(i % 100 * 4.0, row * 6.0);
-            scene->addItem(b);
+            to.addItem(b);
         }
     };
-    const auto timeTree = [this] {
+    addBuoys(*scene, 2000);
+    QGraphicsScene largeScene;
+    addBuoys(largeScene, 16000);
+    largeScene.addRect(250, 50, 40, 30); // what the walk looks for, as in the small scene
+    // Its window is made, so it is in the tree, but not shown: a shown view paints its 16,000
+    // items whenever the client waits for a reply, in whichever sample is being timed.
+    QGraphicsView largeView(&largeScene);
+    (void)largeView.winId();
+    // Each view is named by its id, whose search stops at the first match, in the order of
+    // the windows. By a name, the search went through both scenes, which made a walk of the
+    // small one as long as one of the large. The small scene's view came first, so it is found
+    // at once; the large one's search goes through the small scene on the way, which adds an
+    // eighth or so to the large walk: towards failing, never towards passing. (One view
+    // showing each scene in turn kept the rest the same, but made the stand-ins again at
+    // every change, and that made the test too slow for Windows' Debug build.)
+    const QObjectList windows = ObjectTree::roots();
+    ASSERT_LT(windows.indexOf(view.get()), windows.indexOf(&largeView))
+            << "the search for the large scene's view no longer finds the small one's first";
+    const auto walk = [this](const QString &root) {
         // The walk is what is timed, so wait for its reply however long it takes: the client's
         // usual 5 seconds would end a slow runner's walk early, and time the wait instead of
         // the walk. ctest's limit on the whole test still catches a walk that never ends.
         constexpr int noLimitMs = 10 * 60 * 1000;
-        const qint64 start = threadCpuUsed();
         const QJsonObject r = client->callTool(
                 QStringLiteral("object_tree"),
-                { { QStringLiteral("root"), QStringLiteral("harbourView") },
+                { { QStringLiteral("root"), root },
                   { QStringLiteral("className"), QStringLiteral("QGraphicsRectItem") } },
                 noLimitMs);
         EXPECT_TRUE(resultText(r).contains(QStringLiteral("QGraphicsRectItem")))
                 << resultText(r).toStdString();
+    };
+    const QString fewRoot = ObjectTree::idFor(view.get());
+    const QString manyRoot = ObjectTree::idFor(&largeView);
+    walk(fewRoot); // the first walk makes the stand-ins
+    walk(manyRoot);
+    const auto cpuOfWalks = [&walk](const QString &root, int walks) {
+        const qint64 start = threadCpuUsed();
+        for (int i = 0; i < walks; ++i)
+            walk(root);
         return std::max<qint64>(threadCpuUsed() - start, 1);
     };
-    // The fastest of three walks: ctest runs other tests at the same time, and their load only
-    // ever adds time, to one walk more than another. One walk each made a 2,000-item walk
-    // that happened to run alone look 19 times faster than a 16,000-item one that didn't.
-    const auto fastest = [&timeTree] {
-        qint64 best = timeTree();
-        for (int i = 0; i < 2; ++i)
-            best = std::min(best, timeTree());
-        return best;
-    };
-    addBuoys(0, 2000);
-    timeTree(); // the first walk makes the stand-ins
-    const qint64 fewItems = fastest();
-    addBuoys(2000, 16000);
-    timeTree();
-    const qint64 manyItems = fastest();
-    // In step: about 8. Twice that is the limit. (Not "small": windows.h defines it.)
-    EXPECT_LT(manyItems, fewItems * 16)
-            << "2,000 items: " << fewItems << "; 16,000 items: " << manyItems
-            << " (CPU: microseconds, or cycles on Windows)";
+    // Each round's two samples are taken one after the other, under the same load, so each
+    // round's ratio is compared, and the middle of four: a burst of load on either side moves
+    // one round's ratio, not the middle. With no load this way reads about 9.4; with 12 busy
+    // loops on 4 CPUs, 8.0 to 10.8, where the fastest of each side, from different rounds,
+    // went to 11.8.
+    std::array<double, 4> ratios{ }; // a walk of 16,000 items against one of 2,000
+    QString samples;
+    for (double &ratio : ratios) {
+        const qint64 fewItems = cpuOfWalks(fewRoot, 8);
+        const qint64 manyItems = cpuOfWalks(manyRoot, 1);
+        ratio = 8.0 * static_cast<double>(manyItems) / static_cast<double>(fewItems);
+        samples += QStringLiteral(" %1/%2").arg(manyItems).arg(fewItems);
+    }
+    std::sort(ratios.begin(), ratios.end());
+    const double middle = (ratios.at(1) + ratios.at(2)) / 2;
+    // In step: about 8. Twice that is the limit.
+    EXPECT_LT(middle, 16.0) << "1 walk of 16,000 items / 8 walks of 2,000, in each round:"
+                            << samples.toStdString()
+                            << " (CPU: microseconds, or cycles on Windows)";
 }
 
 // Design 0092: the view's destroyed() is connected once, however often its items' stand-ins

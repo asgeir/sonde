@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,15 @@ def other_copy_state(process):
     """Whether process still runs, or how it ended."""
     code = process.poll()
     return "still runs" if code is None else f"had ended, with exit code {code}"
+
+
+def port_open(port):
+    """Whether something accepts connections on 127.0.0.1:port."""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            return True
+    except OSError:
+        return False
 
 
 def other_copy_output(path):
@@ -153,11 +163,19 @@ def run_launcher():
             check(status == 0 and out.startswith("not running"),
                   f"a pid without a start time isn't taken as ours: {out.strip()}")
             os.remove(pid_file)
-            # The other copy's output is kept, so a failure below can show it.
+            # The other copy's output is kept, so a failure below can show it. On Windows
+            # without a console, Qt writes it to the debugger, not to stderr, unless
+            # QT_FORCE_STDERR_LOGGING is set, as sonde start sets it (design 0030): a Windows CI
+            # run's copy that never listened showed "(none)".
+            # An HTTP port of its own says, when the name isn't listened on, whether the copy
+            # got as far as listening at all: the demo listens on HTTP just before the name.
+            # (Not the demo's own 8765, which both of two runs side by side asked for.)
             other_log_path = os.path.join(work, "other.log")
+            other_port = PORT + 2
             with open(other_log_path, "wb") as other_log:
-                other = subprocess.Popen(config["run"] + ["--local", local],
-                                         env=dict(env, QT_QPA_PLATFORM="offscreen"),
+                other = subprocess.Popen(config["run"] + ["--port", str(other_port), "--local", local],
+                                         env=dict(env, QT_QPA_PLATFORM="offscreen",
+                                                  QT_FORCE_STDERR_LOGGING="1"),
                                          stdout=other_log, stderr=subprocess.STDOUT)
             try:
                 # As long as sonde start waits for a copy of its own (readyTimeout's default,
@@ -169,8 +187,12 @@ def run_launcher():
                 # Checked on its own: without it, a copy that never listened (or ended) showed
                 # only as start not refusing, which a Windows CI run on #80 did once.
                 listening = local_listening(local)
+                evidence = "" if listening else (
+                    f"\n  its HTTP port is {'' if port_open(other_port) else 'not '}listened on"
+                    f"\n  sonde status says:\n{indented(run('status')[1])}"
+                    + other_copy_output(other_log_path))
                 check(listening, f"the other copy listens on the name (exit code {other.poll()})"
-                      + ("" if listening else other_copy_output(other_log_path)))
+                      + evidence)
                 if listening:
                     began = time.time()
                     status, out = run("start", "--no-build")
