@@ -8,6 +8,11 @@ step; read it only where this page sends you.
 Sonde is an MCP server the application embeds. It needs Qt 6.8 or newer,
 CMake 3.24 or newer and C++17.
 
+An application that doesn't use Qt at all, such as a game engine or a plain server, still
+runs Sonde, with Qt inside Sonde's own library: follow
+[An application without Qt](#an-application-without-qt) in place of steps 1 and 2, then
+steps 3 to 5.
+
 ## 1. Add it to the build
 
 Fetch a pinned release in the application's CMake, behind an option, and link
@@ -94,6 +99,30 @@ Give the widgets you'll need to find an `objectName`
 (`setObjectName("saveButton")`) where they have none; tools find objects by
 it (`#saveButton`), and by class and text where there is none
 ([Object specs](tools.md#object-specs)).
+
+### An application without Qt
+
+[without-qt.md](without-qt.md#a-server-with-no-qt-sondeembedded) has the details of each
+step.
+
+1. **Build:** `find_package(Sonde REQUIRED COMPONENTS Embedded)`, or FetchContent as in
+   step 1, behind the same option and guard, and link `Sonde::Embedded`. Its headers have
+   no Qt types.
+2. **Start it first** in `main()`, before anything else uses Qt:
+   `Sonde::EmbeddedServer sonde("myapp", "1.0"); sonde.start();`, kept until `main()`
+   returns. Give it instructions with `setInstructions()`: what the application is, its
+   thread ports, and what spans its objects.
+3. **Show the loop's state:** a `Sonde::ThreadPort` the loop pumps where its state is
+   whole, with objects for what an agent will want to read, set and call. Choose them as
+   [designing what a port shows](extending.md#designing-what-a-port-shows) says, and give
+   each object, method and surface a `description`.
+4. **If it draws its own window,** a `Sonde::Surface` for it, so the input and screenshot
+   tools reach it; a space for the application's own units; and, for `sonde record` and
+   "show me", `reportInput()` and a hand-over of its own
+   ([without-qt.md](without-qt.md#input-for-a-window-you-draw-sondesurface)).
+
+Then check it: `object_inspect` of each object says what it is for, and `window_list`
+lists each surface with what its pixels are.
 
 ## 3. Describe the application to `sonde`
 
@@ -217,6 +246,12 @@ which follows Sonde's `master`, so it may describe tools newer than the
 Sonde you build. Other agents that read Agent Skills take the same folder in
 their own skills directory. The server also sends a short guide to every
 client when it connects.
+
+An application that shows its own objects through a thread port has what the `sonde`
+skill doesn't know: which object answers which question. Give it a skill of its own,
+beside `sonde`, with a table from what an agent wants ("where a character is", "step the
+world") to the object, method or surface that gives it, and the traps. Keep the table
+true with a check that fails when an object the code shows isn't in it.
 
 ## Check your work
 

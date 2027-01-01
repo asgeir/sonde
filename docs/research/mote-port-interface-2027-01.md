@@ -308,8 +308,10 @@ grew one design at a time, and its skill grew a routing table to make up for it.
 
 ## Proposed changes to Sonde's guides
 
-For discussion with the maintainer before any is made. The first is written: extending.md,
-[Designing what a port shows](../guide/extending.md#designing-what-a-port-shows).
+For discussion with the maintainer before any is made. All six are now written: the first
+as [Designing what a port shows](../guide/extending.md#designing-what-a-port-shows),
+whose last rule covers the third too, and the rest in extending.md, without-qt.md,
+for-agents.md and `threadport.h`.
 
 1. **A section on designing what a port shows,** in extending.md after "Removing, tables
    and methods", with a short example drawn from a game. What it would say:

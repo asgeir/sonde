@@ -51,6 +51,13 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Documentation
 
+- **For an application without Qt:** for-agents.md has the steps for `Sonde::Embedded`
+  and a skill of the application's own; without-qt.md says when a window wants a space
+  rather than a second surface, and what a hand-over of the application's own shows and
+  leaves out of a recording; `callForValues` is for any method that gives more than one
+  value ([for-agents.md](docs/guide/for-agents.md#an-application-without-qt),
+  [without-qt.md](docs/guide/without-qt.md#recording-what-the-user-does-and-taking-turns)).
+
 - **How to design what a port shows:** which objects to make, what is a value and what a
   method, names, records, ids, refusals, which values can be set, and holding a loop's
   clock, from a case study of
