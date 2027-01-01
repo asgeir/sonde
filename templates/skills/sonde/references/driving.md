@@ -574,8 +574,8 @@ event_wait {"sources": ["handover"], "timeoutMs": 600000}
 - **"Show me"** (design
   [0049](https://github.com/asgeir/sonde/blob/v1.32.0/docs/design/0049-show-me-recording-the-users-turn.md)): with
   `"to": "show"`, the user's turn is recorded, with the recorder `sonde
-  record` uses. The panel says so for the whole turn ("Show me
-  (recording)"), and that passwords aren't recorded. When the user presses
+  record` uses. The panel says so for the whole turn, with a red light
+  and a line under the message, and that passwords aren't recorded. When the user presses
   "Hand to agent", the `handover` event has what they did, one tool call
   per line in its message, and as the recorder's steps in its data (at
   most 200):

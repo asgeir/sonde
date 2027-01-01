@@ -236,7 +236,9 @@ surface.input = [&](const Sonde::InputEvent &e) {
         ev.type = e.kind == Sonde::InputEvent::Kind::KeyDown ? SDL_EVENT_KEY_DOWN
                                                              : SDL_EVENT_KEY_UP;
         ev.key.windowID = SDL_GetWindowID(window);
-        ev.key.key = SDL_GetKeyFromName(e.key.c_str());   // "Space", "S", "Left Ctrl"...
+        ev.key.key = e.key == "Left Alt" ? SDLK_LALT   // SDL on macOS: "Left Option"
+                   : e.key == "Left GUI" ? SDLK_LGUI   // and "Left Command"
+                   : SDL_GetKeyFromName(e.key.c_str());   // "Space", "S", "Left Ctrl"...
         ev.key.scancode = SDL_GetScancodeFromKey(ev.key.key, nullptr);
         ev.key.mod = (e.shift ? SDL_KMOD_LSHIFT : 0) | (e.control ? SDL_KMOD_LCTRL : 0)
                      | (e.alt ? SDL_KMOD_LALT : 0) | (e.meta ? SDL_KMOD_LGUI : 0);
@@ -289,7 +291,8 @@ pumps.
 chord's modifiers first and releases them last, one key event a pump, and names each key
 as `SDL_GetKeyFromName()` takes it: a letter in upper case, `Escape`, `PageUp` and `Delete`
 for Qt's `Esc`, `PgUp` and `Del`, and `Left Ctrl`, `Left Shift`, `Left Alt` and `Left GUI`
-for the modifiers. Each event of a chord has its modifiers set too, which a game's own
+for the modifiers. On macOS, SDL names the last two `Left Option` and `Left Command`, so
+`SDL_GetKeyFromName()` doesn't know Sonde's names there, and the example maps them itself. Each event of a chord has its modifiers set too, which a game's own
 input, or Dear ImGui, reads from `key.mod` rather than from the modifier keys' events, and
 ImGui wants the scancode as well, as in the example. `frames` holds each key down longer. `input_text`
 gives a `Text` event for each run of text, for a text field (`SDL_EVENT_TEXT_INPUT`), and

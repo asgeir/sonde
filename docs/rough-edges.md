@@ -16,6 +16,31 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2027-01-01: an application that draws its own window can't let its user take control
+  back.** From Mote's list: checking its hand-over in its roguelike, Mote's maintainer
+  handed back before reading the agent's message, then wanted their turn again, and there
+  was no way: the agent's turn showed only "Agent working". `Sonde::ThreadPort` has
+  `handBack()` for the user's turn, but nothing for the user to take control during the
+  agent's, as the Qt panel's "Take back" does. A fix, which needs a design: a
+  `ThreadPort::takeControl()`, for a button in the agent's turn.
+
+- **2027-01-01: a port object can't say which properties can be set, nor why a write was
+  refused.** From Mote's list: `sonde --app roguelike call object_set
+  '{"object":"sight","property":"following","value":0}'` answered that the port refused
+  it, "so it may be read-only there, or not take this value", and `object_inspect` lists
+  `following` beside the properties that can be set, with nothing to tell them apart.
+  `Sonde::PortObject::write` returns only a bool. A fix, which needs a design: let a port
+  object name its writable properties, for `object_inspect` to mark the others read-only,
+  and let its write give a reason, as a method's throw does.
+
+- **2027-01-01: `sonde marks` doesn't take an app's name as `--app` does.** From Mote's
+  list (2026-12-28, still so in 1.30.0): `sonde marks roguelike --legs
+  frame.start,render.done --for 1` fails with "APP is [LABEL=]here, local:NAME, url:URL or
+  docker:CONTAINER[:SOCKET], not 'roguelike'", where `sonde --app roguelike call …` takes
+  the name as it is, and `sonde --app roguelike marks …` works. A fix, which needs a
+  design as it changes the command: let `marks` take a bare app name, as `here` for that
+  app.
+
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
   which named the application's function behind the change, and then attached gdb for
@@ -97,6 +122,29 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: an application that draws its own window isn't told when its user hands
+  back.** From Mote's list: its user clicked "Hand back", which calls
+  `ThreadPort::handBack()`, and the `handover` event came with the steps, but the game
+  went on showing "Your turn": Sonde called the function `setHandover()` gave only for
+  `app_handover`, though `without-qt.md` says "at each change of turn". Fixed in
+  "Tell the application when its user hands back, and other rough edges from Mote" (2027-01-01): after a hand-back, Sonde calls it with the agent's
+  turn.
+
+- **2027-01-01: the hand-over panel's title "Show me (recording)" confused.** From Mote's
+  list: Mote's own hand-over took its titles from Sonde's Qt panel, and its maintainer found
+  a title that always said "(recording)" confusing. Fixed in
+  "Tell the application when its user hands back, and other rough edges from Mote" (2027-01-01): the heading says whose turn it is, "Your turn",
+  and the red light and the line under the message say that it records.
+
+- **2027-01-01: on macOS, SDL doesn't know the names Sonde gives Alt and GUI.** From
+  Mote's list: `sonde --app roguelike call input_keys '{"window":"window","keys":"Alt+S"}'`
+  answered "The application didn't take: key down, key up", and so did `Meta+S`. Sonde
+  names them `Left Alt` and `Left GUI`, as SDL does elsewhere, but SDL's macOS backend
+  names them `Left Option` and `Left Command`, so the guide's `SDL_GetKeyFromName()` gave
+  `SDLK_UNKNOWN`. Fixed in "Tell the application when its user hands back, and other rough edges from Mote" (2027-01-01): the guide's example
+  maps the two names itself, and says why. Renaming them in Sonde would break the names
+  scripts use.
 
 - **2026-12-31: a script that held keys on a surface and let them go took 10 seconds more
   to end.** Found replaying a recording with a hold (design 0184): `sonde run` lets go of

@@ -944,11 +944,14 @@ enum class Back {
     Stopped, ///< The application stopped showing turns (ThreadPort::setHandover({})).
 };
 
+bool tell(const std::shared_ptr<PortState> &port, const PortHandover &turn); // below
+
 /// @brief Control goes back to the agent on @p server, with @p reply, for @p why. Server's
 ///        thread.
 void handedBack(Server &server, const QString &reply, Back why)
 {
     bool show = false;
+    std::shared_ptr<PortState> port;
     {
         Turns &t = turns();
         const std::scoped_lock lock(t.mutex);
@@ -956,7 +959,13 @@ void handedBack(Server &server, const QString &reply, Back why)
             return;
         t.userHasControl = false;
         show = std::exchange(t.show, false);
+        port = t.port.lock();
     }
+    // The application shows the agent's turn now, as at each change of turn: its user
+    // handed back, and nothing else would tell it (rough edges, 2027-01-01). A thread that
+    // ended, or an application that stopped showing turns, has nothing to show it on.
+    if (port && why == Back::User)
+        (void)tell(port, PortHandover{ });
     ServerPrivate::get(&server)->holdTools({ }, { });
     EventSource *source = handoverSource(server);
     if (!source)
