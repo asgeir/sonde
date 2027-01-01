@@ -33,9 +33,10 @@ no kinds.
   [0165](../design/0165-a-stand-ins-own-values.md),
   [0177](../design/0177-a-port-methods-overloads.md),
   [0181](../design/0181-what-an-object-is-for.md) and
-  [0183](../design/0183-recording-a-surface.md). Designs 0186 (taking control) and 0187
-  (which port values can be set) were read on their branches, `mote-edges-jan` and the
-  working tree beside it, as they weren't on `master` yet.
+  [0183](../design/0183-recording-a-surface.md). Design 0186 (taking control) was
+  read on its branch, `mote-edges-jan`, before it reached `master` ("Let the user take
+  control without Qt GUI (0186)"). Design 0187 (which port values can be set) was read in
+  the working tree where it was being written; it isn't on `master` yet.
 
 Nothing here was run. The judgements come from the code and the documents; where one
 depends on behaviour not checked, it says so.
@@ -250,7 +251,7 @@ Mote took the hand-over's titles from Sonde's `src/gui/handover.cpp` (0065, Prio
 ended the user's turn itself after "Hand back" (2113–2122), and couldn't let the user
 take control back.
 
-*Whose:* **the API** and **the docs**, both now fixed on `mote-edges-jan`: "Tell the
+*Whose:* **the API** and **the docs**, both now fixed on `master`: "Tell the
 application when its user hands back, and other rough edges from Mote" and design 0186's
 `takeControl()`. What is still missing from the guide is what the panel should show, and
 that its own input isn't reported (the good practice above).
@@ -260,7 +261,8 @@ that its own input isn't reported (the good practice above).
 The example passes Sonde's `Left Alt` and `Left GUI` to `SDL_GetKeyFromName()`, which on
 macOS knows them as `Left Option` and `Left Command`. Mote maps them itself (1028–1035).
 
-*Whose:* **the docs**; fixed on `mote-edges-jan`.
+*Whose:* **the docs**; fixed on `master` in "Tell the application when its user hands
+back, and other rough edges from Mote".
 
 ### Lesser points
 
@@ -294,8 +296,8 @@ macOS knows them as `Left Option` and `Left Command`. Mote maps them itself (102
 | Two input surfaces (11) | history | partly silent | |
 | Untyped arguments (12) | | | yes |
 | Reading and changing verbs alike (13) | | silent | yes |
-| Hand-over (14) | | partly | fixed on a branch |
-| macOS key names (15) | | yes, fixed on a branch | |
+| Hand-over (14) | | partly | fixed on `master` |
+| macOS key names (15) | | yes, fixed on `master` | |
 
 The pattern: where a guide has an example, Mote follows it closely, down to copying
 Sonde's source for the hand-over panel. Where the guides describe a mechanism but not its
@@ -338,8 +340,9 @@ the rule on `settable`, which waits for 0187 to reach `master`.
    without an input function.
 5. **The hand-over panel without Qt:** in without-qt.md, "Recording what the user does,
    and taking turns": what the panel shows in each turn, as Sonde's own does, and that the
-   panel's own input is left out of what is reported. Check first that the changes on
-   `mote-edges-jan` don't already say it.
+   panel's own input is left out of what is reported. The 0186 changes now on `master` say
+   only what to show when the user takes control ("You took control back"), and nothing
+   about the panel's own input.
 6. **A path for agents adding Sonde::Embedded.** for-agents.md is about a Qt application
    from its first step. A short section or page for an application without Qt: the
    build, a port pumped in the loop, the objects (pointing to 1), descriptions,
