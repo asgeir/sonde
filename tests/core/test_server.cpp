@@ -881,6 +881,19 @@ TEST(ServerEnvironment, InvalidValues)
     }
 }
 
+TEST(ServerEnvironment, NoInstanceKeyIsLongerThanTheLongest)
+{
+    // Design 0191: 3 words of at most 8 letters and 2 hyphens, as the smoke test's
+    // LONGEST_INSTANCE_KEY assumes.
+    const QString longest = Instance::longestKey();
+    EXPECT_EQ(longest.size(), 26) << longest.toStdString();
+    EXPECT_EQ(instanceKeyFor(QString()).count(u'-'), 2);
+    for (int i = 0; i < 500; ++i) {
+        const QString key = instanceKeyFor(QStringLiteral("/work/%1/app").arg(i));
+        ASSERT_LE(key.size(), longest.size()) << key.toStdString();
+    }
+}
+
 TEST(ServerEnvironment, InstanceKeysAreThreeWordsFromThePath)
 {
     // Fixed vectors: the keys are part of each checkout's endpoints, so they must not change.

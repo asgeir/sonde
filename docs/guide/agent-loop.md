@@ -525,6 +525,10 @@ on macOS: `myapp-mcp-{instance}` is fine, `mycompany-trafficcontrol-mcp-{instanc
 is not. The key is different in each checkout, so a name too long for one fits in
 another, and the application fails to listen in only some checkouts. It says why:
 "its path, ..., is 104 bytes, longer than the 103 a local socket's path can have".
+`sonde start` and `sonde endpoint` warn earlier, in a checkout where the name still
+fits: "the local name ... fits in this checkout but not in every one", with how many
+characters to cut
+([design 0191](../design/0191-a-local-name-too-long-for-some-checkouts.md)).
 
 Socket names won't collide in practice. Ports can, about one time in a
 hundred with five checkouts, and then the second copy simply takes the next

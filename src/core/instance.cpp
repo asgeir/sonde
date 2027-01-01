@@ -13,6 +13,8 @@
 #include <QtCore/QRegularExpression>
 #include <QtNetwork/QTcpServer>
 
+#include <cstring>
+
 #ifdef Q_OS_WIN
 #  ifndef NOMINMAX
 #    define NOMINMAX
@@ -94,6 +96,17 @@ QString expandLocal(const QString &value)
 {
     QString out = value;
     return out.replace(QStringLiteral("{instance}"), instanceKey());
+}
+
+QString longestKey()
+{
+    const char *longest = kBip39English.front();
+    for (const char *word : kBip39English) {
+        if (std::strlen(word) > std::strlen(longest))
+            longest = word;
+    }
+    const auto word = QLatin1StringView(longest);
+    return QStringLiteral("%1-%1-%1").arg(word);
 }
 
 namespace {

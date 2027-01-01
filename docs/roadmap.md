@@ -11,11 +11,6 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **A local name too long for some checkouts**
-  ([0191](design/0191-a-local-name-too-long-for-some-checkouts.md)): `sonde start` and
-  `sonde endpoint` warn when a `"local"` name with `{instance}` would be too long with
-  the longest key.
-
 ## Next
 
 - **The tour with an agent as the user, phase 2**

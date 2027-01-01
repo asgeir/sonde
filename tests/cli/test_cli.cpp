@@ -16,6 +16,7 @@
 #include "resources.h"
 #include "types.h"
 #include "instance_p.h"
+#include "localname_p.h"
 #include "migrate.h"
 #include "processes.h"
 #include "project.h"
@@ -1480,6 +1481,65 @@ std::pair<Options, QStringList> takenFrom(QStringList args)
 }
 
 } // namespace
+
+#if !defined(Q_OS_WIN)
+TEST(Cli, ALocalNameTooLongForSomeCheckoutsIsWarnedOf)
+{
+    // Design 0191: a "local" name that fits with this checkout's key and not with the
+    // longest. An executable whose key is short enough to leave room between the two.
+    const QTemporaryDir tmp;
+    const QString root = Sonde::Instance::canonicalPath(tmp.path());
+    const qsizetype longest = Sonde::Instance::longestKey().size();
+    QString program;
+    QString key;
+    for (int i = 0; i < 100 && program.isEmpty(); ++i) {
+        const QString candidate = QStringLiteral("build/app%1").arg(i);
+        writeFile(root + u'/' + candidate, "binary");
+        key = Sonde::instanceKeyFor(root + u'/' + candidate);
+        if (key.size() <= longest - 4)
+            program = candidate;
+    }
+    ASSERT_FALSE(program.isEmpty());
+    // The rest of the name, so that this checkout's path is exactly as long as it can be.
+    const qsizetype directory = QFile::encodeName(QDir::tempPath() + u'/').size();
+    const qsizetype rest = Sonde::LocalName::kMaxPath - directory - key.size();
+    ASSERT_GT(rest, 0);
+    const QString name = QString(rest, u'n') + QStringLiteral("{instance}");
+    const auto config = [&](const QString &local) {
+        return object(QStringLiteral(R"({"run": ["%1"], "local": "%2"})")
+                              .arg(program, local)
+                              .toUtf8()
+                              .constData());
+    };
+
+    const Endpoints fits(config(name), root);
+    EXPECT_EQ(QFile::encodeName(QDir::tempPath() + u'/' + fits.local()).size(),
+              Sonde::LocalName::kMaxPath);
+    const QString warning = fits.lengthWarning();
+    EXPECT_TRUE(warning.startsWith(
+            QStringLiteral("sonde: warning: the local name \"%1\" fits").arg(name)))
+            << warning.toStdString();
+    EXPECT_TRUE(warning.contains(QStringLiteral("Cut %1 characters").arg(longest - key.size())))
+            << warning.toStdString();
+
+    // sonde endpoint: the warning on stderr, stdout as before.
+    const Project project{ root };
+    testing::internal::CaptureStderr();
+    const std::string out = printed([&] { showEndpoint(config(name), project); });
+    const std::string err = testing::internal::GetCapturedStderr();
+    EXPECT_EQ(err, warning.toStdString() + "\n");
+    EXPECT_EQ(out,
+              QStringLiteral("instance: %1\nlocal: %2\n").arg(key, fits.local()).toStdString());
+
+    // Short enough for every key, or too long even here (the application says why): nothing.
+    const QString shorter =
+            QString(rest - (longest - key.size()), u'n') + QStringLiteral("{instance}");
+    EXPECT_EQ(Endpoints(config(shorter), root).lengthWarning(), QString());
+    EXPECT_EQ(Endpoints(config(u'n' + name), root).lengthWarning(), QString());
+    // Without {instance}, the name is the same in every checkout.
+    EXPECT_EQ(Endpoints(config(QString(rest + longest, u'n')), root).lengthWarning(), QString());
+}
+#endif
 
 TEST(LocalCalls, ToolsListsTheServersTools)
 {
