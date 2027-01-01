@@ -16,6 +16,19 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2027-01-01: `object_invoke` cuts a long value, and says calling again reads the rest,
+  which it doesn't.** From Mote's list (Sonde 1.32.0): `lua.run` returning a string of 3,000
+  characters came back cut to its first 2,000 twice, byte for byte, with "Only calling the
+  method again reads the rest" (`cutValuesNote()` in `src/core/introspectiontools.cpp`):
+  a second call gives the same part, so the rest can't be read at all, unless the method
+  itself takes where to start. (Mote also found the value after "Invoked run ->" replaced
+  by "201 characters of JSON, in value" from 200 characters on: that is design 0180's
+  form, in which a long value is only in the structured `value`, the same for every
+  length with `--json`, and not a rough edge.) A fix needs
+  thought: say what is true in the note, and give a way to read a long value whole, such
+  as a file, as a screenshot is, or `from` and `length`, as `object_inspect` reads a long
+  property.
+
 - **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
   Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread
   names each sample before it can take another, so a stall that begins meanwhile is first
@@ -39,6 +52,9 @@ engine in plain C++ with Sonde::Embedded.
   guess; nothing in Sonde says which filters an object has, or the application has. A
   fix, if Qt's private data allows it (not yet checked): `object_inspect` lists the event
   filters installed on an object, and `app_info` the application's.
+  Designed in [0194](design/0194-an-objects-event-filters.md): Qt keeps them in
+  `QObjectPrivate::extraData`, which Sonde can read through a mirrored layout, as it
+  reads a queued call (0103).
 
 - **2026-12-31: an input's "Changed" list is too long in a large application.** All three
   agents in 0179's runs called it noise: 100 to 120 lines a click or key in a large
