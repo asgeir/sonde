@@ -45,15 +45,18 @@ QJsonObject fieldsOf(const QJsonObject &r)
 TEST_F(StillWait, NamesInputFromElsewhereAndSettlesAfterTheLast)
 {
     // Keys sent to the window as the platform sends them, 50 ms after the call: they start
-    // the settle again, so the reply comes no sooner than settleMs after them.
+    // the settle again, so the reply comes no sooner than settleMs after them. The last key
+    // starts it again while it is delivered, inside keyClick(): sentAtMs is taken before
+    // that, as after it the clock has run on by however long delivery took (2 ms more
+    // than the settle under TSan).
     constexpr int kSettle = 100;
     QElapsedTimer whole;
     whole.start();
     qint64 sentAtMs = -1;
     QTimer::singleShot(50, form.get(), [this, &whole, &sentAtMs] {
         QTest::keyClick(form->windowHandle(), Qt::Key_K);
-        QTest::keyClick(form->windowHandle(), Qt::Key_A, Qt::ControlModifier);
         sentAtMs = whole.elapsed();
+        QTest::keyClick(form->windowHandle(), Qt::Key_A, Qt::ControlModifier);
     });
     const QJsonObject r = still(kSettle);
     const qint64 wholeMs = whole.elapsed();
