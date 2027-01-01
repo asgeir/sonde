@@ -133,6 +133,21 @@ TEST_F(SessionTest, ASessionWhoseNetworkStartsLateStillPlays)
     EXPECT_TRUE(plays(id, 10, 500));
 }
 
+TEST_F(SessionTest, ASessionWhoseNetworkStallsStillPlaysAfterIt)
+{
+    const int id = supervisor.openSession();
+    ASSERT_NE(id, 0);
+    ASSERT_TRUE(plays(id, 5, 200));
+    // The network thread stalls for longer than the stages allow a packet to be late, as a
+    // loaded machine stalls it: the sender's timers miss their ticks. What it sends after the
+    // stall is captured then, so it plays; what was due during the stall is lost.
+    QObject *service = supervisor.workerObjects().constFirst();
+    QMetaObject::invokeMethod(service, [] { QThread::msleep(400); }, Qt::QueuedConnection);
+    const SessionHandle *s = supervisor.session(id);
+    EXPECT_TRUE(plays(id, s->framesShown() + 30, s->audioPlayedMs() + 1000))
+            << s->framesShown() << " frames shown, " << s->audioPlayedMs() << " ms played";
+}
+
 TEST_F(SessionTest, ClosingASessionStopsEveryThreadItStarted)
 {
     const int before = ThreadCount::running();

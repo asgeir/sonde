@@ -14,6 +14,15 @@ documents in [docs/design/](docs/design/README.md) say why.
   once a session ([agent-loop.md](docs/guide/agent-loop.md#3-choose-how-the-agent-connects),
   design 0197).
 
+### Fixed
+
+- **The stream-player example plays on after its network thread stalls.** Its simulated
+  sender stamped each packet by counting timer ticks, and a `QTimer` doesn't fire the ticks
+  it missed while its thread was busy, so each stall moved every later capture time back
+  for good. Once stalls added up to more than the stages allow a packet to be late, as on
+  a loaded machine under ThreadSanitizer, it dropped every frame from then on. Each tick now
+  sends what has been captured by then ([examples/stream-player](examples/stream-player/README.md)).
+
 ## 1.33.0 (2027-01-01)
 
 ### Added
