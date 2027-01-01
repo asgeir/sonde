@@ -150,7 +150,7 @@ ready: local socket myapp-mcp-amber-falcon-tide, http://127.0.0.1:9318/mcp
 `sonde`'s, so a mistyped option fails instead of reaching the application.
 
 The other commands are `stop`, `sonde status` (whether it is running, its
-process id and endpoints, and who holds the local socket name), `log -n 100`, `endpoint` (this checkout's
+process id and endpoints, who holds the local socket name, and whether it waits for an answer in a modal window), `log -n 100`, `endpoint` (this checkout's
 endpoints, with no application needed) and `bridge` (step 3). On Windows,
 `sonde start` sets `QT_FORCE_STDERR_LOGGING=1` for the application, unless
 the configuration sets it, so Qt's messages reach `sonde log` even though

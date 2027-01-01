@@ -758,14 +758,6 @@ QString describeViews(const QObjectList &views)
     return names.join(QStringLiteral(", "));
 }
 
-/// @brief `{"window": id, "title": ...}` for the reply's `waiting` (design 0092).
-QJsonObject waitingFor(QWindow *window)
-{
-    // The id the tree and window_list give the window (design 0056), as describeWindow().
-    return { { QStringLiteral("window"), ObjectTree::idFor(Gui::objectForWindow(window)) },
-             { QStringLiteral("title"), window->title() } };
-}
-
 /// @brief The visible top-level windows, each with its description.
 QList<std::pair<QPointer<QWindow>, QString>> visibleWindows()
 {
@@ -2587,6 +2579,13 @@ QString Input::heldLine()
                         .arg(buttonWords(buttons));
     }
     return line;
+}
+
+QJsonObject Input::waitingFor(QWindow *window)
+{
+    // The id the tree and window_list give the window (design 0056), as describeWindow().
+    return { { QStringLiteral("window"), ObjectTree::idFor(Gui::objectForWindow(window)) },
+             { QStringLiteral("title"), window->title() } };
 }
 
 QString Input::windowText(QWindow *w)

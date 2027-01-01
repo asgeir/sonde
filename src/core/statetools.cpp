@@ -1659,8 +1659,8 @@ void ServerPrivate::installAppInfo(Server &server)
     def.profile = ToolProfile::Monitor;
     def.title = QStringLiteral("Application info");
     def.description =
-            QStringLiteral("Application name/version, pid, Qt version, endpoints; with a GUI, also "
-                           "platform, screens and focus.");
+            QStringLiteral("Name/version, pid, Qt version, endpoints; with a GUI, also platform, "
+                           "screens, focus, a modal window.");
     def.inputSchema = Schema::object({ });
     def.annotations = QJsonObject{ { QStringLiteral("readOnlyHint"), true } };
     server.addAsyncTool(

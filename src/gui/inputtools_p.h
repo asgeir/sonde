@@ -474,6 +474,10 @@ ChangesBefore changesBefore(const ToolCall &call, QWindow *w);
 /// @brief describeWindow(), or "(window closed)" for a null window.
 QString windowText(QWindow *w);
 
+/// @brief `{"window": id, "title": ...}` for @p window: an input reply's `waiting` (design
+///        0092), and app_info's `modalWindow` (design 0193).
+QJsonObject waitingFor(QWindow *window);
+
 /// @brief Finishes @p call after its settleMs and once scrolling views have stopped,
 ///        with the text @p summary returns at that point.
 ///

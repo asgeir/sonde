@@ -56,10 +56,12 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <functional>
 
 #include <cstdio>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 
@@ -1540,6 +1542,47 @@ TEST(Cli, ALocalNameTooLongForSomeCheckoutsIsWarnedOf)
     EXPECT_EQ(Endpoints(config(QString(rest + longest, u'n')), root).lengthWarning(), QString());
 }
 #endif
+
+TEST(LocalCalls, StatusSaysTheCopyWaitsInAModalWindow)
+{
+    // Design 0193: the copy that answers has a modal window open, as its app_info says. Its
+    // tool runs on this thread, so status() runs on another, as in a separate process.
+    Sonde::Server server;
+    const QString name = SondeTest::uniqueName(QStringLiteral("cli-modal"));
+    QJsonObject info{ { QStringLiteral("pid"), QCoreApplication::applicationPid() } };
+    Sonde::ToolDefinition appInfo;
+    appInfo.name = QStringLiteral("app_info");
+    server.addTool(appInfo,
+                   [&info](const QJsonObject &) { return Sonde::ToolResult::structured(info); });
+    ASSERT_TRUE(server.listenLocal(name));
+    const QTemporaryDir tmp;
+    const Project project{ Sonde::Instance::canonicalPath(tmp.path()) };
+    const QJsonObject config = object(
+            QStringLiteral(R"({"run": ["app"], "local": "%1"})").arg(name).toUtf8().constData());
+    const auto statusText = [&] {
+        return printed([&] {
+            std::atomic<bool> done{ false };
+            std::thread asking([&] {
+                status(config, project);
+                done = true;
+            });
+            while (!done)
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+            asking.join();
+        });
+    };
+    std::string out = statusText();
+    EXPECT_EQ(out.find("modal window"), std::string::npos) << out;
+
+    info.insert(QStringLiteral("modalWindow"),
+                QJsonObject{ { QStringLiteral("window"), QStringLiteral("@0x1") },
+                             { QStringLiteral("title"), QStringLiteral("Save Document") },
+                             { QStringLiteral("modality"), QStringLiteral("ApplicationModal") } });
+    out = statusText();
+    EXPECT_NE(out.find("\nwaiting for an answer in a modal window: @0x1 \"Save Document\"\n"),
+              std::string::npos)
+            << out;
+}
 
 TEST(LocalCalls, ToolsListsTheServersTools)
 {

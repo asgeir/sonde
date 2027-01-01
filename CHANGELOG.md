@@ -7,6 +7,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`app_info` and `sonde status` say when a modal window is waiting for an answer:**
+  `modalWindow`, with the window's id, title and modality, while one is open, so an agent
+  that reconnects, or restarts an application that asked whether to save, sees what is in
+  the way ([tools.md](docs/guide/tools.md#where-did-the-input-go)).
+
 - **A thread port's values may be lists and records, its methods' arguments have kinds,
   and a method may answer with rows.** A `Sonde::Value` holds a list or a record beside its
   variant, shown as JSON and set whole with `object_set`; `PortMethod::kinds` says what

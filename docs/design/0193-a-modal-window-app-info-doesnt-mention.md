@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Say when a modal window is waiting for an answer (0193)" (2027-01-01) |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
 | **Related** | [0092](0092-tools-that-do-what-they-say.md) (a modal window named in an input's reply), [0105](0105-a-name-another-copy-holds.md) (a name another copy holds), [0156](0156-app-info-without-a-gui.md) (app_info without a GUI), [rough edges](../rough-edges.md#open) (2026-12-31) |
@@ -128,7 +129,27 @@ Assuming the recommendations.
 
 ## Implementation notes
 
-None yet.
+In "Say when a modal window is waiting for an answer (0193)" (2027-01-01):
+
+- **`waitingFor()` stayed with the input tools,** as `Input::waitingFor()` in
+  `inputtools_p.h`, rather than moving to `Gui`: `windowtools.cpp` already uses the input
+  tools' private header. `app_info` adds `modality` to it; an input's `waiting` is
+  unchanged.
+- **`sonde status` leaves the title out when it is empty,** as a message box's is on
+  macOS: `waiting for an answer in a modal window: @0x85af2f090`.
+- **The check through Sonde needed a modal window the demo doesn't have.**
+  `QMessageBox::about()`, the widgets demo's only dialog, is modeless on macOS, as Qt
+  documents, and `app_info` rightly named none. Made application-modal through Sonde
+  (`object_set` of `windowModality`, then `hide` and `show`), `app_info` named it with
+  `ApplicationModal`, and `sonde status` from a project pointing at the demo printed the
+  line.
+- **`app_info`'s description** went 13 bytes over the tool list's budget with "and any
+  modal window", so it now begins "Name/version" rather than "Application name/version":
+  "Name/version, pid, Qt version, endpoints; with a GUI, also platform, screens, focus, a
+  modal window." The repro-scripts example's `sonde.d.ts` was written again from
+  acme-orders with `sonde types`.
+- **The CLI test runs `status()` on a thread of its own,** as a separate process would:
+  the test's `app_info` answers on the main thread.
 
 ## Alternatives considered
 
