@@ -221,6 +221,11 @@ In "Keep a cut return value to read on (0195)" (2027-01-01):
   part names the cut elements.
 - **Without a home** (an invalid call), nothing is kept, and the note says the rest can't
   be read from there.
+- **A kept value is plain data,** found in the 1.33.0 review and fixed in "Fix what the
+  1.33.0 review found" (2027-01-01). It was the value as the method returned it, so a
+  list of objects kept their pointers, and reading on after one had gone read freed
+  memory. It is now kept as `variantToJson()` makes it, with each object as its id, made
+  while the object is alive.
 
 ## Alternatives considered
 

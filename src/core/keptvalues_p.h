@@ -29,6 +29,8 @@ struct Keeping
 
 /// @brief Keeps @p value, which @p keeping's method returned, for its server, as a
 ///        stand-in of class SondeValue named after the method, whose one value is "value".
+///        Plain data only, as ObjectTree::variantToJson() makes it: no pointer that could
+///        outlive what it points at.
 ///        Callable from any thread: the object is moved to @p keeping's home. @return its
 ///        id, or empty if @p keeping has no home.
 SONDE_CORE_EXPORT QString keepValue(const Keeping &keeping, const QVariant &value);

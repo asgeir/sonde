@@ -139,7 +139,9 @@ game's fire button while it aims, or to press, look, and let go.
 `"release": true` lets go of the button, where the pointer is, or with a
 point, moves there with it down first. While a button is held, a move
 carries it, so `input_move` drags; other keys, clicks and the wheel carry
-it in their state; and a click or drag of the same button is refused. Every
+it in their state; and a click or drag of the same button is refused. In
+a Qt window, the window it was pressed in keeps the pointer, as a real
+mouse's does: a move over another window, and the release, go to it. Every
 input tool's reply ends with `Buttons still held: left`, its structured
 result has `heldButtons`, and `window_list` gives `heldButtons` for the
 window. Letting go of a button that isn't held answers at once and sends

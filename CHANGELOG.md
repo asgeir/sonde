@@ -37,7 +37,8 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 - **`input_click` holds a mouse button down across calls** with `"hold": true`, and lets
   go of it with `"release": true`, where the pointer is or at a point, in a Qt window and
-  on a surface. While it is held, moves carry it, replies end with `Buttons still held`,
+  on a surface. While it is held, moves carry it, and in a Qt window go to the window it
+  was pressed in, as with a real mouse; replies end with `Buttons still held`,
   `window_list` lists it, and a click of the same button is refused; `sonde run` lets go
   of it at the end of a script. A recording of a surface makes a press held still for
   250 ms or more a hold and a release

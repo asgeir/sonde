@@ -1122,6 +1122,43 @@ TEST_F(IntrospectionTest, ACutListIsReadOnByPartAndPath)
     EXPECT_EQ(target->numbersCalls, 1);
 }
 
+// Design 0195: a cut list of objects is kept with each object's id, made while it was alive:
+// read after the objects have gone, it gives the same ids, not a read of freed memory.
+TEST_F(IntrospectionTest, AKeptListOfObjectsOutlivesThem)
+{
+    const QJsonObject data =
+            client->callToolWithMeta(QStringLiteral("object_invoke"),
+                                     { { QStringLiteral("object"), QStringLiteral("target") },
+                                       { QStringLiteral("method"), QStringLiteral("makeChildren") },
+                                       { QStringLiteral("args"), QJsonArray{ 250 } } },
+                                     { { QStringLiteral("sonde/structured"), true } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    const QString id = data.value(QStringLiteral("kept")).toString();
+    ASSERT_FALSE(id.isEmpty()) << QJsonDocument(data).toJson().toStdString();
+    // The children it made: the last 250, after the fixture's own.
+    const QObjectList all = target->children();
+    ASSERT_GE(all.size(), 250);
+    const QObjectList made = all.mid(all.size() - 250);
+    QStringList ids;
+    for (qsizetype i = 200; i < made.size(); ++i)
+        ids << ObjectTree::idFor(made.at(i));
+    qDeleteAll(made);
+
+    const QJsonObject rest =
+            client->callToolWithMeta(QStringLiteral("object_inspect"),
+                                     { { QStringLiteral("object"), id },
+                                       { QStringLiteral("property"), QStringLiteral("value") },
+                                       { QStringLiteral("from"), 200 } },
+                                     { { QStringLiteral("sonde/structured"), true } })
+                    .value(QStringLiteral("structuredContent"))
+                    .toObject();
+    QStringList read;
+    for (const QJsonValue v : rest.value(QStringLiteral("value")).toArray())
+        read << v.toString();
+    EXPECT_EQ(read, ids) << QJsonDocument(rest).toJson().toStdString();
+}
+
 // Design 0195: a server keeps its last 32 cut values, whichever session asked; one more lets
 // the first go, and its id says so. A value that fits isn't kept.
 TEST_F(IntrospectionTest, AServerKeepsItsLastCutValues)

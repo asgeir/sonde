@@ -591,6 +591,66 @@ TEST_F(GuiTest, AMouseButtonHeldDownStaysDownUntilLetGo)
                             QStringLiteral("release left (90, 60)") }));
 }
 
+// Design 0185: a held button keeps the window it was pressed in, as a real pointer's grab
+// does: a move over another window, and the release, go to it.
+TEST_F(GuiTest, AHeldButtonKeepsTheWindowItWasPressedIn)
+{
+    MouseLog pressedIn;
+    MouseLog other;
+    pressedIn.setObjectName(QStringLiteral("pressedIn"));
+    other.setObjectName(QStringLiteral("other"));
+    for (MouseLog *w : { &pressedIn, &other }) {
+        w->setMouseTracking(true);
+        w->resize(200, 120);
+    }
+    pressedIn.move(100, 100);
+    other.move(400, 100);
+    pressedIn.show();
+    other.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&pressedIn, 2000));
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&other, 2000));
+
+    text(QStringLiteral("input_click"),
+         { { QStringLiteral("window"), QStringLiteral("pressedIn") },
+           { QStringLiteral("x"), 10 },
+           { QStringLiteral("y"), 20 },
+           { QStringLiteral("hold"), true } });
+    pressedIn.events.clear();
+    text(QStringLiteral("input_move"),
+         { { QStringLiteral("window"), QStringLiteral("other") },
+           { QStringLiteral("x"), 10 },
+           { QStringLiteral("y"), 20 } });
+    bool listed = false;
+    const QJsonArray windows = call(QStringLiteral("window_list"))
+                                       .value(QStringLiteral("structuredContent"))
+                                       .toObject()
+                                       .value(QStringLiteral("windows"))
+                                       .toArray();
+    for (const auto &v : windows) {
+        if (v.toObject().value(QStringLiteral("objectName")) == QLatin1String("pressedIn"))
+            listed = v.toObject().value(QStringLiteral("heldButtons")) == QJsonArray{ "left" };
+    }
+    EXPECT_TRUE(listed);
+    text(QStringLiteral("input_click"), { { QStringLiteral("release"), true } });
+
+    const QPoint at = pressedIn.mapFromGlobal(other.mapToGlobal(QPoint(10, 20)));
+    const QString where = QStringLiteral("(%1, %2)").arg(at.x()).arg(at.y());
+    EXPECT_EQ(pressedIn.events,
+              (QStringList{ QStringLiteral("move left ") + where,
+                            QStringLiteral("release left ") + where }));
+    EXPECT_FALSE(other.events.join(QLatin1Char(' ')).contains(QStringLiteral("left")))
+            << other.events.join(QStringLiteral("; ")).toStdString();
+
+    // Let go, the pointer goes where it is sent again.
+    other.events.clear();
+    text(QStringLiteral("input_move"),
+         { { QStringLiteral("window"), QStringLiteral("other") },
+           { QStringLiteral("x"), 30 },
+           { QStringLiteral("y"), 20 } });
+    EXPECT_TRUE(other.events.contains(QStringLiteral("move none (30, 20)")))
+            << other.events.join(QStringLiteral("; ")).toStdString();
+}
+
 TEST_F(GuiTest, TypeText)
 {
     edit->clear();
