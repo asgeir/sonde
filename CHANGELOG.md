@@ -53,6 +53,11 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Fixed
 
+- **A port method's progress always increases.** A request that ran near
+  `blockedCallTimeout` could send the same progress twice on Windows, where a timer may
+  fire a millisecond early; MCP requires each progress notification to be larger than the
+  last ([extending.md](docs/guide/extending.md#threads-without-an-event-loop)).
+
 - **`input_click` on an action in a closed menu says which entries open it.** Its error
   said "or click through its menu" and no more; it now names each entry to click, from the
   menu bar down, by id

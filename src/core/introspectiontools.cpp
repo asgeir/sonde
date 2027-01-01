@@ -1960,6 +1960,10 @@ struct RunWatch
     QString thread; ///< The port's name.
     std::shared_ptr<Detail::PortRequestState> request; ///< The request.
     std::chrono::milliseconds limit{ 0 }; ///< blockedCallTimeout; 0 waits forever.
+    /// How long it had run at the last progress sent, so that each is larger: a timer may
+    /// fire a millisecond early (Qt keeps whole milliseconds), and MCP's progress must
+    /// increase. Read and written in the call's thread only.
+    mutable std::chrono::milliseconds reported{ -1 };
 };
 
 /// @brief In @p delay, and then while @p w's request runs: progress every
@@ -1984,9 +1988,12 @@ void watchRun(const std::shared_ptr<const RunWatch> &w, std::chrono::millisecond
                                  .arg(w->who, w->thread, secondsText(ran)));
             return;
         }
-        w->call.reportProgress(
-                static_cast<double>(ran.count()) / 1000.0, -1,
-                QStringLiteral("Running on thread %1 for %2 s").arg(w->thread, secondsText(ran)));
+        if (ran > w->reported) {
+            w->reported = ran;
+            w->call.reportProgress(static_cast<double>(ran.count()) / 1000.0, -1,
+                                   QStringLiteral("Running on thread %1 for %2 s")
+                                           .arg(w->thread, secondsText(ran)));
+        }
         const std::chrono::milliseconds every = progressEvery(w->limit);
         watchRun(w, limited ? std::min(every, w->limit - ran) : every);
     });
