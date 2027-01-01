@@ -250,7 +250,7 @@ def check_tool_commands(work, env, local, port):
                         local=local, url=url)
     expect_sonde(work, env, "tools", what="tools, one line each",
                  out=lambda t: re.search(r"^window_resize +Resize a top-level window", t, re.M)
-                 and re.search(r"^app_info +Application name/version", t, re.M)
+                 and re.search(r"^app_info +Name/version", t, re.M)
                  and all(re.match(r"[a-z_]+ +\S", line) for line in t.split("\n\n")[0].splitlines())
                  and t.endswith("\n\n`sonde describe` gives what the server tells every client, then each tool's "
                                 "description and arguments; `sonde describe <tool>` one tool's.\n"))

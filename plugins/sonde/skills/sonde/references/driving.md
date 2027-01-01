@@ -180,7 +180,10 @@ A modal window opened and is waiting for an answer: @0x... QDialog "Save changes
 ```
 
 Input aimed at a window a modal dialog blocks reaches nothing, and the reply
-says which dialog holds the input.
+says which dialog holds the input. While a modal window is open, `app_info` names it too,
+in `modalWindow`, and `sonde status` says "waiting for an answer in a modal window", so an
+agent that reconnects, or restarts an application that asked whether to save, sees what
+is in the way ([0193](https://github.com/asgeir/sonde/blob/v1.32.0/docs/design/0193-a-modal-window-app-info-doesnt-mention.md)).
 
 The input tools report which objects actually *received* each press,
 release, wheel turn or key, in the order Qt offered the event to them:

@@ -60,16 +60,6 @@ engine in plain C++ with Sonde::Embedded.
   when the reply is written, or a title the application changed while it handled the
   focus change itself, before Sonde recorded it. Open until the transcript shows which.
 
-- **2026-12-31: nothing says a second instance, or a modal dialog, is in the way.** In
-  0179's runs an application asked whether to save before it quit, so a restart left the
-  old instance running behind its dialog; one agent drove the wrong instance for a while,
-  and found the dialogs with `window_list`. A fix: `app_info` says when a modal dialog is
-  open, as the input tools' replies do; whether a second instance can serve the same
-  name, and what `sonde` then reaches, is not yet checked.
-  Designed in [0193](design/0193-a-modal-window-app-info-doesnt-mention.md): a second copy
-  is already refused the name and named by `sonde status` (0105); `app_info` and
-  `sonde status` will say when a modal window is open.
-
 - **2026-12-19: the skill's "wait with `state_wait`, never with `sleep`" is known and not
   followed.** In the same test, every Sonde run that drove input from outside Sonde
   (xdotool, for real key and drag events) waited with `sleep` between steps, and several
@@ -117,6 +107,17 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2026-12-31: nothing says a second instance, or a modal dialog, is in the way.** In
+  0179's runs an application asked whether to save before it quit, so a restart left the
+  old instance running behind its dialog; one agent drove the wrong instance for a while,
+  and found the dialogs with `window_list`. A fix: `app_info` says when a modal dialog is
+  open, as the input tools' replies do; whether a second instance can serve the same
+  name, and what `sonde` then reaches, is not yet checked.
+  Designed in [0193](design/0193-a-modal-window-app-info-doesnt-mention.md): a second copy
+  is already refused the name and named by `sonde status` (0105); `app_info` and
+  `sonde status` will say when a modal window is open.
+  Fixed in "Say when a modal window is waiting for an answer (0193)" (2027-01-01): `app_info` has `modalWindow`, and `sonde status` a line.
 
 - **2027-01-01: a `Value` can't hold a list or a record.** From [the Mote case
   study](research/mote-port-interface-2027-01.md), which read Mote's

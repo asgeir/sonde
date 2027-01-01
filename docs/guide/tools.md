@@ -232,7 +232,7 @@ Every tool, in one line each:
 
 | Tool | Purpose |
 |------|---------|
-| `app_info` | Application name and version, process id, Qt version; with Sonde::Gui, also platform, screens, focused window and object, and where focus really is (`focus`); the session's `profile`, and whether keys from the background act inside Qt (`activateInsideQt`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
+| `app_info` | Application name and version, process id, Qt version; with Sonde::Gui, also platform, screens, focused window and object, where focus really is (`focus`), and the modal window waiting for an answer, if one is (`modalWindow`: its id, title and modality); the session's `profile`, and whether keys from the background act inside Qt (`activateInsideQt`); which build it is (executable, working directory, instance key, endpoints); `sondeVersion`, and `toolCatalogue`, which says which tool names to expect (2 since the 0.5 renames) |
 | `window_list` | Top-level windows with id, class, title, geometry, visibility and focus |
 | `window_resize` | Resize a window, wait until its layouts have settled, and say why if it got another size (minimum size, maximized, screen) |
 | `window_screenshot` | An image of a window, or of one widget or Qt Quick item: PNG, or JPEG (`format`, `quality`) for photographs and gradients |
@@ -1562,7 +1562,10 @@ A modal window opened and is waiting for an answer: @0x... QDialog "Save changes
 ```
 
 Input aimed at a window a modal dialog blocks reaches nothing, and the reply
-says which dialog holds the input.
+says which dialog holds the input. While a modal window is open, `app_info` names it too,
+in `modalWindow`, and `sonde status` says "waiting for an answer in a modal window", so an
+agent that reconnects, or restarts an application that asked whether to save, sees what
+is in the way ([0193](../design/0193-a-modal-window-app-info-doesnt-mention.md)).
 
 The input tools report which objects actually *received* each press,
 release, wheel turn or key, in the order Qt offered the event to them:

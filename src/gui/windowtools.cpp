@@ -141,6 +141,13 @@ void moreAppInfo(QJsonObject &info)
     info.insert(QStringLiteral("screens"), screens);
     if (QWindow *w = QGuiApplication::focusWindow())
         info.insert(QStringLiteral("focusWindow"), Gui::describeWindow(w));
+    // What keeps input from the other windows, and the application from quitting (design
+    // 0193).
+    if (QWindow *modal = QGuiApplication::modalWindow()) {
+        QJsonObject waiting = Input::waitingFor(modal);
+        waiting.insert(QStringLiteral("modality"), enumKey(modal->modality()));
+        info.insert(QStringLiteral("modalWindow"), waiting);
+    }
     if (const QObject *f = QGuiApplication::focusObject())
         info.insert(QStringLiteral("focusObject"), describe(f));
     // Where focus really is, deepest first (design 0053): below a Graphics View, the scene's

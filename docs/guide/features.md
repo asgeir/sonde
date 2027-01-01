@@ -125,6 +125,8 @@ for [the tour](using.md#the-tour).
   included ([where did the input go?](tools.md#where-did-the-input-go))
 - **A dialog the input opened,** named in the reply, with an answer while a
   dialog's `exec()` still runs ([where did the input go?](tools.md#where-did-the-input-go))
+- **A modal window waiting for an answer,** named by `app_info` (`modalWindow`) and
+  `sonde status` while it is open ([where did the input go?](tools.md#where-did-the-input-go))
 - **Hover:** which items the pointer entered and left, and what stopped it
   ([where is focus?](tools.md#where-is-focus))
 - **Windows at other sizes** (`window_resize`;

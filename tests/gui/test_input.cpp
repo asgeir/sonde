@@ -2688,6 +2688,42 @@ TEST_F(GuiTest, AWindowModalDialogsNoteCoversItsWindowsSiblings)
     EXPECT_TRUE(t.contains(QStringLiteral("Hold on"))) << t.toStdString();
 }
 
+// Design 0193: app_info names a modal window while one is open, with its modality, and
+// nothing once it closes.
+TEST_F(GuiTest, AppInfoNamesAModalWindowWhileOneIsOpen)
+{
+    const auto modalNow = [this] {
+        return call(QStringLiteral("app_info"))
+                .value(QStringLiteral("structuredContent"))
+                .toObject()
+                .value(QStringLiteral("modalWindow"));
+    };
+    EXPECT_TRUE(modalNow().isUndefined());
+
+    QDialog save(form.get());
+    save.setWindowTitle(QStringLiteral("Save Document"));
+    save.setWindowModality(Qt::ApplicationModal);
+    save.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&save));
+    const QJsonObject shown = modalNow().toObject();
+    EXPECT_EQ(shown.value(QStringLiteral("window")).toString(),
+              ObjectTree::idFor(Gui::objectForWindow(save.windowHandle())));
+    EXPECT_EQ(shown.value(QStringLiteral("title")).toString(), QStringLiteral("Save Document"));
+    EXPECT_EQ(shown.value(QStringLiteral("modality")).toString(),
+              QStringLiteral("ApplicationModal"));
+    save.close();
+    ASSERT_TRUE(waitUntil([&] { return !save.isVisible(); }));
+    EXPECT_TRUE(modalNow().isUndefined());
+
+    QDialog hold(form.get());
+    hold.setWindowTitle(QStringLiteral("Hold on"));
+    hold.setWindowModality(Qt::WindowModal);
+    hold.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&hold));
+    EXPECT_EQ(modalNow().toObject().value(QStringLiteral("modality")).toString(),
+              QStringLiteral("WindowModal"));
+}
+
 // Design 0092: input_scroll goes through Qt's input path, so a window behind a modal dialog
 // doesn't scroll, and the reply says which window holds the input, as a click's does.
 TEST_F(GuiTest, AWindowBehindAModalDialogDoesNotScroll)

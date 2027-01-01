@@ -789,6 +789,26 @@ QStringList injectLines(const QJsonObject &config, const Endpoints &ends)
                                       "own server answers") };
 }
 
+/// @brief A line saying the copy that answers on @p ends waits for an answer in a modal
+///        window (design 0193); else nothing.
+QStringList modalLines(const Endpoints &ends)
+{
+    AppInfoReply reply;
+    if (!ends.local().isEmpty())
+        reply = askAppInfoOverSocket(ends.local());
+    if ((!reply.info || reply.info->isEmpty()) && ends.port())
+        reply = askAppInfoOverHttp(ends.port());
+    if (!reply.info)
+        return { };
+    const QJsonObject modal = reply.info->value(QStringLiteral("modalWindow")).toObject();
+    if (modal.isEmpty())
+        return { };
+    const QString title = modal.value(QStringLiteral("title")).toString();
+    return { QStringLiteral("waiting for an answer in a modal window: %1%2")
+                     .arg(modal.value(QStringLiteral("window")).toString(),
+                          title.isEmpty() ? QString() : QStringLiteral(" \"%1\"").arg(title)) };
+}
+
 } // namespace
 
 void status(const QJsonObject &config, const Project &project, const QString &name)
@@ -807,6 +827,7 @@ void status(const QJsonObject &config, const Project &project, const QString &na
                                 "e.g. by your IDE, isn't tracked)");
     }
     lines << socketReport(ends, readPid(project));
+    lines << modalLines(ends);
     lines << crashLogLines(ends, project);
     lines << injectLines(config, ends);
     // With several applications, each one's lines start with its name (design 0159).
