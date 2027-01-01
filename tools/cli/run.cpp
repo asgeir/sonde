@@ -570,6 +570,9 @@ void start(const QJsonObject &config, const Project &project, bool build, const 
     if (const std::optional<qint64> earlier = stop(project, true))
         print(QStringLiteral("stopped pid %1, the copy started earlier").arg(*earlier));
     Endpoints ends(config, project.root); // after the build, which may have made the executable
+    // Before it fails in another checkout, where {instance} is longer (design 0191).
+    if (const QString warning = ends.lengthWarning(); !warning.isEmpty())
+        printError(warning);
     if (const QStringList taken = alreadyAnswering(ends); !taken.isEmpty()) {
         const QString holder = whoHolds(ends);
         print(QStringLiteral("something else is already listening on %1: %2")

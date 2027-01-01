@@ -7,6 +7,12 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Added
 
+- **`sonde start` and `sonde endpoint` warn of a local name too long for some
+  checkouts.** A `"local"` name with `{instance}` that fits with this checkout's key but
+  would be too long for a socket's path with the longest gets a warning on stderr, with
+  how many characters to cut
+  ([agent-loop.md](docs/guide/agent-loop.md#several-checkouts)).
+
 - **`input_click` holds a mouse button down across calls** with `"hold": true`, and lets
   go of it with `"release": true`, where the pointer is or at a point, in a Qt window and
   on a surface. While it is held, moves carry it, replies end with `Buttons still held`,

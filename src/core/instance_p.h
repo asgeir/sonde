@@ -42,6 +42,10 @@ quint64 keyBits(const QString &path);
 /// @brief @p value with `{instance}` replaced by the instance key.
 QString expandLocal(const QString &value);
 
+/// @brief A key as long as any instance key can be: the word list's longest word three
+///        times (design 0191). A `"local"` name that fits with it fits in every checkout.
+SONDE_CORE_EXPORT QString longestKey();
+
 /// @brief The range of `{instance}` or `{instance:<low>-<high>}` in @p value.
 /// @return The range, or std::nullopt: with @p error empty if there is no placeholder,
 ///         set if the range is invalid.

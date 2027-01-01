@@ -81,6 +81,11 @@ public:
     /// @return Whether it answered.
     bool learnPort(std::optional<qint64> pid = std::nullopt);
 
+    /// @brief A warning that "local" fits in this checkout and would be too long for a
+    ///        socket's path in another, where `{instance}` is longer (design 0191); or an
+    ///        empty string. Empty too when it is too long here: the application says so.
+    QString lengthWarning() const;
+
     /// @brief The endpoints, as `sonde` names them in its output.
     QStringList describe() const;
 
@@ -108,6 +113,7 @@ private:
     QString m_instance; ///< See instance().
     std::optional<QString> m_executable; ///< See executable().
     QString m_local; ///< See local().
+    QString m_localTemplate; ///< "local" as configured, `{instance}` and all.
     quint16 m_port = 0; ///< See port().
     QString m_profile; ///< See profile().
     std::optional<std::pair<quint16, quint16>> m_range; ///< See portRange().

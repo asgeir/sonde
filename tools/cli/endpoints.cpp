@@ -6,6 +6,7 @@
 #include "common.h"
 #include "http.h"
 #include "instance_p.h"
+#include "localname_p.h"
 
 #include <sonde/instance.h>
 
@@ -303,8 +304,10 @@ Endpoints::Endpoints(const QJsonObject &config, const QString &root)
     }
     if (m_executable)
         m_instance = instanceKeyFor(*m_executable);
-    if (isSet(local))
-        m_local = pyStr(local).replace(QStringLiteral("{instance}"), m_instance);
+    if (isSet(local)) {
+        m_localTemplate = pyStr(local);
+        m_local = QString(m_localTemplate).replace(QStringLiteral("{instance}"), m_instance);
+    }
     if (!isSet(http))
         return;
     QString text = pyStr(http).trimmed();
@@ -425,9 +428,38 @@ void Endpoints::write(const QString &path) const
                     .toUtf8());
 }
 
+QString Endpoints::lengthWarning() const
+{
+#if defined(Q_OS_WIN)
+    return { };
+#else
+    const QLatin1StringView placeholder("{instance}");
+    if (!m_localTemplate.contains(placeholder))
+        return { };
+    const auto bytes = [](const QString &name) {
+        return QFile::encodeName(LocalName::socketPath(name)).size();
+    };
+    const QString longest = Instance::longestKey();
+    const qsizetype worst = bytes(QString(m_localTemplate).replace(placeholder, longest));
+    if (worst <= LocalName::kMaxPath || bytes(m_local) > LocalName::kMaxPath)
+        return { };
+    return QStringLiteral("sonde: warning: the local name \"%1\" fits in this checkout but not "
+                          "in every one: with the longest instance key (%2 characters) its path "
+                          "would be %3 bytes, over the %4 a local socket's path can have. Cut %5 "
+                          "characters from the rest of the name.")
+            .arg(m_localTemplate)
+            .arg(longest.size())
+            .arg(worst)
+            .arg(LocalName::kMaxPath)
+            .arg(worst - LocalName::kMaxPath);
+#endif
+}
+
 void showEndpoint(const QJsonObject &config, const Project &project)
 {
     Endpoints ends(config, project.root);
+    if (const QString warning = ends.lengthWarning(); !warning.isEmpty())
+        printError(warning);
     const std::optional<bool> running =
             ends.portRange() ? std::optional(ends.learnPort()) : std::nullopt;
     project.makeState();

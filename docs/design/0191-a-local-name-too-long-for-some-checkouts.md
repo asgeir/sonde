@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Warn of a local name too long for some checkouts (0191)" (2027-01-01) |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
 | **Related** | [0018](0018-endpoints-per-checkout.md) (an endpoint for each checkout), [0136](0136-pointing-to-the-local-socket.md) (pointing to the local socket), [rough edges](../rough-edges.md#open) (2027-01-01) |
@@ -158,7 +159,15 @@ In `tests/cli/`:
 
 ## Implementation notes
 
-None yet.
+In "Warn of a local name too long for some checkouts (0191)" (2027-01-01):
+
+- `Instance::longestKey()` returns a real key, the word list's first 8-letter word three
+  times, so the check replaces `{instance}` as the application does.
+- `LocalName::socketPath()` and `kMaxPath` came out of `nameProblem()`, so the warning
+  and the application's refusal measure the path the same way.
+- The CLI test picks an executable whose key is at least 4 characters shorter than the
+  longest, from up to 100 names, so that there is room between the two; it then makes
+  this checkout's path exactly as long as a socket's path can be.
 
 ## Alternatives considered
 
