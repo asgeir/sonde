@@ -23,6 +23,22 @@ PORT = 22000 + ((os.getpid() % 245) * 2 + int(os.environ.get("SONDE_SMOKE_PORT_H
 # application move on.
 INSTANCE_PORTS = 21000 + 500 * (int(os.environ.get("SONDE_SMOKE_PORT_HALF", "0")) % 2)
 LOCAL = f"sonde-smoke-{os.getpid()}"
+# The longest instance key: three words of the BIP 39 list, of up to 8 letters each.
+LONGEST_INSTANCE_KEY = "x" * (3 * 8 + 2)
+
+
+def instance_local(prefix):
+    """The local socket name PREFIX-{instance}. Exits if the name could be too long for a
+    socket's path in some checkout: the key depends on the executable's path, so a name that
+    fits here may not fit in another worktree, and macOS's temporary directory leaves about 54
+    bytes for the name (103 for the whole path)."""
+    name = f"{prefix}-{{instance}}"
+    if os.name != "nt":
+        longest = os.path.join(tempfile.gettempdir(), name.replace("{instance}", LONGEST_INSTANCE_KEY))
+        if len(os.fsencode(longest)) > 103:
+            sys.exit(f"smoke_test.py: the local name {name} is too long: with the longest instance "
+                     f"key its path, {longest}, is over the 103 bytes a socket's path can have")
+    return name
 
 
 def remove_stale_sockets():

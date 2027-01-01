@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from mcptest import EXE, check, line_reader, local_listening
-from smoke.common import BUILD, INSTANCE_PORTS, LOCAL, config_file, program, sonde
+from smoke.common import BUILD, INSTANCE_PORTS, LOCAL, config_file, instance_local, program, sonde
 
 SERVER = "examples/plain-server/plain-server"
 CLIENT = "examples/plain-server/plain-client"
@@ -105,7 +105,7 @@ def run_plain_server_project(env):
         return
     env = {k: v for k, v in env.items() if k not in ("SONDE_URL", "SONDE_HTTP", "SONDE_LOCAL")}
     with tempfile.TemporaryDirectory() as work:
-        config = {"run": [program(SERVER), "--port", "0"], "local": f"{LOCAL}-plain-{{instance}}",
+        config = {"run": [program(SERVER), "--port", "0"], "local": instance_local(f"{LOCAL}-plain"),
                   "http": f"{{instance:{INSTANCE_PORTS}-{INSTANCE_PORTS + 499}}}", "readyTimeout": 30}
         with open(config_file(work), "w") as f:
             json.dump(config, f)
@@ -142,9 +142,9 @@ def run_plain_server_apps(env):
     with tempfile.TemporaryDirectory() as work:
         # "server" before "client", which a sorted order would put first.
         config = {"apps": {"server": {"run": [program(SERVER), "--port", "0"],
-                                      "local": f"{LOCAL}-apps-server-{{instance}}"},
+                                      "local": instance_local(f"{LOCAL}-server")},
                            "client": {"run": [program(CLIENT), "--port", "1"],
-                                      "local": f"{LOCAL}-apps-client-{{instance}}"}},
+                                      "local": instance_local(f"{LOCAL}-client")}},
                   "readyTimeout": 30}
         with open(config_file(work), "w") as f:
             json.dump(config, f)
