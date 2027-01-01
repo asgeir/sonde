@@ -207,6 +207,7 @@ supersedes it.
 | [0192](0192-what-a-ports-values-and-methods-can-say.md) | What a port's values and methods can say | Implemented | 2027-01-01 |
 | [0193](0193-a-modal-window-app-info-doesnt-mention.md) | A modal window app_info doesn't mention | Implemented | 2027-01-01 |
 | [0194](0194-an-objects-event-filters.md) | An object's event filters | Implemented | 2027-01-01 |
+| [0195](0195-reading-a-long-return-value.md) | Reading a long return value | Accepted | |
 
 "Implemented" is the date of the main commit; each document's header names
 its commits by subject, and its implementation notes list the later fixes. Documents 0002 to 0014 were written after the fact (see 0001).
