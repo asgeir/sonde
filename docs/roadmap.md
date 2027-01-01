@@ -11,6 +11,11 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **A stall soon after another is sampled**
+  ([0190](design/0190-a-stall-soon-after-another-is-sampled.md)): the stack sampler
+  sleeps at most a tick while it holds samples, so a stall that follows another within a
+  second is sampled at its threshold.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**

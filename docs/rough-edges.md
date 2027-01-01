@@ -16,6 +16,15 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
+  Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread
+  names each sample before it can take another, so a stall that begins meanwhile is first
+  sampled when naming ends. Naming takes tens of milliseconds, so the sample is a little
+  late, not missed; but DbgHelp's first names on Windows load PDBs and take seconds, once
+  per process, and a short stall then has no samples. A fix, if it is seen: capture on
+  the sampler thread and name on another
+  ([0190](design/0190-a-stall-soon-after-another-is-sampled.md), D2).
+
 - **2027-01-01: "click through its menu" doesn't say how.** Checking 0189 on the tour,
   `input_click {"object": "freezeAction"}` answered that the action "isn't shown as a
   button. Run it with object_invoke ..., or click through its menu". Clicking through it
@@ -30,7 +39,8 @@ engine in plain C++ with Sonde::Embedded.
   a second later (`StackSampler::run()`), and the ticks don't wake it: a stall that begins
   meanwhile is first sampled, if it still lasts, when that sleep ends. A fix: `tick()`
   wakes the sampler when it ends a stall, which is rare, so the ticks stay cheap; the
-  sampler then works out the new stall's first sample, due a threshold after its start.
+  sampler then works out the new stall's first sample, due a threshold after its start;
+  designed in [0190](design/0190-a-stall-soon-after-another-is-sampled.md).
 
 - **2027-01-01: a local name with `{instance}` fits in one checkout and not in another.**
   The smoke test's "plain-server apps" checks failed every time in the worktree
