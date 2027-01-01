@@ -27,7 +27,7 @@ engine in plain C++ with Sonde::Embedded.
   length with `--json`, and not a rough edge.) A fix needs
   thought: say what is true in the note, and give a way to read a long value whole, such
   as a file, as a screenshot is, or `from` and `length`, as `object_inspect` reads a long
-  property.
+  property. Designed in [0195](design/0195-reading-a-long-return-value.md).
 
 - **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
   Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread

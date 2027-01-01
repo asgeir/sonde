@@ -11,6 +11,10 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **Reading a long return value**
+  ([0195](design/0195-reading-a-long-return-value.md)): `object_invoke` keeps a cut
+  value, and `object_inspect` reads the rest a part at a time.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**
