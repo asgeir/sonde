@@ -866,6 +866,43 @@ TEST(Embedded, ASurfaceWithoutInputIsForScreenshotsOnly)
     server.stop();
 }
 
+TEST(Embedded, ASurfaceIsRemovedByItsId)
+{
+    // Design 0192: addSurface() returns an id for removeSurface(), so an application needn't
+    // keep its own list of names. A surface replaced by one of the same name takes a new id,
+    // and the old one names nothing.
+    const std::string name = socketName("surface-ids");
+    Sonde::ThreadPort port("game-loop");
+    int frame = 0;
+    const auto surface = [](const std::string &surfaceName) {
+        Sonde::Surface s;
+        s.name = surfaceName;
+        s.size = [] { return Sonde::SurfaceSize{ 8, 8, 1 }; };
+        s.input = [](const Sonde::InputEvent &) { return true; };
+        return s;
+    };
+    const Sonde::SurfaceId world = port.addSurface(surface("world"));
+    const Sonde::SurfaceId cloud = port.addSurface(surface("cloud"));
+    EXPECT_NE(world, cloud);
+    EXPECT_NE(world, Sonde::SurfaceId());
+    const Sonde::SurfaceId cloudAgain = port.addSurface(surface("cloud"));
+    EXPECT_NE(cloudAgain, cloud);
+    Sonde::EmbeddedServer server("embedded-test", "1.0");
+    server.setLocalName(name);
+    ASSERT_TRUE(server.start()) << server.lastError();
+
+    port.removeSurface(cloud); // replaced: names nothing
+    port.removeSurface(Sonde::SurfaceId());
+    std::string out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_NE(out.find("'cloud'"), std::string::npos) << out;
+    port.removeSurface(cloudAgain);
+    port.removeSurface(world);
+    out = callWhilePumping(port, frame, name, "window_list");
+    EXPECT_EQ(out.find("'cloud'"), std::string::npos) << out;
+    EXPECT_EQ(out.find("'world'"), std::string::npos) << out;
+    server.stop();
+}
+
 TEST(Embedded, ASurfaceSaysWhatItsPixelsStandFor)
 {
     // Design 0181: window_list shows a surface's description after its size, and a space's

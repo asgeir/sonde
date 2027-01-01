@@ -11,11 +11,6 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
-- **What a port's values and methods can say**
-  ([0192](design/0192-what-a-ports-values-and-methods-can-say.md)): lists and records
-  in a `Value`, kinds for a method's arguments, a method that returns rows, surface ids
-  and read-only methods, from the Mote case study.
-
 ## Next
 
 - **The tour with an agent as the user, phase 2**

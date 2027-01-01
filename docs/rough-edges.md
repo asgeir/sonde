@@ -25,71 +25,6 @@ engine in plain C++ with Sonde::Embedded.
   the sampler thread and name on another
   ([0190](design/0190-a-stall-soon-after-another-is-sampled.md), D2).
 
-- **2027-01-01: a `Value` can't hold a list or a record.** From [the Mote case
-  study](research/mote-port-interface-2027-01.md), which read Mote's
-  `src/introspection/introspection.cpp` at `10a2373a`; line numbers are of that file.
-  `Sonde::Value` is nothing, a bool, an integer, a double or a string
-  (`sonde/threadport.h`), and a `PortRow`'s cells are text. So Mote packs lists and pairs
-  into strings for the agent to parse: `camera.following` is `"body 7"` or `"point 120,
-  40"` (1292–1300), `effects.defined` and `input.pads` are lists in one string, and
-  `characters.touching` is `"water 12, oil 3"` in a cell. A colour is split into
-  `ambient_r`, `_g` and `_b` (1317–1319). A method can return a record (`callForValues`);
-  a value can't. A fix needs a design: adding alternatives to `Value::Variant` would break
-  code that visits it exhaustively, which 1.x can't, so a new accessor or a `Values` value
-  is the likelier shape.
-  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
-
-- **2027-01-01: a port method's arguments have names but no kinds.** From the Mote case
-  study, as above. `PortMethod` has `arguments`, a list of names, and `object_inspect`
-  shows `spawn_circle(x, y, radius, material)`. Mote checks each argument by hand
-  (`int_argument`, `float_argument`, `material_argument`: 62–158), and an agent learns
-  that `material` is a name such as `"sand"`, or that `ticks` is whole, from the
-  description if it says so, and from a refusal if not. A fix needs a design: optional
-  kinds (whole number, number, string, one of a list) that `object_inspect` shows and
-  Sonde checks before the call. MCP's tool `inputSchema`, which is JSON Schema, is the
-  prior art to check.
-  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
-
-- **2027-01-01: a port object has one table.** From the Mote case study, as above.
-  `PortObject::rows` is one function. Mote's `sound` object lists the sounds playing as
-  rows, so its buses became values named `music.gain`, `sfx.peak` and so on (733–737).
-  [Designing what a port shows](guide/extending.md#designing-what-a-port-shows) now says a
-  second list is a second object. A fix, if that proves not enough: named tables on one
-  object.
-  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
-
-- **2027-01-01: a port object's rows take no parameter.** From the Mote case study, as
-  above. `rows(first, count)` takes only the page. Mote's `saves` lists the files of one
-  folder, chosen by a value an agent sets, `showing` (855–890): state held on the object,
-  so two agents, or an agent and a script, change each other's listing. A method can't
-  return rows instead, as a method can't return a list (the first entry). A fix: rows for
-  a method's result, or a filter argument that `model_read` passes to `rows`; either needs
-  a design.
-  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
-
-- **2027-01-01: `addSurface()` returns no handle.** From the Mote case study, as above.
-  `addObject()` returns a `PortObjectId` for `removeObject()`, but surfaces are removed by
-  name, so an application keeps its own list of what it added. Mote's `hide_surfaces()`
-  (1992–2018) leaves out `render.cloud`, added at 1914, whose frame function keeps a
-  reference to the renderer after the window goes. A fix: `addSurface()` returns an id, as
-  `addObject()` does, for a `removeSurface(id)` beside the one by name.
-  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
-
-- **2027-01-01: a port method can't say it only reads.** From the Mote case study, as
-  above. Mote's `world_debug` has `material_at` and `spawn_circle` side by side, and
-  `light_at` beside `sight.reveal`, which changes what the player remembers. An agent that
-  means only to look can't tell which is which without reading every description. MCP's
-  `readOnlyHint` is per tool, not per method of an object. A fix: an optional flag on
-  `PortMethod` that `object_inspect` shows. Low priority.
-  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
-
-- **2027-01-01: `object_set` sets one value at a time.** From the Mote case study, as
-  above. A colour split into channels (the first entry) is set with three calls, and
-  frames may be drawn between them in colours nobody chose. A record value would settle
-  it; so would an `object_set` that takes several values, written in one pump. Low
-  priority.
-  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md).
-
 - **2026-12-31: a stack folds the toolkit's frames that hold the cause.** In 0179's
   measuring runs on a KDE application, two agents read focus events with `stacks: true`,
   which named the application's function behind the change, and then attached gdb for
@@ -171,6 +106,78 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: a `Value` can't hold a list or a record.** From [the Mote case
+  study](research/mote-port-interface-2027-01.md), which read Mote's
+  `src/introspection/introspection.cpp` at `10a2373a`; line numbers are of that file.
+  `Sonde::Value` is nothing, a bool, an integer, a double or a string
+  (`sonde/threadport.h`), and a `PortRow`'s cells are text. So Mote packs lists and pairs
+  into strings for the agent to parse: `camera.following` is `"body 7"` or `"point 120,
+  40"` (1292–1300), `effects.defined` and `input.pads` are lists in one string, and
+  `characters.touching` is `"water 12, oil 3"` in a cell. A colour is split into
+  `ambient_r`, `_g` and `_b` (1317–1319). A method can return a record (`callForValues`);
+  a value can't. A fix needs a design: adding alternatives to `Value::Variant` would break
+  code that visits it exhaustively, which 1.x can't, so a new accessor or a `Values` value
+  is the likelier shape.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md); fixed,
+  a value may be a list or a record, in "Lists, records, kinds and rows in a port (0192)" (2027-01-01).
+
+- **2027-01-01: a port method's arguments have names but no kinds.** From the Mote case
+  study, as above. `PortMethod` has `arguments`, a list of names, and `object_inspect`
+  shows `spawn_circle(x, y, radius, material)`. Mote checks each argument by hand
+  (`int_argument`, `float_argument`, `material_argument`: 62–158), and an agent learns
+  that `material` is a name such as `"sand"`, or that `ticks` is whole, from the
+  description if it says so, and from a refusal if not. A fix needs a design: optional
+  kinds (whole number, number, string, one of a list) that `object_inspect` shows and
+  Sonde checks before the call. MCP's tool `inputSchema`, which is JSON Schema, is the
+  prior art to check.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md); fixed,
+  `PortMethod::kinds`, shown and checked before the call, in "Lists, records, kinds and rows in a port (0192)" (2027-01-01).
+
+- **2027-01-01: a port object has one table.** From the Mote case study, as above.
+  `PortObject::rows` is one function. Mote's `sound` object lists the sounds playing as
+  rows, so its buses became values named `music.gain`, `sfx.peak` and so on (733–737).
+  [Designing what a port shows](guide/extending.md#designing-what-a-port-shows) now says a
+  second list is a second object. A fix, if that proves not enough: named tables on one
+  object.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md); fixed,
+  by the guidance, as decided: a second table is a second object, in "Lists, records, kinds and rows in a port (0192)" (2027-01-01).
+
+- **2027-01-01: a port object's rows take no parameter.** From the Mote case study, as
+  above. `rows(first, count)` takes only the page. Mote's `saves` lists the files of one
+  folder, chosen by a value an agent sets, `showing` (855–890): state held on the object,
+  so two agents, or an agent and a script, change each other's listing. A method can't
+  return rows instead, as a method can't return a list (the first entry). A fix: rows for
+  a method's result, or a filter argument that `model_read` passes to `rows`; either needs
+  a design.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md); fixed,
+  `PortMethod::callForRows`, in "Lists, records, kinds and rows in a port (0192)" (2027-01-01).
+
+- **2027-01-01: `addSurface()` returns no handle.** From the Mote case study, as above.
+  `addObject()` returns a `PortObjectId` for `removeObject()`, but surfaces are removed by
+  name, so an application keeps its own list of what it added. Mote's `hide_surfaces()`
+  (1992–2018) leaves out `render.cloud`, added at 1914, whose frame function keeps a
+  reference to the renderer after the window goes. A fix: `addSurface()` returns an id, as
+  `addObject()` does, for a `removeSurface(id)` beside the one by name.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md); fixed,
+  `addSurface()` returns a `SurfaceId`, in "Lists, records, kinds and rows in a port (0192)" (2027-01-01).
+
+- **2027-01-01: a port method can't say it only reads.** From the Mote case study, as
+  above. Mote's `world_debug` has `material_at` and `spawn_circle` side by side, and
+  `light_at` beside `sight.reveal`, which changes what the player remembers. An agent that
+  means only to look can't tell which is which without reading every description. MCP's
+  `readOnlyHint` is per tool, not per method of an object. A fix: an optional flag on
+  `PortMethod` that `object_inspect` shows. Low priority.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md); fixed,
+  `PortMethod::readOnly`, in "Lists, records, kinds and rows in a port (0192)" (2027-01-01).
+
+- **2027-01-01: `object_set` sets one value at a time.** From the Mote case study, as
+  above. A colour split into channels (the first entry) is set with three calls, and
+  frames may be drawn between them in colours nobody chose. A record value would settle
+  it; so would an `object_set` that takes several values, written in one pump. Low
+  priority.
+  Designed in [0192](design/0192-what-a-ports-values-and-methods-can-say.md); fixed,
+  values that belong together are one record, set in one write, in "Lists, records, kinds and rows in a port (0192)" (2027-01-01).
 
 - **2027-01-01: a local name with `{instance}` fits in one checkout and not in another.**
   The smoke test's "plain-server apps" checks failed every time in the worktree

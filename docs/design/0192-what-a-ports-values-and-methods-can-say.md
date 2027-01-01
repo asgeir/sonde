@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Lists, records, kinds and rows in a port (0192)" (2027-01-01) |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
 | **Updates** | [0102](0102-what-the-non-qt-api-lacks.md) (the non-Qt API), [0160](0160-a-port-method-that-returns-values.md) (a method that returns values), [0187](0187-which-port-values-can-be-set.md) (which values can be set) |
@@ -276,7 +277,23 @@ moved to Fixed.
 
 ## Implementation notes
 
-None yet.
+In "Lists, records, kinds and rows in a port (0192)" (2027-01-01):
+
+- **Kinds are checked on the port's thread,** in the pump, before the method is called,
+  not before the request is queued: the method's kinds are read where its other details
+  are, under the port's lock. The call still never reaches the application.
+- **`object_inspect` shows methods as text only,** as before: there is no structured list
+  of a port object's methods for the kinds and "(reads only)" to go in. Argument
+  descriptions follow the method's own, in brackets.
+- **A method's rows are shown as `model_read` shows them,** structured content included
+  (`view`, `source: "port"`, `rowCount`, `headers`, `rows`, `more`), with its own message:
+  "Invoked busiest: 1 row(s) x 2 column(s)."
+- **`object_invoke`'s refusal of an argument it can't convert** now lists lists and
+  records among what a port method takes; which argument takes which is then the kinds'
+  refusal.
+- **The plain-server example** shows each: `peers`, a list value; `drop(peer: text)`; and
+  `busiest(count: whole) (reads only)`, which answers with rows. The smoke test checks
+  the signatures, the rows and a refusal.
 
 ## Alternatives considered
 

@@ -266,7 +266,9 @@ surface.input = [&](const Sonde::InputEvent &e) {
     }
     return SDL_PushEvent(&ev);
 };
-loop.addSurface(surface);   // on the loop's thread
+const Sonde::SurfaceId shown = loop.addSurface(surface);   // on the loop's thread
+// ...
+loop.removeSurface(shown);   // or by name; a replaced surface's old id names nothing
 ```
 
 Sonde calls these functions only in `pump()`, on the loop's thread, and gives the surface

@@ -427,6 +427,36 @@ ToolDefinition modelReadDefinition()
     return read;
 }
 
+ToolResult methodRowsResult(const QObject *object, const QString &said, const PortRows &rows,
+                            const QString &after)
+{
+    PickedRows picked;
+    picked.read = tableRowsOf(rows);
+    const auto given = static_cast<int>(picked.read.rows.size());
+    picked.read.total = std::max(picked.read.total, given);
+    const int shown = std::min(given, kDefaultRows);
+    for (int i = 0; i < shown; ++i)
+        picked.rows.append({ i, picked.read.rows.at(i) });
+    picked.more = picked.read.total > shown;
+    ToolResult result = tableRowsResult(object, QJsonObject(), picked);
+    if (result.isError())
+        return result;
+    QString text = QStringLiteral("%1: %2 row(s)%3.")
+                           .arg(said)
+                           .arg(picked.read.total)
+                           .arg(picked.read.columns > 1
+                                        ? QStringLiteral(" x %1 column(s)").arg(picked.read.columns)
+                                        : QString());
+    if (picked.more) {
+        text += QStringLiteral(" The first %1 are here; if the method pages, give it where to "
+                               "start.")
+                        .arg(shown);
+    }
+    if (!picked.read.widthNote.isEmpty())
+        text += QLatin1Char(' ') + picked.read.widthNote;
+    return result.setMessage(text + after);
+}
+
 bool readPortRows(const ToolCall &call, const Server &server)
 {
     const QJsonObject args = call.arguments();

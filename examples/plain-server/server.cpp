@@ -169,8 +169,14 @@ public:
                                return setStat(name, value);
                            } });
         // The clients, a row each, for model_read; drop(peer) closes one, for object_invoke.
+        // peers is a list, which the tools show as JSON (design 0192).
         Sonde::PortObject clients{ "ClientTable", "clients", [this] {
-                                      return Sonde::Values{ { "count", m_clients.size() } };
+                                      std::vector<Sonde::Value> peers;
+                                      peers.reserve(m_clients.size());
+                                      for (const Client &c : m_clients)
+                                          peers.emplace_back(c.peer);
+                                      return Sonde::Values{ { "count", m_clients.size() },
+                                                            { "peers", std::move(peers) } };
                                   } };
         clients.description = "The connected clients, a row each: read with model_read.";
         clients.rows = [this](int first, int count) { return clientRows(first, count); };
@@ -178,10 +184,19 @@ public:
         Sonde::PortMethod dropMethod{ "drop", { "peer" } };
         dropMethod.description = "Closes the client from peer, its Peer column; says why not if "
                                  "it couldn't.";
+        dropMethod.kinds = { { "peer", Sonde::PortKind::text() } }; // checked by Sonde (0192)
         dropMethod.callForValues = [this](const Sonde::Values &arguments) {
             return drop(arguments.at("peer"));
         };
-        clients.methods = { std::move(dropMethod) };
+        // busiest(count) answers with rows, and changes nothing (design 0192).
+        Sonde::PortMethod busiest{ "busiest", { "count" } };
+        busiest.description = "The count clients that sent the most commands, busiest first.";
+        busiest.kinds = { { "count", Sonde::PortKind::whole() } };
+        busiest.readOnly = true;
+        busiest.callForRows = [this](const Sonde::Values &arguments) {
+            return busiestRows(std::get<std::int64_t>(arguments.at("count").variant()));
+        };
+        clients.methods = { std::move(dropMethod), std::move(busiest) };
         m_loop.addObject(std::move(clients));
     }
 
@@ -268,6 +283,25 @@ private:
         Sonde::PortRows rows{ static_cast<int>(m_clients.size()), { "Peer", "Commands" }, { } };
         for (int i = first; i < rows.total && i < first + count; ++i) {
             const Client &c = m_clients.at(static_cast<std::size_t>(i));
+            rows.rows.push_back({ { c.peer, std::to_string(c.commands) } });
+        }
+        return rows;
+    }
+
+    /// @brief The @p count clients that sent the most commands, busiest first, from Sonde.
+    Sonde::PortRows busiestRows(std::int64_t count) const
+    {
+        std::vector<std::size_t> sorted(m_clients.size());
+        for (std::size_t i = 0; i < sorted.size(); ++i)
+            sorted.at(i) = i;
+        std::stable_sort(sorted.begin(), sorted.end(), [this](std::size_t a, std::size_t b) {
+            return m_clients.at(a).commands > m_clients.at(b).commands;
+        });
+        if (count >= 0 && static_cast<std::size_t>(count) < sorted.size())
+            sorted.resize(static_cast<std::size_t>(count));
+        Sonde::PortRows rows{ static_cast<int>(sorted.size()), { "Peer", "Commands" }, { } };
+        for (const std::size_t i : sorted) {
+            const Client &c = m_clients.at(i);
             rows.rows.push_back({ { c.peer, std::to_string(c.commands) } });
         }
         return rows;

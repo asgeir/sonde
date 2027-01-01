@@ -469,7 +469,19 @@ string allocates.
 A `Sonde::Value` holds nothing, a `bool`, an integer, a `double` or a
 string. It is made from any integer type, `size_t` and `uint64_t` among
 them; an unsigned value above the largest `int64_t` becomes its decimal
-text. The stream-player example's decoders pump a port, and its audio
+text. It may also hold a list, made from a `std::vector<Sonde::Value>`, or a record,
+made from `Sonde::Values`, which the tools show as a JSON array or object
+(design [0192](../design/0192-what-a-ports-values-and-methods-can-say.md)):
+
+```cpp
+return Sonde::Values{ { "ambient", Sonde::Values{ { "r", 0.2 }, { "g", 0.2 }, { "b", 0.3 } } },
+                      { "pads", std::vector<Sonde::Value>{ "pad 1", "pad 2" } } };
+```
+
+`variant()` holds nothing for those, so code that visits each of its alternatives still
+builds; `isList()` and `list()`, `isRecord()` and `record()` read them. `object_set`
+passes one to `write()` only for a value that was one when last read, so a colour is set
+whole, in one write, and an application that uses none never sees one. The stream-player example's decoders pump a port, and its audio
 device publishes a snapshot with its real tick period.
 
 ### Removing, tables and methods
@@ -535,6 +547,29 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
   Two of one name with the same arguments can't be told apart: `addObject()` warns, and
   `object_invoke` refuses them. Two with the same count and other names are called by
   name only.
+- **`kinds`** say what a method's arguments take, by name: `PortKind::whole()`,
+  `number()`, `text()`, `flag()`, `oneOf({...})`, `list()` or `record()`, each with an
+  optional description. `object_inspect` shows them in the signature, and Sonde checks
+  them before the call: a call that doesn't fit is refused, naming the argument, without
+  calling the method. A whole number given as `3.0` arrives as 3, and a number as a
+  `double`. An argument without a kind takes a bool, a number, a string or nothing, as
+  before; only one of kind `list` or `record` is given one (design 0192):
+
+  ```cpp
+  spawn.kinds = { { "x", Sonde::PortKind::number() },
+                  { "radius", Sonde::PortKind::whole("in cells") },
+                  { "material", Sonde::PortKind::oneOf({ "sand", "water" }) } };
+  ```
+
+  ```text
+  spawn_circle(x: number, radius: whole, material: "sand" | "water") (radius: in cells)
+  ```
+- **`callForRows`,** instead of `call`, answers with rows, which `object_invoke` shows as
+  `model_read` shows a table, up to 50 of them: the files of the folder it is given, or
+  the busiest clients, with no state on the object for another caller to change.
+- **`readOnly`** says a method changes nothing: `object_inspect` adds "(reads only)" after
+  its signature. It is the application's word, as MCP's `readOnlyHint` is a server's:
+  Sonde doesn't check it.
 - **`description`,** on a `PortObject` and on a `PortMethod`, is one line saying what it is
   for: what an object's values hold, what a method does and returns. `object_inspect` shows
   an object's after its header, and a method's after its signature, so an agent knows what
@@ -548,14 +583,19 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
   ```
 
   ```text
-  @0xc5ed6c2a0 ClientTable#clients
+  @0xaa4d68460 ClientTable#clients
   inherits: ClientTable
-  stands below: @0xc5ed6c000 Sonde::Thread#server-loop
+  stands below: @0xaa4d681c0 Sonde::Thread#server-loop
   children: 0
   description: The connected clients, a row each: read with model_read.
   methods (object_invoke):
-    drop(peer): Closes the client from peer, its Peer column; says why not if it couldn't.
+    drop(peer: text): Closes the client from peer, its Peer column; says why not if it couldn't.
+    busiest(count: whole) (reads only): The count clients that sent the most commands, busiest first.
   rows: a table, read with model_read
+
+  properties:
+    count = 1 (read-only)
+    peers = ["127.0.0.1:58556"] (read-only)
   ```
 
   As data, `object_inspect` gives the object's as `description`.
@@ -589,8 +629,10 @@ QObject's properties and `Q_INVOKABLE` methods shown to an agent.
 - **A method that makes something answers its id,** the id its rows show, so the next call
   can use it: `spawn_box(...)` answers `42`, and `pixel_bodies` has a row with id `42`. A
   method with nothing to say answers nothing (an empty `Value`), not `true`.
-- **Several values are a record,** returned by `callForValues`: a point's `x` and `y` as
-  much as a result and a reason. Don't pack them into a string for the agent to parse:
+- **Several values are a record:** a value that is a record, such as a colour, or a method
+  that returns one with `callForValues`, a point's `x` and `y` as much as a result and a
+  reason. Don't pack them into a string for the agent to parse, or split a colour into
+  `_r`, `_g` and `_b`, which are set one at a time:
 
   ```cpp
   // Not: return Sonde::Value(std::to_string(vx) + " " + std::to_string(vy));
@@ -599,14 +641,19 @@ QObject's properties and `Q_INVOKABLE` methods shown to an agent.
       return { { "vx", vx }, { "vy", vy } };
   };
   ```
-- **A list that matters is rows, and a second list is a second object.** An object has one
-  table, and a `Value` holds no list. The game's sound buses became values named
-  `music.gain` and `sfx.peak`, beside the rows of the sounds playing; an object of their
-  own, `sound_buses`, would have given them rows.
-- **A refusal names the argument and what it takes:** `"ticks" must be from 1 to 216000`,
-  `no material "snad"`. A method's arguments reach it as names and values, with no kinds,
-  so the method checks them; its description says what each takes, so the agent needn't
-  learn it from the refusal.
+- **A short list is a list; a list of things to act on is rows, and a second list is a
+  second object.** A value may be a list, such as the pads plugged in. Items an agent
+  reads one by one, or acts on by id, are rows. An object has one table: the game's sound
+  buses became values named `music.gain` and `sfx.peak`, beside the rows of the sounds
+  playing; an object of their own, `sound_buses`, would have given them rows. Rows that
+  depend on an argument, such as the files of one folder, come from a method with
+  `callForRows`, not from a value the agent sets first.
+- **Give arguments kinds, and a refusal names the argument and what it takes.** `kinds`
+  let Sonde refuse `radius: 2.5` or `material: "snad"` before the call, and show the agent
+  what each takes. What a kind can't say, the method checks: `"ticks" must be from 1 to
+  216000`.
+- **Mark the methods that only read** with `readOnly`, so that an agent that means only to
+  look can tell `material_at` from `spawn_circle` without reading every description.
 - **Say which values can be set with `settable`, not in the description,** and throw the
   reason a write is refused, as a method does. Sonde checks the list on every write, so it
   stays true; nothing checks a description. The game's `sight` said "all but following can
