@@ -2,6 +2,7 @@
 /// @brief The object_tree / object_inspect / object_set / object_invoke tools.
 
 #include "inputchanges_p.h"
+#include "keptvalues_p.h"
 #include "eventfilters_p.h"
 #include "connections_p.h"
 #include "jsvalues_p.h"
@@ -475,34 +476,39 @@ bool hasBinding(const QMetaProperty &p, QObject *o)
 /// @brief What a cut value echoed by object_set or object_invoke is (design 0094).
 enum class Echoed {
     Property, ///< A property's value, which object_inspect reads a part at a time.
-    ReturnValue, ///< A method's return value, which only a second call reads again.
+    ReturnValue, ///< A method's return value, kept for object_inspect (design 0195).
 };
 
-/// @brief The note after an echo whose value was cut to fit the reply (designs 0092 and
-///        0094): how to read the rest of @p what, with qml_eval if the server has @p qmlEval.
-QString cutValuesNote(Echoed what, bool qmlEval)
+/// @brief The note after an echo whose value was cut to fit the reply (designs 0092, 0094
+///        and 0195): how to read the rest of @p what. A return value is read from the
+///        object @p kept keeps it in, from @p from on, if it has one.
+QString cutValuesNote(Echoed what, const QString &kept = { }, const QString &method = { },
+                      std::optional<qsizetype> from = { })
 {
     QString note = QStringLiteral("Note: long values are cut to fit the reply: a string after "
                                   "2000 characters, a list or map after 200 elements.");
     if (what == Echoed::Property) {
         note += QStringLiteral(" Read the rest a part at a time with object_inspect's "
                                "\"property\" and \"from\".");
+    } else if (kept.isEmpty()) {
+        note += QStringLiteral(" The rest can't be read from here.");
     } else {
-        note += qmlEval ? QStringLiteral(" Only calling the method again, or qml_eval, reads "
-                                         "the rest.")
-                        : QStringLiteral(" Only calling the method again reads the rest.");
+        const QString fromArg = from ? QStringLiteral(", \"from\": %1").arg(*from) : QString();
+        note += QStringLiteral(" The whole value is kept as %1: read on with object_inspect "
+                               "{\"object\": \"%2\", \"property\": \"value\"%3}.")
+                        .arg(kept + QStringLiteral(" SondeValue#") + method, kept, fromArg);
     }
     return note;
 }
 
 /// @brief @p value as the text a write or a call echoes, within a budget of its own, with
 ///        the note if it was cut (designs 0092 and 0094).
-QString echoText(const QVariant &value, Echoed what, bool qmlEval = false)
+QString echoText(const QVariant &value, Echoed what)
 {
     ValueBudget budget;
     QString text = jsonText(variantToJson(value, budget));
     if (budget.wasCut())
-        text += QStringLiteral("\n") + cutValuesNote(what, qmlEval);
+        text += QStringLiteral("\n") + cutValuesNote(what);
     return text;
 }
 
@@ -1604,8 +1610,8 @@ constexpr qsizetype kMaxValueInText = 200;
 /// @brief The reply to a method invoked: @p head ("Invoked step"), with its value @p value if
 ///        it returned one, as `value` in the structured content and, while short, in the text
 ///        (design 0180); and with how long it ran, @p ms, if @p timed (design 0178).
-ToolResult invokedReply(const QString &head, const QVariant &value, bool qmlEval, bool timed,
-                        double ms)
+ToolResult invokedReply(const QString &head, const QVariant &value, const Detail::Keeping &keeping,
+                        bool timed, double ms)
 {
     if (!value.isValid())
         return withDuration(head, timed, ms);
@@ -1617,9 +1623,22 @@ ToolResult invokedReply(const QString &head, const QVariant &value, bool qmlEval
                        ? jsonString
                        : QStringLiteral("%1 characters of JSON, in value")
                                  .arg(QLocale(QLocale::English).toString(jsonString.size())));
-    if (budget.wasCut())
-        text += QStringLiteral("\n") + cutValuesNote(Echoed::ReturnValue, qmlEval);
     QJsonObject fields{ { QStringLiteral("value"), json } };
+    if (budget.wasCut()) {
+        // Kept whole, for object_inspect to read on (design 0195): from where the top level
+        // was cut, or, if only elements inside it were, from the start, naming them.
+        const QString kept = Detail::keepValue(keeping, value);
+        std::optional<qsizetype> from;
+        ValueBudget partBudget;
+        if (const ValuePart part = valuePart(value, 0, partBudget);
+            part.error.isEmpty() && part.to < part.size) {
+            from = part.to;
+        }
+        text += QStringLiteral("\n")
+                + cutValuesNote(Echoed::ReturnValue, kept, keeping.method, from);
+        if (!kept.isEmpty())
+            fields.insert(QStringLiteral("kept"), kept);
+    }
     if (timed) {
         fields.insert(QStringLiteral("durationMs"), tenths(ms));
         text += ranFor(tenths(ms));
@@ -1629,8 +1648,8 @@ ToolResult invokedReply(const QString &head, const QVariant &value, bool qmlEval
 
 /// @brief Invokes @p m on @p o with @p values, directly: on @p o's thread. With @p timed, says
 ///        how long it ran (design 0178).
-ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &values, bool qmlEval,
-                      bool timed)
+ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &values,
+                      const Detail::Keeping &keeping, bool timed)
 {
     QList<QByteArray> typeNames;
     for (int a = 0; a < m.parameterCount(); ++a)
@@ -1663,12 +1682,13 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
     const QString signature = QString::fromLatin1(m.methodSignature());
     if (!invoked)
         return ToolResult::error(QStringLiteral("Invoking %1 failed").arg(signature));
-    return invokedReply(QStringLiteral("Invoked %1").arg(signature), ret, qmlEval, timed, ms);
+    return invokedReply(QStringLiteral("Invoked %1").arg(signature), ret, keeping, timed, ms);
 }
 
 /// @brief The text of what invoking @p method on port object @p o did (design 0102).
 ToolResult invokedText(const QObject *o, const QString &method,
-                       const Detail::PortState::Invoked &invoked, bool qmlEval, bool timed)
+                       const Detail::PortState::Invoked &invoked, const Detail::Keeping &keeping,
+                       bool timed)
 {
     using Outcome = Detail::PortState::Invoked::Outcome;
     QStringList signatures;
@@ -1714,7 +1734,7 @@ ToolResult invokedText(const QObject *o, const QString &method,
             map.insert(QString::fromStdString(name), Detail::toVariant(v));
         value = map;
     }
-    return invokedReply(QStringLiteral("Invoked %1").arg(method), value, qmlEval, timed,
+    return invokedReply(QStringLiteral("Invoked %1").arg(method), value, keeping, timed,
                         invoked.durationMs);
 }
 
@@ -1722,7 +1742,8 @@ ToolResult invokedText(const QObject *o, const QString &method,
 ///        runs on the port's thread, at its next pump (design 0102).
 void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
                   const std::shared_ptr<Detail::PortState> &port, std::uint64_t id,
-                  const QString &method, const QJsonValue &callArgs, bool qmlEval, bool timed)
+                  const QString &method, const QJsonValue &callArgs, const Detail::Keeping &keeping,
+                  bool timed)
 {
     std::vector<Value> values;
     std::optional<Values> byName; // design 0164
@@ -1759,18 +1780,18 @@ void invokeOnPort(const ToolCall &call, const Server &server, QObject *o,
                     .toStdString());
     const bool posted = port->post(
             { [port, id, name = method.toStdString(), values, byName, home, call,
-               standIn = QPointer<QObject>(o), method, qmlEval, timed, request] {
+               standIn = QPointer<QObject>(o), method, keeping, timed, request] {
                  if (!port->begin(request))
                      return; // the call gave up on it: a method runs once at most
                  const auto invoked = port->invokeObject(id, name, values, byName);
                  port->readObject(id); // a method may change its values
-                 home->post([call, standIn, invoked, method, qmlEval, timed] {
+                 home->post([call, standIn, invoked, method, keeping, timed] {
                      if (auto *s = qobject_cast<Detail::StandIn *>(standIn.data()))
                          s->reread();
                      if (call.isFinished())
                          return;
                      if (standIn) {
-                         call.finish(invokedText(standIn, method, invoked, qmlEval, timed));
+                         call.finish(invokedText(standIn, method, invoked, keeping, timed));
                          return;
                      }
                      // Its stand-in went while it ran: a method that removed its own
@@ -1818,7 +1839,6 @@ std::optional<QJsonArray> inOrder(const QMetaMethod &m, const QJsonObject &named
 ///        (design 0059).
 void objectInvoke(const ToolCall &call, const Server &server)
 {
-    const bool qmlEval = server.hasTool(QStringLiteral("qml_eval")); // for the note (0094)
     const QJsonObject args = call.arguments();
     QString error;
     QObject *o = argumentObject(args, &error);
@@ -1834,6 +1854,8 @@ void objectInvoke(const ToolCall &call, const Server &server)
     const QJsonObject named = given.toObject();
     const qsizetype count = byName ? named.size() : given.toArray().size();
     const bool timed = args.value(QStringLiteral("timed")).toBool(); // design 0178
+    // Where a cut return value is kept, for object_inspect to read on (design 0195).
+    const Detail::Keeping keeping{ &server, QThread::currentThread(), QString::fromLatin1(name) };
     Detail::applicationMayHaveRun(); // the method may change what Sonde has learnt (0052)
     if (count > kMaxInvokeArguments) {
         call.finish(ToolResult::error(
@@ -1843,7 +1865,7 @@ void objectInvoke(const ToolCall &call, const Server &server)
 
     if (const auto portObject = Detail::portObjectOf(o)) {
         invokeOnPort(call, server, o, portObject->first, portObject->second,
-                     QString::fromLatin1(name), given, qmlEval, timed);
+                     QString::fromLatin1(name), given, keeping, timed);
         return;
     }
     const bool here = threadOf(o).isEmpty();
@@ -1871,12 +1893,12 @@ void objectInvoke(const ToolCall &call, const Server &server)
                 // 0131).
                 const Detail::InputChanges before = Detail::InputChanges::recordAround(o);
                 const Detail::InputEvents events = Detail::InputEvents::record(call);
-                Detail::finishWithChanges(call, invokeWith(o, m, *values, qmlEval, timed), before,
+                Detail::finishWithChanges(call, invokeWith(o, m, *values, keeping, timed), before,
                                           events);
                 return;
             }
-            runOnObjectThread(call, server, o, [o, m, values = *std::move(values), qmlEval, timed] {
-                return invokeWith(o, m, values, qmlEval, timed);
+            runOnObjectThread(call, server, o, [o, m, values = *std::move(values), keeping, timed] {
+                return invokeWith(o, m, values, keeping, timed);
             });
             return;
         }
@@ -2162,6 +2184,10 @@ void Detail::readPortObjects(const QList<QPointer<QObject>> &standIns, const Ser
 
 void installIntrospectionTools(Server &server)
 {
+    // object_invoke's kept values go with their server (design 0195).
+    const void *const serverAddress = &server;
+    QObject::connect(&server, &QObject::destroyed,
+                     [serverAddress] { Detail::forgetKeptValues(serverAddress); });
     server.appendInstructions(QStringLiteral(
             "Use object_tree to discover the application's objects (widgets, Qt Quick items, "
             "windows) and object_inspect, object_set and object_invoke to examine and change them. "

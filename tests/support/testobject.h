@@ -163,6 +163,17 @@ public:
                 { QStringLiteral("at"), QVariant::fromValue(Coordinate{ 64, -22 }) } } };
     }
 
+    /// @brief Invokable returning 0 to @p count - 1, counting its calls (design 0195).
+    Q_INVOKABLE QVariantList numbers(int count)
+    {
+        ++numbersCalls;
+        QVariantList list;
+        list.reserve(count);
+        for (int i = 0; i < count; ++i)
+            list << i;
+        return list;
+    }
+
     /// @brief Invokable taking any value: its type and text, e.g. "QString:a".
     Q_INVOKABLE QString typed(const QVariant &value) const
     {
@@ -193,6 +204,7 @@ Q_SIGNALS:
 
 public:
     int pokes = 0; ///< Number of poke() calls.
+    int numbersCalls = 0; ///< Number of numbers() calls.
     QString m_text; ///< Backing field.
     bool m_visible = true; ///< Backing field.
     bool m_enabled = true; ///< Backing field.

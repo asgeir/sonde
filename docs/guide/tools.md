@@ -669,9 +669,22 @@ readings: QVariantList, elements 990-999 of 1000
   `{"property", "type", "unit", "size", "from", "to", "value"}`, with `cut`
   listing the paths of cut elements.
 
-Only properties can be read again. A cut return value of `object_invoke`
-says that only calling the method again reads the rest. Signal arguments are
-kept only up to the budget. `model_read` reads fewer `rows` at a time, but
+A cut return value of `object_invoke` is kept, so that `object_inspect`
+reads the rest without calling the method again
+([0195](../design/0195-reading-a-long-return-value.md)). The note names the
+kept value, an object of Sonde's, and the call that reads on:
+
+```text
+Invoked numbers(int) -> 704 characters of JSON, in value
+Note: long values are cut to fit the reply: a string after 2000 characters, a list or map after 200 elements. The whole value is kept as @0x106daa6c0 SondeValue#numbers: read on with object_inspect {"object": "@0x106daa6c0", "property": "value", "from": 200}.
+```
+
+Its one value is `value`, read like a property: a part at a time, or by path
+(`value/450`). With `_meta: {"sonde/structured": true}`, the reply has the
+kept value's id in `kept`. Sonde keeps the last 32 cut values, whichever
+session asked, so a later `sonde` command reads on too; an older one's id
+says it is no longer kept. A kept value isn't listed
+by `object_tree`. Signal arguments are kept only up to the budget. `model_read` reads fewer `rows` at a time, but
 doesn't split one cell.
 
 ## What a typical agent session looks like

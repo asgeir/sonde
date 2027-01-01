@@ -42,6 +42,13 @@ public:
         return m_count;
     }
 
+    /// @brief @p length x's; notes the calling thread (design 0195).
+    Q_INVOKABLE QString repeated(int length)
+    {
+        lastThread = QThread::currentThread();
+        return { length, QLatin1Char('x') };
+    }
+
     /// @brief The thread of the last read, write or call.
     mutable std::atomic<QThread *> lastThread = nullptr;
 

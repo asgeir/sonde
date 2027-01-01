@@ -2,7 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
+| **Implemented in** | "Keep a cut return value to read on (0195)" (2027-01-01) |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
 | **Related** | [0094](0094-reading-past-a-cut-value.md) (reading past a cut value), [0180](0180-a-methods-value-as-data.md) (a method's value as data), [0165](0165-a-stand-ins-own-values.md) (a stand-in's own values), [rough edges](../rough-edges.md#open) (2027-01-01) |
@@ -197,7 +198,29 @@ The note for a return value no longer says that calling the method again reads t
 
 ## Implementation notes
 
-None yet.
+In "Keep a cut return value to read on (0195)" (2027-01-01):
+
+- **`object_inspect` needed no change.** Its part reader already reads a stand-in's own
+  values, so `property`, `from` and paths work on a kept value as they are.
+- **A kept value is made on the thread that ran the method,** which is where the reply is
+  built, and pushed to the tools' thread with `moveToThread()`. The store is guarded by a
+  mutex; a value let go is deleted with `deleteLater()` on the tools' thread, so one that
+  `findById()` finds there is alive.
+- **`findById()` looks among kept values first,** by address, before the tree and what
+  properties hold, and names a value let go: the store remembers the last 64 ids it let go.
+- **D2 changed: the last 32 of the server, not 8 of each session.** Checking through Sonde
+  showed that each `sonde` command is an MCP session of its own, which ends when the command
+  does: a value kept for its session was gone before the next command could read on, and
+  its id then blamed the limit. Decided with the maintainer (2027-01-01): keep the last 32
+  cut values of the server, whichever session asked, until they are pushed out or the
+  server goes. The store is keyed by server, and lets go of a server's values when it is
+  destroyed. The test of a second session became one that calls in a session that ends
+  and reads on in another.
+- **`from` in the note** is where the top level was cut (2000 for a string, 200 for a
+  list). When only elements inside were cut, the note leaves `from` out, and the first
+  part names the cut elements.
+- **Without a home** (an invalid call), nothing is kept, and the note says the rest can't
+  be read from there.
 
 ## Alternatives considered
 
