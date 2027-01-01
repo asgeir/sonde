@@ -565,6 +565,67 @@ port.removeObject(id);   // once it returns, Sonde calls none of its functions
 - **Optional members** have default initializers, so `{ class, name, read }`
   leaves the rest out, without `-Wmissing-field-initializers`.
 
+### Designing what a port shows
+
+The sections above say how a port works. This one says how to choose what it shows, so
+that an agent finds the right object on its first try. Each rule comes from a real
+interface, a game engine's, designed by an agent reading this guide
+([the case study](../research/mote-port-interface-2027-01.md)). The same rules hold for a
+QObject's properties and `Q_INVOKABLE` methods shown to an agent.
+
+- **An object is a thing the agent would name:** the camera, the bodies, the saves. A
+  thing's verbs go on its object. Verbs on one of its items go on the object whose rows
+  list them, and take the item's id, as `drop(peer)` is on `clients` above. In the game,
+  one object, `world_debug`, grew 18 methods, among them `push_body(id, ...)`, while
+  `pixel_bodies`, which lists the bodies, had none. Its agents needed a table in a skill
+  to find them.
+- **Use the application's own names,** as its API or scripts use them. Leave out words
+  that say where the code came from, such as `_debug` or `_stats`: the game's scripts
+  called `world.move_body` what Sonde showed as `world_debug.move_body`.
+- **Give each fact once.** A value in two objects, or a list of what Sonde already lists,
+  drifts. The game's `renderer.passes` named its screenshot surfaces by hand, which
+  `window_list` already lists, and left out the newest.
+- **A method that makes something answers its id,** the id its rows show, so the next call
+  can use it: `spawn_box(...)` answers `42`, and `pixel_bodies` has a row with id `42`. A
+  method with nothing to say answers nothing (an empty `Value`), not `true`.
+- **Several values are a record,** returned by `callForValues`: a point's `x` and `y` as
+  much as a result and a reason. Don't pack them into a string for the agent to parse:
+
+  ```cpp
+  // Not: return Sonde::Value(std::to_string(vx) + " " + std::to_string(vy));
+  wind.callForValues = [&](const Sonde::Values &a) -> Sonde::Values {
+      const auto [vx, vy] = world.windAt(number(a, "x"), number(a, "y"));
+      return { { "vx", vx }, { "vy", vy } };
+  };
+  ```
+- **A list that matters is rows, and a second list is a second object.** An object has one
+  table, and a `Value` holds no list. The game's sound buses became values named
+  `music.gain` and `sfx.peak`, beside the rows of the sounds playing; an object of their
+  own, `sound_buses`, would have given them rows.
+- **A refusal names the argument and what it takes:** `"ticks" must be from 1 to 216000`,
+  `no material "snad"`. A method's arguments reach it as names and values, with no kinds,
+  so the method checks them; its description says what each takes, so the agent needn't
+  learn it from the refusal.
+- **Keep a method within `blockedCallTimeout`** (30 s). Bound the work an argument can ask
+  for, in the slowest build an agent uses. If the method's effect lands later, such as at
+  the end of the frame, its description says so.
+- **In a loop with a clock, let the agent hold time:** a value that pauses the loop, and a
+  method that runs a number of steps and answers where it got to. The agent can then reach
+  the same state twice, and take a screenshot at a known step:
+
+  ```cpp
+  sim.methods.push_back({ .name = "step",
+                          .arguments = { "ticks" },
+                          .call = [&](const Sonde::Values &a) {
+                              const int ticks = wholeNumber(a, "ticks", 1, 3600);
+                              loop.paused = true;
+                              for (int i = 0; i < ticks; ++i)
+                                  loop.tick();
+                              return Sonde::Value(loop.tickCount());
+                          },
+                          .description = "pauses, and runs that many ticks; gives the tick" });
+  ```
+
 ## Using Sonde's helpers, and toolkits of your own
 
 Your own tools can use what the built-in ones use: finding objects by spec,

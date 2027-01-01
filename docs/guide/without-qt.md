@@ -166,7 +166,9 @@ An agent can then read and write the loop's state: `object_set` on `stats.applyU
 the example's server slower, and `sonde marks` shows it in the server's own leg. An
 object whose values can't all be set names those that can in `settable`, and
 `object_inspect` marks the rest read-only
-([how a write says no](extending.md#threads-without-an-event-loop)).
+([how a write says no](extending.md#threads-without-an-event-loop)). Which objects to
+make, and what is a value and what a method, is in
+[designing what a port shows](extending.md#designing-what-a-port-shows).
 
 The example's `clients` object is a table, with a method to drop one
 ([removing, tables and methods](extending.md#removing-tables-and-methods)):
