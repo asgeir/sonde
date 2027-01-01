@@ -29,7 +29,7 @@ engine in plain C++ with Sonde::Embedded.
   application could declare at the port's creation that it will have turns, so the tool
   is listed from the start and waits for the first pump; `sonde start` waiting for
   tools it can't know of wouldn't help. A change to the port's API or a tool's reply,
-  so a design of its own.
+  so a design of its own: [0198](design/0198-app-handover-before-the-turns-are-set-up.md).
 
 - **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
   Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread
