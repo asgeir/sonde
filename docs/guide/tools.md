@@ -974,14 +974,25 @@ before: log[decoder.stats])`. Warnings and errors are listed whatever their
 category. A `stalls` event for a block that was over before the input began is
 left out: it comes when the block ends, so it can arrive during the input. One
 that the input caused is one line, without its
-[stack samples](#where-the-main-thread-was-stack-samples). The
+[stack samples](#where-the-main-thread-was-stack-samples). A block that ends
+during the input or its settle time gets its event a little later, on the stalls
+source's next tick once its samples are named, so the reply waits for it, for
+200 ms at most (design
+[0189](../design/0189-a-stall-in-the-reply-of-the-input-that-caused-it.md)). A
+reply without a stall doesn't wait. When the event still hasn't come, the block
+says it is on its way, in words that don't claim a block, since the samples
+decide that:
+`Timers on the main thread came about 340 ms late during this call; its
+`stalls` event is still being written: event_wait {"sources": ["stalls"],
+"sinceSequence": 41}.` The arguments are ready to pass to `event_wait`. The
 structured content's `logged` says how many
 events there were, and `sinceSequence` where they start: the reply ends with
 `(N more: event_read {"sinceSequence": S})` when there are more than five. A
 reply with nothing logged has no block. Events logged after the settle time,
 by a reply from a server say, are not in it: `event_wait` waits for those. With
 `settleMs: 0` the block has no log lines from the main thread either, since
-they reach Sonde through a queued call.
+they reach Sonde through a queued call, and the reply doesn't wait for a
+stall's event: it says the event is on its way instead.
 
 `state_snapshot` records the readable properties of every object (or of
 those under `root`), hidden ones included, the application's own included,

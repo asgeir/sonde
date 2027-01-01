@@ -209,11 +209,30 @@ std::atomic<qint64> &namingDelayForTests()
     return delay;
 }
 
+/// @brief See StackSampler::setSampleNamingDelayForTests().
+std::atomic<qint64> &sampleNamingDelayForTests()
+{
+    static std::atomic<qint64> delay{ 0 };
+    return delay;
+}
+
+/// @brief Waits as long as setSampleNamingDelayForTests() says, before a sample is named.
+void delaySampleNamingForTests()
+{
+    if (const qint64 delay = sampleNamingDelayForTests().load(); delay > 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+}
+
 } // namespace
 
 void StackSampler::setNamingDelayForTests(std::chrono::milliseconds delay)
 {
     namingDelayForTests() = delay.count();
+}
+
+void StackSampler::setSampleNamingDelayForTests(std::chrono::milliseconds delay)
+{
+    sampleNamingDelayForTests() = delay.count();
 }
 
 StackSampler::CapturedThreads StackSampler::captureOtherThreads()
@@ -407,6 +426,7 @@ void StackSampler::run()
         lock.unlock();
         RawStack raw;
         const QString why = StackCapture::capture(raw, kCaptureTimeout);
+        delaySampleNamingForTests();
         FrameNamer namer;
         const QJsonArray frames = why.isEmpty() ? namer.frames(raw) : QJsonArray();
         const qint64 at = nowMs();

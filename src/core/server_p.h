@@ -9,6 +9,7 @@
 #include "latecalls_p.h"
 #include "maincalls_p.h"
 #include "stacksampler_p.h"
+#include "stalleventsource_p.h"
 #include "trace_p.h"
 #include "uritemplate_p.h"
 
@@ -976,6 +977,9 @@ public:
 
     StackSampling stackSampling = StackSampling::DuringStalls; ///< setStackSampling().
     QList<QPointer<StallEventSource>> stallSources; ///< The stalls sources added (server's thread).
+    /// @brief The stalls that the stalls sources living on this thread owe an event for
+    ///        (design 0189). On the server's thread.
+    QList<StallEventSourcePrivate::OwedStall> owedStalls() const;
     mutable std::mutex samplersMutex; ///< Guards samplers and samplingNote.
     std::vector<std::shared_ptr<Detail::StackSampler>> samplers; ///< Running, for app_status.
     QString samplingNote; ///< Why no sampler runs, if none does.

@@ -16,6 +16,22 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2027-01-01: "click through its menu" doesn't say how.** Checking 0189 on the tour,
+  `input_click {"object": "freezeAction"}` answered that the action "isn't shown as a
+  button. Run it with object_invoke ..., or click through its menu". Clicking through it
+  took coordinates guessed from the menu bar's geometry, until the guide's way turned up:
+  `input_click` on the menu's own entry, `QAction[text=&Tour]`, then on the action. A fix:
+  the refusal names the entry that opens the action's menu, as an object spec to click.
+
+- **2027-01-01: the sampler misses a stall that follows soon after another.** Found
+  writing 0189's tests: a click that blocked the main thread for 400 ms, less than a
+  second after a stall the sampler had sampled, got a `stalls` event with no stack
+  samples. Once the sampler has taken a sample of a stall, it sleeps until the next is due,
+  a second later (`StackSampler::run()`), and the ticks don't wake it: a stall that begins
+  meanwhile is first sampled, if it still lasts, when that sleep ends. A fix: `tick()`
+  wakes the sampler when it ends a stall, which is rare, so the ticks stay cheap; the
+  sampler then works out the new stall's first sample, due a threshold after its start.
+
 - **2027-01-01: a local name with `{instance}` fits in one checkout and not in another.**
   The smoke test's "plain-server apps" checks failed every time in the worktree
   `.claude/worktrees/port-guide-proposals` on macOS, in the pre-push hook: "cannot listen
@@ -32,18 +48,6 @@ engine in plain C++ with Sonde::Embedded.
   start` and `sonde endpoint` warn when a `"local"` with `{instance}` would be too long
   with the longest key, naming how many characters to cut, before it fails in another
   checkout.
-
-- **2027-01-01: a stall a click caused can be missing from every input's reply.** Found
-  while fixing a flaky `InputLogged` test: a button whose `clicked` blocks the main
-  thread for 400 ms, clicked with `input_click` on an idle machine, had no stall in the
-  click's "Logged:" in about 1 run in 15. The stall's event was there in `event_read`,
-  with `insideCalls` naming the `input_click`, but it was added a moment after the reply
-  was built: a stall's event comes on the detector's next tick, once the sampler has
-  named its stack samples. The next input's reply then leaves it out as a stall over
-  before that input began. So the agent is told of neither, unless it reads `stalls`. A
-  fix needs a design: the reply waits, a tick or two at most, for a stall still pending
-  when the input ends, or the next reply keeps a stall whose `insideCalls` names an
-  earlier input.
 
 - **2027-01-01: a `Value` can't hold a list or a record.** From [the Mote case
   study](research/mote-port-interface-2027-01.md), which read Mote's
@@ -184,6 +188,20 @@ engine in plain C++ with Sonde::Embedded.
   `CLAUDE.md` tells them to, as in 0098's runs.
 
 ## Fixed
+
+- **2027-01-01: a stall a click caused can be missing from every input's reply.** Found
+  while fixing a flaky `InputLogged` test: a button whose `clicked` blocks the main
+  thread for 400 ms, clicked with `input_click` on an idle machine, had no stall in the
+  click's "Logged:" in about 1 run in 15. The stall's event was there in `event_read`,
+  with `insideCalls` naming the `input_click`, but it was added a moment after the reply
+  was built: a stall's event comes on the detector's next tick, once the sampler has
+  named its stack samples. The next input's reply then leaves it out as a stall over
+  before that input began. So the agent is told of neither, unless it reads `stalls`. A
+  fix needs a design: the reply waits, a tick or two at most, for a stall still pending
+  when the input ends, or the next reply keeps a stall whose `insideCalls` names an
+  earlier input; designed in
+  [0189](design/0189-a-stall-in-the-reply-of-the-input-that-caused-it.md). Fixed in
+  "Wait in an input's reply for the stall it caused (0189)" (2027-01-01).
 
 - **2027-01-01: stress.js's "rounds don't get slower" fails when the machine's load
   changes during the run.** The pre-push hook stopped a push when the smoke test, run with

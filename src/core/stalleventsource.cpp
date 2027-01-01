@@ -382,6 +382,28 @@ std::optional<StallEventSourcePrivate::PendingStall> StallEventSourcePrivate::ta
     return p;
 }
 
+QList<StallEventSourcePrivate::OwedStall> StallEventSourcePrivate::owed() const
+{
+    QList<OwedStall> out;
+    const auto add = [&out, this](qint64 blockedMs, qint64 beganMs, qint64 endedMs) {
+        OwedStall o{ blockedMs, beganMs, endedMs, { } };
+        if (const auto inside = callRecords->during(beganMs, endedMs, blockedMs); !inside.isEmpty())
+            o.inside = Detail::MainThreadCalls::describe(inside, beganMs);
+        out << o;
+    };
+    for (const PendingStall &p : pending)
+        add(p.blockedMs, p.beganSteadyMs, p.endedSteadyMs);
+    // A block that ended while another timer was due first: the tick that sees it hasn't
+    // come yet (design 0189, D2).
+    const auto late = std::chrono::milliseconds(since.elapsed()) - kTick;
+    const auto reportAbove = sampler ? sampler->effectiveThreshold() : threshold;
+    if (timer.isActive() && late > reportAbove) {
+        const qint64 now = Detail::MainThreadCalls::nowMs();
+        add(late.count(), now - (late + kTick).count(), now);
+    }
+    return out;
+}
+
 StallEventSource::StallEventSource(std::chrono::milliseconds threshold, QObject *parent)
     : EventSource(QStringLiteral("stalls"),
                   QStringLiteral("times the main thread was blocked for more than %1 ms")

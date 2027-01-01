@@ -253,6 +253,7 @@ if(TARGET SondeWidgets AND TARGET SondeQuick)
         gui/test_inputchanges.cpp
         gui/test_stillwait.cpp
         gui/test_inputlogged.cpp
+        gui/test_inputstalls.cpp
         gui/test_handover.cpp
         gui/test_signaltrace.cpp
         gui/test_eventschemas.cpp

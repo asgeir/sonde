@@ -1882,11 +1882,13 @@ QString doneText(const QString &surface, const Planned &planned, const Delivery 
     return text + QStringLiteral(" in surface '%1':").arg(surface);
 }
 
-/// @brief The reply to a delivery of @p tool that finished: an error if the surface's input
-///        function threw on any of its events, starting with the first (design 0168).
-ToolResult reply(const QString &surface, const QString &thread, const Planned &planned,
-                 const Delivery &delivery, const InputEvents &events,
-                 const std::vector<InputEvent> &held, const std::vector<InputEvent> &pads)
+/// @brief The reply to a delivery of @p tool that finished, without what it logged: its
+///        text, and whether it is an error, as it is if the surface's input function threw on
+///        any of its events, starting with the first (design 0168).
+std::pair<QString, bool> reply(const QString &surface, const QString &thread,
+                               const Planned &planned, const Delivery &delivery,
+                               const std::vector<InputEvent> &held,
+                               const std::vector<InputEvent> &pads)
 {
     QStringList taken;
     QStringList refused;
@@ -1952,8 +1954,7 @@ ToolResult reply(const QString &surface, const QString &thread, const Planned &p
                                "hasn't pumped since the last event.")
                         .arg(thread);
     }
-    text += events.report().text;
-    return failed ? ToolResult::error(text) : ToolResult::text(text);
+    return { text, failed };
 }
 
 /// @brief What watchDelivery() does when it stops: @p forget what is held and @p unclaim the
@@ -2098,7 +2099,13 @@ void finishDelivery(const ToolCall &call, const DeliveredTo &to, const Planned &
         call.finish(ToolResult::error(*delivery.failed));
         return;
     }
-    call.finish(reply(to.surface, to.thread, plan, delivery, events, nowHeld, nowPads));
+    const std::pair<QString, bool> done =
+            reply(to.surface, to.thread, plan, delivery, nowHeld, nowPads);
+    // What it logged, once the event of a stall that ended meanwhile is in (design 0189).
+    events.whenNoStallOwed(call, [call, done, events] {
+        const QString text = done.first + events.report().text;
+        call.finish(done.second ? ToolResult::error(text) : ToolResult::text(text));
+    });
 }
 
 /// @brief What a delivery given up does with what is held on surface @p name of @p port: lets

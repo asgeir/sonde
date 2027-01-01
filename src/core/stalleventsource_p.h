@@ -77,6 +77,19 @@ public:
     /// @brief Stalls to report, in order: the first may wait for a sample still being named.
     QList<PendingStall> pending;
 
+    /// @brief A stall that has ended and whose event isn't written yet (design 0189): what
+    ///        is known of it before its samples are named.
+    struct OwedStall
+    {
+        qint64 blockedMs = 0; ///< How late the tick came, or has been so far.
+        qint64 beganSteadyMs = 0; ///< When it began, on MainThreadCalls' clock.
+        qint64 endedSteadyMs = 0; ///< When it ended, on the same clock.
+        QString inside; ///< "\nInside Sonde's ... call" lines, as the event will have them.
+    };
+    /// @brief The stalls this source owes an event for (design 0189, D2): those pending, and
+    ///        one whose late tick hasn't been handled yet. On the source's thread.
+    QList<OwedStall> owed() const;
+
     StallEventSource *q = nullptr; ///< The source.
     std::chrono::milliseconds threshold{ 1 }; ///< Smallest stall reported.
     std::chrono::milliseconds ongoingAfter{ 2000 }; ///< Report a stall while it lasts after this.

@@ -1624,18 +1624,21 @@ void Detail::finishWithChanges(const ToolCall &call, const ToolResult &result,
         return;
     }
     QTimer::singleShot(kInputSettleMs, call.context(), [call, result, before, events] {
-        const InputChanges::Report r = before.report();
-        const InputEvents::Report logged = events.report();
-        if (r.text.isEmpty() && logged.text.isEmpty()) {
-            call.finish(result);
-            return;
-        }
-        QJsonObject structured = result.structuredContent();
-        if (r.compared)
-            structured.insert(QStringLiteral("changes"), r.changes);
-        addLogged(&structured, logged);
-        call.finish(ToolResult::structured(structured)
-                            .setMessage(textOf(result) + r.text + logged.text));
+        // And for the event of a stall that ended meanwhile (design 0189).
+        events.whenNoStallOwed(call, [call, result, before, events] {
+            const InputChanges::Report r = before.report();
+            const InputEvents::Report logged = events.report();
+            if (r.text.isEmpty() && logged.text.isEmpty()) {
+                call.finish(result);
+                return;
+            }
+            QJsonObject structured = result.structuredContent();
+            if (r.compared)
+                structured.insert(QStringLiteral("changes"), r.changes);
+            addLogged(&structured, logged);
+            call.finish(ToolResult::structured(structured)
+                                .setMessage(textOf(result) + r.text + logged.text));
+        });
     });
 }
 

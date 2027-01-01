@@ -4,6 +4,9 @@
 /// @brief Private: what an input changed in its window (design 0130) and what it logged
 ///        (design 0131), for the input tools, object_invoke and object_set.
 
+#include "stalleventsource_p.h"
+
+#include <sonde/server.h>
 #include <sonde/sonde_core_export.h>
 #include <sonde/types.h>
 
@@ -37,6 +40,11 @@ constexpr int kInputChangeLines = 10;
 /// @brief How long object_invoke and object_set wait before comparing, as the input tools'
 ///        default settleMs.
 constexpr int kInputSettleMs = 100;
+/// @brief Longest a reply waits, past its settle time, for the event of a stall that ended
+///        during it: two of the stalls source's ticks (design 0189, D3).
+constexpr int kStallWaitMs = 200;
+/// @brief How often a reply checks whether a stall's event is still owed (design 0189).
+constexpr int kStallPollMs = 16;
 
 /// @brief What the objects under some roots were before an input, to say afterwards what it
 ///        changed (design 0130). Copied cheaply: the record is shared.
@@ -115,12 +123,31 @@ public:
 
     /// @brief The events since the record, `focus` left out (the reply gives focus): up
     ///        to kInputEventLines, warnings and errors first, those of steady categories
-    ///        counted, not listed.
+    ///        counted, not listed. Then a line for each stall that ended since the record
+    ///        and whose event is still to come (design 0189, D4). On the server's thread.
     Report report() const;
 
+    /// @brief Whether a stall that ended since the record is still to get its event
+    ///        (design 0189, D2). On the server's thread.
+    bool stallOwed() const;
+    /// @brief Calls @p done once no stall is owed, polling every kStallPollMs, or once
+    ///        kStallWaitMs have passed (design 0189); at once if none is owed. Nothing runs
+    ///        if @p call ends first. On the server's thread.
+    void whenNoStallOwed(const ToolCall &call, std::function<void()> done) const;
+
+    /// @brief Tests only: whether replies wait for a stall still owed; on by default.
+    static void setStallWaitForTests(bool on);
+    /// @brief Whether replies wait for a stall still owed (setStallWaitForTests()).
+    static bool stallWaitOn();
+
 private:
+    /// @brief The stalls owed that ended since the record.
+    QList<StallEventSourcePrivate::OwedStall> owedSince() const;
+
     std::shared_ptr<const EventBuffer> m_buffer; ///< The server's buffer, or null.
+    QPointer<Server> m_server; ///< The server, for the stalls it is owed.
     quint64 m_since = 0; ///< The newest sequence at the record.
+    qint64 m_beganSteadyMs = 0; ///< When the record was made, on MainThreadCalls' clock.
     QDateTime m_began; ///< When the record was made.
     QSet<std::pair<QString, QString>> m_steady; ///< (source, category) logging before.
 };
