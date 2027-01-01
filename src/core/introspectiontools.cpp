@@ -1682,6 +1682,10 @@ ToolResult invokeWith(QObject *o, const QMetaMethod &m, const QList<QVariant> &v
     const QString signature = QString::fromLatin1(m.methodSignature());
     if (!invoked)
         return ToolResult::error(QStringLiteral("Invoking %1 failed").arg(signature));
+    // A method returning QVariant filled a variant holding a variant: the value is the one
+    // inside, not the variant's debug text.
+    if (ret.metaType() == QMetaType::fromType<QVariant>())
+        ret = get<QVariant>(std::move(ret));
     return invokedReply(QStringLiteral("Invoked %1").arg(signature), ret, keeping, timed, ms);
 }
 

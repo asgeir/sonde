@@ -174,6 +174,9 @@ public:
         return list;
     }
 
+    /// @brief Invokable returning @p value as a variant, as inputMethodQuery() does.
+    Q_INVOKABLE QVariant echo(const QString &value) const { return value; }
+
     /// @brief Invokable taking any value: its type and text, e.g. "QString:a".
     Q_INVOKABLE QString typed(const QVariant &value) const
     {
