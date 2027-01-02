@@ -7,7 +7,7 @@
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-13 |
 | **Updates** | [0059](0059-objects-on-worker-threads.md) (objects on worker threads) |
-| **Updated by** | [0102](0102-what-the-non-qt-api-lacks.md) (thread ports), [0165](0165-a-stand-ins-own-values.md) (a stand-in's own values), [0174](0174-a-port-request-that-takes-its-time.md) (how long a port's request may take) |
+| **Updated by** | [0102](0102-what-the-non-qt-api-lacks.md) (thread ports), [0165](0165-a-stand-ins-own-values.md) (a stand-in's own values), [0174](0174-a-port-request-that-takes-its-time.md) (how long a port's request may take), [0201](0201-signals-of-a-port-object.md) (signals of a port object) |
 | **Related** | [0057](0057-a-pipeline-with-worker-threads.md) (question 7) and [its field test](../field-tests/stream-player.md), [0052](0052-objects-that-arent-qobjects.md) (stand-ins), [0061](0061-stalls-while-they-last-and-every-thread.md) (every thread's stack) |
 
 ## Summary

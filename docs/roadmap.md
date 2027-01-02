@@ -18,6 +18,10 @@ is the order of work; the maintainer decides it.
 
 ## Next
 
+- **Signals of a port object**
+  ([0201](design/0201-signals-of-a-port-object.md)): declared on `PortObject`, emitted
+  from any thread, watched with `signal_watch`; a port method answered before it finished
+  reports its result as `finished`.
 - **The tour with an agent as the user, phase 2**
   ([0076](design/0076-the-tour-with-an-agent-as-the-user.md)): new runs, now
   that a run has [a report](../tests/tour-run/README.md#the-report). What the first runs
@@ -45,6 +49,20 @@ is the order of work; the maintainer decides it.
   misses it ([rough edges](rough-edges.md#fixed), closed on 2026-12-28).
 - **1.16.0's known issues** ([changelog](../CHANGELOG.md#known-issues)): ids on a 32-bit
   build, and a failed bridge answering a JSON-RPC batch one request at a time.
+- **Port objects, what is left** (from
+  [0102](design/0102-what-the-non-qt-api-lacks.md#not-in-this-design) and
+  [0192](design/0192-what-a-ports-values-and-methods-can-say.md#open-questions)), each
+  waiting for a case:
+  - **A port pumped from any thread of a pool,** such as an `asio::io_context` run by
+    several threads, or a strand: `pump()` is for the thread that made the port today. The
+    gRPC helper (`sonde/grpc.h`) is built on a port, and gRPC servers run thread pools,
+    so this may come first. A question about [0062](design/0062-threads-without-an-event-loop.md)'s
+    guarantees, for a design of its own.
+  - **Kinds for settable values,** as method arguments have (0192): once agents set values
+    of the wrong kind.
+  - **Children of a port object,** a tree deeper than rows.
+  - **Rows on a `Snapshot`**, for a thread that must never wait.
+  - **A C API** over the header, after 2.0's map of the tools.
 - **Smoke sections in parallel** within each run: most have ports and socket names of their
   own, so it could roughly halve the smoke test, at the cost of more load on CI's runners
   and output kept per section. It needs a decision of its own
