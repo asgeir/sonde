@@ -772,10 +772,13 @@ Detail::InputEvents::Report Detail::InputEvents::report() const
     }
     if (r.logged == 0)
         return r;
-    // Warnings and errors first, then in order (0131, D2).
-    std::stable_sort(listed.begin(), listed.end(), [](const Event &a, const Event &b) {
+    // Warnings and errors first, then in order (0131, D2); said when it moved one, as the
+    // numbers are then out of order (tour run 17).
+    const auto warningsFirst = [](const Event &a, const Event &b) {
         return (a.level >= LogLevel::Warning) > (b.level >= LogLevel::Warning);
-    });
+    };
+    const bool moved = !std::is_sorted(listed.begin(), listed.end(), warningsFirst);
+    std::stable_sort(listed.begin(), listed.end(), warningsFirst);
     QStringList lines;
     for (const Event &e : listed.mid(0, kInputEventLines))
         lines << shortLine(e);
@@ -790,7 +793,9 @@ Detail::InputEvents::Report Detail::InputEvents::report() const
                          .arg(m_since);
     }
     lines << owedLines;
-    r.text = QStringLiteral("\nLogged:\n  ") + lines.join(QStringLiteral("\n  "));
+    r.text = (moved ? QStringLiteral("\nLogged, warnings first:\n  ")
+                    : QStringLiteral("\nLogged:\n  "))
+            + lines.join(QStringLiteral("\n  "));
     return r;
 }
 

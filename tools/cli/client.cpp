@@ -259,6 +259,14 @@ bool shownByInvoke(const QString &key, const QJsonValue &value, const QString &m
             && !message.contains(QLatin1StringView(" characters of JSON, in value"));
 }
 
+/// @brief Whether @p message has an input's "Logged:" block (design 0131), which says "warnings
+///        first" when it moved one (tour run 17).
+bool hasLoggedBlock(const QString &message)
+{
+    return message.contains(QLatin1StringView("\nLogged:\n"))
+            || message.contains(QLatin1StringView("\nLogged, warnings first:\n"));
+}
+
 } // namespace
 
 QJsonObject fieldsToPrint(QJsonObject fields)
@@ -297,7 +305,7 @@ QJsonObject fieldsToPrint(QJsonObject fields)
                          || message.contains(QLatin1StringView("\nNothing else changed in "))))
                     || ((it.key() == QLatin1StringView("logged")
                          || it.key() == QLatin1StringView("sinceSequence"))
-                        && message.contains(QLatin1StringView("\nLogged:\n"))));
+                        && hasLoggedBlock(message)));
         const bool invoked = shownByInvoke(it.key(), value, message);
         // The input a state_wait for "still" received, which its "Received:" block lists (0179).
         const bool received = (it.key() == QLatin1StringView("received")

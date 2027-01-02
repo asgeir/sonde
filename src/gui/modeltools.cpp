@@ -247,7 +247,8 @@ QList<int> selectRows(const QAbstractItemModel *model, const QJsonObject &args,
                       const QModelIndex &parent, int columns, bool *more)
 {
     const int rowCount = model->rowCount(parent);
-    const int limit = qBound(1, args.value(QStringLiteral("rows")).toInt(Detail::kDefaultRows),
+    // rows: 0 reads none, for the count and the headers (tour run 17: it read one).
+    const int limit = qBound(0, args.value(QStringLiteral("rows")).toInt(Detail::kDefaultRows),
                              Detail::kMaxRows);
     const QString findText = args.value(QStringLiteral("find")).toString();
     QList<int> rows;

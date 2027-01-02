@@ -234,6 +234,13 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
         { QStringLiteral("sinceSequence"), 4 },
     };
     EXPECT_TRUE(fieldsToPrint(logged).isEmpty());
+    // And when a warning was moved first (tour run 17).
+    QJsonObject warningFirst = logged;
+    warningFirst.insert(QStringLiteral("$message"),
+                        QStringLiteral("Clicked at (1, 2).\nNothing changed in the window.\n"
+                                       "Logged, warnings first:\n  #6 12:00:00.000 warning "
+                                       "log[a]: c\n  #5 12:00:00.000 info log[a]: b"));
+    EXPECT_TRUE(fieldsToPrint(warningFirst).isEmpty());
     const QJsonObject read{
         { QStringLiteral("$message"), QStringLiteral("1 event(s)") },
         { QStringLiteral("sinceSequence"), 4 },

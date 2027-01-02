@@ -153,7 +153,8 @@ combo box that shows one; a model of another kind, such as a KDE
   ([0161](https://github.com/asgeir/sonde/blob/v1.34.0/docs/design/0161-a-compact-model-read.md)). The row keeps its `row`, `centre`,
   `selected` and the rest. It reads display only, so it doesn't go with `roles`. Each
   cell is a string: a number as it reads, `"42"`.
-- 50 rows by default. Page with `row` and `rows` (at most 500), or use
+- 50 rows by default. Page with `row` and `rows` (at most 500; `rows: 0` gives only
+  the count and the headers), or use
   `find: "text"` to get only the rows that contain it in some column.
 - `columns: ["Info", 0]` reads only those columns, by header text or
   number. `find` still looks in every column.

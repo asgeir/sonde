@@ -299,7 +299,8 @@ std::optional<QList<int>> chooseColumns(const std::function<QString(int)> &heade
 
 std::optional<PickedRows> pickTableRows(const QJsonObject &args, const FetchTableRows &fetch)
 {
-    const int limit = qBound(1, args.value(QStringLiteral("rows")).toInt(kDefaultRows), kMaxRows);
+    // rows: 0 reads none, for the count and the headers, as model_read's model does.
+    const int limit = qBound(0, args.value(QStringLiteral("rows")).toInt(kDefaultRows), kMaxRows);
     const QString findText = args.value(QStringLiteral("find")).toString();
     if (findText.isEmpty()) {
         const int first = qMax(0, args.value(QStringLiteral("row")).toInt(0));

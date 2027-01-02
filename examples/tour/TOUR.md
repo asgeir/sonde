@@ -45,7 +45,10 @@ instead, and leave this file aside.
   the user to look at them; tell them what the answers say they showed.
 - **Say what you will change before you change it:** the application is the user's while the
   tour lasts, above all what they set themselves in a turn. A sentence before the call is
-  enough; if they have asked you to ask first, ask.
+  enough, in the same message, before the calls; if they have asked you to ask first, ask.
+  Removing an item, even one of yours, needs its sentence: say which, and that it is yours.
+  Chapters 8 and 9 press "Process all", which changes the state of every item, the user's
+  too, and can't be undone: ask before it.
 - **At each of the user's turns, remind them of the keyboard:** it stays with the
   application once they have clicked there, so they should click the terminal before they
   type to you again.
@@ -134,7 +137,8 @@ clicked, rather than give a number they will compare with the screen.
 - `model_locate {"object": "itemsTable", "row": R, "column": 0, "scroll": true}`, with the
   row `model_read` gave
 - `input_click` at the point `model_locate` gave, then `input_click {"object":
-  "removeButton"}`
+  "removeButton"}`: first say that this removes Tamarind, which is yours. If the user has
+  asked only to see it, show it, and ask before removing it
 - `model_read {"object": "itemsTable", "find": "Tamarind"}` again
 
 **Point out:**
@@ -195,8 +199,9 @@ clicked, rather than give a number they will compare with the screen.
 - `window_resize {"width": 900, "height": 560}`, and `layout_overflow` again
 
 **Point out:**
-- `layout_explain` says what sets the row's size: the form layout and its policy. It has
-  no size hint of its own, which Qt gives as -1.
+- `layout_explain` says what sets the row's size: its height is held at the minimum set
+  on the widget itself (`setMinimumHeight(26)` in the source), not by the form layout. It
+  has no size hint of its own, which Qt gives as -1.
 - Narrow, the last tag is cut off: `layout_overflow` names it, says by how much, and
   which parent clips it. The tags are placed by hand, not by a layout, which is the
   cause.
@@ -213,7 +218,7 @@ clicked, rather than give a number they will compare with the screen.
 **Calls:**
 - `event_read {"limit": 0}`, for the `lastSequence`: no events, only where the buffer is
 - Empty the name field (`input_click {"object": "nameEdit"}`, `input_keys {"keys":
-  "Ctrl+A"}`, `input_keys {"keys": "Delete"}`), then `input_click {"object": "addButton"}`
+  "Ctrl+A"}`, `input_keys {"keys": "Backspace"}`; not `Delete`, which is also Remove's shortcut), then `input_click {"object": "addButton"}`
 - `event_wait {"minLevel": "warning", "sinceSequence": N, "timeoutMs": 2000}`
 - `event_read {"sources": ["log"], "sinceSequence": N}`
 - `input_keys {"keys": "Ctrl+I"}`, which opens the summary, then `input_text {"object":
@@ -300,6 +305,12 @@ own.
 - `ui_close {"window": W}`, with the window `ui_open` gave, in a later turn, once the user
   says that they saw it climb. If they didn't, offer to do it again, as below
 
+If the user doesn't want "Process all", chart `items.count` instead: `ui_open` with
+`"series": ["items.count"]`, end your turn to ask the user to watch it, as above, then add
+three items of your own, one at a time (chapter 2), and say that the chart stepped up by
+one for each, as `model_read` confirms. Remove them afterwards, saying that they are
+yours.
+
 If chapter 9 came first, every item is processed already, and the button says "Nothing new to
 process": before the click, add some, by typing names with a line break after each into
 `nameEdit`. The chart keeps the last ten seconds.
@@ -377,7 +388,8 @@ until the freeze ends: Qt keeps them, and the window answers them then. Then:
 **Shows:** the same calls in a script, which checks the result and exits with a status:
 for a bug report, CI, or `git bisect`.
 
-**Calls:** write a short script in this folder, say `add.js` (remove it afterwards):
+**Calls:** say that you will write a short script in this folder, add Damson with it, and
+remove the script afterwards; ask if the user hasn't agreed to changes. Say `add.js`:
 
 ```js
 input_text({ object: "nameEdit", text: "Damson\n" });
@@ -390,7 +402,7 @@ and run it: `../../build/sonde run add.js`, then `echo $?`.
 **Point out:**
 - Each tool is a function of the same name. `check` fails the script, with exit status
   4, when what it is given is false. To show it, change the script in this folder to look
-  for a name that isn't there, and run it again: `sonde run` may not see a script outside
+  for a name that isn't there, without the `input_text` line, so it adds nothing, and run it again: `sonde run` may not see a script outside
   this folder, as when it runs in a container.
 - This script runs against the window as it is now. One for a bug report or CI begins
   with `start()`, which, as `sonde start` does, first stops the instance that is
