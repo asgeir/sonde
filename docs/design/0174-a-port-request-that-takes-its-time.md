@@ -7,6 +7,7 @@
 | **Created** | 2026-12-29 |
 | **Updated** | 2026-12-29 |
 | **Updates** | [0062](0062-threads-without-an-event-loop.md) (how long a port's request may take) |
+| **Updated by** | [0201](0201-signals-of-a-port-object.md) (D3, a late result) |
 | **Related** | [0058](0058-a-call-that-blocks-the-main-thread.md) (the same question on the main thread), [0102](0102-what-the-non-qt-api-lacks.md) (port methods), [rough edges](../rough-edges.md) |
 
 ## Summary
