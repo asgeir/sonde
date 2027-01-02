@@ -1214,6 +1214,8 @@ Releases are made from `master`, once its CI is green:
      `templates/skills/sonde/SKILL.md` and `version` in
      `plugins/sonde/.claude-plugin/plugin.json`, then
      `python3 tests/check_skill.py --update` (it checks they agree);
+   - the skill's references, which link to the version's guides:
+     `python3 tools/skill_references.py`;
    - the changelog's "Unreleased" heading changed to "X.Y.Z (date)";
    - the versions in the README's, [using.md](using.md)'s and
      [for-agents.md](for-agents.md)'s `find_package(Sonde X.Y ...)` and
