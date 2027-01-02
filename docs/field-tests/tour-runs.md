@@ -648,6 +648,58 @@ Reported again, and left as they are: the stall replies' size (`app_status` 10 k
 size hints in an input's `Changed:`. The user missed what lasts a second or two, the
 Summary dialog and the status messages; the guide said they may go by fast.
 
+## Run 17: Sonde 1.34.0
+
+On 2 January 2027, on master after "Release 1.34.0" (2027-01-02), with the default models.
+The user stopped it after chapter 10, in 14 exchanges and 9.0 minutes, for $0.86 + $0.13.
+It gave nine chapters: chapters 8 and 11 were never given, so the planted bug wasn't
+planted. Sonde answered every call but one that reached it: the guide once called
+`window_screenshot` without Claude Code's `mcp__sonde-tour__` prefix, and Claude Code
+refused it before it reached Sonde.
+
+What 1.34.0 changed:
+- **No input reply was cut.** Its 22 input replies were at most 1.4 kB, and none ended
+  "(N more)"; four ended with the count of objects that moved or changed size
+  ([0199](../design/0199-geometry-out-of-an-inputs-changes.md)). In run 16, 10 of 34 were
+  cut and the longest was 1.7 kB. Neither agent reported them, where run 16's did.
+
+Why two chapters were lost, checked in the transcripts:
+- **Chapter 3 removed an item with no word first.** The user had asked to see Tamarind,
+  then go on to chapter 3, and the guide made the chapter's calls, Remove among them, with
+  no sentence before them, against `TOUR.md`'s "say what you will change before you change
+  it". Tamarind was the guide's own item, but the user took it for theirs and asked for it
+  back.
+- **From then on the user refused changes.** Chapters 8 and 9 both need "Process all",
+  which changes every item; the guide asked, the user said no, and chapter 8 was skipped
+  and chapter 9 took its `app_freeze` route. The user then skipped chapter 11 because it
+  removes an item, though the guide offered to remove only one it added itself.
+
+What else it found, checked:
+- **Chapter 5's note is out of date.** `layout_explain` said `tagsRow` is "held at its
+  minimum height (26), set on the widget", which is right: the tour calls
+  `setMinimumHeight(26)`. `TOUR.md` still says the form layout and its policy set it,
+  from before "Rank a minimumSizeHint with the size hints, and say what set a held limit".
+- **Chapter 6's `Delete` is also Remove's shortcut** (`QKeySequence::Delete`). It cleared
+  the name field only because the field had the keyboard focus.
+- **Chapter 10 writes and removes a file in the user's folder** without asking, and its
+  variant that looks for a missing name would add a second Damson if the typing line
+  stayed.
+- **`model_read` with `rows: 0` read one row.** The schema gives `rows` no minimum, and
+  the tool reads at least one; the guide used it to count rows.
+- **`input_drag` on the slider** said why no QDrag started, though the slider moved as
+  asked, and its `buttonHeld: true`, which means the moves were made with the button
+  held, read to the guide as a button still held.
+- **An input's "Logged:" put the warning first**, as 0131 decided, with nothing to say so:
+  the guide reported the lines out of order.
+- **The report counted the application's start as the terminal losing the keyboard.** A
+  window manager activates a new window, as run 5 noted; `run.py` knows it, and the report
+  still says **no**.
+
+Reported again, and left as they are: the stall replies' size (7 kB for an
+`event_wait` on `stalls`, mostly other threads' stacks and the modules). The user didn't
+see the four-second freeze, the Summary dialog or the status messages, and asked for a
+longer freeze.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,
