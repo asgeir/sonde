@@ -140,7 +140,17 @@ TEST_F(InputStalls, AStallStillOwedAfterTheWaitIsSaidToBeComing)
     Sonde::Detail::StackSampler::setSampleNamingDelayForTests(1500ms);
     const auto restore =
             qScopeGuard([] { Sonde::Detail::StackSampler::setSampleNamingDelayForTests(0ms); });
-    onPress([] { QThread::msleep(kBlockMs); });
+    // Blocked until the sampler begins its sample, not for a fixed time: its first is due
+    // 350 ms after the last tick, 50 to 150 ms before a 400 ms block ends, and a sampler
+    // thread that wakes later than that on a loaded machine took none, so had none to name.
+    onPress([] {
+        const quint64 captures = Sonde::Detail::StackSampler::capturesBegunForTests();
+        QThread::msleep(kBlockMs);
+        for (int i = 0;
+             i < 1000 && Sonde::Detail::StackSampler::capturesBegunForTests() == captures; ++i) {
+            QThread::msleep(10);
+        }
+    });
     const quint64 polls = Sonde::Detail::InputEvents::stallWaitPolls();
     const QJsonObject r = click();
     const QString message = messageOf(r);

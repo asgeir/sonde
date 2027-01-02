@@ -150,6 +150,9 @@ public:
     /// @brief Tests: how long naming a sample of the watched thread waits first, so a stall
     ///        can end while its sample is named (design 0189). Zero, the default, for none.
     SONDE_CORE_EXPORT static void setSampleNamingDelayForTests(std::chrono::milliseconds delay);
+    /// @brief Tests: how many samples of a watched thread the samplers have begun, in this
+    ///        process, so a test's stall can last until one is, however late the sampler runs.
+    SONDE_CORE_EXPORT static quint64 capturesBegunForTests();
 
 private:
     /// @brief The sampler thread.
