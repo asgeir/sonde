@@ -5,6 +5,7 @@
 
 #include "inputchanges_p.h"
 #include "server_p.h"
+#include "stackcapture_p.h"
 #include "stalleventsource_p.h"
 #include "threadcheck_p.h"
 
@@ -108,6 +109,20 @@ bool &inRecord()
     return flag;
 }
 
+/// @brief @p e as a reply gives it: a stall's idle threads without their frames, unless
+///        @p stacks asks for them all (design 0200).
+Event shownWith(const Event &e, EventStacks stacks)
+{
+    if (stacks == EventStacks::Full || e.source != QLatin1StringView("stalls")
+        || !e.data.contains(QStringLiteral("threads"))) {
+        return e;
+    }
+    Event shown = e;
+    shown.data.insert(QStringLiteral("threads"),
+                      Detail::withoutIdleFrames(e.data.value(QStringLiteral("threads")).toArray()));
+    return shown;
+}
+
 } // namespace
 
 QList<Event> EventBuffer::queryLocked(const EventFilter &filter, int limit, bool newest) const
@@ -119,8 +134,9 @@ QList<Event> EventBuffer::queryLocked(const EventFilter &filter, int limit, bool
              ++it, ++stack) {
             if (filter.matches(*it)) {
                 out.prepend(filter.stacks != EventStacks::None && *stack
-                                    ? (*stack)->addedTo(*it, filter.stacks == EventStacks::Full)
-                                    : *it);
+                                    ? (*stack)->addedTo(shownWith(*it, filter.stacks),
+                                                        filter.stacks == EventStacks::Full)
+                                    : shownWith(*it, filter.stacks));
             }
         }
     } else {
@@ -129,8 +145,9 @@ QList<Event> EventBuffer::queryLocked(const EventFilter &filter, int limit, bool
              ++it, ++stack) {
             if (filter.matches(*it)) {
                 out.append(filter.stacks != EventStacks::None && *stack
-                                   ? (*stack)->addedTo(*it, filter.stacks == EventStacks::Full)
-                                   : *it);
+                                   ? (*stack)->addedTo(shownWith(*it, filter.stacks),
+                                                       filter.stacks == EventStacks::Full)
+                                   : shownWith(*it, filter.stacks));
             }
         }
     }
@@ -160,7 +177,7 @@ EventBuffer::Scan EventBuffer::scan(const EventFilter &filter, int limit,
             out.hasMore = true;
             break;
         } else if (match) {
-            out.events.append(e);
+            out.events.append(shownWith(e, f.stacks));
         }
         out.cursor = e.sequence;
     }

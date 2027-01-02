@@ -102,6 +102,11 @@ QJsonArray briefStalls(const QList<Event> &stalls, bool withStacks)
             for (const auto *key : { "samples", "modules", "threads" })
                 brief.data.remove(QLatin1StringView(key));
         }
+        if (brief.data.contains(QStringLiteral("threads"))) {
+            brief.data.insert(QStringLiteral("threads"),
+                              Detail::withoutIdleFrames(
+                                      brief.data.value(QStringLiteral("threads")).toArray()));
+        }
         listed.append(brief.toJson());
     }
     return listed;
@@ -247,7 +252,7 @@ ToolResult ServerPrivate::appStatus() const
                                        { QStringLiteral("max"), poolMax } } } };
     if (frozen)
         fields.insert(QStringLiteral("cause"), Detail::freezeCause());
-    describeStackSampling(text, fields);
+    describeStackSampling(text, fields, false);
     fields.insert(QStringLiteral("recentStalls"),
                   briefStalls(stalls, !fields.contains(QStringLiteral("currentStall"))));
     return ToolResult::structured(fields).setMessage(text);
@@ -338,7 +343,8 @@ ServerPrivate::stackSamplers() const
     return { samplers, samplingNote };
 }
 
-void ServerPrivate::describeStackSampling(QString &text, QJsonObject &fields) const
+void ServerPrivate::describeStackSampling(QString &text, QJsonObject &fields,
+                                          bool stacksInText) const
 {
     auto [running, note] = stackSamplers();
     if (const QString stopped = Detail::StackCapture::stopped(); !stopped.isEmpty()) {
@@ -362,17 +368,35 @@ void ServerPrivate::describeStackSampling(QString &text, QJsonObject &fields) co
         const Detail::StackSampler::Stall stall = sampler->currentStall();
         if (stall.isEmpty())
             continue;
-        text += QStringLiteral("\nWhere the main thread is now, %1 stack sample(s):\n")
-                        .arg(stall.sampleCount())
-                + Detail::formatSamples(stall.samples, stall.modules);
         QJsonObject current{ { QStringLiteral("samples"), stall.samples },
                              { QStringLiteral("modules"), stall.modules } };
+        if (stacksInText) {
+            text += QStringLiteral("\nWhere the main thread is now, %1 stack sample(s):\n")
+                            .arg(stall.sampleCount())
+                    + Detail::formatSamples(stall.samples, stall.modules);
+        } else {
+            // One line; the stacks are in the data, and in the event (design 0200).
+            const QJsonArray latest = stall.samples.isEmpty()
+                    ? QJsonArray()
+                    : stall.samples.last().toObject().value(QStringLiteral("frames")).toArray();
+            const QString where = Detail::whereIn(latest, stall.modules);
+            text += QStringLiteral("\nWhere the main thread is now%1: %2 stack sample(s)%3 in "
+                                   "currentStall; event_wait {\"sources\": [\"stalls\"]} "
+                                   "gives them as text.")
+                            .arg(where.isEmpty() ? QString() : QStringLiteral(", ") + where)
+                            .arg(stall.sampleCount())
+                            .arg(stall.threads.isEmpty()
+                                         ? QString()
+                                         : QStringLiteral(" and the other threads"));
+        }
         if (!stall.threads.isEmpty()) {
             // Taken once, when the stall was reported while it lasted (design 0061).
-            text += QStringLiteral("\nOther threads, at %1 s:\n")
-                            .arg(static_cast<double>(stall.reportedAtMs) / 1000.0, 0, 'f', 1)
-                    + Detail::formatThreads(stall.threads, stall.modules);
-            current.insert(QStringLiteral("threads"), stall.threads);
+            if (stacksInText) {
+                text += QStringLiteral("\nOther threads, at %1 s:\n")
+                                .arg(static_cast<double>(stall.reportedAtMs) / 1000.0, 0, 'f', 1)
+                        + Detail::formatThreads(stall.threads, stall.modules);
+            }
+            current.insert(QStringLiteral("threads"), Detail::withoutIdleFrames(stall.threads));
         }
         fields.insert(QStringLiteral("currentStall"), current);
         break;
@@ -453,7 +477,7 @@ ServerPrivate::blockedCallAnswer(const QString &what, qint64 startedMsAgo, bool 
     QJsonObject fields{ { QStringLiteral("blockedMs"), blocked },
                         { QStringLiteral("startedMsAgo"), startedMsAgo },
                         { QStringLiteral("blockedInside"), inside } };
-    describeStackSampling(text, fields);
+    describeStackSampling(text, fields, true);
     return { text, fields };
 }
 

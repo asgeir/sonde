@@ -288,7 +288,10 @@ QJsonArray StackSampler::nameOtherThreads(CapturedThreads &captured, QJsonArray 
         }
         QJsonArray frames = namer.frames(stack);
         mergeModules(modules, namer.modules(), frames);
-        if (const QString idle = idleIn(frames); !idle.isEmpty())
+        QString idle = idleIn(frames);
+        if (idle.isEmpty() && waitsInLibraries(frames, modules))
+            idle = QStringLiteral("waiting"); // design 0200
+        if (!idle.isEmpty())
             thread.insert(QStringLiteral("idle"), idle);
         thread.insert(QStringLiteral("frames"),
                       foldLibraryFrames(frames, modules, TopFrames::WhereAndCalled));

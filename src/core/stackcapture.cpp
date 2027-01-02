@@ -3033,6 +3033,99 @@ QString idleIn(const QJsonArray &frames)
     return allC ? QStringLiteral("system") : QString();
 }
 
+namespace {
+
+/// @brief Whether @p name, a frame's function, is a call that blocks until something happens:
+///        a wait for a condition, a lock, a file descriptor, a message or a timer.
+bool blockingCall(const QString &name)
+{
+    static const QStringList qt{ QStringLiteral("QWaitCondition::"), QStringLiteral("QSemaphore::"),
+                                 QStringLiteral("QtLinuxFutex::"),
+                                 QStringLiteral("QBasicMutex::lockInternal"),
+                                 QStringLiteral("QEventDispatcher") };
+    static const QStringList system{
+        // POSIX and Linux
+        QStringLiteral("poll"), QStringLiteral("ppoll"), QStringLiteral("__poll"),
+        QStringLiteral("select"), QStringLiteral("pselect"), QStringLiteral("epoll_wait"),
+        QStringLiteral("epoll_pwait"), QStringLiteral("pthread_cond_wait"),
+        QStringLiteral("pthread_cond_timedwait"), QStringLiteral("pthread_cond_clockwait"),
+        QStringLiteral("sem_wait"), QStringLiteral("sem_timedwait"), QStringLiteral("syscall"),
+        QStringLiteral("nanosleep"), QStringLiteral("clock_nanosleep"), QStringLiteral("read"),
+        QStringLiteral("recv"), QStringLiteral("recvmsg"), QStringLiteral("accept"),
+        QStringLiteral("accept4"),
+        // macOS
+        QStringLiteral("__psynch_cvwait"), QStringLiteral("__psynch_mutexwait"),
+        QStringLiteral("__semwait_signal"), QStringLiteral("__select"), QStringLiteral("kevent"),
+        QStringLiteral("kevent64"), QStringLiteral("mach_msg"), QStringLiteral("mach_msg_trap"),
+        QStringLiteral("mach_msg2_trap"), QStringLiteral("mach_msg_overwrite"),
+        // Windows
+        QStringLiteral("WaitForSingleObject"), QStringLiteral("WaitForSingleObjectEx"),
+        QStringLiteral("WaitForMultipleObjects"), QStringLiteral("WaitForMultipleObjectsEx"),
+        QStringLiteral("MsgWaitForMultipleObjectsEx"), QStringLiteral("SleepConditionVariableSRW"),
+        QStringLiteral("SleepConditionVariableCS"), QStringLiteral("SleepEx"),
+        QStringLiteral("GetQueuedCompletionStatus"), QStringLiteral("GetQueuedCompletionStatusEx"),
+        QStringLiteral("NtWaitForSingleObject"), QStringLiteral("NtWaitForMultipleObjects"),
+        QStringLiteral("NtWaitForAlertByThreadId"), QStringLiteral("NtRemoveIoCompletion"),
+        QStringLiteral("NtDelayExecution")
+    };
+    return system.contains(name)
+            || std::any_of(qt.begin(), qt.end(),
+                           [&name](const QString &prefix) { return name.startsWith(prefix); });
+}
+
+} // namespace
+
+bool waitsInLibraries(const QJsonArray &frames, const QJsonArray &modules)
+{
+    const auto named = std::find_if(frames.begin(), frames.end(), [](const auto &f) {
+        return !f.toObject().value(QStringLiteral("name")).toString().isEmpty();
+    });
+    if (named == frames.end()
+        || !blockingCall((*named).toObject().value(QStringLiteral("name")).toString())) {
+        return false;
+    }
+    // A frame of the application's own code, or in no module known, may hold what the main
+    // thread waits for: such a thread keeps its frames. Qt's and Sonde's code linked into the
+    // application is told by its name, as when library frames are folded.
+    return std::all_of(frames.begin(), frames.end(), [&modules](const auto &f) {
+        const QJsonValue index = f.toObject().value(QStringLiteral("module"));
+        if (!index.isDouble() || index.toInt() < 0 || index.toInt() >= modules.size())
+            return false;
+        const QJsonObject module = modules.at(index.toInt()).toObject();
+        return isLibraryFrame(f.toObject(), module) || isQtPlugin(module);
+    });
+}
+
+QString whereIn(const QJsonArray &frames, const QJsonArray &modules)
+{
+    QString top;
+    for (const auto &v : frames) {
+        const QJsonObject frame = v.toObject();
+        if (frame.value(QStringLiteral("name")).toString().isEmpty())
+            continue;
+        const int index = frame.value(QStringLiteral("module")).toInt(-1);
+        const QJsonObject module =
+                index >= 0 && index < modules.size() ? modules.at(index).toObject() : QJsonObject();
+        if (!module.isEmpty() && !isLibraryFrame(frame, module) && !isQtPlugin(module))
+            return frameLine(frame, modules);
+        if (top.isEmpty())
+            top = frameLine(frame, modules);
+    }
+    return top;
+}
+
+QJsonArray withoutIdleFrames(const QJsonArray &threads)
+{
+    QJsonArray out;
+    for (const auto &v : threads) {
+        QJsonObject thread = v.toObject();
+        if (thread.contains(QStringLiteral("idle")))
+            thread.remove(QStringLiteral("frames"));
+        out.append(thread);
+    }
+    return out;
+}
+
 SampleKind sampleKind(const QJsonArray &frames)
 {
     const QString idle = idleIn(frames);
@@ -3076,14 +3169,17 @@ QString formatThreads(const QJsonArray &threads, const QJsonArray &modules, int 
     }
     for (auto it = idle.cbegin(); it != idle.cend(); ++it) {
         QString where = QStringLiteral("of the system's own");
+        QString names = it.value().join(QStringLiteral(", "));
         if (it.key() == QLatin1String("event loop")) {
             where = QStringLiteral("idle in their event loop");
         } else if (it.key() == QLatin1String("thread pool")) {
             where = QStringLiteral("idle in a thread pool");
+        } else if (it.key() == QLatin1String("waiting")) {
+            where = QStringLiteral("waiting in Qt's or the system's code, none in the "
+                                   "application's");
+            names = foldedNames(it.value());
         }
-        lines << QStringLiteral("  %1 thread(s) %2: %3")
-                         .arg(it.value().size())
-                         .arg(where, it.value().join(QStringLiteral(", ")));
+        lines << QStringLiteral("  %1 thread(s) %2: %3").arg(it.value().size()).arg(where, names);
     }
     for (auto it = notSampled.cbegin(); it != notSampled.cend(); ++it) {
         lines << QStringLiteral("  %1 thread(s) not sampled, as %2: %3")

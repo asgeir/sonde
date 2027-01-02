@@ -91,8 +91,9 @@ QJsonObject dataSchema()
               { QStringLiteral("name"), property(JsonType::String, QStringLiteral("Its name.")) },
               { QStringLiteral("idle"),
                 Schema::enumProperty({ QStringLiteral("event loop"), QStringLiteral("thread pool"),
-                                       QStringLiteral("system") },
-                                     QStringLiteral("Waiting for work, and where.")) },
+                                       QStringLiteral("system"), QStringLiteral("waiting") },
+                                     QStringLiteral("Waiting for work, and where; its frames "
+                                                    "only with stacks: \"full\"")) },
               { QStringLiteral("notSampled"),
                 property(JsonType::String, QStringLiteral("Why there are no frames.")) },
               { QStringLiteral("frames"), framesSchema() } },
