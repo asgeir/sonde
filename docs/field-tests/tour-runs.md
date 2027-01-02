@@ -700,6 +700,69 @@ Reported again, and left as they are: the stall replies' size (7 kB for an
 see the four-second freeze, the Summary dialog or the status messages, and asked for a
 longer freeze.
 
+## Run 18: after run 17's fixes
+
+On 2 January 2027, on master after "Fix what tour run 17 found" (2027-01-02). The user
+stopped it after chapter 6, in 10 exchanges and 5.8 minutes, for $0.59 + $0.03, with no
+tool errors. They had asked for the whole tour and said they had an hour, then stopped
+with "that's where I'm stopping for today", and their feedback asked why only six chapters
+came: the user agent's choice, not the tour's. No hand-over was taken: the user declined
+chapter 2's turn.
+
+What run 17's fixes were for:
+- **Chapter 3 asked first.** The guide said it would remove Tamarind, its own; the user
+  chose the row by clicking it and agreed. The guide's "I'm going to click Remove" still
+  read to the user as theirs to do, and they said they hadn't.
+- **"Logged, warnings first:"** came in chapter 4's click, with the trace's events after
+  the warning. The guide understood it, and still found the two orders in one block hard
+  to read.
+- **Chapter 5's note** matched the reply: the guide said the height came from
+  `setMinimumHeight`, not the form layout.
+
+What it found, checked in the trace:
+- **Chapter 4's wait matched Kumquat's message, not the click's.** The trace began 2.3 s
+  after Kumquat was added, and Kumquat's three-second message ran out inside it, before the
+  click. Waiting with the trace's `sinceSequence` found that empty `messageChanged`; the
+  guide saw the time was before the click, and waited again from the click's own. `TOUR.md`
+  should wait from the `sinceSequence` the click's reply gives.
+- **Chapter 6 empties a field that was already empty** after chapter 4, and the three
+  calls change nothing.
+- **Chapters 5 and 6 end what the user wanted to see in the same turn:** the narrow
+  window and the Summary. The user asked for both to stay, and the guide obliged.
+- **`event_read {"limit": 0}`** answers "0 event(s)" with `"more": true`, which is true,
+  and read oddly to the guide, which wanted only `lastSequence`.
+
+## Run 19: after run 18's fixes
+
+On 2 January 2027, after "Fix what tour run 18 found" (2027-01-02). It gave
+every chapter, with no tool errors, in 15 exchanges and 10.6 minutes, for $1.39 + $0.25,
+and the guide stopped
+the application at the end: the first whole tour since run 16. The user took four
+hand-overs (chapters 5, 7, 9 and 11), and in chapter 11 the guide planted the bug, named
+its cause, took it out and checked Remove again.
+
+What runs 17 and 18's fixes were for:
+- **Chapter 4's wait** began at the click's own `sinceSequence` and found the click's
+  message.
+- **Chapter 8 asked before "Process all".** The user said no, and the guide charted
+  `items.count` with three items of its own instead.
+
+What it found, checked in the transcripts:
+- **Chapter 8's other way showed little.** The chart keeps ten seconds; the guide added
+  the three items with `settleMs: 1500` each, and by the time the user looked, only the
+  last step was on it. It has no `state_record` either.
+- **A hand-over's recorded `cell_click` gives rows, not what was in them.** In chapter 9
+  the guide said rows 24 and 26, and the user, who had clicked Pineapple and Pomegranate,
+  corrected it.
+- **The stall replies are about 10 kB.** `event_wait` on `stalls` and `app_status` list
+  every thread, 25 of 38 not sampled, and every module; `app_status` gives the samples
+  twice, as text and under `currentStall`. Runs 6, 16 and 17 said the same.
+- **The report counted chapter 8's `ui_close` as not made;** the trace has it.
+
+The user asked, as before, to see what lasts a moment (chapter 5's narrow window, chapter
+6's Summary), and in chapter 5 to resize the window themselves, which the guide handed over
+for.
+
 ## About the harness
 
 - **The user agent still types some messages into the terminal window,** in run 5 too,
