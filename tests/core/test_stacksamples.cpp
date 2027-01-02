@@ -5,6 +5,7 @@
 #include <sonde/stalleventsource.h>
 
 #include "ehunwind_p.h"
+#include "freeze_p.h"
 #include "server_p.h"
 #include "stackcapture_p.h"
 #include "stacksampler_p.h"
@@ -14,6 +15,7 @@
 #include <QtCore/QCoreApplication>
 #include <QtCore/QElapsedTimer>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QList>
 #include <QtCore/QScopeGuard>
 #include <QtCore/QMutex>
@@ -560,6 +562,139 @@ TEST(StackSampleThreads, ThoseNotSampledAreFoldedByWhy)
               "  1 thread(s) not sampled, as it ended: gone\n"
               "  10 thread(s) not sampled, as the thread didn't take the signal: "
               "llvmpipe-8 to llvmpipe-11, app (3 threads), disk$0, disk$1, thread 109");
+}
+
+namespace {
+
+/// @brief A C library, Qt Core and the application, as a stall's data lists its modules.
+QJsonArray threeModules()
+{
+    const auto module = [](const char *name, const char *path) {
+        return QJsonObject{ { QStringLiteral("name"), QLatin1StringView(name) },
+                            { QStringLiteral("path"), QLatin1StringView(path) } };
+    };
+    return { module("libc.so.6", "/lib/aarch64-linux-gnu/libc.so.6"),
+             module("libQt6Core.so.6", "/lib/aarch64-linux-gnu/libQt6Core.so.6"),
+             module("player", "/home/user/build/player") };
+}
+
+/// @brief A frame in module @p module, named @p name unless it is empty.
+QJsonObject frameIn(int module, const QString &name = { })
+{
+    QJsonObject f{ { QStringLiteral("module"), module }, { QStringLiteral("offset"), 0x10 } };
+    if (!name.isEmpty())
+        f.insert(QStringLiteral("name"), name);
+    return f;
+}
+
+/// @brief A thread pool's thread waiting for a task, as Qt's release build gives it, without
+///        the name of QThreadPoolThread::run (tour run 19); @p own adds a frame of the
+///        application's below the wait.
+QJsonArray poolThreadWaiting(bool own = false)
+{
+    QJsonArray frames{ frameIn(0),
+                       frameIn(0),
+                       frameIn(0),
+                       frameIn(0, QStringLiteral("pthread_cond_timedwait")),
+                       frameIn(1, QStringLiteral("QWaitCondition::wait(QMutex*, QDeadlineTimer)")),
+                       frameIn(1),
+                       frameIn(1) };
+    if (own)
+        frames.append(frameIn(2, QStringLiteral("Decoder::run()")));
+    frames.append(frameIn(0));
+    return frames;
+}
+
+} // namespace
+
+TEST(StackSampleThreads, QtsThreadWaitingWithoutItsSymbolsIsIdle)
+{
+    // Design 0200, D1: none of the application's frames, and a wait at the top.
+    const QJsonArray modules = threeModules();
+    EXPECT_TRUE(Detail::idleIn(poolThreadWaiting()).isEmpty()) << "the case D1 is for";
+    EXPECT_TRUE(Detail::waitsInLibraries(poolThreadWaiting(), modules));
+    const QJsonArray polling{ frameIn(0), frameIn(0, QStringLiteral("poll")), frameIn(1) };
+    EXPECT_TRUE(Detail::waitsInLibraries(polling, modules));
+}
+
+TEST(StackSampleThreads, AThreadWithTheApplicationsFrameKeepsThem)
+{
+    // A task waiting on a lock of its own, as in a deadlock: it may be what the main thread
+    // waits for.
+    EXPECT_FALSE(Detail::waitsInLibraries(poolThreadWaiting(true), threeModules()));
+}
+
+TEST(StackSampleThreads, QtsThreadAtWorkKeepsItsFrames)
+{
+    const QJsonArray modules = threeModules();
+    const QJsonArray working{ frameIn(1, QStringLiteral("QImageReader::read(QImage*)")),
+                              frameIn(1, QStringLiteral("QWaitCondition::wait(QMutex*)")),
+                              frameIn(0) };
+    EXPECT_FALSE(Detail::waitsInLibraries(working, modules));
+    const QJsonArray unnamed{ frameIn(0), frameIn(1) };
+    EXPECT_FALSE(Detail::waitsInLibraries(unnamed, modules)) << "no telling what it does";
+    const QJsonArray unknown{ frameIn(0, QStringLiteral("poll")), frameIn(7) };
+    EXPECT_FALSE(Detail::waitsInLibraries(unknown, modules)) << "a module not listed";
+}
+
+TEST(StackSampleThreads, ThreadsWaitingInLibrariesAreALine)
+{
+    QJsonArray threads{ QJsonObject{ { QStringLiteral("id"), 151 },
+                                     { QStringLiteral("name"), QStringLiteral("QXcbEventQueue") },
+                                     { QStringLiteral("idle"), QStringLiteral("waiting") } } };
+    for (int i = 0; i < 6; ++i) {
+        threads.append(QJsonObject{ { QStringLiteral("id"), 1739 + i },
+                                    { QStringLiteral("name"), QStringLiteral("Thread (pooled)") },
+                                    { QStringLiteral("idle"), QStringLiteral("waiting") } });
+    }
+    EXPECT_EQ(Detail::formatThreads(threads, { }).toStdString(),
+              "  7 thread(s) waiting in Qt's or the system's code, none in the application's: "
+              "QXcbEventQueue, Thread (pooled) (6 threads)");
+}
+
+TEST(StackSampleThreads, AnIdleThreadIsGivenWithoutItsFrames)
+{
+    // Design 0200, D2.
+    const QJsonArray frames = poolThreadWaiting();
+    const QJsonArray threads{ QJsonObject{ { QStringLiteral("id"), 1 },
+                                           { QStringLiteral("name"), QStringLiteral("a") },
+                                           { QStringLiteral("idle"), QStringLiteral("waiting") },
+                                           { QStringLiteral("frames"), frames } },
+                              QJsonObject{ { QStringLiteral("id"), 2 },
+                                           { QStringLiteral("name"), QStringLiteral("b") },
+                                           { QStringLiteral("frames"), frames } },
+                              QJsonObject{ { QStringLiteral("id"), 3 },
+                                           { QStringLiteral("name"), QStringLiteral("c") },
+                                           { QStringLiteral("notSampled"),
+                                             QStringLiteral("it ended") } } };
+    const QJsonArray shown = Detail::withoutIdleFrames(threads);
+    ASSERT_EQ(shown.size(), 3);
+    EXPECT_EQ(shown.at(0).toObject(),
+              (QJsonObject{ { QStringLiteral("id"), 1 },
+                            { QStringLiteral("name"), QStringLiteral("a") },
+                            { QStringLiteral("idle"), QStringLiteral("waiting") } }));
+    EXPECT_EQ(shown.at(1), threads.at(1));
+    EXPECT_EQ(shown.at(2), threads.at(2));
+    // The text is the same from either: an idle thread is a name in a line.
+    EXPECT_EQ(Detail::formatThreads(shown, threeModules()),
+              Detail::formatThreads(threads, threeModules()));
+}
+
+TEST(StackSampleThreads, WhereIsTheApplicationsTopFrame)
+{
+    const QJsonArray modules = threeModules();
+    EXPECT_EQ(Detail::whereIn(poolThreadWaiting(true), modules).toStdString(),
+              "Decoder::run()  (player)");
+    EXPECT_EQ(Detail::whereIn(poolThreadWaiting(), modules).toStdString(),
+              "pthread_cond_timedwait  (libc.so.6)")
+            << "none of the application's: the top named frame";
+    EXPECT_TRUE(Detail::whereIn({ frameIn(0) }, modules).isEmpty());
+    // Sonde's and the C++ library's code linked into the application isn't its own.
+    const QJsonArray frozen{ frameIn(2, QStringLiteral("void std::this_thread::sleep_until<…>(…)")),
+                             frameIn(2, QStringLiteral("Sonde::Detail::freezeMainThread(int)")),
+                             frameIn(2, QStringLiteral("Player::Supervisor::freeze()")) };
+    EXPECT_EQ(Detail::whereIn(frozen, modules).toStdString(),
+              "Player::Supervisor::freeze()  (player)");
 }
 
 TEST(StackSampleKind, AGuiMainThreadWaitingOnMacOSIsWaiting)
@@ -1523,6 +1658,120 @@ TEST_F(StackSamplesTest, MainThreadSamplingLeavesTheOtherThreadsAlone)
     ASSERT_FALSE(ongoing.message.isEmpty()) << "no event while it lasted";
     EXPECT_FALSE(ongoing.data.contains(QStringLiteral("threads")));
     EXPECT_FALSE(ongoing.data.value(QStringLiteral("samples")).toArray().isEmpty());
+}
+
+TEST(StallThreads, AnIdleThreadsFramesComeWhenAskedFor)
+{
+    // Design 0200: while a stall lasts, event_read gives an idle thread without its frames,
+    // and with them for "stacks": "full"; a thread waiting in the test's own code keeps
+    // them. app_status says where the main thread is in a line, with the stacks in its data.
+    Server server(ServerThreading::WorkerThread);
+    installStateTools(server);
+    auto *stalls = new StallEventSource(300ms);
+    stalls->setOngoingAfter(600ms);
+    server.addEventSource(stalls);
+    QThread idle;
+    idle.setObjectName(QStringLiteral("sonde-idle"));
+    idle.start();
+    QMutex held;
+    held.lock();
+    WaitingThread waiter(&held);
+    waiter.setObjectName(QStringLiteral("sonde-waiter"));
+    const auto release = qScopeGuard([&] {
+        held.unlock();
+        waiter.wait();
+        idle.quit();
+        idle.wait();
+    });
+    const QString name = uniqueName(QStringLiteral("idleframes"));
+    ASSERT_TRUE(server.listenLocal(name));
+    waiter.start();
+    QJsonObject folded;
+    QJsonObject full;
+    QJsonObject status;
+    std::atomic<bool> done{ false };
+    QString lastRead;
+    // Reads while the main thread is frozen, from a thread of its own, as a client would; a
+    // QThread, whose event dispatcher delivers the client's replies.
+    const std::unique_ptr<QThread> reader(QThread::create([&] {
+        const auto finish = qScopeGuard([&done] { done = true; });
+        const QJsonArray fromStalls{ QStringLiteral("stalls") };
+        const auto eventsOf = [](const QJsonObject &result) {
+            return result.value(QStringLiteral("structuredContent"))
+                    .toObject()
+                    .value(QStringLiteral("events"))
+                    .toArray();
+        };
+        LocalClient c(name);
+        c.initialize();
+        QElapsedTimer waited;
+        waited.start();
+        while (folded.isEmpty() && waited.elapsed() < 20000) {
+            const QJsonObject result = c.callTool(QStringLiteral("event_read"),
+                                                  { { QStringLiteral("sources"), fromStalls } });
+            lastRead = QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact))
+                               .left(600);
+            const QJsonArray read = eventsOf(result);
+            for (const auto &e : read) {
+                const QJsonObject data = e.toObject().value(QStringLiteral("data")).toObject();
+                if (data.value(QStringLiteral("ongoing")).toBool())
+                    folded = e.toObject();
+            }
+            if (folded.isEmpty())
+                std::this_thread::sleep_for(50ms);
+        }
+        if (folded.isEmpty())
+            return;
+        const qint64 sequence = folded.value(QStringLiteral("sequence")).toInteger();
+        full = eventsOf(c.callTool(QStringLiteral("event_read"),
+                                   { { QStringLiteral("sources"), fromStalls },
+                                     { QStringLiteral("sinceSequence"), sequence - 1 },
+                                     { QStringLiteral("limit"), 1 },
+                                     { QStringLiteral("stacks"), QStringLiteral("full") } }))
+                       .at(0)
+                       .toObject();
+        status = c.callTool(QStringLiteral("app_status"))
+                         .value(QStringLiteral("structuredContent"))
+                         .toObject();
+    }));
+    reader->start();
+    Detail::freezeMainThreadUntilForTest([&done] { return done.load(); }, 30s);
+    reader->wait();
+    ASSERT_FALSE(folded.isEmpty()) << "no event while the stall lasted: " << lastRead.toStdString();
+    const auto threadIn = [](const QJsonObject &data, const QString &called) {
+        for (const auto &t : data.value(QStringLiteral("threads")).toArray()) {
+            if (t.toObject().value(QStringLiteral("name")).toString() == called)
+                return t.toObject();
+        }
+        return QJsonObject();
+    };
+    const QJsonObject data = folded.value(QStringLiteral("data")).toObject();
+    const std::string message = folded.value(QStringLiteral("message")).toString().toStdString();
+    const QJsonObject idleThread = threadIn(data, QStringLiteral("sonde-idle"));
+    ASSERT_FALSE(idleThread.isEmpty()) << message;
+    if (!idleThread.contains(QStringLiteral("idle")))
+        GTEST_SKIP() << "Qt's frames aren't named here, so no thread is idle";
+    EXPECT_FALSE(idleThread.contains(QStringLiteral("frames")));
+    const QJsonObject idleFull =
+            threadIn(full.value(QStringLiteral("data")).toObject(), QStringLiteral("sonde-idle"));
+    EXPECT_FALSE(idleFull.value(QStringLiteral("frames")).toArray().isEmpty())
+            << R"("stacks": "full" gives them)";
+    const QJsonObject waiting = threadIn(data, QStringLiteral("sonde-waiter"));
+    ASSERT_FALSE(waiting.isEmpty()) << message;
+    if (!waiting.contains(QStringLiteral("notSampled"))) { // ThreadSanitizer holds the signal
+        EXPECT_FALSE(waiting.contains(QStringLiteral("idle"))) << message;
+        EXPECT_FALSE(waiting.value(QStringLiteral("frames")).toArray().isEmpty());
+    }
+    // app_status: a line for where the main thread is; the stacks in currentStall.
+    const QString text = status.value(QStringLiteral("$message")).toString();
+    EXPECT_TRUE(text.contains(QStringLiteral("Where the main thread is now, ")))
+            << text.toStdString();
+    EXPECT_TRUE(text.contains(QStringLiteral("in currentStall"))) << text.toStdString();
+    EXPECT_FALSE(text.contains(QStringLiteral("Other threads"))) << text.toStdString();
+    const QJsonObject current = status.value(QStringLiteral("currentStall")).toObject();
+    EXPECT_FALSE(current.value(QStringLiteral("samples")).toArray().isEmpty());
+    EXPECT_FALSE(
+            threadIn(current, QStringLiteral("sonde-idle")).contains(QStringLiteral("frames")));
 }
 
 #if defined(Q_OS_LINUX)

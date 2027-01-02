@@ -225,8 +225,8 @@ for [the tour](using.md#the-tour).
 - **Timing marks:** a named point in time with an id, from any thread, matched
   across processes to time each leg of a round trip (`Sonde::mark`, `mark_read`,
   `sonde marks`; [timing marks](without-qt.md#timing-marks))
-- **A stall that lasts, reported while it lasts,** with every thread's stack,
-  so both halves of a deadlock show
+- **A stall that lasts, reported while it lasts,** with the stack of every thread
+  that isn't idle, so both halves of a deadlock show
   ([every thread](tools.md#a-stall-that-lasts-and-every-thread))
 - **Whether the main thread is responding,** answered during a freeze in
   WorkerThread mode, and how busy the thread pool is (`app_status`;

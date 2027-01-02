@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2027-01-02 |
 | **Updated** | 2027-01-02 |
+| **Implemented in** | "Leave idle threads' frames out of a stall's reply (0200)" (2027-01-02) |
 | **Updates** | [0061](0061-stalls-while-they-last-and-every-thread.md) (what is said of every thread), [0149](0149-smaller-stall-replies.md) (its open question on other threads) |
 | **Related** | [0196](0196-an-events-whole-stack.md) (`"stacks": "full"`), [0040](0040-what-the-model-sees.md) (what the model sees) |
 
@@ -180,6 +181,29 @@ asked with `"stacks": "full"`, and "waiting in Qt". The changelog, under Changed
 - **Only the main thread by default** (`SONDE_STACK_SAMPLES=main` does this). Every thread
   is there to find the worker the main thread waits for (0061); that thread has the
   application's frames, and D1 keeps it.
+
+## Implementation notes
+
+Implemented in "Leave idle threads' frames out of a stall's reply (0200)" (2027-01-02).
+
+- **D1's name.** A thread such as `QXcbEventQueue` waits in `poll`, in the C library, with
+  only libxcb's and Qt's frames below: not in Qt as such. Its `idle` is `"waiting"`, and
+  the text says "waiting in Qt's or the system's code, none in the application's", with
+  like names folded as for threads not sampled. A wait is one of a list of blocking calls
+  (`blockingCall()`, for Linux, macOS and Windows) or Qt's waits, not any C function as
+  `waitingFrame()` has it: a Qt thread in `inflate` is at work. A frame in a module the
+  data doesn't list counts as the application's.
+- **D2: only `event_read` takes `"stacks"`.** The design said `event_read` and
+  `event_wait`; `event_wait` has no `stacks`, and adding it would cost the tool list's
+  budget. The event's schema says where the frames are. The Events extension gives
+  idle threads without frames too, and so do `app_status`'s recent stalls; the log
+  notifications to older clients keep the whole event.
+- **D3's line** names where the main thread is: the latest sample's topmost named frame in
+  the application's code (`whereIn()`), else its topmost named frame. The answer to a call
+  that has blocked the main thread for 30 s shares the code, and keeps its stacks as text:
+  it is the one reply the agent gets.
+- **The test of a stall read while it lasts** reads from a `QThread`, not a
+  `std::thread`: the test client waits by running its thread's events.
 
 ## Open questions
 

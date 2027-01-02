@@ -7,6 +7,14 @@ documents in [docs/design/](docs/design/README.md) say why.
 
 ### Changed
 
+- **A stall's other threads take fewer bytes.** In a tour run, a stall that lasted gave 38
+  threads in 6.8 kB, nearly all waiting for work, and `app_status` gave them again. A
+  thread waiting with none of the application's code on its stack, such as a thread
+  pool's, is now folded into a line as idle, and an idle thread comes without its frames
+  unless `event_read` asks with `"stacks": "full"`. `app_status` gives the stall it is in
+  as a line, with its stacks in `currentStall` as before
+  ([every thread](docs/guide/tools.md#a-stall-that-lasts-and-every-thread)).
+
 - **An input's "Logged:" block says when it put a warning first.** It lists warnings and
   errors before the rest, so their numbers can be out of order, and a tour run's agent
   read that as a muddle. It now begins `Logged, warnings first:` when it moved one

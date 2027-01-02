@@ -989,7 +989,7 @@ public:
     /// @brief The samplers that are running, and why there are none if so; any thread.
     std::pair<std::vector<std::shared_ptr<Detail::StackSampler>>, QString> stackSamplers() const;
     /// @brief The app_status lines and fields about stack samples; any thread.
-    void describeStackSampling(QString &text, QJsonObject &fields) const;
+    void describeStackSampling(QString &text, QJsonObject &fields, bool stacksInText) const;
 
     StackSampling stackSampling = StackSampling::DuringStalls; ///< setStackSampling().
     QList<QPointer<StallEventSource>> stallSources; ///< The stalls sources added (server's thread).
