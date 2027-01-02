@@ -262,6 +262,22 @@ SONDE_CORE_EXPORT QString formatSamples(const QJsonArray &samples, const QJsonAr
 ///        system's own); else an empty string (design 0061).
 SONDE_CORE_EXPORT QString idleIn(const QJsonArray &frames);
 
+/// @brief Whether a thread with these @p frames (named, top first, not yet folded) waits with
+///        none of the application's code on its stack: its topmost named frame blocks (a
+///        condition, a lock, poll() and the like), and every frame is the code of Qt, Sonde or
+///        the system, by its module in @p modules or, linked into the application, its name. A thread pool's thread waiting for a task, without Qt's
+///        symbols to name QThreadPoolThread::run, is one (design 0200).
+SONDE_CORE_EXPORT bool waitsInLibraries(const QJsonArray &frames, const QJsonArray &modules);
+
+/// @brief Where a thread with these @p frames (top first, folded or not) is, as a line: its
+///        topmost named frame in the application's own code, or else its topmost named frame;
+///        empty if none is named (design 0200).
+SONDE_CORE_EXPORT QString whereIn(const QJsonArray &frames, const QJsonArray &modules);
+
+/// @brief @p threads, a stall's other threads, without the frames of those that are idle, as
+///        a stall's data gives them unless asked for with "stacks": "full" (design 0200).
+SONDE_CORE_EXPORT QJsonArray withoutIdleFrames(const QJsonArray &threads);
+
 /// @brief What one sample of a stalled thread shows (design 0080).
 enum class SampleKind {
     Waiting, ///< Waiting in its event loop (or a thread pool): idleIn() says so.

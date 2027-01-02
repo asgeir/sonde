@@ -2461,8 +2461,9 @@ address and build ID.
 **Short, where you didn't ask for the stacks.** An input that caused a stall
 lists it as one line, with the `event_read` call that gives its stacks.
 `app_status` has the stacks of one stall (design
-[0152](../design/0152-a-stall-in-fewer-frames.md)): the one in progress, in
-`currentStall`, or else the newest in `recentStalls`, in its data only. Each
+[0152](../design/0152-a-stall-in-fewer-frames.md)), in its data only: the one
+in progress, in `currentStall`, where its text gives the main thread's place
+in a line, or else the newest in `recentStalls`. Each
 other entry has the stall's number, time, length and calls, and its message the
 `event_read` call that gives its stacks.
 
@@ -2558,12 +2559,22 @@ Other threads, at 2.0 s:
 
 - **Threads are named** as the system knows them; a `QThread` gets its
   `objectName`. A thread idle in its event loop or in a thread pool, or with
-  only the system's own frames, is folded into a line; the event's data has
-  every thread's frames (`data.threads`), and `ongoing: true`.
+  only the system's own frames, is folded into a line. So is one waiting with
+  none of the application's code on its stack, "waiting in Qt's or the
+  system's code": a thread pool's thread waiting for a task where Qt's release
+  build doesn't name `QThreadPoolThread::run`, or Qt's thread reading the X
+  server. A thread with a frame of the application's is listed in full, even
+  when it waits: it may be what the main thread waits for.
+- **The event's data** has every thread (`data.threads`), and `ongoing: true`.
+  A thread folded as idle has its `id`, `name` and `idle` but not its frames,
+  which are the same each time; `event_read` with `"stacks": "full"` gives
+  them (design
+  [0200](../design/0200-the-other-threads-of-a-stall-in-fewer-bytes.md)).
 - **Reading it while it lasts** needs WorkerThread mode (`SONDE_THREADED=1`),
   since only then does Sonde answer while the main thread is blocked: wait on
-  it with `event_wait` on `stalls`. `app_status` shows the same threads, and
-  so does the answer to a call that has blocked the main thread for 30 s. In
+  it with `event_wait` on `stalls`. `app_status` has the same threads in
+  `currentStall`, and its text says in a line where the main thread is. The
+  answer to a call that has blocked the main thread for 30 s shows them as text. In
   ServerThread mode the event comes once the thread runs again, before the
   one that ends the stall.
 - **The event that ends it** follows as before, with `reportedAt`: when the
