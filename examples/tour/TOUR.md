@@ -166,8 +166,9 @@ clicked, rather than give a number they will compare with the screen.
 - `signal_trace_start {"object": "tourWindow", "durationMs": 10000}`, `input_click
   {"object": "addButton"}`, then `event_wait {"sources": ["signals"], "contains":
   "messageChanged(\"\")", "sinceSequence": N, "timeoutMs": 6000}`, with the
-  `sinceSequence` the trace gave: it answers when the click's status message goes, three
-  seconds on. Then `signal_trace_stop {"trace": T}`, so the message's timer is in the trace
+  `sinceSequence` the click's reply gave, not the trace's: Kumquat's own message may run
+  out between the two, and the click's replaces it. It answers when the click's status
+  message goes, three seconds on. Then `signal_trace_stop {"trace": T}`, so the message's timer is in the trace
 - `signal_unwatch {"watch": W}`
 
 **Point out:**
@@ -217,7 +218,7 @@ clicked, rather than give a number they will compare with the screen.
 
 **Calls:**
 - `event_read {"limit": 0}`, for the `lastSequence`: no events, only where the buffer is
-- Empty the name field (`input_click {"object": "nameEdit"}`, `input_keys {"keys":
+- Empty the name field, if it isn't already (`input_click {"object": "nameEdit"}`, `input_keys {"keys":
   "Ctrl+A"}`, `input_keys {"keys": "Backspace"}`; not `Delete`, which is also Remove's shortcut), then `input_click {"object": "addButton"}`
 - `event_wait {"minLevel": "warning", "sinceSequence": N, "timeoutMs": 2000}`
 - `event_read {"sources": ["log"], "sinceSequence": N}`
