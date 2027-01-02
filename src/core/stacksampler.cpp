@@ -216,6 +216,13 @@ std::atomic<qint64> &sampleNamingDelayForTests()
     return delay;
 }
 
+/// @brief See StackSampler::capturesBegunForTests().
+std::atomic<quint64> &capturesBegun()
+{
+    static std::atomic<quint64> count{ 0 };
+    return count;
+}
+
 /// @brief Waits as long as setSampleNamingDelayForTests() says, before a sample is named.
 void delaySampleNamingForTests()
 {
@@ -233,6 +240,11 @@ void StackSampler::setNamingDelayForTests(std::chrono::milliseconds delay)
 void StackSampler::setSampleNamingDelayForTests(std::chrono::milliseconds delay)
 {
     sampleNamingDelayForTests() = delay.count();
+}
+
+quint64 StackSampler::capturesBegunForTests()
+{
+    return capturesBegun().load();
 }
 
 StackSampler::CapturedThreads StackSampler::captureOtherThreads()
@@ -429,6 +441,7 @@ void StackSampler::run()
 
         m_inFlight = began;
         lock.unlock();
+        ++capturesBegun();
         RawStack raw;
         const QString why = StackCapture::capture(raw, kCaptureTimeout);
         delaySampleNamingForTests();
