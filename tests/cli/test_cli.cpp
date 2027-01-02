@@ -205,6 +205,24 @@ TEST(Cli, FieldsThatRepeatTheMessageAreLeftOut)
         { QStringLiteral("changes"), 0 },
     };
     EXPECT_TRUE(fieldsToPrint(still).isEmpty());
+    // And its count of objects that moved or changed size, which its text gives (0199).
+    const QJsonObject moved{
+        { QStringLiteral("$message"),
+          QStringLiteral("Clicked at (1, 2).\nChanged:\n  ~ @0x4 QLabel: text \"a\" -> \"b\"\n"
+                         "Sizes and positions changed in 2 object(s): state_diff {\"from\": "
+                         "\"input\"}") },
+        { QStringLiteral("changes"), 9 },
+        { QStringLiteral("geometryChanges"), 2 },
+    };
+    EXPECT_TRUE(fieldsToPrint(moved).isEmpty());
+    const QJsonObject resized{
+        { QStringLiteral("$message"),
+          QStringLiteral("Clicked at (1, 2).\nOnly sizes and positions changed, in 2 object(s): "
+                         "state_diff {\"from\": \"input\"}") },
+        { QStringLiteral("changes"), 8 },
+        { QStringLiteral("geometryChanges"), 2 },
+    };
+    EXPECT_TRUE(fieldsToPrint(resized).isEmpty());
     // And its count of events, with where they start, which its "Logged:" block gives
     // (design 0131).
     const QJsonObject logged{
