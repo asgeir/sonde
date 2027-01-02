@@ -11,6 +11,11 @@ is the order of work; the maintainer decides it.
 
 ## Now
 
+- **The other threads of a stall in fewer bytes**
+  ([0200](design/0200-the-other-threads-of-a-stall-in-fewer-bytes.md)): Qt's waiting
+  threads counted idle, an idle thread's frames only with `"stacks": "full"`, and no
+  stacks in `app_status`'s text while a stall lasts.
+
 ## Next
 
 - **The tour with an agent as the user, phase 2**
