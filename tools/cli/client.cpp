@@ -285,11 +285,14 @@ QJsonObject fieldsToPrint(QJsonObject fields)
         const bool repeated = inMessage(value)
                 || (value.isArray() && !list.isEmpty()
                     && std::all_of(list.begin(), list.end(), inMessage));
-        // An input's count of changes, which its "Changed:" block gives (design 0130), and
+        // An input's count of changes and of objects that moved or changed size, which its
+        // "Changed:" block gives (designs 0130 and 0199), and
         // of events, with where they start, which its "Logged:" block gives (design 0131).
         const bool counted = value.isDouble()
-                && ((it.key() == QLatin1StringView("changes")
+                && (((it.key() == QLatin1StringView("changes")
+                      || it.key() == QLatin1StringView("geometryChanges"))
                      && (message.contains(QLatin1StringView("\nChanged:\n"))
+                         || message.contains(QLatin1StringView("\nOnly sizes and positions "))
                          || message.contains(QLatin1StringView("\nNothing changed in "))
                          || message.contains(QLatin1StringView("\nNothing else changed in "))))
                     || ((it.key() == QLatin1StringView("logged")

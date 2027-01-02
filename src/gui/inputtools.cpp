@@ -879,8 +879,12 @@ void finishWhenStill(const ToolCall &call, const std::function<QString()> &summa
                       .replace(QStringLiteral("\nNothing changed"),
                                QStringLiteral("\nNothing else changed"))
             : report.text;
-    if (report.compared)
+    if (report.compared) {
         structured.insert(QStringLiteral("changes"), report.changes);
+        // Only when there are: every field reaches the model after the text (0040).
+        if (report.geometryObjects > 0)
+            structured.insert(QStringLiteral("geometryChanges"), report.geometryObjects);
+    }
     // And what was logged meanwhile (design 0131).
     const Detail::InputEvents::Report logged = changes.events.report();
     text += logged.text;

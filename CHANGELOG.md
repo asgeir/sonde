@@ -14,6 +14,17 @@ documents in [docs/design/](docs/design/README.md) say why.
   once a session ([agent-loop.md](docs/guide/agent-loop.md#3-choose-how-the-agent-connects),
   design 0197).
 
+### Changed
+
+- **An input's reply counts sizes and positions rather than listing them.** A widget
+  that grows changes its geometry, size, rect and size hints at once, and so do the
+  widgets around it: in a large application, four in five of an input's changes, and
+  "(111 more)" after most inputs. The input tools, `object_invoke` and `object_set` now
+  end their list with "Sizes and positions changed in N object(s)", with the number in
+  `geometryChanges`; new and gone objects of one class under one parent share a line;
+  `changes` still counts every change, and `state_diff {"from": "input"}` lists them all
+  ([tools.md](docs/guide/tools.md#what-did-that-change), design 0199).
+
 ### Fixed
 
 - **`app_handover` called just after an application without Qt GUI starts runs, rather

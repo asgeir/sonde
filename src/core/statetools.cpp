@@ -883,6 +883,7 @@ struct DiffEntry
     QString id; ///< The object's id.
     QString property; ///< For '~': the property that changed.
     QString line; ///< The line as state_diff gives it.
+    int inside = 0; ///< For '+' and '-': how many objects in it are folded into its line.
 };
 
 /// @brief The "+", "-" and "~" lines from @p from to @p to, skipping the properties in
@@ -910,7 +911,8 @@ int diffEntries(const Snapshot &from, const Snapshot &to, const QSet<QString> &i
                 lines->append({ u'+', id, QString(),
                                 QStringLiteral("+ %1 (new%2)")
                                         .arg(to.objects.value(id).description,
-                                             foldedNote(newInside.value(id), "more objects")) });
+                                             foldedNote(newInside.value(id), "more objects")),
+                                newInside.value(id) });
             }
             continue;
         }
@@ -941,7 +943,8 @@ int diffEntries(const Snapshot &from, const Snapshot &to, const QSet<QString> &i
             lines->append({ u'-', id, QString(),
                             QStringLiteral("- %1 (gone%2)")
                                     .arg(from.objects.value(id).description,
-                                         foldedNote(goneInside.value(id), "more objects")) });
+                                         foldedNote(goneInside.value(id), "more objects")),
+                            goneInside.value(id) });
         }
     }
     return changes;
@@ -1396,6 +1399,10 @@ void installSnapshots(Server &server)
     });
 }
 
+/// @brief rankOf() for geometry and size hints, which an input's reply counts rather than
+///        lists (design 0199).
+constexpr int kGeometryRank = 3;
+
 /// @brief How telling a change is, for the order of an input's changes (design 0130, D4):
 ///        0 for a value people read (the user property, text, a count, a current item,
 ///        whether it is visible or enabled), 1 for objects new or gone, 2 for other values,
@@ -1445,7 +1452,7 @@ int rankOf(const DiffEntry &e, const Snapshot &to)
         || p == QLatin1StringView("advance")
         || std::any_of(shapeEndings.begin(), shapeEndings.end(),
                        [&](QLatin1StringView end) { return p.endsWith(end); })) {
-        return 3;
+        return kGeometryRank;
     }
     return 2;
 }
@@ -1566,6 +1573,59 @@ Detail::InputChanges Detail::InputChanges::recordAround(QObject *o)
     return record(shown, QStringLiteral("the visible windows"));
 }
 
+namespace {
+
+/// @brief Folds the objects new (in @p to) or gone (from @p from) that share a parent and a
+///        class into the line of the first of them (design 0199, D3): "+ @0x… QToolButton
+///        and 3 more like it in @0x… QTabBar (new)".
+QList<DiffEntry> foldSiblings(const QList<DiffEntry> &entries, const Snapshot &from,
+                              const Snapshot &to)
+{
+    const auto in = [&](const DiffEntry &e) -> const Snapshot & {
+        return e.kind == u'+' ? to : from;
+    };
+    const auto keyOf = [&](const DiffEntry &e) {
+        const ObjectState o = in(e).objects.value(e.id);
+        return QStringList{ QString(e.kind), o.parent, QString::fromLatin1(o.className) }.join(
+                QLatin1Char('\n'));
+    };
+    QHash<QString, QList<qsizetype>> groups; // by key, the entries' indexes in order
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        const DiffEntry &e = entries.at(i);
+        if (e.kind != u'~' && !in(e).objects.value(e.id).parent.isEmpty())
+            groups.insert(keyOf(e), groups.value(keyOf(e)) << i);
+    }
+    QList<DiffEntry> out;
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        const DiffEntry &e = entries.at(i);
+        const QList<qsizetype> group = e.kind == u'~' ? QList<qsizetype>() : groups.value(keyOf(e));
+        if (group.size() < 2) {
+            out << e;
+            continue;
+        }
+        if (group.first() != i)
+            continue; // in the first one's line
+        int inside = 0;
+        for (const qsizetype j : group)
+            inside += entries.at(j).inside;
+        const Snapshot &s = in(e);
+        const ObjectState o = s.objects.value(e.id);
+        DiffEntry folded = e;
+        folded.line = QStringLiteral("%1 %2 and %3 more like it in %4 (%5%6)")
+                              .arg(QString(e.kind), o.description)
+                              .arg(group.size() - 1)
+                              .arg(s.objects.value(o.parent).description,
+                                   e.kind == u'+' ? QStringLiteral("new") : QStringLiteral("gone"),
+                                   inside == 0 ? QString()
+                                               : QStringLiteral(", with %1 more objects in them")
+                                                         .arg(inside));
+        out << folded;
+    }
+    return out;
+}
+
+} // namespace
+
 Detail::InputChanges::Report
 Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
                              const QStringList &first) const
@@ -1610,17 +1670,32 @@ Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
     QList<DiffEntry> entries;
     diffEntries(before, now, focusProperties(), &entries);
     entries.removeIf([&](const DiffEntry &e) { return skip.contains({ e.id, e.property }); });
+    inputSnapshot() = *m_before; // state_diff {"from": "input"} (D5)
+    r.compared = true;
+    // Every change, as before 0199 (D4).
+    r.changes = static_cast<int>(first.size() + entries.size());
+    // Sizes and positions: counted by object, not listed (design 0199, D1 and D2).
+    QSet<QString> moved;
+    entries.removeIf([&](const DiffEntry &e) {
+        if (e.kind != u'~' || rankOf(e, now) != kGeometryRank)
+            return false;
+        moved.insert(e.id);
+        return true;
+    });
+    r.geometryObjects = static_cast<int>(moved.size());
+    entries = foldSiblings(entries, before, now);
     std::stable_sort(entries.begin(), entries.end(), [&](const DiffEntry &a, const DiffEntry &b) {
         return rankOf(a, now) < rankOf(b, now);
     });
     QStringList lines = first;
     for (const DiffEntry &e : std::as_const(entries))
         lines << e.line;
-    inputSnapshot() = *m_before; // state_diff {"from": "input"} (D5)
-    r.compared = true;
-    r.changes = static_cast<int>(lines.size());
+    const QString geometry =
+            QStringLiteral("%1 object(s): state_diff {\"from\": \"input\"}").arg(moved.size());
     if (lines.isEmpty()) {
-        r.text = QStringLiteral("\nNothing changed in %1.").arg(m_where);
+        r.text = moved.isEmpty()
+                ? QStringLiteral("\nNothing changed in %1.").arg(m_where)
+                : QStringLiteral("\nOnly sizes and positions changed, in ") + geometry;
         return r;
     }
     r.text = QStringLiteral("\nChanged:\n  ")
@@ -1629,6 +1704,8 @@ Detail::InputChanges::report(const QSet<std::pair<QString, QString>> &skip,
         r.text += QStringLiteral("\n  (%1 more: state_diff {\"from\": \"input\"})")
                           .arg(lines.size() - kInputChangeLines);
     }
+    if (!moved.isEmpty())
+        r.text += QStringLiteral("\nSizes and positions changed in ") + geometry;
     return r;
 }
 
@@ -1654,8 +1731,12 @@ void Detail::finishWithChanges(const ToolCall &call, const ToolResult &result,
                 return;
             }
             QJsonObject structured = result.structuredContent();
-            if (r.compared)
+            if (r.compared) {
                 structured.insert(QStringLiteral("changes"), r.changes);
+                // Only when there are: every field reaches the model after the text (0040).
+                if (r.geometryObjects > 0)
+                    structured.insert(QStringLiteral("geometryChanges"), r.geometryObjects);
+            }
             addLogged(&structured, logged);
             call.finish(ToolResult::structured(structured)
                                 .setMessage(textOf(result) + r.text + logged.text));

@@ -2,11 +2,12 @@
 
 | | |
 |---|---|
-| **Status** | Accepted |
+| **Status** | Implemented |
 | **Created** | 2027-01-01 |
 | **Updated** | 2027-01-01 |
+| **Implemented in** | "Count sizes and positions in an input's reply (0199)" (2027-01-01) |
 | **Updates** | [0130](0130-what-an-input-changed.md) (D4, what the reply shows) |
-| **Related** | [0179](0179-a-wait-as-easy-as-sleep.md) (the runs that found it), [rough edges](../rough-edges.md#open) (2026-12-31) |
+| **Related** | [0179](0179-a-wait-as-easy-as-sleep.md) (the runs that found it), [rough edges](../rough-edges.md#fixed) (2026-12-31) |
 
 ## Summary
 
@@ -160,6 +161,28 @@ leaves out; the walkthroughs whose replies change are run again.
 
 D1's B and C, D2's B, D3's B and D4's B, each with why not in its decision. Leaving the
 count of the rest out altogether was not considered: it is how the agent knows to ask.
+
+## Implementation notes
+
+In "Count sizes and positions in an input's reply (0199)" (2027-01-01):
+
+- **"object(s)", not "objects".** The line reads "Sizes and positions changed in 19
+  object(s)", as Sonde writes "1 event(s)", since "in 1 objects" read badly.
+- **`geometryChanges` only when it isn't 0.** Every structured field reaches the model as
+  JSON after the text (0040), so a zero on every input's reply would cost tokens for
+  nothing; `changes` is there on every reply, as before.
+- **Folding siblings needed each entry's folded count.** `DiffEntry` keeps how many
+  objects in a new or gone object are folded into its line, so a shared line says "with N
+  more objects in them" across its siblings.
+- **Measured in Kate** (0179's image, with this change built in the container and
+  preloaded): the split gave ten lines and "(10 more)", against "(111 more)" before, with
+  19 objects counted; Ctrl+F and Escape listed all of their 9 changes, with 18 and 17
+  objects counted, against "(113 more)" and "(105 more)".
+- **The invisible-overlay walkthrough was run again.** Its Apply reply no longer lists the
+  toast's geometry among its ten lines, so the text after it says the reply counts it and
+  `state_diff` gives it. The rerun also found the walkthrough older than two changes
+  before this one: the application logs one more event at start, so its `sinceSequence`
+  values are one higher, and the baseline click now names the status bar's message.
 
 ## References
 

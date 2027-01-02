@@ -83,24 +83,33 @@ meanwhile (design [0131](https://github.com/asgeir/sonde/blob/v1.33.0/docs/desig
 demo, with "Ada" typed and Shout checked, a click on Greet:
 
 ```
-Clicked at (210, 189.5) in @0x16b46d470 QMainWindow "Sonde Widgets Demo" on @0xa3ce39b90 QPushButton#greetButton text="&Greet"
+Clicked at (210, 189.5) in @0x16d9dd410 QMainWindow "Sonde Widgets Demo" on @0x8fce4dfb0 QPushButton#greetButton text="&Greet"
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0xa3ce39b90 QPushButton#greetButton
+  press, release: @0x8fce4dfb0 QPushButton#greetButton
 Changed:
-  ~ @0xa3d2b5290 QStatusBar: currentMessage "Ready" -> "Greeted 1 time(s)"
-  ~ @0xa3d2b5200 QLabel#greetingLabel: text "Nobody greeted yet." -> "HELLO, ADA!"
-  ~ @0xa3ce150e0 QListWidget#historyList: count 0 -> 1
-  ~ @0xa3d2b5200 QLabel#greetingLabel: minimumSizeHint {"height":15,"width":120} -> {"height":15,"width":75}
-  ~ @0xa3d2b5200 QLabel#greetingLabel: sizeHint {"height":15,"width":120} -> {"height":15,"width":75}
+  ~ @0x8fc094120 QStatusBar: currentMessage "Ready" -> "Greeted 1 time(s)"
+  ~ @0x8fcf1a9d0 QLabel#greetingLabel: text "Nobody greeted yet." -> "HELLO, ADA!"
+  ~ @0x8fc094000 QListWidget#historyList: count 0 -> 1
+Sizes and positions changed in 1 object(s): state_diff {"from": "input"}
 Logged:
-  #7 17:34:30.396 info log[demo.ui]: Greeted "Ada" in "Red" (main.cpp:179)
+  #8 23:39:44.773 info log[demo.ui]: Greeted "Ada" in "Red" (main.cpp:179)
 ```
 
 The most telling changes come first: the values people read (text, a
 title, a count, the current item, whether something is shown or enabled, and
 the class's user property, such as a check box's `checked`), then objects
-that are new or gone, then other values, and sizes, positions and size hints
-last. Focus
+that are new or gone, then other values. Ten are listed, and "(14 more:
+state_diff {"from": "input"})" counts the rest. Objects of one class new or
+gone under one parent share a line: `+ @0x… QToolButton and 3 more like it in
+@0x… QTabBar (new)`. Sizes, positions and size hints aren't listed: a widget
+that grows changes its geometry, size, rect and size hints at once, and so do
+the widgets around it, which in a large application were most of the changes.
+The reply counts the objects they changed in, "Sizes and positions changed in
+3 object(s)", and `geometryChanges` has the number; `changes` counts every
+change, those included (design
+[0199](https://github.com/asgeir/sonde/blob/v1.33.0/docs/design/0199-geometry-out-of-an-inputs-changes.md)). An input that
+changed only sizes says "Only sizes and positions changed, in 3 object(s)".
+`state_diff {"from": "input"}` lists them all. Focus
 is left out, since the reply already says where it went, and so is a window
 that Sonde made active inside Qt for the call, in the background: it is
 inactive again afterwards, as it was before. Windows that open

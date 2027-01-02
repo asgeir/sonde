@@ -73,7 +73,9 @@ public:
     {
         QString text; ///< A "Changed:" block, "Nothing changed", or why it wasn't compared:
         ///< empty if nothing was recorded. Starts with a line break.
-        int changes = 0; ///< How many change lines there are, the ten in text included.
+        int changes = 0; ///< How many changes there are, those listed and geometry included.
+        /// How many objects moved or changed size (design 0199): counted, not listed.
+        int geometryObjects = 0;
         bool compared = false; ///< Whether there is a `changes` count to give.
     };
 

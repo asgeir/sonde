@@ -8,12 +8,15 @@
 #include <sonde/objecttree.h>
 
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QPointer>
 #include <QtCore/QThread>
 #include <QtGui/QAction>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLayout>
 #include <QtWidgets/QStatusBar>
 
+#include <algorithm>
 #include <atomic>
 
 using namespace SondeTest;
@@ -175,19 +178,105 @@ TEST_F(InputChanges, AClickSaysWhatItChangedMostTellingFirst)
     EXPECT_GE(countOf(r), qMin(changes.size(), 10)) << "the count, at least the lines shown";
 }
 
-TEST_F(InputChanges, AMinimumSizeHintComesAfterOtherValues)
+TEST_F(InputChanges, AMinimumSizeHintIsCountedWithSizesNotListed)
 {
     // The press changes the label's text, so its minimumSizeHint, and its tool tip, an
-    // ordinary value: the size hint goes after it, as sizeHint does, whatever its case.
+    // ordinary value: the tip is listed, and the size hint, whatever its case, is counted
+    // with the sizes and positions (design 0199, D2).
     QObject::connect(button, &QPushButton::clicked, status,
                      [this] { status->setToolTip(QStringLiteral("pressed")); });
-    const QStringList changes =
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    const QStringList changes = changesOf(r);
+    EXPECT_GE(indexOf(changes, QStringLiteral("QLabel#status: toolTip")), 0)
+            << changes.join(u'\n').toStdString();
+    EXPECT_EQ(indexOf(changes, QStringLiteral("QLabel#status: minimumSizeHint")), -1)
+            << changes.join(u'\n').toStdString();
+    EXPECT_TRUE(messageOf(r).contains(QStringLiteral("\nSizes and positions changed in ")))
+            << messageOf(r).toStdString();
+}
+
+TEST_F(InputChanges, SizesAndPositionsAreCountedNotListed)
+{
+    // Design 0199: a label whose text grows changes its size hints, and perhaps its and the
+    // form's geometry; none of it is listed, the objects are counted, and `changes` still
+    // counts every change (D4).
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    const QStringList changes = changesOf(r);
+    for (const QString &p : { QStringLiteral(": sizeHint "), QStringLiteral(": minimumSizeHint "),
+                              QStringLiteral(": geometry "), QStringLiteral(": size "),
+                              QStringLiteral(": rect "), QStringLiteral(": width ") }) {
+        EXPECT_EQ(indexOf(changes, p), -1) << p.toStdString() << changes.join(u'\n').toStdString();
+    }
+    const QJsonObject structured = r.value(QStringLiteral("structuredContent")).toObject();
+    const int moved = structured.value(QStringLiteral("geometryChanges")).toInt(-1);
+    ASSERT_GE(moved, 1) << QJsonDocument(structured).toJson().constData();
+    EXPECT_TRUE(messageOf(r).contains(
+            QStringLiteral("\nSizes and positions changed in %1 object(s): state_diff {\"from\": "
+                           "\"input\"}")
+                    .arg(moved)))
+            << messageOf(r).toStdString();
+    EXPECT_GT(countOf(r), changes.size()) << "the text's change, and the sizes not listed";
+}
+
+TEST_F(InputChanges, AnInputThatOnlyResizesSaysSo)
+{
+    // Not the label's text: the press then changes only sizes.
+    QObject::disconnect(button, &QPushButton::clicked, status, nullptr);
+    QObject::connect(button, &QPushButton::clicked, status,
+                     [this] { status->setMinimumWidth(status->width() + 40); });
+    const QJsonObject r = call(QStringLiteral("input_click"),
+                               { { QStringLiteral("object"), QStringLiteral("button") } });
+    const QString message = messageOf(r);
+    EXPECT_FALSE(message.contains(QStringLiteral("\nChanged:"))) << message.toStdString();
+    EXPECT_TRUE(message.contains(QStringLiteral("\nOnly sizes and positions changed, in ")))
+            << message.toStdString();
+    EXPECT_GE(r.value(QStringLiteral("structuredContent"))
+                      .toObject()
+                      .value(QStringLiteral("geometryChanges"))
+                      .toInt(),
+              1);
+}
+
+TEST_F(InputChanges, NewAndGoneObjectsOfOneClassShareALine)
+{
+    // Design 0199, D3: three labels the press adds to the form, and then takes away.
+    QList<QPointer<QLabel>> added;
+    QObject::disconnect(button, &QPushButton::clicked, status, nullptr);
+    QObject::connect(button, &QPushButton::clicked, form.get(), [this, &added] {
+        if (added.isEmpty()) {
+            for (int i = 0; i < 3; ++i) {
+                auto *l = new QLabel(QStringLiteral("added %1").arg(i));
+                form->layout()->addWidget(l);
+                added << l;
+            }
+        } else {
+            qDeleteAll(added);
+            added.clear();
+        }
+    });
+    const QStringList made =
             changesOf(call(QStringLiteral("input_click"),
                            { { QStringLiteral("object"), QStringLiteral("button") } }));
-    const auto tip = indexOf(changes, QStringLiteral("QLabel#status: toolTip"));
-    const auto hint = indexOf(changes, QStringLiteral("QLabel#status: minimumSizeHint"));
-    EXPECT_GE(tip, 0) << changes.join(u'\n').toStdString();
-    EXPECT_TRUE(hint == -1 || hint > tip) << changes.join(u'\n').toStdString();
+    const auto isNewLabel = [](const QString &line) {
+        return line.startsWith(QStringLiteral("+ ")) && line.contains(QStringLiteral(" QLabel"));
+    };
+    ASSERT_EQ(std::count_if(made.begin(), made.end(), isNewLabel), 1)
+            << made.join(u'\n').toStdString();
+    EXPECT_GE(indexOf(made, QStringLiteral(" QLabel and 2 more like it in ")), 0)
+            << made.join(u'\n').toStdString();
+    EXPECT_TRUE(made.at(indexOf(made, QStringLiteral(" QLabel and 2 more like it in ")))
+                        .endsWith(QStringLiteral("(new)")))
+            << made.join(u'\n').toStdString();
+
+    const QStringList gone =
+            changesOf(call(QStringLiteral("input_click"),
+                           { { QStringLiteral("object"), QStringLiteral("button") } }));
+    const auto at = indexOf(gone, QStringLiteral(" QLabel and 2 more like it in "));
+    ASSERT_GE(at, 0) << gone.join(u'\n').toStdString();
+    EXPECT_TRUE(gone.at(at).startsWith(QStringLiteral("- "))) << gone.at(at).toStdString();
+    EXPECT_TRUE(gone.at(at).endsWith(QStringLiteral("(gone)"))) << gone.at(at).toStdString();
 }
 
 TEST_F(InputChanges, FocusIsLeftOutSinceTheReplyGivesItAlready)

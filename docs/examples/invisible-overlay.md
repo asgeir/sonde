@@ -73,8 +73,8 @@ mcp window_screenshot
 ```
 
 ```
-[image saved to sonde-3.png at 12:10:17.623]
-@0x16d981908 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
+[image saved to sonde-3.png at 23:42:27.975]
+@0x16f6b98a8 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
 ```
 
 ![The order form at startup](images/01-start.png)
@@ -87,20 +87,20 @@ mcp object_tree '{"root": "orderWindow", "className": "QWidget"}'
 ```
 
 ```
-@0x16d981908 QMainWindow#orderWindow windowTitle="Acme Orders"
-  @0xbaee7d5f0 QWidget
-    @0xbaf3d9170 QLabel text="Quantity:"
-    @0xbaec31860 QSpinBox#quantity text="1"
-      @0xbaec48510 QLineEdit#qt_spinbox_lineedit text="1"
-    @0xbaf3d91a0 QLabel text="Coupon:"
-    @0xbaee89fe0 QLineEdit#couponEdit placeholderText="Coupon code"
-    @0xbaec39ef0 QPushButton#applyCoupon text="Apply"
-    @0xbaf3d91d0 QLabel text="Total:"
-    @0xbaee7d5c0 QLabel#totalLabel text="$12.50"
-    @0xbaec39e90 QPushButton#placeOrder text="Place order"
-    @0xbaf3d9230 QLabel#toast (hidden)
-  @0xbaee7dc80 QStatusBar
-    @0xbaeeaff30 QSizeGrip
+@0x16f6b98a8 QMainWindow#orderWindow windowTitle="Acme Orders"
+  @0x73ac18b10 QWidget
+    @0x73b8a8c00 QLabel text="Quantity:"
+    @0x73b074450 QSpinBox#quantity text="1"
+      @0x73b074150 QLineEdit#qt_spinbox_lineedit text="1"
+    @0x73b8a8c30 QLabel text="Coupon:"
+    @0x73b8a87b0 QLineEdit#couponEdit placeholderText="Coupon code"
+    @0x73b3ce460 QPushButton#applyCoupon text="Apply"
+    @0x73b8a8c60 QLabel text="Total:"
+    @0x73b82d140 QLabel#totalLabel text="$12.50"
+    @0x73b82cf60 QPushButton#placeOrder text="Place order"
+    @0x73b3ce340 QLabel#toast (hidden)
+  @0x73b8a8cf0 QStatusBar
+    @0x73b82cdb0 QSizeGrip
 ```
 
 Keep `QLabel#toast (hidden)` in mind: a label nobody sees on screen, right
@@ -119,7 +119,7 @@ mcp event_read '{"limit": 1}'
 ```
 
 ```
-1 event(s); the buffer holds #1..#3; older matches omitted (raise limit or use sinceSequence)
+1 event(s); the buffer holds #1..#4; older matches omitted (raise limit or use sinceSequence)
 {
     "count": 1,
     "events": [
@@ -129,17 +129,17 @@ mcp event_read '{"limit": 1}'
                 ],
                 "reason": "ActiveWindowFocusReason",
                 "to": [
-                    "@0xbaec31860 QSpinBox#quantity (the focus object of @0x16d981908 QMainWindow \"Acme Orders\")"
+                    "@0x73b074450 QSpinBox#quantity (the focus object of @0x16f6b98a8 QMainWindow \"Acme Orders\")"
                 ]
             },
             "level": "info",
-            "message": "@0xbaec31860 QSpinBox#quantity text=\"1\" (ActiveWindowFocusReason), from none",
-            "sequence": 3,
+            "message": "@0x73b074450 QSpinBox#quantity text=\"1\" (ActiveWindowFocusReason), from none",
+            "sequence": 4,
             "source": "focus",
-            "timestamp": "2026-12-18T12:10:17.588"
+            "timestamp": "2027-01-01T23:42:27.900"
         }
     ],
-    "lastSequence": 3,
+    "lastSequence": 4,
     "more": true
 }
 ```
@@ -149,16 +149,17 @@ Use the `lastSequence` *you* got as `sinceSequence`:
 
 ```bash
 mcp input_click '{"object": "QPushButton[text=Place order]"}'
-mcp event_wait '{"sinceSequence": 3, "contains": "Order placed", "timeoutMs": 2000}'
+mcp event_wait '{"sinceSequence": 4, "contains": "Order placed", "timeoutMs": 2000}'
 ```
 
 ```
-Clicked at (180, 249) in @0x16d981908 QMainWindow "Acme Orders" on @0xbaec39e90 QPushButton#placeOrder text="Place order"
+Clicked at (180, 249) in @0x16f6b98a8 QMainWindow "Acme Orders" on @0x73b82cf60 QPushButton#placeOrder text="Place order"
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0xbaec39e90 QPushButton#placeOrder
-Nothing changed in the window.
+  press, release: @0x73b82cf60 QPushButton#placeOrder
+Changed:
+  ~ @0x73b8a8cf0 QStatusBar: currentMessage "Ready" -> "Order placed. Thank you!"
 Logged:
-  #5 12:10:17.710 info log[acme.order]: Order placed: quantity 1 total "$12.50" (main.cpp:122)
+  #6 23:42:28.077 info log[acme.order]: Order placed: quantity 1 total "$12.50" (main.cpp:122)
 {
     "events": [
         {
@@ -170,12 +171,12 @@ Logged:
             },
             "level": "info",
             "message": "Order placed: quantity 1 total \"$12.50\"",
-            "sequence": 5,
+            "sequence": 6,
             "source": "log",
-            "timestamp": "2026-12-18T12:10:17.710"
+            "timestamp": "2027-01-01T23:42:28.077"
         }
     ],
-    "lastSequence": 5,
+    "lastSequence": 6,
     "matched": true,
     "met": true
 }
@@ -188,8 +189,9 @@ Two things to notice:
   and the release were delivered to: here, the button itself.
 - In a debug build, the log event includes the **source location** of the
   `qCInfo` that produced it. That is a free pointer into the code.
-- The click's reply ends with what it changed in the window, nothing, and
-  what it logged: the order. Placing an order only writes a log line, so the
+- The click's reply ends with what it changed in the window, the status
+  bar's message, and what it logged: the order. The message stays after an
+  order until something replaces it (step 4 shows why that matters), so the
   log, not the window, is how we tell the click worked. `event_wait` finds
   the same line, and waits for one that comes later than the reply.
 
@@ -204,62 +206,56 @@ mcp --image toast.png window_screenshot
 ```
 
 ```
-Typed 6 character(s) in @0x16d981908 QMainWindow "Acme Orders". Focus: @0xbaec39e90 QPushButton#placeOrder -> @0xbaee89fe0 QLineEdit#couponEdit text="save10"
+Typed 6 character(s) in @0x16f6b98a8 QMainWindow "Acme Orders". Focus: @0x73b82cf60 QPushButton#placeOrder -> @0x73b8a87b0 QLineEdit#couponEdit text="save10"
 Delivered to (in order; each object before the last ignored it):
-  key x6: @0xbaee89fe0 QLineEdit#couponEdit
+  key x6: @0x73b8a87b0 QLineEdit#couponEdit
 Changed:
-  ~ @0xbaee89fe0 QLineEdit#couponEdit: text "" -> "save10"
-  ~ @0xbaee89fe0 QLineEdit#couponEdit: cursorPosition 0 -> 6
-  ~ @0xbaee89fe0 QLineEdit#couponEdit: displayText "" -> "save10"
-  ~ @0xbaee89fe0 QLineEdit#couponEdit: modified false -> true
-  ~ @0xbaee89fe0 QLineEdit#couponEdit: undoAvailable false -> true
-Clicked at (311, 53.5) in @0x16d981908 QMainWindow "Acme Orders" on @0xbaec39ef0 QPushButton#applyCoupon text="Apply"
+  ~ @0x73b8a87b0 QLineEdit#couponEdit: text "" -> "save10"
+  ~ @0x73b8a87b0 QLineEdit#couponEdit: cursorPosition 0 -> 6
+  ~ @0x73b8a87b0 QLineEdit#couponEdit: displayText "" -> "save10"
+  ~ @0x73b8a87b0 QLineEdit#couponEdit: modified false -> true
+  ~ @0x73b8a87b0 QLineEdit#couponEdit: undoAvailable false -> true
+Clicked at (311, 53.5) in @0x16f6b98a8 QMainWindow "Acme Orders" on @0x73b3ce460 QPushButton#applyCoupon text="Apply"
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0xbaec39ef0 QPushButton#applyCoupon
+  press, release: @0x73b3ce460 QPushButton#applyCoupon
 Changed:
-  ~ @0xbaee7d5c0 QLabel#totalLabel: text "$12.50" -> "$11.25"
-  ~ @0xbaf3d9230 QLabel#toast: text "" -> "Coupon SAVE10 applied!"
-  ~ @0xbaf3d9230 QLabel#toast: visible false -> true
-  ~ @0xbaee7d5c0 QLabel#totalLabel: minimumSizeHint {"height":15,"width":41} -> {"height":15,"width":38}
-  ~ @0xbaf3d9230 QLabel#toast: minimumSizeHint {"height":15,"width":7} -> {"height":15,"width":153}
-  ~ @0xbaee7d5f0 QWidget: childrenRect {"height":260,"width":342,"x":9,"y":9} -> {"height":268,"width":358,"x":1,"y":9}
-  ~ @0xbaee7d5f0 QWidget: childrenRegion "QRegion(size=12, bounds=(9,9 342x260) - [(9,9 54x26), (69,9 282x26), (9,41 50x1), (271,41 80x1), (9,42 50x23), (69,42 196x23), (271,42 80x23), (9,65 50x1), (271,65 80x1), (9,72 32x15), (69,72 282x... -> "QRegion(size=12, bounds=(1,9 358x268) - [(9,9 54x26), (69,9 282x26), (9,41 50x1), (271,41 80x1), (9,42 50x23), (69,42 196x23), (271,42 80x23), (9,65 50x1), (271,65 80x1), (9,72 32x15), (69,72 282x...
-  ~ @0xbaee7d5c0 QLabel#totalLabel: sizeHint {"height":15,"width":41} -> {"height":15,"width":38}
-  ~ @0xbaf3d9230 QLabel#toast: frameGeometry {"height":30,"width":100,"x":0,"y":0} -> {"height":56,"width":358,"x":1,"y":221}
-  ~ @0xbaf3d9230 QLabel#toast: frameRect {"height":30,"width":100,"x":0,"y":0} -> {"height":56,"width":358,"x":0,"y":0}
-  (10 more: state_diff {"from": "input"})
+  ~ @0x73b82d140 QLabel#totalLabel: text "$12.50" -> "$11.25"
+  ~ @0x73b3ce340 QLabel#toast: text "" -> "Coupon SAVE10 applied!"
+  ~ @0x73b3ce340 QLabel#toast: visible false -> true
+Sizes and positions changed in 3 object(s): state_diff {"from": "input"}
 Logged:
-  #8 12:10:18.054 info log[acme.order]: Coupon applied: "SAVE10" (main.cpp:109)
-[image saved to toast.png at 12:10:18.205]
-@0x16d981908 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
+  #9 23:42:28.399 info log[acme.order]: Coupon applied: "SAVE10" (main.cpp:109)
+[image saved to toast.png at 23:42:28.544]
+@0x16f6b98a8 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
 ```
 
 ![A "Coupon SAVE10 applied!" message is drawn over the Place order button](images/02-toast.png)
 
 A confirmation message (a "toast") appears over the button for a moment. The
 Apply click's reply already said so: after the new total, `QLabel#toast` got
-its text and became visible, with its size and position among the ten
-changes it shows. Wait a
+its text and became visible. Its new size and position are among the three
+objects the reply counts as moved or resized; `state_diff {"from": "input"}`
+gives their values. Wait a
 couple of seconds for it to go away, take another screenshot, and click again:
 
 ```bash
 sleep 2
 mcp --image after.png window_screenshot
 mcp input_click '{"object": "placeOrder"}'
-mcp event_wait '{"sinceSequence": 5, "contains": "Order placed", "timeoutMs": 3000}'
+mcp event_wait '{"sinceSequence": 6, "contains": "Order placed", "timeoutMs": 3000}'
 ```
 
 ```
-[image saved to after.png at 12:10:20.273]
-@0x16d981908 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
-Clicked at (180, 249) in @0x16d981908 QMainWindow "Acme Orders" on @0xbaf3d9230 QLabel#toast
+[image saved to after.png at 23:42:30.593]
+@0x16f6b98a8 QMainWindow "Acme Orders", 360x300 px. Image pixels are window coordinates.
+Clicked at (180, 249) in @0x16f6b98a8 QMainWindow "Acme Orders" on @0x73b3ce340 QLabel#toast
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0xbaf3d9230 QLabel#toast -> @0xbaee7d5f0 QWidget -> @0x16d981908 QMainWindow#orderWindow
-Note: the press did not reach @0xbaec39e90 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
+  press, release: @0x73b3ce340 QLabel#toast -> @0x73ac18b10 QWidget -> @0x16f6b98a8 QMainWindow#orderWindow
+Note: the press did not reach @0x73b82cf60 QPushButton#placeOrder text="Place order" or anything inside it; something else is receiving input at that point.
 Nothing changed in the window.
 Timed out after 3000 ms; no matching events.
 {
-    "lastSequence": 8,
+    "lastSequence": 9,
     "matched": false,
     "met": false
 }
@@ -296,8 +292,8 @@ mcp object_tree '{"root": "orderWindow", "depth": 2}'
 ```
 
 ```
-    @0xbaec39e90 QPushButton#placeOrder text="Place order"
-    @0xbaf3d9230 QLabel#toast
+    @0x73b82cf60 QPushButton#placeOrder text="Place order"
+    @0x73b3ce340 QLabel#toast
 ```
 
 Note that it has no `text="..."` in its description, and is not marked
@@ -308,10 +304,10 @@ mcp object_at '{"x": 180, "y": 249}'
 ```
 
 ```
-@0xbaf3d9230 QLabel#toast
+@0x73b3ce340 QLabel#toast
   geometry in window: 1,221 358x56
-  in @0xbaee7d5f0 QWidget
-  in @0x16d981908 QMainWindow#orderWindow windowTitle="Acme Orders"
+  in @0x73ac18b10 QWidget
+  in @0x16f6b98a8 QMainWindow#orderWindow windowTitle="Acme Orders"
 ```
 
 and compare the toast with the button:
@@ -322,7 +318,7 @@ mcp object_inspect '{"object": "placeOrder", "methods": false}'
 ```
 
 ```
-@0xbaf3d9230 QLabel#toast
+@0x73b3ce340 QLabel#toast
   geometry: QRect = {"height":56,"width":358,"x":1,"y":221}
   visible: bool = true
   styleSheet: QString = "QLabel#toast { color: #1b5e20; font-weight: bold; background: transparent; }"
@@ -356,16 +352,16 @@ A good diagnosis explains *all* the symptoms, not just the main one.
 
 ```bash
 mcp input_keys '{"keys": "Ctrl+Return"}'
-mcp event_wait '{"sinceSequence": 8, "contains": "Order placed", "timeoutMs": 2000}'
+mcp event_wait '{"sinceSequence": 9, "contains": "Order placed", "timeoutMs": 2000}'
 ```
 
 ```
-Pressed Ctrl+Return in @0x16d981908 QMainWindow "Acme Orders". Focus: unchanged, @0xbaec39ef0 QPushButton#applyCoupon text="Apply"
+Pressed Ctrl+Return in @0x16f6b98a8 QMainWindow "Acme Orders". Focus: unchanged, @0x73b3ce460 QPushButton#applyCoupon text="Apply"
 Delivered to (in order; each object before the last ignored it):
-  key: (shortcut) @0xbaed48e00 QShortcut
+  key: (shortcut) @0x73b1bda30 QShortcut
 Nothing changed in the window.
 Logged:
-  #9 12:10:23.513 info log[acme.order]: Order placed: quantity 1 total "$11.25" (main.cpp:122)
+  #10 23:42:34.153 info log[acme.order]: Order placed: quantity 1 total "$11.25" (main.cpp:122)
 {
     "events": [
         {
@@ -377,12 +373,12 @@ Logged:
             },
             "level": "info",
             "message": "Order placed: quantity 1 total \"$11.25\"",
-            "sequence": 9,
+            "sequence": 10,
             "source": "log",
-            "timestamp": "2026-12-18T12:10:23.513"
+            "timestamp": "2027-01-01T23:42:34.153"
         }
     ],
-    "lastSequence": 9,
+    "lastSequence": 10,
     "matched": true,
     "met": true
 }
@@ -396,21 +392,20 @@ clicking again:
 ```bash
 mcp object_set '{"object": "toast", "property": "visible", "value": false}'
 mcp input_click '{"object": "placeOrder"}'
-mcp event_wait '{"sinceSequence": 9, "contains": "Order placed", "timeoutMs": 2000}'
+mcp event_wait '{"sinceSequence": 10, "contains": "Order placed", "timeoutMs": 2000}'
 ```
 
 ```
-@0xbaf3d9230 QLabel#toast (hidden).visible = false
+@0x73b3ce340 QLabel#toast (hidden).visible = false
 Changed:
-  ~ @0xbaf3d9230 QLabel#toast: visible true -> false
-  ~ @0xbaee7d5f0 QWidget: childrenRect {"height":268,"width":358,"x":1,"y":9} -> {"height":260,"width":342,"x":9,"y":9}
-  ~ @0xbaee7d5f0 QWidget: childrenRegion "QRegion(size=12, bounds=(1,9 358x268) - [(9,9 54x26), (69,9 282x26), (9,41 50x1), (271,41 80x1), (9,42 50x23), (69,42 196x23), (271,42 80x23), (9,65 50x1), (271,65 80x1), (9,72 32x15), (69,72 282x... -> "QRegion(size=12, bounds=(9,9 342x260) - [(9,9 54x26), (69,9 282x26), (9,41 50x1), (271,41 80x1), (9,42 50x23), (69,42 196x23), (271,42 80x23), (9,65 50x1), (271,65 80x1), (9,72 32x15), (69,72 282x...
-Clicked at (180, 249) in @0x16d981908 QMainWindow "Acme Orders" on @0xbaec39e90 QPushButton#placeOrder text="Place order"
+  ~ @0x73b3ce340 QLabel#toast: visible true -> false
+Sizes and positions changed in 1 object(s): state_diff {"from": "input"}
+Clicked at (180, 249) in @0x16f6b98a8 QMainWindow "Acme Orders" on @0x73b82cf60 QPushButton#placeOrder text="Place order"
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0xbaec39e90 QPushButton#placeOrder
+  press, release: @0x73b82cf60 QPushButton#placeOrder
 Nothing changed in the window.
 Logged:
-  #11 12:10:23.860 info log[acme.order]: Order placed: quantity 1 total "$11.25" (main.cpp:122)
+  #12 23:42:34.480 info log[acme.order]: Order placed: quantity 1 total "$11.25" (main.cpp:122)
 {
     "events": [
         {
@@ -422,12 +417,12 @@ Logged:
             },
             "level": "info",
             "message": "Order placed: quantity 1 total \"$11.25\"",
-            "sequence": 11,
+            "sequence": 12,
             "source": "log",
-            "timestamp": "2026-12-18T12:10:23.860"
+            "timestamp": "2027-01-01T23:42:34.480"
         }
     ],
-    "lastSequence": 11,
+    "lastSequence": 12,
     "matched": true,
     "met": true
 }
@@ -486,17 +481,18 @@ mcp event_read '{"contains": "Order placed"}'
 ```
 
 ```
-Clicked at (180, 249) in @0x16f039908 QMainWindow "Acme Orders" on @0x989480600 QPushButton#placeOrder text="Place order"
+Clicked at (180, 249) in @0x16d1cd908 QMainWindow "Acme Orders" on @0xae52c0a20 QPushButton#placeOrder text="Place order"
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0x989480600 QPushButton#placeOrder
-Nothing changed in the window.
-Clicked at (180, 249) in @0x16f039908 QMainWindow "Acme Orders" on @0x989480600 QPushButton#placeOrder text="Place order"
+  press, release: @0xae52c0a20 QPushButton#placeOrder
+Changed:
+  ~ @0xae4c6e9a0 QStatusBar: currentMessage "Ready" -> "Order placed. Thank you!"
+Clicked at (180, 249) in @0x16d1cd908 QMainWindow "Acme Orders" on @0xae52c0a20 QPushButton#placeOrder text="Place order"
 Delivered to (in order; each object before the last ignored it):
-  press, release: @0x989480600 QPushButton#placeOrder
+  press, release: @0xae52c0a20 QPushButton#placeOrder
 Nothing changed in the window.
 Logged:
-  #9 12:10:27.987 info log[acme.order]: Order placed: quantity 1 total "$11.25" (main.cpp:123)
-2 event(s); the buffer holds #1..#9
+  #10 23:41:20.815 info log[acme.order]: Order placed: quantity 1 total "$11.25" (main.cpp:123)
+2 event(s); the buffer holds #1..#10
 {
     "count": 2,
     "events": [
@@ -509,9 +505,9 @@ Logged:
             },
             "level": "info",
             "message": "Order placed: quantity 1 total \"$11.25\"",
-            "sequence": 7,
+            "sequence": 8,
             "source": "log",
-            "timestamp": "2026-12-18T12:10:25.919"
+            "timestamp": "2027-01-01T23:41:18.767"
         },
         {
             "category": "acme.order",
@@ -522,12 +518,12 @@ Logged:
             },
             "level": "info",
             "message": "Order placed: quantity 1 total \"$11.25\"",
-            "sequence": 9,
+            "sequence": 10,
             "source": "log",
-            "timestamp": "2026-12-18T12:10:27.987"
+            "timestamp": "2027-01-01T23:41:20.815"
         }
     ],
-    "lastSequence": 9,
+    "lastSequence": 10,
     "more": false
 }
 ```
