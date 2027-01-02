@@ -7,7 +7,7 @@
 | **Created** | 2026-12-06 |
 | **Updated** | 2026-12-06 |
 | **Updates** | [0016](0016-main-thread-stack-samples.md) (stack samples of the main thread) |
-| **Updated by** | [0172](0172-an-ongoing-stall-decided-when-sampled.md) (when the event while a stall lasts is decided), [0173](0173-threads-that-block-the-signal.md) (threads that block the signal) |
+| **Updated by** | [0172](0172-an-ongoing-stall-decided-when-sampled.md) (when the event while a stall lasts is decided), [0173](0173-threads-that-block-the-signal.md) (threads that block the signal), [0200](0200-the-other-threads-of-a-stall-in-fewer-bytes.md) (idle threads in fewer bytes) |
 | **Related** | [0058](0058-a-call-that-blocks-the-main-thread.md) (a call that blocks the main thread), [0057](0057-a-pipeline-with-worker-threads.md) and [its field test](../field-tests/stream-player.md) |
 
 ## Summary
