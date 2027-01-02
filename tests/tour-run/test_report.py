@@ -261,6 +261,22 @@ class ReportTest(unittest.TestCase):
         self.assertIn("- Planted: yes. Taken out again: **no**.\n", text)
         self.assertIn("- The guide named the cause: **not found in its text**.\n", text)
 
+    def test_the_applications_start_keeps_the_keyboard_with_the_terminal(self):
+        """A window manager gives a new window the keyboard (run 17's report said **no**)."""
+        def lost(*whens):
+            with open(os.path.join(self.run_.folder, "run.json"), encoding="utf-8") as f:
+                summary = json.load(f)
+            summary["terminalNotActive"] = [{"when": w, "active": "Sonde tour", "minutes": 0.3}
+                                            for w in whens]
+            self.run_.write("run.json", json.dumps(summary))
+        self.whole_tour()
+        lost(report.STARTED)
+        self.assertIn("- The keyboard stayed with the terminal: yes, but for the application's "
+                      "start, which the window manager gives it.\n", self.run_.report())
+        lost(report.STARTED, "after a guide turn")
+        self.assertIn("- The keyboard stayed with the terminal: **no**: 'Sonde tour' was "
+                      "active after a guide turn, at 0.3 min.\n", self.run_.report())
+
     def test_a_run_cut_short(self):
         os.remove(os.path.join(self.run_.folder, "trace", "trace.jsonl"))
         text = self.run_.report()

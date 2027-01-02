@@ -24,6 +24,8 @@ SERVER = "mcp__sonde-tour__"
 # The arguments that say what a call is about; the others vary from run to run.
 TELLING = ("object", "root", "template", "method", "keys", "to")
 LARGE_REPLIES = 5
+# What run.py records when the application's own start took the keyboard.
+STARTED = "after the guide started the application"
 SWITCH_COST = 1.9  # what moving to another chapter costs, in matching calls
 # What a call that settles its chapter is worth: more than going there and back costs.
 SETTLES = 2 * SWITCH_COST + 1
@@ -356,10 +358,16 @@ def handover_lines(calls, summary):
     if given:
         lines.append(f"- Closed the panel afterwards: {'yes' if closed else '**no**'}.")
     lost = summary.get("terminalNotActive")
+    # A window manager gives a new window the keyboard, as on a desktop: the application's
+    # start, which run.py names, is expected (run 5), and not a tool taking it.
+    started = [one for one in lost or [] if one["when"] == STARTED]
+    lost = None if lost is None else [one for one in lost if one["when"] != STARTED]
     if lost is None:
         lines.append("- The keyboard stayed with the terminal: not recorded.")
     elif not lost:
-        lines.append("- The keyboard stayed with the terminal: yes.")
+        lines.append("- The keyboard stayed with the terminal: yes"
+                     + (", but for the application's start, which the window manager"
+                        " gives it" if started else "") + ".")
     else:
         lines.append("- The keyboard stayed with the terminal: **no**: "
                      + "; ".join(f"{one['active']!r} was active {one['when']}, "

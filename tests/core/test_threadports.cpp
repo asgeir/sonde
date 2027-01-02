@@ -1589,6 +1589,13 @@ TEST_F(ThreadPortTest, APortObjectsRowsAreReadOnItsThreadByModelRead)
         return call(QStringLiteral("model_read"), args);
     };
 
+    // None, for the count (tour run 17), as a model's.
+    const QJsonObject noRows = read({ { QStringLiteral("rows"), 0 } })
+                                       .value(QStringLiteral("structuredContent"))
+                                       .toObject();
+    EXPECT_TRUE(noRows.value(QStringLiteral("rows")).toArray().isEmpty());
+    EXPECT_EQ(noRows.value(QStringLiteral("rowCount")).toInt(), 1200);
+
     const QJsonObject first = read({ { QStringLiteral("rows"), 3 } });
     EXPECT_NE(*readOn, std::this_thread::get_id());
     const QJsonObject result = first.value(QStringLiteral("structuredContent")).toObject();

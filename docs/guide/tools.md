@@ -747,7 +747,8 @@ combo box that shows one; a model of another kind, such as a KDE
   ([0161](../design/0161-a-compact-model-read.md)). The row keeps its `row`, `centre`,
   `selected` and the rest. It reads display only, so it doesn't go with `roles`. Each
   cell is a string: a number as it reads, `"42"`.
-- 50 rows by default. Page with `row` and `rows` (at most 500), or use
+- 50 rows by default. Page with `row` and `rows` (at most 500; `rows: 0` gives only
+  the count and the headers), or use
   `find: "text"` to get only the rows that contain it in some column.
 - `columns: ["Info", 0]` reads only those columns, by header text or
   number. `find` still looks in every column.
@@ -989,7 +990,9 @@ The `Logged:` block lists the events, from every source but `focus`, between
 the start of the input and the end of the settle time. A
 [window's](#who-closed-that-window) is left out if Qt's own code showed or
 closed it: that a menu closed when its entry was clicked is no news. It lists up to five, warnings
-and errors first, a log line with the file and line it was written at. It
+and errors first, a log line with the file and line it was written at. When that put a
+warning before an event that came earlier, the block says so, `Logged, warnings first:`,
+as their numbers are then out of order. It
 counts, rather than lists, the events of a category that was already logging
 steadily before the input (three times in the two seconds before), as a
 poller or a frame counter does: `(and 12 from categories that were logging

@@ -3,6 +3,21 @@
 What changed in each release of Sonde (called QtMcp before 0.5). The design
 documents in [docs/design/](docs/design/README.md) say why.
 
+## Unreleased
+
+### Changed
+
+- **An input's "Logged:" block says when it put a warning first.** It lists warnings and
+  errors before the rest, so their numbers can be out of order, and a tour run's agent
+  read that as a muddle. It now begins `Logged, warnings first:` when it moved one
+  ([tools.md](docs/guide/tools.md#what-did-that-change)).
+- **`model_read {"rows": 0}` gives only the count and the headers.** It read one row, with
+  nothing to say so, where a tour run's agent asked for none to count them
+  ([tools.md](docs/guide/tools.md#tables-lists-and-trees)).
+- **The tour asks before it changes the user's items,** in the chapters that remove one
+  or press "Process all", and chapter 8 has a way without "Process all"
+  ([the tour](examples/tour/README.md)).
+
 ## 1.34.0 (2027-01-02)
 
 ### Added

@@ -155,7 +155,9 @@ The `Logged:` block lists the events, from every source but `focus`, between
 the start of the input and the end of the settle time. A
 [window's](https://github.com/asgeir/sonde/blob/v1.34.0/docs/guide/tools.md#who-closed-that-window) is left out if Qt's own code showed or
 closed it: that a menu closed when its entry was clicked is no news. It lists up to five, warnings
-and errors first, a log line with the file and line it was written at. It
+and errors first, a log line with the file and line it was written at. When that put a
+warning before an event that came earlier, the block says so, `Logged, warnings first:`,
+as their numbers are then out of order. It
 counts, rather than lists, the events of a category that was already logging
 steadily before the input (three times in the two seconds before), as a
 poller or a frame counter does: `(and 12 from categories that were logging

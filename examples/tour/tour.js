@@ -110,7 +110,7 @@ expect(layout_overflow({ object: "tagsRow" }), "Nothing overflows", "5: wide aga
 const mark = event_read({ limit: 0 }).lastSequence;
 input_click({ object: "nameEdit" });
 input_keys({ keys: "Ctrl+A" });
-input_keys({ keys: "Delete" });
+input_keys({ keys: "Backspace" });
 input_click({ object: "addButton" });
 check(event_wait({ minLevel: "warning", contains: "needs a name", sinceSequence: mark, timeoutMs: 2000 }),
       "6: adding without a name logs a warning");

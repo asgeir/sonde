@@ -10,6 +10,7 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QJsonArray>
 #include <QtCore/QLoggingCategory>
+#include <QtCore/QRegularExpression>
 
 #include <chrono>
 
@@ -38,11 +39,12 @@ QString messageOf(const QJsonObject &result)
 QStringList loggedOf(const QJsonObject &result)
 {
     const QString message = messageOf(result);
-    const qsizetype at = message.indexOf(QStringLiteral("\nLogged:\n"));
-    if (at < 0)
+    const QRegularExpressionMatch m =
+            QRegularExpression(QStringLiteral("\nLogged(, warnings first)?:\n")).match(message);
+    if (!m.hasMatch())
         return { };
     QStringList lines;
-    for (const QString &line : message.mid(at + 9).split(u'\n')) {
+    for (const QString &line : message.mid(m.capturedEnd()).split(u'\n')) {
         if (!line.startsWith(QStringLiteral("  ")))
             break;
         lines << line.mid(2);
@@ -100,6 +102,7 @@ TEST_F(InputLogged, AClickSaysWhatItLogged)
     const QJsonObject r = click();
     const QStringList lines = loggedOf(r);
     ASSERT_EQ(lines.size(), 1) << messageOf(r).toStdString();
+    EXPECT_TRUE(messageOf(r).contains(QStringLiteral("\nLogged:\n"))) << messageOf(r).toStdString();
     EXPECT_TRUE(lines.at(0).contains(QStringLiteral("info log[test.click]: Order placed (")))
             << lines.at(0).toStdString();
     EXPECT_TRUE(lines.at(0).contains(QStringLiteral(" (test_inputlogged.cpp:")))
@@ -131,6 +134,9 @@ TEST_F(InputLogged, WarningsComeFirstAndTheRestAreInEventRead)
     const QJsonObject r = click();
     const QStringList lines = loggedOf(r);
     ASSERT_EQ(lines.size(), 6) << messageOf(r).toStdString();
+    // Said, as the warning's number then comes before the others' (tour run 17).
+    EXPECT_TRUE(messageOf(r).contains(QStringLiteral("\nLogged, warnings first:\n")))
+            << messageOf(r).toStdString();
     EXPECT_TRUE(lines.at(0).contains(QStringLiteral("warning log[test.click]: the disk is full")))
             << lines.at(0).toStdString();
     EXPECT_TRUE(lines.at(1).contains(QStringLiteral(": step 0"))) << lines.at(1).toStdString();
@@ -248,6 +254,8 @@ TEST_F(InputLogged, AWarningInASteadyCategoryIsListed)
     const QJsonObject r = click();
     const QStringList lines = loggedOf(r);
     ASSERT_EQ(lines.size(), 2) << messageOf(r).toStdString();
+    // Nothing listed moved ahead of another, so the header doesn't say "warnings first".
+    EXPECT_TRUE(messageOf(r).contains(QStringLiteral("\nLogged:\n"))) << messageOf(r).toStdString();
     EXPECT_TRUE(lines.at(0).contains(QStringLiteral("warning log[test.steady]: save failed")))
             << lines.at(0).toStdString();
     EXPECT_EQ(lines.at(1),

@@ -118,6 +118,18 @@ TEST_F(ModelTest, ReadsATableThroughItsView)
     EXPECT_EQ(page2.value(QStringLiteral("rowCount")).toInt(), 100);
 }
 
+TEST_F(ModelTest, NoRowsGivesTheCount)
+{
+    // Tour run 17's agent asked for none to count them, and got one.
+    const QJsonObject none = structured(QStringLiteral("model_read"),
+                                        { { QStringLiteral("object"), QStringLiteral("tableView") },
+                                          { QStringLiteral("rows"), 0 } });
+    EXPECT_TRUE(none.value(QStringLiteral("rows")).toArray().isEmpty());
+    EXPECT_EQ(none.value(QStringLiteral("rowCount")).toInt(), 100);
+    EXPECT_TRUE(none.value(QStringLiteral("more")).toBool());
+    EXPECT_EQ(none.value(QStringLiteral("headers")).toArray().size(), 3);
+}
+
 TEST_F(ModelTest, FindAndRoles)
 {
     const QString found = text(QStringLiteral("model_read"),

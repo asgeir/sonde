@@ -16,6 +16,17 @@ engine in plain C++ with Sonde::Embedded.
 
 ## Open
 
+- **2027-01-02: `input_drag`'s drag note comes when the drag did what it was for.** In tour
+  run 17, `input_drag {"object": "levelSlider", "toX": 796, "toY": 231.5}` moved the
+  slider as asked, and its reply still said "No QDrag started, though the press and 10
+  move(s) with the button held reached … Slider_QMLTYPE_1#levelSlider …: whether to start
+  one was the application's choice", with `drag: {"started": false, "buttonHeld": true}`.
+  A slider is no drag source, so the note is noise there, and the guide read `buttonHeld:
+  true` as the button still held after the drag. A fix, which needs a design: give the note
+  and `drag` only when the drag changed nothing, or when something under the pointer
+  accepts drops; `buttonHeld` stays, as 1.x keeps its fields, with its meaning said in
+  [tools.md](guide/tools.md).
+
 - **2027-01-01: a stall that begins while the sampler names a sample is sampled late.**
   Found designing 0190, reading `StackSampler::run()`; not yet seen. The sampler thread
   names each sample before it can take another, so a stall that begins meanwhile is first
