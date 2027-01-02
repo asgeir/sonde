@@ -87,8 +87,9 @@ signal_unwatch({ watch: watch.watch });
 expect(event_read({ sources: ["signals"], sinceSequence: watch.lastSequence }), "ItemsModel::addItem",
        "4: and the application's function that emitted it");
 const trace = signal_trace_start({ object: "tourWindow", durationMs: 10000 });
-input_click({ object: "addButton" });
-check(event_wait({ sources: ["signals"], contains: 'messageChanged("")', sinceSequence: trace.lastSequence,
+const emptyAdd = input_click({ object: "addButton" });
+check(emptyAdd.sinceSequence > 0, "4: the click's reply says where its events start");
+check(event_wait({ sources: ["signals"], contains: 'messageChanged("")', sinceSequence: emptyAdd.sinceSequence,
                    timeoutMs: 6000 }),
       "4: the click's status message goes after its three seconds");
 const traced = signal_trace_stop({ trace: trace.trace });

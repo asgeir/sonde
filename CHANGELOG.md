@@ -15,7 +15,8 @@ documents in [docs/design/](docs/design/README.md) say why.
   nothing to say so, where a tour run's agent asked for none to count them
   ([tools.md](docs/guide/tools.md#tables-lists-and-trees)).
 - **The tour asks before it changes the user's items,** in the chapters that remove one
-  or press "Process all", and chapter 8 has a way without "Process all"
+  or press "Process all", and chapter 8 has a way without "Process all". Chapter 4 waits
+  for the click's own status message to go, not one left from before it
   ([the tour](examples/tour/README.md)).
 
 ## 1.34.0 (2027-01-02)
